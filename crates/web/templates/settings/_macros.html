@@ -38,9 +38,9 @@
 </button>
 {% endmacro %}
 
-{% macro nav_section_item(slug, target, label) %}
+{% macro nav_section_item(target, label) %}
 <li>
-  <a href="#sec-{{ slug }}" class="settings-nav-item" data-target="{{ target }}">
+  <a href="#sec-{{ target }}" class="settings-nav-item" data-target="{{ target }}">
     <span class="dot" aria-hidden="true"></span>
     <span class="lbl">{{ label }}</span>
     <span class="ndirty" hidden>0</span>

@@ -1369,12 +1369,12 @@ async fn cards_show_assignment_links_and_name_delete_blockers() {
     let html = body_string(build_router(state).oneshot(req).await.unwrap()).await;
 
     for (label, anchor) in [
-        ("Aurora", "sec-ai-aurora"),
-        ("Grok", "sec-ai-grok"),
-        ("Dreamer", "sec-ai-dreamer"),
-        ("Emotes", "sec-ai-emotes-agent"),
-        ("Media", "sec-ai-media"),
-        ("Recap", "sec-ai-recap"),
+        ("Aurora", "sec-ai_aurora"),
+        ("Grok", "sec-ai_grok"),
+        ("Dreamer", "sec-ai_dreamer"),
+        ("Emotes", "sec-ai_emotes_agent"),
+        ("Media", "sec-ai_media"),
+        ("Recap", "sec-ai_recap"),
         ("Spoiler check", "sec-spoiler"),
         ("Feedback classifier", "sec-feedback"),
     ] {

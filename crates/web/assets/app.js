@@ -99,6 +99,17 @@ for (const el of document.querySelectorAll('[data-mod-key]')) {
   });
 })();
 
+// `.scroll` scrolls on desktop; under the phone layout the document does.
+function pageScroller() {
+  const el = document.querySelector('.scroll');
+  return el && getComputedStyle(el).overflowY !== 'visible' ? el : document.scrollingElement;
+}
+
+// Viewport y where the scrolled content starts.
+function scrollerTop(sc) {
+  return sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top;
+}
+
 // Predicates that report unsaved edits; consulted on `beforeunload`.
 const unsavedGuards = [];
 
@@ -673,8 +684,9 @@ const unsavedGuards = [];
 
   // Phone-width section picker; mirrors the nav's active section.
   const jump = document.querySelector('[data-settings-jump]');
+  let pinSection = () => {};
 
-  if (cards.length && 'IntersectionObserver' in window) {
+  if (cards.length) {
     const byId = new Map(navItems.map((el) => [el.dataset.target, el]));
     let active = null;
     const setActive = (section) => {
@@ -690,22 +702,40 @@ const unsavedGuards = [];
       }
       if (jump) jump.value = section;
     };
-    setActive(cards[0].dataset.section);
-    const io = new IntersectionObserver(
-      (entries) => {
-        const vis = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        if (vis) setActive(vis.target.dataset.section);
-      },
-      { rootMargin: '-72px 0px -60% 0px' },
-    );
-    for (const card of cards) io.observe(card);
+    // Active: the last card whose top passed the line a jump scrolls cards
+    // to (their scroll-margin-top). At the very bottom it is the last card,
+    // which may be too short to reach that line. A jump pins its section
+    // until its scroll ends, since several sections can share the bottom.
+    let pinned = false;
+    const update = () => {
+      if (pinned) return;
+      const sc = pageScroller();
+      if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) {
+        setActive(cards[cards.length - 1].dataset.section);
+        return;
+      }
+      const line = scrollerTop(sc) + parseFloat(getComputedStyle(cards[0]).scrollMarginTop) + 1;
+      let cur = cards[0];
+      for (const c of cards) {
+        if (c.getBoundingClientRect().top > line) break;
+        cur = c;
+      }
+      setActive(cur.dataset.section);
+    };
+    // Capture: `.scroll` scroll events do not bubble, the document's do.
+    document.addEventListener('scroll', update, { capture: true, passive: true });
+    document.addEventListener('scrollend', () => { pinned = false; }, { capture: true });
+    update();
+    pinSection = (section) => {
+      setActive(section);
+      pinned = 'onscrollend' in window;
+    };
   }
 
   function scrollToSection(section) {
     const target = document.getElementById('sec-' + section);
     if (!target) return false;
+    pinSection(section);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
     return true;
@@ -820,18 +850,33 @@ const showToast = (function toast() {
 // ─── Settings: keep the scroll position across a save ───────────────────────
 // A save POSTs and redirects back to /settings, which would land at the top.
 // Only a successful save restores the position (a validation error keeps its
-// banner at the top in view); the success flash is repeated as a toast.
+// banner at the top in view); the success flash is repeated as a toast. The
+// position is stored relative to the first visible card, because the flash
+// banner shifts everything below it.
 (function settingsScrollRestore() {
   const form = document.getElementById('settings-form');
-  const scroller = document.querySelector('.scroll');
-  if (!form || !scroller) return;
+  if (!form) return;
   const KEY = 'settings-scroll';
   const saved = sessionStorage.getItem(KEY);
   sessionStorage.removeItem(KEY);
-  form.addEventListener('submit', () => sessionStorage.setItem(KEY, String(scroller.scrollTop)));
+  form.addEventListener('submit', () => {
+    const top = scrollerTop(pageScroller());
+    const card = Array.from(form.querySelectorAll('.settings-card')).find((c) => c.getBoundingClientRect().bottom > top);
+    if (card) sessionStorage.setItem(KEY, JSON.stringify({ section: card.dataset.section, off: card.getBoundingClientRect().top - top }));
+  });
   const flash = document.querySelector('.flash:not(.error)');
   if (saved === null || !flash || document.querySelector('.flash.error')) return;
-  scroller.scrollTop = Number(saved);
+  const { section, off } = JSON.parse(saved);
+  const card = form.querySelector(`.settings-card[data-section="${CSS.escape(String(section))}"]`);
+  if (card) {
+    const apply = () => {
+      const sc = pageScroller();
+      sc.scrollTop += card.getBoundingClientRect().top - scrollerTop(sc) - off;
+    };
+    apply();
+    // The webfont swap reflows every row above; settle again once it lands.
+    document.fonts.ready.then(apply);
+  }
   showToast(flash.textContent.trim(), 'ok');
 })();
 

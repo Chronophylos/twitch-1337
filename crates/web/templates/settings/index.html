@@ -44,7 +44,7 @@
       <div class="settings-nav-group-body" id="nav-group-body-{{ g.id }}">
         <ul class="settings-nav-group-items">
           {% for it in g.items %}
-          {% call m::nav_section_item(it.slug, it.target, it.label) %}{% endcall %}
+          {% call m::nav_section_item(it.target, it.label) %}{% endcall %}
           {% endfor %}
         </ul>
       </div>

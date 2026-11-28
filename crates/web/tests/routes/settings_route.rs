@@ -541,7 +541,7 @@ async fn post_settings_disabling_emotes_card_flags_restart() {
     let res = owner.get(&state, "/settings").await;
     assert_eq!(res.status(), StatusCode::OK);
     let html = body_string(res).await;
-    let card_start = html.find("<section id=\"sec-ai-emotes\"").unwrap();
+    let card_start = html.find("<section id=\"sec-ai_emotes\"").unwrap();
     let card_end = card_start + html[card_start..].find("</section>").unwrap();
     let card = &html[card_start..card_end];
     assert!(card.contains("is-card-off"));
@@ -1293,6 +1293,33 @@ async fn post_raw(state: &WebState, fields: &[(&str, &str)]) -> Response<Body> {
         .collect::<Vec<_>>()
         .join("&");
     owner.post(state, "/settings", body).await
+}
+
+/// Every nav link jumps to a card whose id and `data-section` both match
+/// the link's `data-target`; app.js looks cards up by either.
+#[tokio::test]
+async fn settings_nav_links_match_card_ids() {
+    let (state, _dirs) = owner_state().await;
+    let html = body_string(Owner::login(&state).get(&state, "/settings").await).await;
+
+    let mut seen = 0;
+    for (at, _) in html.match_indices("href=\"#sec-") {
+        let link_start = html[..at].rfind('<').expect("open tag");
+        let link = &html[link_start..at + html[at..].find('>').expect("closed tag")];
+        let target = attr(link, "href")
+            .expect("href")
+            .trim_start_matches("#sec-");
+        assert_eq!(attr(link, "data-target"), Some(target), "{link}");
+
+        let id = format!("id=\"sec-{target}\"");
+        let card_at = html
+            .find(&id)
+            .unwrap_or_else(|| panic!("no card with {id}"));
+        let card = &html[card_at..card_at + html[card_at..].find('>').expect("closed tag")];
+        assert_eq!(attr(card, "data-section"), Some(target), "{card}");
+        seen += 1;
+    }
+    assert!(seen > 0, "no nav links rendered");
 }
 
 /// Every form knob in the table has a rendered control, every rendered
