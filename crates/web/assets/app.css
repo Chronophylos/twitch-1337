@@ -1209,7 +1209,7 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 8px;
   /* 100cqh = .scroll content box; sticky top sits 28px pad + 12px down,
      so content + 68px padding - 40px - 12px bottom gap. */
   max-height: calc(100cqh + 16px);
@@ -1290,7 +1290,7 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 10px;
+  padding: 3px 10px;
   border-radius: var(--r-sm);
   font-family: var(--mono);
   font-size: 13px;
@@ -1308,8 +1308,8 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   content: '';
   position: absolute;
   left: -19px;
-  top: 6px;
-  bottom: 6px;
+  top: 4px;
+  bottom: 4px;
   width: 2px;
   background: var(--accent);
   border-radius: 2px;

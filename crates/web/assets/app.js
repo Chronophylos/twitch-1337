@@ -165,24 +165,16 @@ const unsavedGuards = [];
     badge: el.querySelector('.gdirty'),
   }));
 
-  const STORAGE_KEY = 'settings-nav-groups-collapsed';
-  let collapsed = new Set();
-  try { collapsed = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')); } catch { /* ignore corrupt JSON, start fresh */ }
-  for (const { el } of navGroups) {
-    const open = !collapsed.has(el.dataset.group);
+  // Accordion: `setActive` opens only the scrolled-to group. A head click
+  // peeks at another group until the active section changes.
+  function setOpen(el, open) {
     el.dataset.open = open ? 'true' : 'false';
     el.querySelector('.settings-nav-group-head')?.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   for (const head of document.querySelectorAll('[data-group-toggle]')) {
     head.addEventListener('click', () => {
       const group = head.closest('.settings-nav-group');
-      if (!group) return;
-      const id = group.dataset.group;
-      const open = group.dataset.open === 'false';
-      group.dataset.open = open ? 'true' : 'false';
-      head.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) collapsed.delete(id); else collapsed.add(id);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...collapsed]));
+      if (group) setOpen(group, group.dataset.open === 'false');
     });
   }
 
@@ -692,7 +684,10 @@ const unsavedGuards = [];
       byId.get(section)?.classList.add('active');
       const activeItem = byId.get(section);
       const activeGroup = activeItem?.closest('.settings-nav-group');
-      for (const g of navGroups) g.el.classList.toggle('has-active', g.el === activeGroup);
+      for (const g of navGroups) {
+        g.el.classList.toggle('has-active', g.el === activeGroup);
+        setOpen(g.el, g.el === activeGroup);
+      }
       if (jump) jump.value = section;
     };
     setActive(cards[0].dataset.section);
