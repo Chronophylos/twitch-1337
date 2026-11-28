@@ -9,6 +9,12 @@
 //! `alerts.max_age_secs`: a reminder stays announceable from its due instant
 //! until the race starts, so failed polls or a restart late in the Race Week
 //! post it late rather than drop it. The handler polls with `MAX_AGE`.
+//!
+//! Reminders not yet due, and those whose race has started (race day in
+//! Berlin when Jolpica has no start time), are filtered before dedupe, so a
+//! whole-season poll never marks future races seen. The identity is
+//! `season-round-race_date`, so a race moved to another date gets a new
+//! reminder. This is an Alert (on by default), not a Schedule or a command.
 
 use jiff::{SignedDuration, Timestamp, ToSpan as _, civil};
 use serde::Deserialize;

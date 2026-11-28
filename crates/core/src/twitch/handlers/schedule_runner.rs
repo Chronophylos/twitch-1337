@@ -4,6 +4,13 @@
 //! settings change, or shutdown; fire whatever is due; repeat. Every wake
 //! reads the current settings, so a dashboard edit applies at once without
 //! restarting anything.
+//!
+//! A cursor makes each slot fire at most once, never catches up missed
+//! slots, and resets on a settings change so a new or edited schedule never
+//! fires for a slot that already passed. A fire is message, recorded fire,
+//! then the optional ping (respecting its cooldown; a missing ping warns and
+//! skips). Shutdown lets an in-flight `say()` finish, stops before the next
+//! fire, and flushes the runtime counters.
 
 use std::sync::Arc;
 use std::time::Duration;

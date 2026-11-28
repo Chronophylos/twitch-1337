@@ -6,6 +6,14 @@
 //! Helix, so they never touch `ChatSender` and would otherwise skip the
 //! control-char strip. Length clamping for agent replies happens before
 //! `speak`, so the router must not apply the 480-byte IRC ceiling.
+//!
+//! Each mouth (`[twitch.mouths.aurora|grok]` in config.toml) reuses the bot's
+//! `client_id`/`client_secret`, so its token must be authorized against the
+//! same Twitch app with scope `user:write:chat` only. Refreshed tokens persist
+//! to `$DATA_DIR/token-<agent>.ron`. The router is built once at startup:
+//! adding or removing a mouth needs a restart, and a mouth that fails to
+//! build is skipped like an absent one. Mouths never join IRC; their
+//! messages come back on the broadcast and `echo.rs` filters them.
 
 use std::{sync::Arc, time::Duration};
 

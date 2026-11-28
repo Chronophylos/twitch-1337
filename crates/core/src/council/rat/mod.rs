@@ -5,6 +5,13 @@
 //! One task processes whispers one at a time, so limiter checks and budget
 //! reservations never race. Nothing here records who sent what: no span,
 //! log or metric carries a sender or recipient id/login or the text.
+//! Rate-limit counters and the shared `WhisperBudget` (Twitch's 40 unique
+//! recipients/day, also used by `!news`) live in memory only.
+//!
+//! No config.toml section: the bot token's `user:manage:whispers` covers
+//! sending and the `user.whisper.message` EventSub. All `council.rat`
+//! settings apply live; `enabled` is the only off switch, and an empty
+//! `guard_profile` turns chat delivery off. `!rat` in public chat is ignored.
 
 pub mod guard;
 pub mod length;

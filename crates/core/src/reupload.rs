@@ -5,6 +5,12 @@
 //! The source is fetched through the same SSRF-guarded client as `read_url`
 //! and `!spoiler`, with a byte cap, so a viewer cannot point the bot at the
 //! LAN or make it buffer an unbounded body.
+//!
+//! Images are recognised by magic bytes, not by URL or content type. An HTML
+//! page is resolved one hop through `og:video`, then `og:image`. An image too
+//! large for imgdrip is refused, never sent to Litterbox instead. Host error
+//! text is logged, never sent to chat. Both hosts are keyless, so there is no
+//! config.toml section; all knobs live in `settings.ron` and apply live.
 
 use std::time::Duration;
 

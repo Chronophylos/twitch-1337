@@ -13,6 +13,9 @@
 //! the interpreter is charged the per-user cooldown. No wait of any kind
 //! happens before rejection, so a hostile viewer can never build a queue of
 //! pending scripts.
+//!
+//! Bashkit's mandatory `chrono` dependency is the one advisory `deny.toml`
+//! ignores.
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 

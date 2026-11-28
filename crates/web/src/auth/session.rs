@@ -9,6 +9,13 @@
 //! `get_and_touch` call. This allows the session TTL to be read live from
 //! the settings handle so dashboard changes take effect on subsequent
 //! requests without a restart.
+//!
+//! The moderator's Twitch refresh token is kept per session in
+//! `$DATA_DIR/sessions.ron` for the `mod_check_refresh` recheck. The recheck
+//! fails closed: a Twitch error or a rejected token drops the session. A
+//! rotated token is written to disk at once; the broadcaster and
+//! `hidden_admins` never store one (their recheck is local). Idle sessions
+//! are swept on every periodic write, and shutdown writes the table once more.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

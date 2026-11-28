@@ -1,8 +1,12 @@
 //! CubeCoders AMP client backing `!servers`. AMP is JSON-RPC over POST with
 //! the session id in the body. Game instances sit behind the controller's
 //! proxy (`ADSModule/Servers/{id}/API/...`) and need their own login there;
-//! the controller session is rejected. Probed against AMP 2.8.0.10; see the
-//! `[amp]` section in AGENTS.md.
+//! the controller session is rejected. Probed against AMP 2.8.0.10.
+//!
+//! `[amp]` in config.toml is optional; absent, `!servers` does not exist.
+//! Adding or removing it needs a bot restart. Use a dedicated AMP user whose
+//! role allows only `Instances.*`: the bot reads, never starts or stops. The
+//! controller is reached over the LAN, no ZeroTier needed.
 
 use std::{collections::HashMap, time::Duration};
 

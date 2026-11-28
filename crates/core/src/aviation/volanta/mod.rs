@@ -5,6 +5,23 @@
 //! One handler task polls the live feed. The [`VolantaHub`] holds the
 //! persisted tracks plus the last feed snapshot, shared with the command, so
 //! `!vol` answers from memory and never calls Volanta itself.
+//!
+//! The API is keyless, so there is no config.toml section; every `volanta.*`
+//! setting applies live, and disabled or an empty watchlist means no
+//! requests at all. One poll fetches the whole live feed
+//! (`Flights/Volanta/Slim`, ~500 KB gzipped) because it is the only
+//! anonymous source of an active flight. Usernames resolve to Volanta user
+//! ids from the feed or `Profiles/{name}` (at most hourly per unknown name);
+//! ids are cached in `$DATA_DIR/volanta.ron`, so a renamed pilot keeps
+//! matching. A watchlisted pilot is silent until `!vol track` opts them in.
+//!
+//! A full-stop touchdown is two on-ground polls under 40 kt, so a
+//! touch-and-go never counts. No landing event yet means one retry after
+//! 60 s, then the landing goes out unrated; if the feed missed the
+//! touchdown, completion posts the rated landing plus the arrival. Lines
+//! name the flight number, else the callsign. A 429 pauses all requests for
+//! `Retry-After`. Volanta has resisted scraping before: expect breakage and
+//! keep everything fail-soft.
 
 pub mod client;
 pub mod rating;

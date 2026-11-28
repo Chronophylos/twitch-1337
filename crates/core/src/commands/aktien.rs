@@ -2,6 +2,10 @@
 //! ticker pool on Finnhub and names the day's two best performers plus the
 //! worst one ("buy the dip"). Finnhub's free tier has no top-movers
 //! endpoint, so the pool is the whole market as far as this command knows.
+//! The free tier quotes US listings only, so DAX names go through their
+//! ADRs. The pick is cached (errors briefly too) to stay far below the
+//! 60 calls/min limit. Registered only when `[finnhub]` is configured; adding
+//! or removing it needs a bot restart.
 
 use std::{
     sync::Arc,

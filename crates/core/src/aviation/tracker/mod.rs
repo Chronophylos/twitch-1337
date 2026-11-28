@@ -1,3 +1,7 @@
+//! Long-running flight tracker task. Commands reach it as `TrackerCommand`s
+//! over an mpsc channel; the poll interval adapts (30/60/120 s) to the phase
+//! mix of the tracked flights.
+
 pub(crate) mod advance;
 pub(crate) mod commands;
 pub(crate) mod decision_event;

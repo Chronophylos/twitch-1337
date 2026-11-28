@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for contributing to twitch-1337. This file covers repo conventions that aren't obvious from the code. For build/test/CI details see [AGENTS.md](AGENTS.md).
+Thanks for contributing to twitch-1337. This file covers repo conventions that aren't obvious from the code. For build/test commands and code rules see [AGENTS.md](AGENTS.md).
 
 ## Pull requests
 
@@ -9,7 +9,7 @@ PRs are welcome, from forks or otherwise. For larger changes, opening an issue f
 1. Fork (or branch from `main`), commit, push.
 2. Open a PR against `main` with a Conventional Commit title (squash merge uses it as the commit subject), a **Summary**, and a **Test plan**.
 3. Workflow runs on PRs from outside contributors wait for maintainer approval before they start. Fork runs get a read-only token and no repository secrets.
-4. All required status checks must pass (see AGENTS.md § CI & branch policy). The `strict` policy means the branch must be up to date with `main`; rebase or use **Update branch** when it falls behind.
+4. All required status checks must pass (see § CI and releases). The `strict` policy means the branch must be up to date with `main`; rebase or use **Update branch** when it falls behind.
 5. The maintainer merges with squash.
 
 `main` is protected by a repository ruleset that applies to everyone, including admins: no direct pushes, no force-push or deletion, linear history, squash-only merges, and all review conversations resolved before merge. No approving review is required.
@@ -155,3 +155,56 @@ cargo nextest run --workspace   # `cargo test --workspace` if nextest is missing
 ```
 
 `cargo deny check` runs in CI; run it locally when you touch dependencies.
+
+## CI and releases
+
+Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, dependencies, Docker); kebab-case slug.
+
+### Required status checks
+
+| Check | Workflow | Purpose |
+|---|---|---|
+| `fmt` | ci.yml | `cargo fmt --check` |
+| `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
+| `test` | ci.yml | `cargo llvm-cov nextest --workspace` (lcov artifact, no threshold) |
+| `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
+| `cargo deny` | ci.yml | `deny.toml`: RustSec advisories, banned crates (aws-lc-sys), license allow list, allowed sources; also weekly |
+| `hadolint (Dockerfile)` | sast.yml | Dockerfile lint, SARIF → Security tab |
+| `trivy config (IaC)` | sast.yml | IaC misconfig scan, HIGH/CRITICAL only |
+| `actionlint (workflows)` | sast.yml | Workflow YAML + shell lint |
+| `zizmor (workflows)` | sast.yml | Workflow security (injection, perms, pinning) |
+| `gitleaks (secrets)` | sast.yml | Full-history secret scan; false positives by fingerprint in `.gitleaksignore` |
+| `actions lockfile` | verify-lockfile.yml | Verify action pins, workflow coverage, and source identities |
+
+The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false` and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
+
+**Lockfile rollout handoff:** after the first green `actions lockfile` run, add that check to the `main` ruleset's required checks and enable **Require lockfile** for all targeted workflows, keeping **Require actions to be pinned to a full-length commit SHA** enabled. Trivy stays locked at v0.36.0 because of the March 2026 supply-chain incident. Tool installers take the tool as an input (`taiki-e/install-action@vX.Y.Z` + `with: tool: nextest`).
+
+### Scheduled and non-required workflows
+
+- `Docker` builds and pushes `ghcr.io/chronophylos/twitch-1337:latest` and `:b<run_number>` on push to `main`; a `dorny/paths-filter` gate (`.github/path-filters.yml`) skips docs/workflow-only changes, and **Run workflow** forces a rebuild. Its `trivy image` job scans the pushed digest, and `:latest` again Sundays 05:00 UTC (fixable HIGH/CRITICAL, fails on findings). The image is `FROM scratch`, so Trivy sees only the Rust crates embedded by `cargo auditable`.
+- `GHCR retention`, Sundays 04:00 UTC: keeps the last 30 versions plus `:latest`.
+- `Data refresh`, Sundays 03:00 UTC: opens a `chore/data-refresh` PR with fresh location/OurAirports CSVs (`just data-refresh` locally).
+
+The repo is public. Secret scanning, push protection, private vulnerability reporting (`SECURITY.md`), and Dependabot alerts + security updates are on.
+
+### Release (rolling)
+
+1. Merge to `main`; `docker.yml` builds the musl static binary and pushes `:latest` + `:b<N>`.
+2. The homelab webhook fires on the GHCR push; the server pulls `:latest` and `docker compose up -d`.
+3. The dashboard sidebar and the `Build info` startup log show `BUILD_NUM` + `GIT_SHA`: the source of truth for what runs.
+4. Rollback: `ssh "$DEPLOY_HOST"`, pin `:b<N-1>` in the compose file, `docker compose up -d`. Old images live until the retention prune.
+
+There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`. Local deploy: `just build | push | restart | deploy` (podman → `$DEPLOY_HOST` from `.deploy.env`). Verify a static build with `ldd target/x86_64-unknown-linux-musl/release/twitch-1337` → "statically linked".
+
+### Dependabot
+
+Weekly PRs for `cargo`, `github-actions`, `docker` (`.github/dependabot.yml`). Cargo minor+patch are grouped as `rust-minor-patch`, Actions minor+patch as `actions-minor-patch`; Docker bumps update both tag and sha256 digest. A cargo bump that breaks `clippy` or `test` is fixed on the dependabot branch and force-pushed (`git push origin dependabot/cargo/<name>-<ver>`).
+
+### When `cargo deny` fails
+
+- Check open Dependabot PRs first; a bump may be queued.
+- Transitive vuln: `cargo tree -i <crate>` to find the parent and bump it. Two majors of one crate in `Cargo.lock` must both be resolved.
+- Last resort: add the id to `[advisories] ignore` in `deny.toml` with a `reason`.
+- New git dependency: add its repo to `[sources] allow-git`.
+- Rejected license: add the SPDX id to `[licenses] allow` only if permissive (or MPL-style file-level copyleft); otherwise drop the dependency.

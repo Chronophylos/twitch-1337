@@ -1,4 +1,11 @@
 //! Resolves a profile name to a live [`LlmClient`].
+//!
+//! Every chat AI client is resolved per call, cached by (provider, base_url,
+//! key name), so editing a profile or changing an agent's profile selection
+//! applies on the next turn without a restart. Profiles store a key *name*
+//! from `[ai.keys]` in config.toml, never the secret, so switching providers
+//! from the dashboard never touches config.toml. Agents never override a
+//! profile's model / effort / tier; pick another profile instead.
 
 use std::collections::HashMap;
 use std::sync::Arc;

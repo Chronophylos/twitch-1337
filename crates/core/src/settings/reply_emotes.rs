@@ -2,6 +2,8 @@
 //!
 //! Every pool is read at send time. An empty pool disables the emote for that
 //! category without changing the reply text.
+//! An empty pool leaves no trailing space either. Success replies and
+//! user-generated output never get an emote.
 
 use serde::{Deserialize, Serialize};
 

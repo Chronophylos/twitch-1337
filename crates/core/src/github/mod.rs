@@ -6,6 +6,11 @@
 //! five minutes before it expires. Tokens and JWTs never reach a log line:
 //! they ride in `bearer_auth` headers (marked sensitive) and live in
 //! [`SecretString`]s.
+//!
+//! No `jsonwebtoken`: its backends are aws-lc or the advisory-flagged `rsa`
+//! crate. The App needs Issues read/write and Metadata read, installed on this
+//! repo only. A `[github]` key that fails to parse aborts startup; adding or
+//! removing the section needs a bot restart.
 
 use std::fmt;
 use std::time::Duration;

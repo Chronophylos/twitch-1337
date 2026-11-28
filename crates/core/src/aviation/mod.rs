@@ -8,6 +8,10 @@
 //! - `location`: embedded data tables + IATA/ICAO predicates + resolver.
 //! - `tracker`: long-running flight tracker task.
 //! - `types`: API response types.
+//!
+//! If the aviation client fails to build at startup, the bot logs it and
+//! runs without `!up`/`!fl`, the flight tracker and the track commands; it
+//! never aborts.
 
 mod client;
 pub mod commands;

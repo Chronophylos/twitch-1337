@@ -4,6 +4,9 @@
 //! worse per bounce. Crosswind, pitch and roll are reported but never change
 //! the grade: they describe conditions and technique, not how hard the
 //! aircraft met the runway.
+//!
+//! Grades come from the newest touchdown cluster; a bounce is a further
+//! touchdown within 15 s.
 
 use jiff::SignedDuration;
 use jiff::civil::DateTime;
