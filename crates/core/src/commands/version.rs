@@ -45,7 +45,10 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        let msg = announce::version_reply_message(self.started_at.elapsed());
+        let msg = announce::msg::version_reply(
+            announce::version_line(),
+            announce::format_uptime(self.started_at.elapsed()),
+        );
         ctx.sender.reply(&ctx.privmsg, msg).await;
         Ok(())
     }

@@ -28,6 +28,17 @@ use crate::commands::CommandCancellation;
 use crate::commands::bash::{FailureKind, MAX_INPUT_BYTES, build_interpreter, failure_kind};
 use crate::settings::SettingsHandle;
 
+/// User-facing wording for this module.
+pub mod msg {
+    use super::MAX_INPUT_BYTES;
+
+    pub const EMPTY_SCRIPT: &str = "script is empty";
+
+    pub fn script_too_long() -> String {
+        format!("script exceeds {MAX_INPUT_BYTES} bytes")
+    }
+}
+
 pub const RUN_BASH_TOOL_NAME: &str = "run_bash";
 
 /// Stderr bytes handed to the model. Enough for a diagnostic, too little to
@@ -90,7 +101,7 @@ pub async fn execute_run_bash(
     if script.trim().is_empty() {
         return ToolResultMessage::for_call(
             call,
-            json!({"error": "invalid_arguments", "details": "script is empty"}).to_string(),
+            json!({"error": "invalid_arguments", "details": msg::EMPTY_SCRIPT}).to_string(),
         );
     }
     if script.len() > MAX_INPUT_BYTES {
@@ -98,10 +109,7 @@ pub async fn execute_run_bash(
         // permit or builds an interpreter.
         return ToolResultMessage::for_call(
             call,
-            failed(
-                "resource_limit",
-                Some(format!("script exceeds {MAX_INPUT_BYTES} bytes")),
-            ),
+            failed("resource_limit", Some(msg::script_too_long())),
         );
     }
 

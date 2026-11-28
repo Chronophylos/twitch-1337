@@ -3,6 +3,7 @@ use super::common;
 use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
+use twitch_1337_core::commands::{ping_admin::msg, reply_emotes};
 
 const INVALID_EMOTE: &str = "TestInvalid";
 const DENIED_EMOTE: &str = "TestDenied";
@@ -84,7 +85,8 @@ async fn ping_cooldown_blocks_second_trigger() {
     bot.send("alice", "!hi").await;
     let second = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        second.starts_with("Bitte warte noch ") && second.ends_with(&format!(" {COOLDOWN_EMOTE}")),
+        second.starts_with(&format!("{} ", reply_emotes::msg::COOLDOWN_PREFIX))
+            && second.ends_with(&format!(" {COOLDOWN_EMOTE}")),
         "expected cooldown reply, got: {second}"
     );
 
@@ -100,7 +102,7 @@ async fn ping_admin_rejects_non_admin_create() {
     bot.send("random_user", "!p create evil yo {mentions}")
         .await;
     let rejection = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(rejection, format!("Das darfst du nicht {DENIED_EMOTE}"));
+    assert_eq!(rejection, format!("{} {DENIED_EMOTE}", msg::ADMIN_DENIED));
 
     // Verify the ping was NOT created: triggering !evil stays silent.
     bot.send("random_user", "!evil").await;
@@ -117,7 +119,7 @@ async fn ping_join_missing_reports_not_found() {
 
     bot.send("alice", "!p join ghost").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(out, format!("Ping \"ghost\" gibt es nicht {INVALID_EMOTE}"));
+    assert_eq!(out, format!("{} {INVALID_EMOTE}", msg::not_found("ghost")));
 
     bot.shutdown().await;
 }
@@ -134,12 +136,13 @@ async fn ping_join_within_cooldown_gets_cooldown_reply() {
 
     bot.send("alice", "!p join hi").await;
     let first = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(first.contains("Hab ich gemacht"), "first join: {first}");
+    assert!(first.contains(msg::SELF_OP_DONE), "first join: {first}");
 
     bot.send("alice", "!p leave hi").await;
     let second = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        second.starts_with("Bitte warte noch ") && second.ends_with(&format!(" {COOLDOWN_EMOTE}")),
+        second.starts_with(&format!("{} ", reply_emotes::msg::COOLDOWN_PREFIX))
+            && second.ends_with(&format!(" {COOLDOWN_EMOTE}")),
         "expected cooldown reply, got: {second}"
     );
 

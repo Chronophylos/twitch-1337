@@ -17,6 +17,14 @@ use crate::cooldown::PerUserCooldown;
 use crate::settings::{Settings, SettingsHandle};
 use crate::twitch::mouth::{Agent, SpeakError};
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE_AI: &str = "Benutzung: !ai <anweisung>";
+    pub const USAGE_GROK: &str = "Benutzung: @grok <anweisung>";
+    pub const REPLY_DROPPED: &str = "Twitch hat die Antwort verschluckt";
+    pub const MOUTH_UNAVAILABLE: &str = "KI-Account kann gerade nicht reden";
+}
+
 /// Classify the speaker role from Twitch IRC badge list.
 pub fn classify_role(badges: &[twitch_irc::message::Badge]) -> Role {
     let has = |key: &str| badges.iter().any(|b| b.name == key);
@@ -142,9 +150,9 @@ where
 
         if instruction.trim().is_empty() {
             let usage = if grok_alias {
-                "Benutzung: @grok <anweisung>"
+                msg::USAGE_GROK
             } else {
-                "Benutzung: !ai <anweisung>"
+                msg::USAGE_AI
             };
             ctx.cancellation.check()?;
             ctx.sender
@@ -278,14 +286,8 @@ where
 fn user_facing_mouth_message(err: &SpeakError) -> Option<(ReplyEmoteCategory, &'static str)> {
     match err {
         SpeakError::Empty => None,
-        SpeakError::Dropped { .. } => Some((
-            ReplyEmoteCategory::Failure,
-            "Twitch hat die Antwort verschluckt",
-        )),
-        _ => Some((
-            ReplyEmoteCategory::Unavailable,
-            "KI-Account kann gerade nicht reden",
-        )),
+        SpeakError::Dropped { .. } => Some((ReplyEmoteCategory::Failure, msg::REPLY_DROPPED)),
+        _ => Some((ReplyEmoteCategory::Unavailable, msg::MOUTH_UNAVAILABLE)),
     }
 }
 

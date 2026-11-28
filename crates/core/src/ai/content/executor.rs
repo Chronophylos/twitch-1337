@@ -15,6 +15,14 @@ use crate::llm_factory::LlmRegistry;
 use crate::settings::SettingsHandle;
 use crate::settings::ai::AiMedia;
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const EMPTY_QUERY: &str = "query cannot be empty";
+    pub const MEDIA_UNAVAILABLE: &str =
+        "media analysis is not configured or its profile is unavailable";
+    pub const BAD_URL: &str = "url must be an absolute http(s) URL";
+}
+
 #[derive(Debug, Deserialize)]
 struct WebSearchArgs {
     query: String,
@@ -157,7 +165,7 @@ impl ContentToolExecutor {
         if query.is_empty() {
             return json!({
                 "error": "invalid_arguments",
-                "details": "query cannot be empty",
+                "details": msg::EMPTY_QUERY,
             })
             .to_string();
         }
@@ -240,7 +248,7 @@ impl ContentToolExecutor {
             );
             return json!({
                 "error": "media_unavailable",
-                "details": "media analysis is not configured or its profile is unavailable",
+                "details": msg::MEDIA_UNAVAILABLE,
             })
             .to_string();
         };
@@ -284,7 +292,7 @@ impl ContentToolExecutor {
                 debug!(error = ?err, url, "read_url rejected the URL");
                 json!({
                     "error": "invalid_url",
-                    "details": "url must be an absolute http(s) URL",
+                    "details": msg::BAD_URL,
                 })
             }
             FetchError::Blocked { .. } => {

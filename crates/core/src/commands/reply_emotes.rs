@@ -12,6 +12,15 @@ use rand::seq::IndexedRandom as _;
 use crate::cooldown::format_cooldown_remaining;
 use crate::settings::{ReplyEmotesSettings, SettingsHandle};
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const COOLDOWN_PREFIX: &str = "Bitte warte noch";
+
+    pub fn cooldown(remaining: impl std::fmt::Display) -> String {
+        format!("{COOLDOWN_PREFIX} {remaining}")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyEmoteCategory {
     Invalid,
@@ -69,7 +78,7 @@ pub fn cooldown_reply(settings: &SettingsHandle, remaining: Duration) -> String 
     error_reply(
         settings,
         ReplyEmoteCategory::Cooldown,
-        format_args!("Bitte warte noch {}", format_cooldown_remaining(remaining)),
+        msg::cooldown(format_cooldown_remaining(remaining)),
     )
 }
 
@@ -142,7 +151,7 @@ mod tests {
 
         assert_eq!(
             cooldown_reply(&handle, Duration::from_secs(42)),
-            "Bitte warte noch 42s Later"
+            format!("{} Later", msg::cooldown("42s"))
         );
     }
 }

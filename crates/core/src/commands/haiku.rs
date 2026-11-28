@@ -19,13 +19,17 @@ use super::{
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const EMPTY_HISTORY: &str = "Ich habe noch keinen Chat-Verlauf für ein Haiku";
+    pub const LLM_ERROR: &str = "Da ist was schiefgelaufen";
+    pub const LLM_TIMEOUT: &str = "Das hat zu lange gedauert";
+}
+
 const HAIKU_CONTEXT_MESSAGES: usize = 80;
 const HAIKU_LINE_MAX_CHARS: usize = 80;
 const HAIKU_PARTS: usize = 3;
 const HAIKU_SYSTEM_PROMPT: &str = "Du liest einen Twitch-Chat-Auszug und schreibst genau ein Haiku. Wähle intern ein salientes Thema aus dem Verlauf (erkläre die Wahl nicht). Antworte mit genau einer Zeile für Twitch: drei kurze Teile im 5-7-5-Silbenschema, getrennt durch \" / \" (Leerzeichen-Slash-Leerzeichen). Bei Deutsch ist die Silbenzählung näherungsweise. Kein Markdown, keine Anführungszeichen, keine erfundenen Chat-Ereignisse, keine Zusammenfassung oder Prosa.";
-const EMPTY_HISTORY_MESSAGE: &str = "Ich habe noch keinen Chat-Verlauf für ein Haiku";
-const LLM_ERROR_MESSAGE: &str = "Da ist was schiefgelaufen";
-const LLM_TIMEOUT_MESSAGE: &str = "Das hat zu lange gedauert";
 
 pub struct HaikuCommand {
     registry: Arc<LlmRegistry>,
@@ -156,7 +160,7 @@ where
                     error_reply(
                         &self.settings,
                         ReplyEmoteCategory::Invalid,
-                        EMPTY_HISTORY_MESSAGE,
+                        msg::EMPTY_HISTORY,
                     ),
                 )
                 .await;
@@ -181,11 +185,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(
-                        &self.settings,
-                        ReplyEmoteCategory::Failure,
-                        LLM_ERROR_MESSAGE,
-                    ),
+                    error_reply(&self.settings, ReplyEmoteCategory::Failure, msg::LLM_ERROR),
                 )
                 .await;
             return Ok(());
@@ -232,27 +232,19 @@ where
                 Some(haiku) => haiku,
                 None => {
                     error!("Haiku AI returned invalid format");
-                    error_reply(
-                        &self.settings,
-                        ReplyEmoteCategory::Failure,
-                        LLM_ERROR_MESSAGE,
-                    )
+                    error_reply(&self.settings, ReplyEmoteCategory::Failure, msg::LLM_ERROR)
                 }
             },
             Ok(Err(e)) => {
                 crate::log_handled!(error, e, "Haiku AI execution failed");
-                error_reply(
-                    &self.settings,
-                    ReplyEmoteCategory::Failure,
-                    LLM_ERROR_MESSAGE,
-                )
+                error_reply(&self.settings, ReplyEmoteCategory::Failure, msg::LLM_ERROR)
             }
             Err(_) => {
                 error!("Haiku AI execution timed out");
                 error_reply(
                     &self.settings,
                     ReplyEmoteCategory::Timeout,
-                    LLM_TIMEOUT_MESSAGE,
+                    msg::LLM_TIMEOUT,
                 )
             }
         };

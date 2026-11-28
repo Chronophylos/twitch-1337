@@ -286,7 +286,7 @@ async fn saturated_background_is_rejected_but_remains_in_history_and_transcript(
 
     assert_eq!(
         bot.expect_reply(Duration::from_secs(2)).await,
-        twitch_1337::commands::CAPACITY_REJECTION_MESSAGE
+        twitch_1337::commands::execution::msg::CAPACITY_REJECTION
     );
     wait_history(&bot, 12).await;
     let entries = bot.primary_history_snapshot().await;
@@ -385,7 +385,7 @@ async fn failed_command_gets_one_fallback_reply_and_cancelled_stays_silent() {
         bot.send("alice", "!fl").await;
         assert_eq!(
             bot.expect_reply(Duration::from_secs(2)).await,
-            twitch_1337::commands::COMMAND_FAILURE_MESSAGE
+            twitch_1337::commands::execution::msg::COMMAND_FAILURE
         );
         bot.expect_silent(Duration::from_millis(300)).await;
 

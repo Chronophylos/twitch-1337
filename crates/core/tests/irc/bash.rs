@@ -14,6 +14,7 @@ use super::common;
 use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
+use twitch_1337_core::commands::bash::msg;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -67,10 +68,10 @@ async fn silent_script_reports_the_exit_code() {
     let mut bot = builder().spawn().await;
 
     let blank = run(&mut bot, "alice", "1001", r"printf '   \n'").await;
-    assert_eq!(blank, "exit 0");
+    assert_eq!(blank, msg::exit(0));
 
     let failed = run(&mut bot, "bob", "1002", "exit 3").await;
-    assert_eq!(failed, format!("exit 3 {FAILURE_EMOTE}"));
+    assert_eq!(failed, format!("{} {FAILURE_EMOTE}", msg::exit(3)));
 
     bot.shutdown().await;
 }
@@ -80,7 +81,7 @@ async fn stderr_never_reaches_chat() {
     let mut bot = builder().spawn().await;
 
     let reply = run(&mut bot, "alice", "1001", "printf ignored >&2").await;
-    assert_eq!(reply, "exit 0");
+    assert_eq!(reply, msg::exit(0));
     assert!(!reply.contains("ignored"), "got: {reply}");
 
     bot.shutdown().await;
@@ -91,14 +92,14 @@ async fn each_run_gets_a_fresh_filesystem() {
     let mut bot = builder().spawn().await;
 
     let wrote = run(&mut bot, "alice", "1001", "printf secret > /tmp/state").await;
-    assert_eq!(wrote, "exit 0");
+    assert_eq!(wrote, msg::exit(0));
 
     // Bob's interpreter is a different process in every sense that matters:
     // the file Alice wrote never existed for him.
     let read = run(&mut bot, "bob", "1002", "cat /tmp/state").await;
     assert_eq!(
         read,
-        format!("exit 1 {FAILURE_EMOTE}"),
+        format!("{} {FAILURE_EMOTE}", msg::exit(1)),
         "a fresh run must not see another run's files"
     );
 
@@ -147,7 +148,7 @@ async fn syntax_error_replies_with_the_syntax_pool() {
     let mut bot = builder().spawn().await;
 
     let reply = run(&mut bot, "alice", "1001", "if then fi").await;
-    assert_eq!(reply, format!("Syntaxfehler {INVALID_EMOTE}"));
+    assert_eq!(reply, format!("{} {INVALID_EMOTE}", msg::SYNTAX_ERROR));
 
     bot.shutdown().await;
 }
@@ -157,7 +158,7 @@ async fn runaways_reply_with_the_resource_pool() {
     let mut bot = builder().spawn().await;
 
     let reply = run(&mut bot, "alice", "1001", "f(){ f; }; f").await;
-    assert_eq!(reply, format!("Ressourcenlimit erreicht {LIMIT_EMOTE}"));
+    assert_eq!(reply, format!("{} {LIMIT_EMOTE}", msg::RESOURCE_LIMIT));
 
     bot.shutdown().await;
 }
@@ -170,7 +171,7 @@ async fn slow_script_replies_with_the_timeout_pool() {
         .await;
 
     let reply = run(&mut bot, "alice", "1001", "sleep 1").await;
-    assert_eq!(reply, format!("Zeitlimit erreicht {TIMEOUT_EMOTE}"));
+    assert_eq!(reply, format!("{} {TIMEOUT_EMOTE}", msg::TIMEOUT));
 
     bot.shutdown().await;
 }
@@ -215,7 +216,7 @@ async fn empty_input_answers_with_usage_without_charging_cooldown() {
 
     bot.send_privmsg_as("alice", "1001", "!bash").await;
     let usage = bot.expect_reply(TIMEOUT).await;
-    assert_eq!(usage, format!("Nutzung: !bash <script> {INVALID_EMOTE}"));
+    assert_eq!(usage, format!("{} {INVALID_EMOTE}", msg::USAGE));
 
     // No cooldown was charged: the next real script runs immediately.
     assert_eq!(run(&mut bot, "alice", "1001", "printf a").await, "a");
@@ -288,10 +289,10 @@ async fn busy_run_rejects_instead_of_queueing() {
     bot.send_privmsg_as("alice", "2001", "!bash sleep 5").await;
 
     let same_user = run(&mut bot, "alice", "2001", "printf again").await;
-    assert_eq!(same_user, format!("zu viel zu tun {LIMIT_EMOTE}"));
+    assert_eq!(same_user, format!("{} {LIMIT_EMOTE}", msg::BUSY));
 
     let long_run = bot.expect_reply(TIMEOUT).await;
-    assert_eq!(long_run, format!("Zeitlimit erreicht {TIMEOUT_EMOTE}"));
+    assert_eq!(long_run, format!("{} {TIMEOUT_EMOTE}", msg::TIMEOUT));
 
     assert_eq!(run(&mut bot, "bob", "2002", "printf hi").await, "hi");
 
@@ -316,7 +317,7 @@ async fn permit_held_elsewhere_rejects_without_waiting() {
         .expect("the only permit is free");
     let start = std::time::Instant::now();
     let busy = run(&mut bot, "alice", "3001", "printf hi").await;
-    assert_eq!(busy, format!("zu viel zu tun {LIMIT_EMOTE}"));
+    assert_eq!(busy, format!("{} {LIMIT_EMOTE}", msg::BUSY));
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "!bash waited for the permit ({:?})",
@@ -344,7 +345,7 @@ async fn shutdown_cancels_a_running_script() {
     // the slot. Without this, a stalled dispatch would let the test pass
     // without exercising cancellation at all.
     let probe = run(&mut bot, "alice", "4001", "printf again").await;
-    assert_eq!(probe, format!("zu viel zu tun {LIMIT_EMOTE}"));
+    assert_eq!(probe, format!("{} {LIMIT_EMOTE}", msg::BUSY));
 
     let start = std::time::Instant::now();
     bot.shutdown().await;

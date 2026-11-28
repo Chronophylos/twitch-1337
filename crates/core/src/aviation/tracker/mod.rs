@@ -3,10 +3,10 @@
 //! mix of the tracked flights.
 
 pub(crate) mod advance;
-pub(crate) mod commands;
+pub mod commands;
 pub(crate) mod decision_event;
 pub(crate) mod divert;
-pub(crate) mod format;
+pub mod format;
 pub(crate) mod loop_run;
 pub(crate) mod metadata;
 pub(crate) mod phase;
@@ -26,6 +26,12 @@ use crate::aviation::AviationstackFlightMetadata;
 
 pub use commands::poll_all_flights_with_commands;
 pub use loop_run::run_flight_tracker;
+
+/// User-facing wording for this module.
+pub mod msg {
+    pub const EMPTY_IDENTIFIER: &str = "Identifier darf nicht leer sein";
+    pub const INVALID_IDENTIFIER: &str = "Ungültiges callsign/hex";
+}
 
 /// Maximum number of simultaneously tracked flights.
 pub const MAX_TRACKED_FLIGHTS: usize = 12;
@@ -78,7 +84,7 @@ impl FlightIdentifier {
     pub fn parse(input: &str) -> eyre::Result<Self> {
         let input = input.trim().to_uppercase();
         if input.is_empty() {
-            eyre::bail!("Identifier darf nicht leer sein");
+            eyre::bail!(msg::EMPTY_IDENTIFIER);
         }
         if crate::aviation::is_iata_flight_number(&input) {
             return Ok(FlightIdentifier::Callsign(input));
@@ -87,7 +93,7 @@ impl FlightIdentifier {
             return Ok(FlightIdentifier::Hex(input));
         }
         if !Self::is_valid_callsign(&input) {
-            eyre::bail!("Ungültiges callsign/hex");
+            eyre::bail!(msg::INVALID_IDENTIFIER);
         }
         Ok(FlightIdentifier::Callsign(input))
     }

@@ -28,28 +28,50 @@ use eyre::Result;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use super::{
-    ADMIN_DENIED_MSG, Command, CommandContext, ExecutionClass, Permission, is_admin,
-    normalize_command_name,
+    Command, CommandContext, ExecutionClass, Permission, is_admin, normalize_command_name,
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 use crate::cooldown::format_cooldown_remaining;
 use crate::settings::SettingsHandle;
-use crate::suspend::{ParseDurationError, SuspensionManager, parse_duration};
+use crate::suspend::{SuspensionManager, parse_duration};
+
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    use crate::suspend::ParseDurationError;
+
+    pub use crate::commands::msg::ADMIN_DENIED;
+
+    pub const SUSPEND_USAGE: &str = "Nutze: !suspend <command> [dauer]";
+    pub const UNSUSPEND_USAGE: &str = "Nutze: !unsuspend <command>";
+    pub const EXEMPT: &str = "Das kann nicht gesperrt werden";
+
+    /// Map a [`ParseDurationError`] to a user-facing German message.
+    pub fn duration_error(err: &ParseDurationError) -> &'static str {
+        match err {
+            ParseDurationError::Empty => "Dauer fehlt. Nutze z.B. 30s, 10m, 2h, 1d",
+            ParseDurationError::InvalidNumber => "Ungültige Zahl. Nutze z.B. 30s, 10m, 2h, 1d",
+            ParseDurationError::UnknownUnit => "Unbekannte Einheit. Erlaubt: s, m, h, d",
+            ParseDurationError::Zero => "Dauer muss größer als 0 sein",
+            ParseDurationError::TooLong => "Dauer zu lang (max 7 Tage)",
+        }
+    }
+
+    pub fn suspended(cmd: impl Display, duration: impl Display) -> String {
+        format!("!{cmd} gesperrt für {duration}")
+    }
+    pub fn unsuspended(cmd: impl Display) -> String {
+        format!("!{cmd} entsperrt Okayge")
+    }
+    pub fn not_suspended(cmd: impl Display) -> String {
+        format!("!{cmd} war nicht gesperrt")
+    }
+}
 
 /// Command names that must never be suspendable. Kept lowercase; the key
 /// passed from user input is normalized the same way before comparison.
 const EXEMPT_COMMANDS: &[&str] = &["suspend", "unsuspend", "p"];
-
-/// Map a [`ParseDurationError`] to a user-facing German message.
-fn duration_error_message(err: &ParseDurationError) -> &'static str {
-    match err {
-        ParseDurationError::Empty => "Dauer fehlt. Nutze z.B. 30s, 10m, 2h, 1d",
-        ParseDurationError::InvalidNumber => "Ungültige Zahl. Nutze z.B. 30s, 10m, 2h, 1d",
-        ParseDurationError::UnknownUnit => "Unbekannte Einheit. Erlaubt: s, m, h, d",
-        ParseDurationError::Zero => "Dauer muss größer als 0 sein",
-        ParseDurationError::TooLong => "Dauer zu lang (max 7 Tage)",
-    }
-}
 
 pub struct SuspendCommand {
     manager: Arc<SuspensionManager>,
@@ -106,7 +128,11 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Denied, ADMIN_DENIED_MSG),
+                    error_reply(
+                        &self.settings,
+                        ReplyEmoteCategory::Denied,
+                        msg::ADMIN_DENIED,
+                    ),
                 )
                 .await;
             return Ok(());
@@ -121,7 +147,7 @@ where
                         error_reply(
                             &self.settings,
                             ReplyEmoteCategory::Invalid,
-                            "Nutze: !suspend <command> [dauer]",
+                            msg::SUSPEND_USAGE,
                         ),
                     )
                     .await;
@@ -135,11 +161,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(
-                        &self.settings,
-                        ReplyEmoteCategory::Denied,
-                        "Das kann nicht gesperrt werden",
-                    ),
+                    error_reply(&self.settings, ReplyEmoteCategory::Denied, msg::EXEMPT),
                 )
                 .await;
             return Ok(());
@@ -156,7 +178,7 @@ where
                             error_reply(
                                 &self.settings,
                                 ReplyEmoteCategory::Invalid,
-                                duration_error_message(&err),
+                                msg::duration_error(&err),
                             ),
                         )
                         .await;
@@ -170,10 +192,7 @@ where
         ctx.sender
             .reply(
                 &ctx.privmsg,
-                format!(
-                    "!{cmd} gesperrt für {}",
-                    format_cooldown_remaining(duration)
-                ),
+                msg::suspended(&cmd, format_cooldown_remaining(duration)),
             )
             .await;
 
@@ -232,7 +251,11 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Denied, ADMIN_DENIED_MSG),
+                    error_reply(
+                        &self.settings,
+                        ReplyEmoteCategory::Denied,
+                        msg::ADMIN_DENIED,
+                    ),
                 )
                 .await;
             return Ok(());
@@ -248,7 +271,7 @@ where
                         error_reply(
                             &self.settings,
                             ReplyEmoteCategory::Invalid,
-                            "Nutze: !unsuspend <command>",
+                            msg::UNSUSPEND_USAGE,
                         ),
                     )
                     .await;
@@ -259,12 +282,12 @@ where
         let cmd = normalize_command_name(raw_cmd);
 
         let reply = if self.manager.unsuspend(&cmd).await {
-            format!("!{cmd} entsperrt Okayge")
+            msg::unsuspended(&cmd)
         } else {
             error_reply(
                 &self.settings,
                 ReplyEmoteCategory::Invalid,
-                format!("!{cmd} war nicht gesperrt"),
+                msg::not_suspended(&cmd),
             )
         };
 

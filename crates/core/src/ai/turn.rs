@@ -39,8 +39,14 @@ use crate::twitch::mouth::Agent;
 use crate::twitch::seventv::SevenTvEmoteProvider;
 use crate::util::observability::{self, metrics};
 
-/// Sent to the invoking viewer when a round exceeds the profile timeout.
-pub(crate) const TIMEOUT_NOTICE: &str = "hat zu hart gedacht, nochmal probieren";
+/// User-facing wording for this module.
+pub mod msg {
+    /// Sent to the invoking viewer when a round exceeds the profile timeout.
+    pub const TIMEOUT: &str = "hat zu hart gedacht, nochmal probieren";
+    pub const PROVIDER_PAYMENT: &str = "KI-Konto leer";
+    pub const PROVIDER_RATE_LIMITED: &str = "KI gerade rate-limited";
+    pub const PROVIDER_AUTH: &str = "KI-Konfiguration kaputt";
+}
 
 /// Tool calls executed per agent round; the rest get
 /// [`llm::TOOL_BUDGET_EXHAUSTED`]. Matches the default `max_writes_per_turn`.
@@ -725,7 +731,7 @@ impl TurnRunner {
                                 model = %model,
                                 "AI per-round timeout"
                             );
-                            Err((TIMEOUT_NOTICE, ReplyEmoteCategory::Timeout))
+                            Err((msg::TIMEOUT, ReplyEmoteCategory::Timeout))
                         }
                         Ok(AgentOutcome::DeadlineExceeded { round }) => {
                             warn!(
@@ -734,7 +740,7 @@ impl TurnRunner {
                                 model = %model,
                                 "AI turn deadline exceeded"
                             );
-                            Err((TIMEOUT_NOTICE, ReplyEmoteCategory::Timeout))
+                            Err((msg::TIMEOUT, ReplyEmoteCategory::Timeout))
                         }
                         Err(e) => {
                             crate::log_handled!(error, e, "AI llm error");
@@ -964,9 +970,9 @@ fn recap_enabled_for_profile(recap_profile: Option<&str>, parked: bool) -> bool 
 fn user_facing_provider_message(err: &LlmError) -> Option<(&'static str, ReplyEmoteCategory)> {
     match err {
         LlmError::Provider { status, .. } => match *status {
-            402 => Some(("KI-Konto leer", ReplyEmoteCategory::Failure)),
-            429 => Some(("KI gerade rate-limited", ReplyEmoteCategory::Limit)),
-            401 | 403 => Some(("KI-Konfiguration kaputt", ReplyEmoteCategory::Failure)),
+            402 => Some((msg::PROVIDER_PAYMENT, ReplyEmoteCategory::Failure)),
+            429 => Some((msg::PROVIDER_RATE_LIMITED, ReplyEmoteCategory::Limit)),
+            401 | 403 => Some((msg::PROVIDER_AUTH, ReplyEmoteCategory::Failure)),
             _ => None,
         },
         _ => None,
@@ -1524,7 +1530,7 @@ mod turn_tests {
         assert_eq!(
             out,
             TurnOutcome::Notice {
-                text: TIMEOUT_NOTICE,
+                text: msg::TIMEOUT,
                 category: ReplyEmoteCategory::Timeout,
             }
         );
@@ -1539,7 +1545,7 @@ mod turn_tests {
                 .await
                 .unwrap(),
             TurnOutcome::Notice {
-                text: "KI-Konto leer",
+                text: msg::PROVIDER_PAYMENT,
                 category: ReplyEmoteCategory::Failure,
             },
         );

@@ -7,6 +7,8 @@ use std::time::Duration;
 use common::{TestBot, TestBotBuilder};
 use jiff::civil;
 use twitch_1337::PersonalBest;
+use twitch_1337::commands::suspend::msg;
+use twitch_1337::suspend::ParseDurationError;
 
 /// twitch-irc's default rate limiter allows 5 msgs / 150 ms per connection.
 /// When a test crosses that threshold the client opens a second connection,
@@ -50,10 +52,7 @@ async fn broadcaster_can_suspend_lb_then_unsuspend() {
     bot.send_as_broadcaster("broadcaster", "!suspend lb 1m")
         .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        confirm.contains("!lb") && confirm.contains("gesperrt"),
-        "expected suspend confirmation, got: {confirm}"
-    );
+    assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
     assert!(
         confirm.contains("1m"),
         "expected duration 1m in confirmation, got: {confirm}"
@@ -87,10 +86,7 @@ async fn mod_can_suspend_lb() {
 
     bot.send_as_mod("modguy", "!suspend lb 1m").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        confirm.contains("!lb") && confirm.contains("gesperrt"),
-        "expected suspend confirmation from mod, got: {confirm}"
-    );
+    assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
 
     bot.send("alice", "!lb").await;
     bot.expect_silent(Duration::from_millis(500)).await;
@@ -112,10 +108,7 @@ async fn hidden_admin_can_suspend_lb() {
     // Plain send() -> no badges, but user-id matches hidden_admins.
     bot.send("sneaky", "!suspend lb 1m").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        confirm.contains("!lb") && confirm.contains("gesperrt"),
-        "expected hidden-admin suspend confirmation, got: {confirm}"
-    );
+    assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
 
     bot.send("alice", "!lb").await;
     bot.expect_silent(Duration::from_millis(500)).await;
@@ -132,7 +125,7 @@ async fn non_admin_cannot_suspend() {
 
     bot.send("random_user", "!suspend lb").await;
     let rejection = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(rejection, format!("Das darfst du nicht {DENIED_EMOTE}"));
+    assert_eq!(rejection, format!("{} {DENIED_EMOTE}", msg::ADMIN_DENIED));
 
     // !lb must still work since the suspend never took effect.
     assert_lb_works(&mut bot).await;
@@ -150,7 +143,7 @@ async fn exempt_commands_rejected() {
         let reply = bot.expect_reply(Duration::from_secs(2)).await;
         assert_eq!(
             reply,
-            format!("Das kann nicht gesperrt werden {DENIED_EMOTE}"),
+            format!("{} {DENIED_EMOTE}", msg::EXEMPT),
             "unexpected exempt rejection for '{exempt}'"
         );
     }
@@ -171,8 +164,8 @@ async fn custom_default_from_config() {
     bot.send_as_broadcaster("broadcaster", "!suspend lb").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        confirm.contains("1m 30s"),
-        "expected custom default rendered as '1m 30s', got: {confirm}"
+        confirm.ends_with(&msg::suspended("lb", "1m 30s")),
+        "{confirm}"
     );
 
     bot.shutdown().await;
@@ -190,7 +183,10 @@ async fn bad_duration_format_rejected() {
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(
         reply,
-        format!("Unbekannte Einheit. Erlaubt: s, m, h, d {INVALID_EMOTE}")
+        format!(
+            "{} {INVALID_EMOTE}",
+            msg::duration_error(&ParseDurationError::UnknownUnit)
+        )
     );
 
     // Suspend did not take effect.
@@ -216,10 +212,7 @@ async fn suspending_ai_also_blocks_grok_alias() {
     bot.send_as_broadcaster("broadcaster", "!suspend ai 1m")
         .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        confirm.contains("!ai") && confirm.contains("gesperrt"),
-        "expected suspend confirmation, got: {confirm}"
-    );
+    assert!(confirm.ends_with(&msg::suspended("ai", "1m")), "{confirm}");
 
     // @grok routes through the same suspension key — must be silent too.
     bot.send("alice", "@grok hi").await;
@@ -263,10 +256,7 @@ async fn ping_can_be_suspended() {
     bot.send_as_broadcaster("broadcaster", "!suspend hi 1m")
         .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        confirm.contains("!hi") && confirm.contains("gesperrt"),
-        "expected suspend confirmation for !hi, got: {confirm}"
-    );
+    assert!(confirm.ends_with(&msg::suspended("hi", "1m")), "{confirm}");
 
     // Trigger by bob (sender) now silent (suspended).
     bot.send("bob", "!hi").await;

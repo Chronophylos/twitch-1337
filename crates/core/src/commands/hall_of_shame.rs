@@ -9,6 +9,17 @@ use twitch_irc::{login::LoginCredentials, transport::Transport};
 use super::{Command, CommandContext, ExecutionClass};
 use crate::twitch::handlers::tracker_1337::{PersonalWorst, format_remaining};
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const EMPTY: &str = "Noch keine Einträge vorhanden";
+
+    pub fn slowest(user: impl Display, remaining: impl Display, date: impl Display) -> String {
+        format!("Der langsamste 1337 ist {user} mit {remaining} übrig am {date}")
+    }
+}
+
 pub struct HallOfShameCommand {
     hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>,
 }
@@ -51,12 +62,9 @@ where
         let response =
             if let Some((username, pw)) = hall_of_shame.iter().max_by_key(|(_, pw)| pw.ms) {
                 let date = pw.date.strftime("%d.%m.%Y");
-                format!(
-                    "Der langsamste 1337 ist {username} mit {} übrig am {date}",
-                    format_remaining(pw.ms),
-                )
+                msg::slowest(username, format_remaining(pw.ms), date)
             } else {
-                "Noch keine Einträge vorhanden".to_string()
+                msg::EMPTY.to_string()
             };
 
         ctx.sender.reply(&ctx.privmsg, response).await;

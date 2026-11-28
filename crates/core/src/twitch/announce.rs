@@ -10,6 +10,26 @@ use tokio::time::timeout;
 use tracing::{debug, warn};
 use twitch_irc::{TwitchIRCClient, login::LoginCredentials, transport::Transport};
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    /// Graceful-shutdown announce body.
+    pub const SHUTDOWN: &str = "Bravo 6 going dark RatgeNV";
+    /// Crash/fault announce body — used when a handler exited unexpectedly,
+    /// so operators don't read the graceful [`SHUTDOWN`] as an intentional stop.
+    pub const CRASH: &str = "Mayday — Bravo 6 is down PANIC";
+
+    /// Startup announce body.
+    pub fn startup(version: impl Display) -> String {
+        format!("I'm up KOK · {version}")
+    }
+    /// `!v` reply body.
+    pub fn version_reply(version: impl Display, uptime: impl Display) -> String {
+        format!("billyReady · {version} · up {uptime}")
+    }
+}
+
 /// Upper bound on a single announce `say`. The shutdown sequence is otherwise
 /// bounded (web drain 5s, ping-actor drain 500ms); without this a saturated
 /// outgoing buffer could stall the graceful-exit path on an unbounded send.
@@ -49,31 +69,6 @@ pub fn format_uptime(d: Duration) -> String {
     }
 }
 
-/// Startup announce body.
-pub fn startup_message() -> String {
-    format!("I'm up KOK · {}", version_line())
-}
-
-/// Graceful-shutdown announce body (static).
-pub fn shutdown_message() -> &'static str {
-    "Bravo 6 going dark RatgeNV"
-}
-
-/// Crash/fault announce body (static) — used when a handler exited unexpectedly,
-/// so operators don't read the graceful [`shutdown_message`] as an intentional stop.
-pub fn crash_message() -> &'static str {
-    "Mayday — Bravo 6 is down PANIC"
-}
-
-/// `!v` reply body.
-pub fn version_reply_message(uptime: Duration) -> String {
-    format!(
-        "billyReady · {} · up {}",
-        version_line(),
-        format_uptime(uptime)
-    )
-}
-
 /// Post `body` to `admin_channel`. Empty/None channel → skip + debug log; send
 /// errors are logged, never propagated (announces are best-effort). `context`
 /// (e.g. "startup"/"shutdown") labels the log lines.
@@ -103,7 +98,13 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    announce(client, admin_channel, startup_message(), "startup").await;
+    announce(
+        client,
+        admin_channel,
+        msg::startup(version_line()),
+        "startup",
+    )
+    .await;
 }
 
 /// Post the shutdown line to `admin_channel`. Empty/None channel → skip + debug log.
@@ -112,13 +113,7 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    announce(
-        client,
-        admin_channel,
-        shutdown_message().to_owned(),
-        "shutdown",
-    )
-    .await;
+    announce(client, admin_channel, msg::SHUTDOWN.to_owned(), "shutdown").await;
 }
 
 /// Post the crash/fault line to `admin_channel` (a handler exited unexpectedly).
@@ -128,7 +123,7 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    announce(client, admin_channel, crash_message().to_owned(), "crash").await;
+    announce(client, admin_channel, msg::CRASH.to_owned(), "crash").await;
 }
 
 #[cfg(test)]

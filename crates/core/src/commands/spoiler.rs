@@ -20,11 +20,14 @@ use super::{
     spoiler_cooldown_duration,
 };
 
-const USAGE: &str = "Nutzung: !spoiler <link> [spiel]";
-const BAD_GAME: &str = "ungültiger Spielname";
-const UNREADABLE: &str = "⬜ kann den Link nicht lesen";
-const BROKEN: &str = "⬜ Spoiler-Check gerade kaputt";
-const NOT_CONFIGURED: &str = "⬜ Spoiler-Check nicht konfiguriert";
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str = "Nutzung: !spoiler <link> [spiel]";
+    pub const BAD_GAME: &str = "ungültiger Spielname";
+    pub const UNREADABLE: &str = "⬜ kann den Link nicht lesen";
+    pub const BROKEN: &str = "⬜ Spoiler-Check gerade kaputt";
+    pub const NOT_CONFIGURED: &str = "⬜ Spoiler-Check nicht konfiguriert";
+}
 
 pub struct SpoilerCommand {
     /// SSRF-guarded client for viewer-supplied links.
@@ -111,7 +114,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Invalid, USAGE),
+                    error_reply(&self.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                 )
                 .await;
             return Ok(());
@@ -127,7 +130,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Invalid, BAD_GAME),
+                    error_reply(&self.settings, ReplyEmoteCategory::Invalid, msg::BAD_GAME),
                 )
                 .await;
             return Ok(());
@@ -141,7 +144,7 @@ where
                     error_reply(
                         &self.settings,
                         ReplyEmoteCategory::Unavailable,
-                        NOT_CONFIGURED,
+                        msg::NOT_CONFIGURED,
                     ),
                 )
                 .await;
@@ -184,7 +187,7 @@ where
         let line = match &outcome {
             Outcome::Verdict(v) => render(v, game),
             Outcome::Unreadable => {
-                error_reply(&self.settings, ReplyEmoteCategory::Invalid, UNREADABLE)
+                error_reply(&self.settings, ReplyEmoteCategory::Invalid, msg::UNREADABLE)
             }
             Outcome::Broken => error_reply(
                 &self.settings,
@@ -193,7 +196,7 @@ where
                 } else {
                     ReplyEmoteCategory::Failure
                 },
-                BROKEN,
+                msg::BROKEN,
             ),
         };
         ctx.cancellation.check()?;

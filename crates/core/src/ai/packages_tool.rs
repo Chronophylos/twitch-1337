@@ -8,6 +8,11 @@ use crate::repology::{
     ALL_FAMILIES, FILTERED_SUITE_CAP, ProjectLookup, RepologyClient, collapse_hits, parse_ecosystem,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const EMPTY_QUERY: &str = "query must not be empty";
+}
+
 pub const SEARCH_PACKAGES_TOOL_NAME: &str = "search_packages";
 
 #[derive(Debug, Deserialize)]
@@ -68,7 +73,7 @@ pub async fn execute_search_packages(
             call,
             json!({
                 "error": "invalid_arguments",
-                "details": "query must not be empty",
+                "details": msg::EMPTY_QUERY,
             })
             .to_string(),
         );

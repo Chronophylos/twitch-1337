@@ -19,43 +19,83 @@ use crate::ai::memory::store::{MemoryStore, UserIdentity, WriteError};
 use crate::ai::memory::types::{FileKind, Role};
 use crate::pronouns::PronounsClient;
 
-/// Canonical LLM string for Stable Slug charset / length / date failures.
-const INVALID_SLUG_MSG: &str = "invalid_slug: slug must be lowercase a-z, 0-9, and dashes, up to 64 chars, and must not end in a -YYYY-MM-DD date suffix";
-const RESERVED_SLUG_MSG: &str = "reserved_slug: that slug name is reserved";
-/// Operational failures stay in the log (ADR-0012 rule 3): the chain names
-/// data-dir paths, and the model speaks in public chat.
-const IO_ERROR_MSG: &str = "io_error: the memory store could not be accessed, try again later";
+/// User-facing wording for this module (tool results the model reads).
+pub mod msg {
+    use std::fmt::Display;
+
+    /// Canonical LLM string for Stable Slug charset / length / date failures.
+    pub const INVALID_SLUG: &str = "invalid_slug: slug must be lowercase a-z, 0-9, and dashes, up to 64 chars, and must not end in a -YYYY-MM-DD date suffix";
+    pub const RESERVED_SLUG: &str = "reserved_slug: that slug name is reserved";
+    /// Operational failures stay in the log (ADR-0012 rule 3): the chain names
+    /// data-dir paths, and the model speaks in public chat.
+    pub const IO_ERROR: &str = "io_error: the memory store could not be accessed, try again later";
+    pub const SCRATCH_FULL: &str =
+        "scratch_full: the maximum number of scratch files already exists";
+    pub const NOT_OWNER_OVERWRITE: &str =
+        "permission_denied: regulars may only overwrite scratch files they created";
+    pub const NOT_OWNER_DELETE: &str =
+        "permission_denied: regulars may only delete scratch files they created";
+    pub const DENY_SOUL: &str = "SOUL.md is rewritten only by the daily dreamer ritual";
+    pub const DENY_LORE: &str = "editing LORE.md requires moderator or higher";
+    pub const DENY_OTHER_USER: &str = "regulars may only edit their own user memory file";
+    pub const INVALID_ARGUMENTS: &str = "invalid_arguments: could not parse the tool arguments";
+    pub const INVALID_WRITE_PATH: &str =
+        "invalid_path: path must be SOUL.md, LORE.md, or users/<numeric-id>.md";
+    pub const INVALID_READ_PATH: &str =
+        "invalid_path: path must be LORE.md, users/<numeric-id>.md, or scratch/<slug>.md";
+    pub const INVALID_BODY: &str = "invalid_body: body contains a reserved marker (frontmatter fence, path header, or carriage return)";
+    pub const WRITE_QUOTA_EXHAUSTED: &str =
+        "write_quota_exhausted: the write limit for this turn is used up";
+    pub const UNKNOWN_TOOL: &str = "unknown_tool: no memory tool with that name";
+
+    // Name both numbers: without them the model can only blind-guess how
+    // much to trim, and it tends to over-trim (drop facts) to be safe.
+    pub fn file_full(actual: impl Display, limit: impl Display) -> String {
+        format!(
+            "file_full: the file is {actual} bytes with frontmatter, cap is {limit}. \
+             Rewrite it under the cap without dropping facts you can compress instead."
+        )
+    }
+
+    pub fn invalid_field(field: impl Display) -> String {
+        format!("invalid_field: {field} must be a single line")
+    }
+
+    pub fn permission_denied(reason: impl Display) -> String {
+        format!("permission_denied: {reason}")
+    }
+
+    pub fn unknown_user_id(user_id: impl Display) -> String {
+        format!(
+            "unknown_user_id: {user_id} has no memory file and is not a Twitch id from this turn. \
+             Never invent a user id; write only to ids you were given."
+        )
+    }
+
+    pub fn not_in_index(path: impl Display, listed: impl Display) -> String {
+        format!("invalid_path: {path} is not in this turn's memory index. Readable paths: {listed}")
+    }
+}
 
 fn map_slug_err(err: SlugError) -> String {
     match err {
-        SlugError::Invalid => INVALID_SLUG_MSG.into(),
-        SlugError::Reserved => RESERVED_SLUG_MSG.into(),
+        SlugError::Invalid => msg::INVALID_SLUG.into(),
+        SlugError::Reserved => msg::RESERVED_SLUG.into(),
     }
 }
 
 fn map_write_err(err: WriteError) -> String {
     match err {
-        // Name both numbers: without them the model can only blind-guess how
-        // much to trim, and it tends to over-trim (drop facts) to be safe.
-        WriteError::Full { limit, actual } => format!(
-            "file_full: the file is {actual} bytes with frontmatter, cap is {limit}. \
-             Rewrite it under the cap without dropping facts you can compress instead."
-        ),
-        WriteError::ScratchFull => {
-            "scratch_full: the maximum number of scratch files already exists".into()
-        }
-        WriteError::InvalidSlug => INVALID_SLUG_MSG.into(),
-        WriteError::ReservedSlug => RESERVED_SLUG_MSG.into(),
-        WriteError::NotOwner => {
-            "permission_denied: regulars may only overwrite scratch files they created".into()
-        }
+        WriteError::Full { limit, actual } => msg::file_full(actual, limit),
+        WriteError::ScratchFull => msg::SCRATCH_FULL.into(),
+        WriteError::InvalidSlug => msg::INVALID_SLUG.into(),
+        WriteError::ReservedSlug => msg::RESERVED_SLUG.into(),
+        WriteError::NotOwner => msg::NOT_OWNER_OVERWRITE.into(),
         // Only the dashboard sets identity overrides; kept for exhaustiveness.
-        WriteError::InvalidField { field } => {
-            format!("invalid_field: {field} must be a single line")
-        }
+        WriteError::InvalidField { field } => msg::invalid_field(field),
         WriteError::Io(error) => {
             tracing::error!(?error, "memory tool write failed");
-            IO_ERROR_MSG.into()
+            msg::IO_ERROR.into()
         }
     }
 }
@@ -192,16 +232,14 @@ impl ChatTurnExecutor {
     fn deny_reason_for_write_path(&self, path: &WritePath) -> Option<&'static str> {
         match (path, self.role()) {
             (WritePath::Soul, Role::Dreamer) => None,
-            (WritePath::Soul, _) => Some("SOUL.md is rewritten only by the daily dreamer ritual"),
-            (WritePath::Lore, Role::Regular) => {
-                Some("editing LORE.md requires moderator or higher")
-            }
+            (WritePath::Soul, _) => Some(msg::DENY_SOUL),
+            (WritePath::Lore, Role::Regular) => Some(msg::DENY_LORE),
             (WritePath::Lore, _) => None,
             (WritePath::User { user_id }, Role::Regular) => {
                 if user_id == &self.opts.speaker_user_id {
                     None
                 } else {
-                    Some("regulars may only edit their own user memory file")
+                    Some(msg::DENY_OTHER_USER)
                 }
             }
             (WritePath::User { .. }, _) => None,
@@ -243,29 +281,23 @@ impl ChatTurnExecutor {
     async fn handle_write_file(&self, call: &ToolCall) -> String {
         let args: WriteFileArgs = match call.parse_args() {
             Ok(a) => a,
-            Err(_) => return "invalid_arguments: could not parse the tool arguments".into(),
+            Err(_) => return msg::INVALID_ARGUMENTS.into(),
         };
         let path = match parse_write_path(&args.path) {
             Ok(p) => p,
-            Err(PathError) => {
-                return "invalid_path: path must be SOUL.md, LORE.md, or users/<numeric-id>.md"
-                    .into();
-            }
+            Err(PathError) => return msg::INVALID_WRITE_PATH.into(),
         };
         if let Some(reason) = self.deny_reason_for_write_path(&path) {
-            return format!("permission_denied: {reason}");
+            return msg::permission_denied(reason);
         }
         if let Some(user_id) = self.unknown_user_id(&path) {
-            return format!(
-                "unknown_user_id: {user_id} has no memory file and is not a Twitch id from this turn. \
-                 Never invent a user id; write only to ids you were given."
-            );
+            return msg::unknown_user_id(user_id);
         }
         if check_body(&args.body).is_err() {
-            return "invalid_body: body contains a reserved marker (frontmatter fence, path header, or carriage return)".into();
+            return msg::INVALID_BODY.into();
         }
         if !self.try_consume_write_quota() {
-            return "write_quota_exhausted: the write limit for this turn is used up".into();
+            return msg::WRITE_QUOTA_EXHAUSTED.into();
         }
 
         let kind = write_path_to_kind(path);
@@ -304,7 +336,7 @@ impl ChatTurnExecutor {
     async fn handle_write_scratch(&self, call: &ToolCall) -> String {
         let args: WriteScratchArgs = match call.parse_args() {
             Ok(a) => a,
-            Err(_) => return "invalid_arguments: could not parse the tool arguments".into(),
+            Err(_) => return msg::INVALID_ARGUMENTS.into(),
         };
         // Same predicate the store enforces — checked here only so invalid
         // slugs do not burn write quota before the store rejects them.
@@ -312,10 +344,10 @@ impl ChatTurnExecutor {
             return map_slug_err(e);
         }
         if check_body(&args.body).is_err() {
-            return "invalid_body: body contains a reserved marker (frontmatter fence, path header, or carriage return)".into();
+            return msg::INVALID_BODY.into();
         }
         if !self.try_consume_write_quota() {
-            return "write_quota_exhausted: the write limit for this turn is used up".into();
+            return msg::WRITE_QUOTA_EXHAUSTED.into();
         }
 
         let kind = FileKind::Scratch { slug: args.slug };
@@ -350,7 +382,7 @@ impl ChatTurnExecutor {
     async fn handle_delete_scratch(&self, call: &ToolCall) -> String {
         let args: DeleteScratchArgs = match call.parse_args() {
             Ok(a) => a,
-            Err(_) => return "invalid_arguments: could not parse the tool arguments".into(),
+            Err(_) => return msg::INVALID_ARGUMENTS.into(),
         };
         if let Err(e) = validate_scratch_slug(&args.slug) {
             return map_slug_err(e);
@@ -366,11 +398,11 @@ impl ChatTurnExecutor {
             _ => true,
         };
         if !allowed {
-            return "permission_denied: regulars may only delete scratch files they created".into();
+            return msg::NOT_OWNER_DELETE.into();
         }
 
         if !self.try_consume_write_quota() {
-            return "write_quota_exhausted: the write limit for this turn is used up".into();
+            return msg::WRITE_QUOTA_EXHAUSTED.into();
         }
 
         match self.opts.store.delete_scratch(&args.slug).await {
@@ -382,7 +414,7 @@ impl ChatTurnExecutor {
     async fn handle_read_memory(&self, call: &ToolCall) -> String {
         let args: ReadMemoryArgs = match call.parse_args() {
             Ok(a) => a,
-            Err(_) => return "invalid_arguments: could not parse the tool arguments".into(),
+            Err(_) => return msg::INVALID_ARGUMENTS.into(),
         };
         // Authorization is the manifest, not the parser: a well-formed path the
         // manifest never listed is refused before the store is touched.
@@ -394,22 +426,17 @@ impl ChatTurnExecutor {
                 .cloned()
                 .collect::<Vec<_>>()
                 .join(", ");
-            return format!(
-                "invalid_path: {} is not in this turn's memory index. Readable paths: {listed}",
-                args.path
-            );
+            return msg::not_in_index(&args.path, listed);
         }
         let kind = match parse_read_path(&args.path) {
             Ok(k) => k,
-            Err(PathError) => {
-                return "invalid_path: path must be LORE.md, users/<numeric-id>.md, or scratch/<slug>.md".into();
-            }
+            Err(PathError) => return msg::INVALID_READ_PATH.into(),
         };
         let file = match self.opts.store.read_kind(&kind).await {
             Ok(f) => f,
             Err(error) => {
                 tracing::error!(?error, path = %args.path, "read_memory failed");
-                return IO_ERROR_MSG.into();
+                return msg::IO_ERROR.into();
             }
         };
         let label = match &kind {
@@ -436,7 +463,7 @@ impl ToolExecutor for ChatTurnExecutor {
             "write_scratch" => self.handle_write_scratch(call).await,
             "delete_scratch" => self.handle_delete_scratch(call).await,
             "read_memory" => self.handle_read_memory(call).await,
-            _ => "unknown_tool: no memory tool with that name".to_string(),
+            _ => msg::UNKNOWN_TOOL.to_string(),
         };
         ToolResultMessage::for_call(call, content)
     }
@@ -1020,10 +1047,7 @@ mod exec_tests {
                 serde_json::json!({"slug": "qz", "body": "hijacked"}),
             ))
             .await;
-        assert_eq!(
-            r.content,
-            "permission_denied: regulars may only overwrite scratch files they created"
-        );
+        assert_eq!(r.content, msg::NOT_OWNER_OVERWRITE);
         let qz = store.read_scratch("qz").await.unwrap();
         assert_eq!(qz.body.trim(), "mod note");
         assert_eq!(qz.frontmatter.created_by.as_deref(), Some("99"));

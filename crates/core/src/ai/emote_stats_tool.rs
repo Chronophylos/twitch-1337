@@ -11,6 +11,118 @@ use crate::emote_tracker::{
     format_berlin_millis, format_set_event_by, lifecycle_verb,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const REMOVED_MARKER: &str = " (entfernt)";
+    /// Marks a time the tracker only knows as "noticed at", not "happened at".
+    pub const APPROX_TIME: &str = "Zeitpunkt ungefähr, beim Abgleich erkannt";
+    pub const SET_EMPTY: &str = "Keine Emotes im Set erfasst.";
+    pub const LAST_NOT_IN_WINDOW: &str = "nicht im Zeitraum";
+    pub const LAST_NEVER: &str = "nie";
+    pub const SINCE_TRACKING_START: &str = "seit Tracking-Start";
+    pub const SINCE_UNKNOWN: &str = "seit unbekannt";
+    pub const UNKNOWN_EMOTE: &str = "Unbekanntes Emote — prüfe den Code.";
+    pub const WINDOW_ALL: &str = "gesamte Historie";
+    pub const USER_REQUIRED: &str = "kind=usage_by_user braucht user";
+    pub const EMOTE_REQUIRED: &str = "kind=usage_of_emote braucht emote";
+
+    pub fn window_days(days: u32) -> String {
+        format!("letzte {days} Tage")
+    }
+
+    pub fn bad_args(error: impl Display) -> String {
+        format!("erwartet kind (+ je nach kind user/emote/change): {error}")
+    }
+
+    /// Ranked `name — Nx, zuletzt …` line.
+    pub fn rank_line(
+        n: usize,
+        name: impl Display,
+        count: impl Display,
+        last: impl Display,
+    ) -> String {
+        format!("{n}. {name} — {count}x, zuletzt {last}\n")
+    }
+
+    pub fn set_event(
+        at: impl Display,
+        what: impl Display,
+        verb: impl Display,
+        by: impl Display,
+    ) -> String {
+        format!("{at} — {what} {verb} — von {by}")
+    }
+
+    pub fn top_header(n: usize, label: impl Display) -> String {
+        format!("Top {n} Emotes ({label}):\n")
+    }
+
+    pub fn least_used_header(unused: impl Display, label: impl Display) -> String {
+        format!(
+            "{unused} Emotes im Set ohne Nutzung ({label}, gezählt ab Tracking-Start). \
+             Am wenigsten genutzt:\n"
+        )
+    }
+
+    pub fn since(at: impl Display, approximate: bool) -> String {
+        if approximate {
+            format!("seit ca. {at} ({APPROX_TIME})")
+        } else {
+            format!("seit {at}")
+        }
+    }
+
+    pub fn least_used_line(
+        n: usize,
+        name: impl Display,
+        count: impl Display,
+        last: impl Display,
+        since: impl Display,
+    ) -> String {
+        format!("{n}. {name} — {count}x, zuletzt {last}, im Set {since}\n")
+    }
+
+    pub fn no_usage(label: impl Display) -> String {
+        format!("Keine Emote-Nutzung erfasst ({label}).")
+    }
+
+    pub fn top_users_header(n: usize, label: impl Display) -> String {
+        format!("Top {n} Viewer nach Emote-Nutzung ({label}):\n")
+    }
+
+    pub fn no_usage_by(user: impl Display, label: impl Display) -> String {
+        format!("Keine Nutzung von {user} erfasst ({label}).")
+    }
+
+    pub fn by_user_header(user: impl Display, total: impl Display, label: impl Display) -> String {
+        format!("{user}: {total} Emote-Nutzungen ({label}):\n")
+    }
+
+    pub fn emote_unused(name: impl Display, marker: &str, label: impl Display) -> String {
+        format!("\"{name}\"{marker} wurde nicht genutzt ({label}).")
+    }
+
+    pub fn of_emote_header(
+        name: impl Display,
+        marker: &str,
+        total: impl Display,
+        n: usize,
+        label: impl Display,
+    ) -> String {
+        format!("\"{name}\"{marker}: {total} Nutzung(en) ({label}), Top {n} Viewer:\n")
+    }
+
+    pub fn no_set_changes(label: impl Display) -> String {
+        format!("Keine Set-Änderungen erfasst ({label}).")
+    }
+
+    pub fn set_history_header(label: impl Display) -> String {
+        format!("Letzte Set-Änderungen ({label}):\n")
+    }
+}
+
 pub const EMOTE_STATS_TOOL_NAME: &str = "emote_stats";
 
 /// Hard cap for any result list this tool forwards to the model. The turn
@@ -148,7 +260,7 @@ fn window_cutoff(days: u32) -> eyre::Result<Option<i64>> {
 
 fn removed_marker(active: bool, has_channel_lifecycle: bool) -> &'static str {
     if !active && has_channel_lifecycle {
-        " (entfernt)"
+        msg::REMOVED_MARKER
     } else {
         ""
     }
@@ -157,19 +269,18 @@ fn removed_marker(active: bool, has_channel_lifecycle: bool) -> &'static str {
 /// Ranked `name — Nx, zuletzt …` lines shared by `top` and `usage_by_user`.
 fn push_emote_counts(out: &mut String, rows: &[EmoteUsageCount]) {
     for (i, r) in rows.iter().enumerate() {
-        out.push_str(&format!(
-            "{}. {}{} — {}x, zuletzt {}\n",
+        out.push_str(&msg::rank_line(
             i + 1,
-            r.name,
-            removed_marker(r.active, r.has_channel_lifecycle),
+            format_args!(
+                "{}{}",
+                r.name,
+                removed_marker(r.active, r.has_channel_lifecycle)
+            ),
             r.count,
             format_berlin_millis(r.last_used_at),
         ));
     }
 }
-
-/// Marks a time the tracker only knows as "noticed at", not "happened at".
-const APPROX_TIME: &str = "Zeitpunkt ungefähr, beim Abgleich erkannt";
 
 /// One `set_history` line: when, what changed and who did it. `None` for
 /// bootstrap/gap bookkeeping rows.
@@ -189,13 +300,14 @@ fn format_set_event(ev: &SetEventRow) -> Option<String> {
             .unwrap_or("?")
             .to_string()
     };
-    let mut line = format!(
-        "{} — {what} {verb} — von {}",
+    let mut line = msg::set_event(
         format_berlin_millis(ev.at),
+        what,
+        verb,
         format_set_event_by(ev),
     );
     if ev.is_snapshot_diff() {
-        line.push_str(&format!(" ({APPROX_TIME})"));
+        line.push_str(&format!(" ({})", msg::APPROX_TIME));
     }
     Some(line)
 }
@@ -208,7 +320,7 @@ async fn execute_top(
 ) -> String {
     match tracker.top_usage_events(cutoff, limit as u32).await {
         Ok(rows) => {
-            let mut out = format!("Top {} Emotes ({label}):\n", rows.len());
+            let mut out = msg::top_header(rows.len(), label);
             push_emote_counts(&mut out, &rows);
             out
         }
@@ -226,37 +338,24 @@ async fn execute_least_used(
     limit: usize,
 ) -> String {
     match tracker.least_used_emotes(cutoff, limit as u32).await {
-        Ok((_, rows)) if rows.is_empty() => "Keine Emotes im Set erfasst.".to_string(),
+        Ok((_, rows)) if rows.is_empty() => msg::SET_EMPTY.to_string(),
         Ok((unused, rows)) => {
-            let mut out = format!(
-                "{unused} Emotes im Set ohne Nutzung ({label}, gezählt ab Tracking-Start). \
-                 Am wenigsten genutzt:\n"
-            );
+            let mut out = msg::least_used_header(unused, label);
             for (i, r) in rows.iter().enumerate() {
                 // Inside a window "no use" says nothing about older history.
                 let last = match (r.last_used_at, cutoff) {
                     (Some(at), _) => format_berlin_millis(at),
-                    (None, Some(_)) => "nicht im Zeitraum".to_string(),
-                    (None, None) => "nie".to_string(),
+                    (None, Some(_)) => msg::LAST_NOT_IN_WINDOW.to_string(),
+                    (None, None) => msg::LAST_NEVER.to_string(),
                 };
                 let since = match r.tenure {
-                    Some(SetTenure::TrackingStart) => "seit Tracking-Start".to_string(),
+                    Some(SetTenure::TrackingStart) => msg::SINCE_TRACKING_START.to_string(),
                     Some(SetTenure::Added { at, approximate }) => {
-                        let at = format_berlin_millis(at);
-                        if approximate {
-                            format!("seit ca. {at} ({APPROX_TIME})")
-                        } else {
-                            format!("seit {at}")
-                        }
+                        msg::since(format_berlin_millis(at), approximate)
                     }
-                    None => "seit unbekannt".to_string(),
+                    None => msg::SINCE_UNKNOWN.to_string(),
                 };
-                out.push_str(&format!(
-                    "{}. {} — {}x, zuletzt {last}, im Set {since}\n",
-                    i + 1,
-                    r.name,
-                    r.count,
-                ));
+                out.push_str(&msg::least_used_line(i + 1, &r.name, r.count, last, since));
             }
             out
         }
@@ -274,12 +373,11 @@ async fn execute_top_users(
     limit: usize,
 ) -> String {
     match tracker.top_users(cutoff, limit as u32).await {
-        Ok(users) if users.is_empty() => format!("Keine Emote-Nutzung erfasst ({label})."),
+        Ok(users) if users.is_empty() => msg::no_usage(label),
         Ok(users) => {
-            let mut out = format!("Top {} Viewer nach Emote-Nutzung ({label}):\n", users.len());
+            let mut out = msg::top_users_header(users.len(), label);
             for (i, u) in users.iter().enumerate() {
-                out.push_str(&format!(
-                    "{}. {} — {}x, zuletzt {}\n",
+                out.push_str(&msg::rank_line(
                     i + 1,
                     u.login.as_deref().unwrap_or(&u.twitch_user_id),
                     u.count,
@@ -317,11 +415,9 @@ async fn execute_by_user(
         .usage_count_by_user(&uid, cutoff, limit as u32)
         .await
     {
-        Ok((0, _per_emote)) => {
-            format!("Keine Nutzung von {user} erfasst ({label}).")
-        }
+        Ok((0, _per_emote)) => msg::no_usage_by(user, label),
         Ok((total, per_emote)) => {
-            let mut out = format!("{user}: {total} Emote-Nutzungen ({label}):\n");
+            let mut out = msg::by_user_header(user, total, label);
             push_emote_counts(&mut out, &per_emote);
             out
         }
@@ -341,7 +437,7 @@ async fn execute_of_emote(
 ) -> String {
     let row = match tracker.resolve_emote_query(emote_ref).await {
         Ok(Some(row)) => row,
-        Ok(None) => return "Unbekanntes Emote — prüfe den Code.".to_string(),
+        Ok(None) => return msg::UNKNOWN_EMOTE.to_string(),
         Err(error) => {
             tracing::warn!(?error, "emote_stats emote resolution failed");
             return "{\"error\":\"tracker unavailable\"}".to_string();
@@ -363,18 +459,11 @@ async fn execute_of_emote(
         .usage_count_by_emote(&row.emote_id, cutoff, limit as u32)
         .await
     {
-        Ok((0, _users)) => {
-            format!("\"{}\"{marker} wurde nicht genutzt ({label}).", row.name)
-        }
+        Ok((0, _users)) => msg::emote_unused(&row.name, marker, label),
         Ok((total, users)) => {
-            let mut out = format!(
-                "\"{}\"{marker}: {total} Nutzung(en) ({label}), Top {} Viewer:\n",
-                row.name,
-                users.len()
-            );
+            let mut out = msg::of_emote_header(&row.name, marker, total, users.len(), label);
             for (i, u) in users.iter().enumerate() {
-                out.push_str(&format!(
-                    "{}. {} — {}x, zuletzt {}\n",
+                out.push_str(&msg::rank_line(
                     i + 1,
                     u.login.as_deref().unwrap_or(&u.twitch_user_id),
                     u.count,
@@ -407,7 +496,7 @@ async fn execute_set_history(tracker: &EmoteTrackerHandle, q: SetHistoryQuery<'_
         None => None,
         Some(emote_ref) => match tracker.resolve_emote_query(emote_ref).await {
             Ok(Some(row)) => Some(row),
-            Ok(None) => return "Unbekanntes Emote — prüfe den Code.".to_string(),
+            Ok(None) => return msg::UNKNOWN_EMOTE.to_string(),
             Err(error) => {
                 tracing::warn!(?error, "emote_stats emote resolution failed");
                 return "{\"error\":\"tracker unavailable\"}".to_string();
@@ -426,9 +515,9 @@ async fn execute_set_history(tracker: &EmoteTrackerHandle, q: SetHistoryQuery<'_
     };
     let label = q.label;
     match tracker.list_set_events(filter).await {
-        Ok(events) if events.is_empty() => format!("Keine Set-Änderungen erfasst ({label})."),
+        Ok(events) if events.is_empty() => msg::no_set_changes(label),
         Ok(events) => {
-            let mut out = format!("Letzte Set-Änderungen ({label}):\n");
+            let mut out = msg::set_history_header(label);
             for line in events.iter().filter_map(format_set_event) {
                 out.push_str(&line);
                 out.push('\n');
@@ -457,10 +546,7 @@ pub async fn execute_emote_stats(
         Ok(a) => a,
         Err(error) => {
             // serde names the offending field and its allowed values.
-            return invalid(
-                call,
-                &format!("erwartet kind (+ je nach kind user/emote/change): {error}"),
-            );
+            return invalid(call, &msg::bad_args(error));
         }
     };
 
@@ -471,10 +557,9 @@ pub async fn execute_emote_stats(
             Err(error) => return invalid(call, &error.to_string()),
         },
     };
-    let label = args.window_days.map_or_else(
-        || "gesamte Historie".to_string(),
-        |days| format!("letzte {days} Tage"),
-    );
+    let label = args
+        .window_days
+        .map_or_else(|| msg::WINDOW_ALL.to_string(), msg::window_days);
     let limit = stats_limit(args.limit);
     // Chat habit: viewers are named as `@login`.
     let user = non_blank(
@@ -489,11 +574,11 @@ pub async fn execute_emote_stats(
         StatsKind::LeastUsed => execute_least_used(&tracker, &label, cutoff, limit).await,
         StatsKind::TopUsers => execute_top_users(&tracker, &label, cutoff, limit).await,
         StatsKind::UsageByUser => match user {
-            None => return invalid(call, "kind=usage_by_user braucht user"),
+            None => return invalid(call, msg::USER_REQUIRED),
             Some(user) => execute_by_user(&tracker, user, &label, cutoff, limit).await,
         },
         StatsKind::UsageOfEmote => match emote {
-            None => return invalid(call, "kind=usage_of_emote braucht emote"),
+            None => return invalid(call, msg::EMOTE_REQUIRED),
             Some(emote) => execute_of_emote(&tracker, emote, &label, cutoff, limit).await,
         },
         StatsKind::SetHistory => {
@@ -642,7 +727,7 @@ mod tests {
             )
             .await,
         );
-        assert!(out.contains("Unbekanntes Emote"), "{out}");
+        assert_eq!(out, msg::UNKNOWN_EMOTE);
     }
 
     #[tokio::test]
@@ -754,7 +839,7 @@ mod tests {
             )
             .await,
         );
-        assert!(unknown.contains("Unbekanntes Emote"), "{unknown}");
+        assert_eq!(unknown, msg::UNKNOWN_EMOTE);
     }
 
     #[tokio::test]
@@ -804,10 +889,13 @@ mod tests {
             .await,
         );
         assert!(
-            out.contains("Pepe — 0x, zuletzt nicht im Zeitraum"),
+            out.contains(&format!("Pepe — 0x, zuletzt {}", msg::LAST_NOT_IN_WINDOW)),
             "{out}"
         );
-        assert!(!out.contains("zuletzt nie"), "{out}");
+        assert!(
+            !out.contains(&format!("zuletzt {}", msg::LAST_NEVER)),
+            "{out}"
+        );
     }
 
     #[tokio::test]
@@ -865,7 +953,10 @@ mod tests {
         let (h, _dir) = tracker().await;
         let out =
             content(execute_emote_stats(h, &call(serde_json::json!({"kind": "least_used"}))).await);
-        assert!(out.starts_with("1 Emotes im Set ohne Nutzung"), "{out}");
+        assert!(
+            out.starts_with(&msg::least_used_header(1, msg::WINDOW_ALL)),
+            "{out}"
+        );
         assert!(out.contains("1. Pepe — 0x, zuletzt nie"), "{out}");
     }
 

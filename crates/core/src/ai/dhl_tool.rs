@@ -6,6 +6,15 @@ use serde_json::json;
 
 use crate::dhl::{DhlClient, DhlError, TrackedShipment};
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const NOT_FOUND: &str = "noch nicht im System erfasst oder kein DHL-Paket";
+    pub const RATE_LIMITED_SPIKE: &str = "zu schnell hintereinander — in ein paar Sekunden nochmal";
+    pub const RATE_LIMITED_DAILY: &str = "Tageskontingent aufgebraucht, heute keine Abfragen mehr";
+    pub const BAD_TRACKING_NUMBER: &str =
+        "tracking_number must be 8-39 alphanumeric characters and include at least one digit";
+}
+
 pub const TRACK_SHIPMENT_TOOL_NAME: &str = "track_shipment";
 
 /// DHL's documented maximum tracking-number field length.
@@ -73,7 +82,7 @@ pub async fn execute_track_shipment(client: &DhlClient, call: &ToolCall) -> Tool
             call,
             json!({
                 "error": "invalid_arguments",
-                "details": "tracking_number must be 8-39 alphanumeric characters and include at least one digit",
+                "details": msg::BAD_TRACKING_NUMBER,
             })
             .to_string(),
         );
@@ -105,15 +114,15 @@ fn error_json(e: DhlError) -> serde_json::Value {
     match e {
         DhlError::NotFound => json!({
             "error": "not_found",
-            "details": "noch nicht im System erfasst oder kein DHL-Paket",
+            "details": msg::NOT_FOUND,
         }),
         DhlError::RateLimitedSpike => json!({
             "error": "rate_limited_spike",
-            "details": "zu schnell hintereinander — in ein paar Sekunden nochmal",
+            "details": msg::RATE_LIMITED_SPIKE,
         }),
         DhlError::RateLimitedDaily => json!({
             "error": "rate_limited_daily",
-            "details": "Tageskontingent aufgebraucht, heute keine Abfragen mehr",
+            "details": msg::RATE_LIMITED_DAILY,
         }),
         DhlError::RateLimited => json!({ "error": "rate_limited" }),
         DhlError::Unavailable => json!({ "error": "dhl unavailable" }),

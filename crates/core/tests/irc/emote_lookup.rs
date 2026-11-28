@@ -3,7 +3,9 @@ use twitch_1337_core as twitch_1337;
 
 use common::TestBotBuilder;
 use std::time::Duration;
-use twitch_1337::emote_tracker::{NewSetEvent, SetEventKind, format_berlin_millis};
+use twitch_1337::emote_tracker::{
+    NewSetEvent, SetEventKind, format, format_berlin_millis, lookup::msg,
+};
 
 const TEST_EMOTE_ID: &str = "0123456789abcdef01234567";
 const AT_MS: i64 = 1_736_000_000_000;
@@ -61,7 +63,7 @@ async fn emote_command_add_shows_actor() {
     )
     .await;
     let when = format_berlin_millis(AT_MS);
-    let expected = format!("Kappa ({TEST_EMOTE_ID}) hinzugefügt von Mod User am {when}");
+    let expected = msg::change("Kappa", TEST_EMOTE_ID, format::msg::ADDED, "Mod User", when);
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(reply, expected);
     bot.shutdown().await;
@@ -77,14 +79,11 @@ async fn emote_command_errors_use_configured_invalid_pool() {
 
     bot.send("alice", "!e").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(
-        reply,
-        "Benutzung: !e <Name, ID oder https://7tv.app/emotes/…> TestInvalid"
-    );
+    assert_eq!(reply, format!("{} TestInvalid", msg::USAGE));
 
     bot.send("bob", "!e DoesNotExist").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(reply, "Emote nicht gefunden TestInvalid");
+    assert_eq!(reply, format!("{} TestInvalid", msg::NOT_FOUND));
 
     bot.shutdown().await;
 }

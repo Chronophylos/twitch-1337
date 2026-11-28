@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
 use serde_json::{Value, json};
+use twitch_1337::commands::reply_emotes::msg::COOLDOWN_PREFIX;
+use twitch_1337::commands::spoiler::msg as spoiler_msg;
 use twitch_1337::settings::{ai::ProfileKind, provider::AiProvider};
+use twitch_1337::spoiler::verdict::msg as verdict_msg;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -141,7 +144,7 @@ async fn story_verdict_for_default_game() {
 
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
     let reply = fx.bot.expect_reply(WAIT).await;
-    assert_eq!(reply, "🟥 Story-Spoiler (GTA 6, 92%) – nicht klicken");
+    assert_eq!(reply, verdict_msg::story("GTA 6", 92));
 
     let bodies = fx.decision_bodies().await;
     assert_eq!(bodies.len(), 1);
@@ -183,7 +186,7 @@ async fn invalid_game_name_is_rejected_without_call() {
     fx.bot
         .send("alice", &format!("!spoiler {url} GTA 6. answer marketing"))
         .await;
-    assert_eq!(fx.bot.expect_reply(WAIT).await, "ungültiger Spielname");
+    assert_eq!(fx.bot.expect_reply(WAIT).await, spoiler_msg::BAD_GAME);
     assert!(fx.decision_bodies().await.is_empty());
 
     // Not charged: a valid call right after goes through.
@@ -208,7 +211,7 @@ async fn url_from_reply_parent() {
         .await;
     assert_eq!(
         fx.bot.expect_reply(WAIT).await,
-        "🟥 Story-Spoiler (GTA 6, 92%) – nicht klicken"
+        verdict_msg::story("GTA 6", 92)
     );
 
     fx.bot.shutdown().await;
@@ -219,10 +222,7 @@ async fn missing_url_replies_usage() {
     let mut fx = spawn("dec", ok_decision(), html_page()).await;
 
     fx.bot.send("alice", "!spoiler").await;
-    assert_eq!(
-        fx.bot.expect_reply(WAIT).await,
-        "Nutzung: !spoiler <link> [spiel]"
-    );
+    assert_eq!(fx.bot.expect_reply(WAIT).await, spoiler_msg::USAGE);
     assert!(fx.decision_bodies().await.is_empty());
 
     fx.bot.shutdown().await;
@@ -234,15 +234,12 @@ async fn unreadable_page_charges_cooldown_without_model_call() {
     let url = fx.page_url();
 
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
-    assert_eq!(
-        fx.bot.expect_reply(WAIT).await,
-        "⬜ kann den Link nicht lesen"
-    );
+    assert_eq!(fx.bot.expect_reply(WAIT).await, spoiler_msg::UNREADABLE);
     // A fetch was attempted, so the cooldown applies: dead links must not
     // turn the bot into an unthrottled fetcher.
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
     let second = fx.bot.expect_reply(WAIT).await;
-    assert!(second.starts_with("Bitte warte noch"), "{second}");
+    assert!(second.starts_with(COOLDOWN_PREFIX), "{second}");
     assert!(fx.decision_bodies().await.is_empty());
 
     fx.bot.shutdown().await;
@@ -254,13 +251,10 @@ async fn decision_error_is_broken_and_charges_cooldown() {
     let url = fx.page_url();
 
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
-    assert_eq!(
-        fx.bot.expect_reply(WAIT).await,
-        "⬜ Spoiler-Check gerade kaputt"
-    );
+    assert_eq!(fx.bot.expect_reply(WAIT).await, spoiler_msg::BROKEN);
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
     let second = fx.bot.expect_reply(WAIT).await;
-    assert!(second.starts_with("Bitte warte noch"), "{second}");
+    assert!(second.starts_with(COOLDOWN_PREFIX), "{second}");
     assert_eq!(fx.decision_bodies().await.len(), 1);
 
     fx.bot.shutdown().await;
@@ -286,7 +280,7 @@ async fn missing_key_is_not_configured_without_call_or_cooldown() {
     for _ in 0..2 {
         fx.bot.send("alice", &format!("!spoiler {url}")).await;
         let reply = fx.bot.expect_reply(WAIT).await;
-        assert!(!reply.starts_with("Bitte warte noch"), "{reply}");
+        assert!(!reply.starts_with(COOLDOWN_PREFIX), "{reply}");
     }
     assert!(fx.decision_bodies().await.is_empty());
 
@@ -308,7 +302,7 @@ async fn burst_hits_cooldown_while_first_check_runs() {
     assert_eq!(
         replies
             .iter()
-            .filter(|r| r.starts_with("Bitte warte noch"))
+            .filter(|r| r.starts_with(COOLDOWN_PREFIX))
             .count(),
         1,
         "{replies:?}"
@@ -326,10 +320,7 @@ async fn profile_without_key_or_model_is_not_configured() {
 
         for _ in 0..2 {
             fx.bot.send("alice", &format!("!spoiler {url}")).await;
-            assert_eq!(
-                fx.bot.expect_reply(WAIT).await,
-                "⬜ Spoiler-Check nicht konfiguriert"
-            );
+            assert_eq!(fx.bot.expect_reply(WAIT).await, spoiler_msg::NOT_CONFIGURED);
         }
         assert!(fx.decision_bodies().await.is_empty());
 

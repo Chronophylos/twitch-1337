@@ -9,6 +9,11 @@ use crate::commands::{
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str = "Benutzung: !flight <callsign/hex>";
+}
+
 pub struct FlightsCommand {
     tracker_tx: mpsc::Sender<TrackerCommand>,
 }
@@ -101,11 +106,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(
-                        &ctx.settings,
-                        ReplyEmoteCategory::Invalid,
-                        "Benutzung: !flight <callsign/hex>",
-                    ),
+                    error_reply(&ctx.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                 )
                 .await;
             return Ok(());

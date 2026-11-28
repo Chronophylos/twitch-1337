@@ -10,9 +10,71 @@ use crate::ping::{PingError, PingHandle};
 use crate::settings::{Settings, SettingsHandle};
 
 use super::{
-    ADMIN_DENIED_MSG, Command, CommandContext, ExecutionClass, is_admin, normalize_username,
+    Command, CommandContext, ExecutionClass, is_admin, normalize_username,
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},
 };
+
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub use crate::commands::msg::ADMIN_DENIED;
+
+    pub const EMPTY_NAME: &str = "Ping-Name darf nicht leer sein";
+    pub const INVALID_NAME: &str = "Ping-Name darf nur Buchstaben, Zahlen, - und _ enthalten";
+    pub const CONTROL_CHARS: &str =
+        "Template darf keine Steuerzeichen (z.B. Zeilenumbrüche) enthalten";
+    pub const INVALID_MEMBER: &str = "Mitglieder müssen gültige Twitch-Namen sein (a-z, 0-9, _)";
+    pub const PERSIST_FAILED: &str = "Konnte Pings nicht speichern";
+    pub const NO_PINGS: &str = "Keine Pings";
+    pub const SELF_OP_DONE: &str = "Hab ich gemacht Okayge";
+    pub const ALREADY_JOINED: &str = "Bist du schon";
+    pub const NOT_JOINED: &str = "Bist du nicht drin";
+    pub const USAGE_CREATE: &str = "Nutze: !p create <name> <template>";
+    pub const USAGE_DELETE: &str = "Nutze: !p delete <name>";
+    pub const USAGE_EDIT: &str = "Nutze: !p edit <name> <template>";
+    pub const USAGE: &str =
+        "Nutze: join, leave, list (oder create, delete, edit, add, remove als Mod)";
+
+    pub fn not_found(name: impl Display) -> String {
+        format!("Ping \"{name}\" gibt es nicht")
+    }
+    pub fn already_exists(name: impl Display) -> String {
+        format!("Ping \"{name}\" gibt es schon")
+    }
+    pub fn reserved_command(name: impl Display) -> String {
+        format!("Ping \"{name}\" ist schon ein Befehl")
+    }
+    pub fn already_member(user: impl Display, ping: impl Display) -> String {
+        format!("{user} ist schon in \"{ping}\"")
+    }
+    pub fn not_member(user: impl Display, ping: impl Display) -> String {
+        format!("{user} ist nicht in \"{ping}\"")
+    }
+    pub fn created(name: impl Display) -> String {
+        format!("Ping \"{name}\" erstellt Okayge")
+    }
+    pub fn deleted(name: impl Display) -> String {
+        format!("Ping \"{name}\" gelöscht Okayge")
+    }
+    pub fn updated(name: impl Display) -> String {
+        format!("Ping \"{name}\" aktualisiert Okayge")
+    }
+    pub fn member_added(user: impl Display, name: impl Display) -> String {
+        format!("{user} zu \"{name}\" hinzugefügt Okayge")
+    }
+    pub fn member_removed(user: impl Display, name: impl Display) -> String {
+        format!("{user} aus \"{name}\" entfernt Okayge")
+    }
+    /// Usage for `add`/`remove`.
+    pub fn usage_member(subcommand: impl Display) -> String {
+        format!("Nutze: !p {subcommand} <name> <user>")
+    }
+    /// Usage for `join`/`leave`.
+    pub fn usage_self(subcommand: impl Display) -> String {
+        format!("Nutze: !p {subcommand} <name>")
+    }
+}
 
 fn membership_cooldown_duration(s: &Settings) -> Duration {
     Duration::from_secs(s.cooldowns.ping_membership)
@@ -21,48 +83,28 @@ fn membership_cooldown_duration(s: &Settings) -> Duration {
 /// Chat wording for a ping failure. `Persist` details are logged, never shown.
 fn chat_error(settings: &SettingsHandle, e: &PingError) -> String {
     let (category, text) = match e {
-        PingError::NotFound { name } => (
-            ReplyEmoteCategory::Invalid,
-            format!("Ping \"{name}\" gibt es nicht"),
-        ),
-        PingError::AlreadyExists { name } => (
-            ReplyEmoteCategory::Invalid,
-            format!("Ping \"{name}\" gibt es schon"),
-        ),
-        PingError::ReservedCommand { name } => (
-            ReplyEmoteCategory::Invalid,
-            format!("Ping \"{name}\" ist schon ein Befehl"),
-        ),
-        PingError::EmptyName => (
-            ReplyEmoteCategory::Invalid,
-            "Ping-Name darf nicht leer sein".to_string(),
-        ),
-        PingError::InvalidName => (
-            ReplyEmoteCategory::Invalid,
-            "Ping-Name darf nur Buchstaben, Zahlen, - und _ enthalten".to_string(),
-        ),
-        PingError::ControlChars => (
-            ReplyEmoteCategory::Invalid,
-            "Template darf keine Steuerzeichen (z.B. Zeilenumbrüche) enthalten".to_string(),
-        ),
-        PingError::InvalidMember { .. } => (
-            ReplyEmoteCategory::Invalid,
-            "Mitglieder müssen gültige Twitch-Namen sein (a-z, 0-9, _)".to_string(),
-        ),
-        PingError::AlreadyMember { ping, user } => (
-            ReplyEmoteCategory::Invalid,
-            format!("{user} ist schon in \"{ping}\""),
-        ),
-        PingError::NotMember { ping, user } => (
-            ReplyEmoteCategory::Invalid,
-            format!("{user} ist nicht in \"{ping}\""),
-        ),
+        PingError::NotFound { name } => (ReplyEmoteCategory::Invalid, msg::not_found(name)),
+        PingError::AlreadyExists { name } => {
+            (ReplyEmoteCategory::Invalid, msg::already_exists(name))
+        }
+        PingError::ReservedCommand { name } => {
+            (ReplyEmoteCategory::Invalid, msg::reserved_command(name))
+        }
+        PingError::EmptyName => (ReplyEmoteCategory::Invalid, msg::EMPTY_NAME.to_string()),
+        PingError::InvalidName => (ReplyEmoteCategory::Invalid, msg::INVALID_NAME.to_string()),
+        PingError::ControlChars => (ReplyEmoteCategory::Invalid, msg::CONTROL_CHARS.to_string()),
+        PingError::InvalidMember { .. } => {
+            (ReplyEmoteCategory::Invalid, msg::INVALID_MEMBER.to_string())
+        }
+        PingError::AlreadyMember { ping, user } => {
+            (ReplyEmoteCategory::Invalid, msg::already_member(user, ping))
+        }
+        PingError::NotMember { ping, user } => {
+            (ReplyEmoteCategory::Invalid, msg::not_member(user, ping))
+        }
         PingError::Persist(_) => {
             crate::log_handled!(error, e, "Failed to persist ping change");
-            (
-                ReplyEmoteCategory::Failure,
-                "Konnte Pings nicht speichern".to_string(),
-            )
+            (ReplyEmoteCategory::Failure, msg::PERSIST_FAILED.to_string())
         }
     };
     error_reply(settings, category, text)
@@ -117,7 +159,11 @@ where
         let subcommand = ctx.args.first().map(String::as_str).unwrap_or("");
         let mod_only = matches!(subcommand, "create" | "delete" | "edit" | "add" | "remove");
         if mod_only && !is_admin(&ctx.privmsg, &self.settings.load().twitch.hidden_admins) {
-            let denied = error_reply(&self.settings, ReplyEmoteCategory::Denied, ADMIN_DENIED_MSG);
+            let denied = error_reply(
+                &self.settings,
+                ReplyEmoteCategory::Denied,
+                msg::ADMIN_DENIED,
+            );
             ctx.sender.reply(&ctx.privmsg, denied).await;
             return Ok(());
         }
@@ -133,18 +179,16 @@ where
                             ctx.privmsg.sender.login.clone(),
                         )
                         .await;
-                    self.reply_result(&ctx, result, format!("Ping \"{name}\" erstellt Okayge"))
-                        .await;
+                    self.reply_result(&ctx, result, msg::created(name)).await;
                 }
-                _ => self.usage(&ctx, "Nutze: !p create <name> <template>").await,
+                _ => self.usage(&ctx, msg::USAGE_CREATE).await,
             },
             "delete" => match args.get(1) {
                 Some(name) => {
                     let result = self.ping.delete_ping(name.clone()).await;
-                    self.reply_result(&ctx, result, format!("Ping \"{name}\" gelöscht Okayge"))
-                        .await;
+                    self.reply_result(&ctx, result, msg::deleted(name)).await;
                 }
-                None => self.usage(&ctx, "Nutze: !p delete <name>").await,
+                None => self.usage(&ctx, msg::USAGE_DELETE).await,
             },
             "edit" => match (args.get(1), args.get(2..).filter(|rest| !rest.is_empty())) {
                 (Some(name), Some(template)) => {
@@ -152,34 +196,27 @@ where
                         .ping
                         .edit_template(name.clone(), template.join(" "))
                         .await;
-                    let ok = format!("Ping \"{name}\" aktualisiert Okayge");
-                    self.reply_result(&ctx, result, ok).await;
+                    self.reply_result(&ctx, result, msg::updated(name)).await;
                 }
-                _ => self.usage(&ctx, "Nutze: !p edit <name> <template>").await,
+                _ => self.usage(&ctx, msg::USAGE_EDIT).await,
             },
             "add" | "remove" => match (args.get(1), args.get(2)) {
                 (Some(name), Some(user)) => {
                     let user = normalize_username(user);
                     let (result, ok) = if subcommand == "add" {
                         let result = self.ping.add_member(name.clone(), user.clone()).await;
-                        (result, format!("{user} zu \"{name}\" hinzugefügt Okayge"))
+                        (result, msg::member_added(&user, name))
                     } else {
                         let result = self.ping.remove_member(name.clone(), user.clone()).await;
-                        (result, format!("{user} aus \"{name}\" entfernt Okayge"))
+                        (result, msg::member_removed(&user, name))
                     };
                     self.reply_result(&ctx, result, ok).await;
                 }
-                _ => {
-                    self.usage(&ctx, format!("Nutze: !p {subcommand} <name> <user>"))
-                        .await;
-                }
+                _ => self.usage(&ctx, msg::usage_member(subcommand)).await,
             },
             "join" | "leave" => match args.get(1) {
                 Some(name) => self.handle_self_op(&ctx, name, subcommand == "join").await,
-                None => {
-                    self.usage(&ctx, format!("Nutze: !p {subcommand} <name>"))
-                        .await;
-                }
+                None => self.usage(&ctx, msg::usage_self(subcommand)).await,
             },
             "list" => {
                 let pings = self
@@ -187,19 +224,13 @@ where
                     .list_for_user(ctx.privmsg.sender.login.clone())
                     .await;
                 let response = if pings.is_empty() {
-                    "Keine Pings".to_string()
+                    msg::NO_PINGS.to_string()
                 } else {
                     pings.join(" ")
                 };
                 ctx.sender.reply(&ctx.privmsg, response).await;
             }
-            _ => {
-                self.usage(
-                    &ctx,
-                    "Nutze: join, leave, list (oder create, delete, edit, add, remove als Mod)",
-                )
-                .await;
-            }
+            _ => self.usage(&ctx, msg::USAGE).await,
         }
         Ok(())
     }
@@ -252,15 +283,15 @@ impl PingAdminCommand {
             self.ping.remove_member(name.to_owned(), user.clone()).await
         };
         let reply = match result {
-            Ok(()) => "Hab ich gemacht Okayge".to_owned(),
-            Err(PingError::AlreadyMember { .. }) if join => {
-                error_reply(&self.settings, ReplyEmoteCategory::Invalid, "Bist du schon")
-            }
-            Err(PingError::NotMember { .. }) if !join => error_reply(
+            Ok(()) => msg::SELF_OP_DONE.to_owned(),
+            Err(PingError::AlreadyMember { .. }) if join => error_reply(
                 &self.settings,
                 ReplyEmoteCategory::Invalid,
-                "Bist du nicht drin",
+                msg::ALREADY_JOINED,
             ),
+            Err(PingError::NotMember { .. }) if !join => {
+                error_reply(&self.settings, ReplyEmoteCategory::Invalid, msg::NOT_JOINED)
+            }
             Err(e) => chat_error(&self.settings, &e),
         };
         ctx.sender.reply(&ctx.privmsg, reply).await;

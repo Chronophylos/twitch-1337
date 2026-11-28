@@ -7,6 +7,7 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use jiff::civil;
 use twitch_1337::PersonalBest;
+use twitch_1337::commands::leaderboard::msg;
 
 fn seeded() -> HashMap<String, PersonalBest> {
     let mut seeded: HashMap<String, PersonalBest> = HashMap::new();
@@ -36,14 +37,12 @@ async fn leaderboard_returns_top_pbs() {
 
     bot.send("alice", "!lb").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(out.contains("alice"), "leaderboard missing alice: {out}");
-    assert!(out.contains("234"), "leaderboard missing alice's ms: {out}");
     assert!(
-        out.contains("17.04.2026"),
-        "leaderboard missing alice's date: {out}"
-    );
-    assert!(
-        out.ends_with(", 2. bob 567ms"),
+        out.ends_with(&format!(
+            "{}{}",
+            msg::first("alice", 234, "17.04.2026"),
+            msg::place(2, "bob", 567)
+        )),
         "runner-up should be abbreviated, no link without a dashboard: {out}"
     );
 
@@ -83,7 +82,7 @@ async fn leaderboard_reply_reserves_the_transport_prefix_at_the_byte_boundary() 
     assert!(out.len() <= 480, "{} bytes: {out}", out.len());
     assert!(!out.contains('…'), "outbound clamp kicked in: {out}");
     assert!(
-        out.ends_with(&format!(" · Alle: {public_url}/1337")),
+        out.ends_with(&msg::link(format!("{public_url}/1337"))),
         "link was cut: {out}"
     );
     assert!(out.contains(", 9. "), "ninth place missing: {out}");

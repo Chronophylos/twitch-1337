@@ -13,6 +13,20 @@ use crate::settings::SettingsHandle;
 use crate::twitch::ChatSender;
 use crate::util::parse_flight_duration;
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const USAGE: &str = "Gib mir nen Flugzeug und ne Zeit, z.B. !fl A20N 1h";
+    pub const UNKNOWN_AIRCRAFT: &str = "Das Flugzeug kenn ich nich";
+    pub const TIMED_OUT: &str = "Hab in 10 Sekunden keine Route gefunden, versuch's nochmal";
+    pub const NO_ROUTE: &str = "Hab keine Route gefunden, versuch mal ne andere Zeit";
+
+    pub fn block_time_too_long(aircraft: impl Display, max: impl Display) -> String {
+        format!("Mit dem {aircraft} schaffste maximal {max}, da geht keine Minute mehr")
+    }
+}
+
 pub struct RandomFlightCommand;
 
 /// Bounds the blocking generator so one pathological request cannot hold an
@@ -91,14 +105,12 @@ where
     L: LoginCredentials,
 {
     cancellation.check()?;
-    const USAGE_MSG: &str = "Gib mir nen Flugzeug und ne Zeit, z.B. !fl A20N 1h";
-
     let (Some(aircraft_code), Some(duration_str)) = (aircraft_code, duration_str) else {
         cancellation.check()?;
         sender
             .reply(
                 privmsg,
-                error_reply(settings, ReplyEmoteCategory::Invalid, USAGE_MSG),
+                error_reply(settings, ReplyEmoteCategory::Invalid, msg::USAGE),
             )
             .await;
         return Ok(());
@@ -109,11 +121,7 @@ where
         sender
             .reply(
                 privmsg,
-                error_reply(
-                    settings,
-                    ReplyEmoteCategory::Invalid,
-                    "Das Flugzeug kenn ich nich",
-                ),
+                error_reply(settings, ReplyEmoteCategory::Invalid, msg::UNKNOWN_AIRCRAFT),
             )
             .await;
         return Ok(());
@@ -124,7 +132,7 @@ where
         sender
             .reply(
                 privmsg,
-                error_reply(settings, ReplyEmoteCategory::Invalid, USAGE_MSG),
+                error_reply(settings, ReplyEmoteCategory::Invalid, msg::USAGE),
             )
             .await;
         return Ok(());
@@ -154,11 +162,7 @@ where
             sender
                 .reply(
                     privmsg,
-                    error_reply(
-                        settings,
-                        ReplyEmoteCategory::Invalid,
-                        "Hab in 10 Sekunden keine Route gefunden, versuch's nochmal",
-                    ),
+                    error_reply(settings, ReplyEmoteCategory::Invalid, msg::TIMED_OUT),
                 )
                 .await;
             return Ok(());
@@ -175,10 +179,9 @@ where
                     error_reply(
                         settings,
                         ReplyEmoteCategory::Invalid,
-                        format!(
-                            "Mit dem {} schaffste maximal {}, da geht keine Minute mehr",
+                        msg::block_time_too_long(
                             aircraft.icao_type,
-                            crate::cooldown::format_duration_hm(max)
+                            crate::cooldown::format_duration_hm(max),
                         ),
                     ),
                 )
@@ -190,11 +193,7 @@ where
             sender
                 .reply(
                     privmsg,
-                    error_reply(
-                        settings,
-                        ReplyEmoteCategory::Invalid,
-                        "Hab keine Route gefunden, versuch mal ne andere Zeit",
-                    ),
+                    error_reply(settings, ReplyEmoteCategory::Invalid, msg::NO_ROUTE),
                 )
                 .await;
             return Ok(());

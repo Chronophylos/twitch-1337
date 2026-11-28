@@ -11,6 +11,11 @@ use serde_json::json;
 
 use crate::twitch::seventv::SevenTvEmoteProvider;
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const EMPTY_QUERY: &str = "Provide a non-empty query describing the emote you want.";
+}
+
 pub const SEARCH_EMOTES_TOOL_NAME: &str = "search_emotes";
 
 #[derive(Debug, Deserialize)]
@@ -59,10 +64,7 @@ pub async fn execute_search_emotes(
 
     let query = args.query.trim();
     if query.is_empty() {
-        return ToolResultMessage::for_call(
-            call,
-            "Provide a non-empty query describing the emote you want.".to_string(),
-        );
+        return ToolResultMessage::for_call(call, msg::EMPTY_QUERY.to_string());
     }
 
     let block = provider.search_emotes(query).await;
