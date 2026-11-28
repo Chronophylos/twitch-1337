@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::common::TestBotBuilder;
 use twitch_1337_core::settings::{Actor, LinkCorrectionOverrides, SettingsOverrides};
+use twitch_1337_core::twitch::handlers::link_correction::msg::{X_PREFIX, correction};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_millis(700);
@@ -26,7 +27,7 @@ async fn spoiler_prefix_message_still_gets_x_correction() {
     bot.send_privmsg_as("viewer", "7", "!spoiler (x.com/Alice/status/123/photo/1),")
         .await;
     let deadline = tokio::time::Instant::now() + TIMEOUT;
-    let x = "🐦 https://xnotme.com/Alice/status/123/photo/1";
+    let x = correction(X_PREFIX, "https://xnotme.com/Alice/status/123/photo/1");
     let mut got = Vec::new();
     let correction = loop {
         assert!(
@@ -57,11 +58,14 @@ async fn bare_and_absolute_x_links_rewrite() {
         .await;
     assert_eq!(
         bot.expect_reply(TIMEOUT).await,
-        "🐦 https://xnotme.com/Alice"
+        correction(X_PREFIX, "https://xnotme.com/Alice")
     );
     bot.send_privmsg_as("viewer", "8", "http://mobile.x.com/Bob")
         .await;
-    assert_eq!(bot.expect_reply(TIMEOUT).await, "🐦 https://xnotme.com/Bob");
+    assert_eq!(
+        bot.expect_reply(TIMEOUT).await,
+        correction(X_PREFIX, "https://xnotme.com/Bob")
+    );
     bot.shutdown().await;
 }
 
@@ -75,9 +79,12 @@ async fn cap_and_toggle_apply_live() {
         .await;
     assert_eq!(
         bot.expect_reply(TIMEOUT).await,
-        "🐦 https://xnotme.com/Alice"
+        correction(X_PREFIX, "https://xnotme.com/Alice")
     );
-    assert_eq!(bot.expect_reply(TIMEOUT).await, "🐦 https://xnotme.com/Bob");
+    assert_eq!(
+        bot.expect_reply(TIMEOUT).await,
+        correction(X_PREFIX, "https://xnotme.com/Bob")
+    );
 
     bot.settings_store
         .apply(
@@ -96,7 +103,7 @@ async fn cap_and_toggle_apply_live() {
         .await;
     assert_eq!(
         bot.expect_reply(TIMEOUT).await,
-        "🐦 https://xnotme.com/Carol"
+        correction(X_PREFIX, "https://xnotme.com/Carol")
     );
     bot.expect_silent(SILENCE).await;
 

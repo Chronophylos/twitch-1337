@@ -19,10 +19,52 @@ use crate::{
     util::truncate_response,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const NOT_FOUND: &str = "Kein Server gefunden";
+    pub const NONE_ONLINE: &str = "Kein Server online";
+    pub const AMP_AUTH: &str = "AMP-Login fehlgeschlagen";
+    pub const AMP_PERMISSION: &str = "AMP-Rechte fehlen";
+    pub const AMP_UNAVAILABLE: &str = "AMP gerade nicht erreichbar";
+
+    pub fn online(list: impl Display) -> String {
+        format!("Online: {list}")
+    }
+    pub fn offline(name: impl Display) -> String {
+        format!("{name} ist offline")
+    }
+    pub fn offline_at(name: impl Display, address: impl Display) -> String {
+        format!("{name} ist offline · {address}")
+    }
+    /// `name [module] online seit <uptime>`; module and uptime optional.
+    pub fn running(
+        name: impl Display,
+        module: Option<impl Display>,
+        uptime: Option<impl Display>,
+    ) -> String {
+        let module = module.map(|m| format!(" [{m}]")).unwrap_or_default();
+        let since = uptime.map(|u| format!(" seit {u}")).unwrap_or_default();
+        format!("{name}{module} online{since}")
+    }
+    pub fn player_count(n: impl Display, max: impl Display) -> String {
+        format!("{n}/{max} Spieler")
+    }
+    pub fn ram(n: impl Display, max: impl Display) -> String {
+        format!("RAM {n}/{max} MB")
+    }
+    pub fn players(names: impl Display) -> String {
+        format!("Spieler: {names}")
+    }
+    pub fn many(names: impl Display) -> String {
+        format!("Mehrere Treffer: {names}")
+    }
+}
+
 const MAX_REPLY_CHARS: usize = 480;
 /// Details (uptime, names) are a bonus; never hold the reply hostage for them.
 const DETAILS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-const NOT_FOUND_REPLY: &str = "Kein Server gefunden";
 
 pub struct ServersCommand {
     amp: Arc<AmpClient>,
@@ -59,7 +101,7 @@ impl ServersCommand {
         }
         match pick_server(&servers, query) {
             Pick::None => (
-                NOT_FOUND_REPLY.to_owned(),
+                msg::NOT_FOUND.to_owned(),
                 false,
                 Some(ReplyEmoteCategory::Invalid),
             ),
@@ -207,34 +249,29 @@ fn list_reply(servers: &[AmpServer]) -> String {
         })
         .collect();
     if online.is_empty() {
-        return "Kein Server online".to_owned();
+        return msg::NONE_ONLINE.to_owned();
     }
-    truncate_response(&format!("Online: {}", online.join(" · ")), MAX_REPLY_CHARS)
+    truncate_response(&msg::online(online.join(" · ")), MAX_REPLY_CHARS)
 }
 
 fn detail_reply(s: &AmpServer, details: Option<&AmpDetails>) -> String {
     if !s.running {
         return match &s.address {
-            Some(a) => format!("{} ist offline · {a}", s.name),
-            None => format!("{} ist offline", s.name),
+            Some(a) => msg::offline_at(&s.name, a),
+            None => msg::offline(&s.name),
         };
     }
-    let mut head = s.name.clone();
     // Generic modules (Arma, Vintage Story) all say "GenericModule"; noise.
-    if s.module != "GenericModule" && !s.module.is_empty() {
-        head.push_str(&format!(" [{}]", s.module));
-    }
-    head.push_str(" online");
-    if let Some(up) = details.and_then(|d| d.uptime) {
-        head.push_str(&format!(" seit {}", format_uptime(up)));
-    }
+    let module = (s.module != "GenericModule" && !s.module.is_empty()).then_some(&s.module);
+    let uptime = details.and_then(|d| d.uptime).map(format_uptime);
+    let head = msg::running(&s.name, module, uptime);
     let players = details
         .filter(|d| !d.players.is_empty())
-        .map(|d| format!("Spieler: {}", d.players.join(", ")));
+        .map(|d| msg::players(d.players.join(", ")));
     let parts: Vec<String> = [
         Some(head),
-        s.players.map(|(n, max)| format!("{n}/{max} Spieler")),
-        s.memory_mb.map(|(n, max)| format!("RAM {n}/{max} MB")),
+        s.players.map(|(n, max)| msg::player_count(n, max)),
+        s.memory_mb.map(|(n, max)| msg::ram(n, max)),
         s.address.clone(),
         players,
     ]
@@ -246,17 +283,14 @@ fn detail_reply(s: &AmpServer, details: Option<&AmpDetails>) -> String {
 
 fn many_reply(hits: &[&AmpServer]) -> String {
     let names: Vec<&str> = hits.iter().map(|s| s.name.as_str()).collect();
-    truncate_response(
-        &format!("Mehrere Treffer: {}", names.join(", ")),
-        MAX_REPLY_CHARS,
-    )
+    truncate_response(&msg::many(names.join(", ")), MAX_REPLY_CHARS)
 }
 
 fn amp_error_reply(e: AmpError) -> &'static str {
     match e {
-        AmpError::Auth => "AMP-Login fehlgeschlagen",
-        AmpError::Permission => "AMP-Rechte fehlen",
-        AmpError::Unavailable => "AMP gerade nicht erreichbar",
+        AmpError::Auth => msg::AMP_AUTH,
+        AmpError::Permission => msg::AMP_PERMISSION,
+        AmpError::Unavailable => msg::AMP_UNAVAILABLE,
     }
 }
 
@@ -354,7 +388,7 @@ mod tests {
     fn list_reply_formats_online() {
         assert_eq!(
             list_reply(&fleet()),
-            "Online: GregTech: New Horizon (0/20, :25566)"
+            msg::online("GregTech: New Horizon (0/20, :25566)")
         );
     }
 
@@ -365,7 +399,7 @@ mod tests {
         s.address = None;
         let mut t = server("Portonly", "P01", true, "1.2.3.4:7777");
         t.players = None;
-        assert_eq!(list_reply(&[s, t]), "Online: Bare · Portonly (:7777)");
+        assert_eq!(list_reply(&[s, t]), msg::online("Bare · Portonly (:7777)"));
     }
 
     #[test]
@@ -398,8 +432,18 @@ mod tests {
         };
         assert_eq!(
             detail_reply(s, Some(&d)),
-            "GregTech: New Horizon [Minecraft] online seit 5d 23h 48m · 0/20 Spieler · \
-             RAM 9496/10240 MB · 192.0.2.10:25566 · Spieler: Alex, Steve"
+            [
+                msg::running(
+                    "GregTech: New Horizon",
+                    Some("Minecraft"),
+                    Some("5d 23h 48m")
+                ),
+                msg::player_count(0, 20),
+                msg::ram(9496, 10240),
+                "192.0.2.10:25566".to_owned(),
+                msg::players("Alex, Steve"),
+            ]
+            .join(" · ")
         );
     }
 
@@ -407,7 +451,8 @@ mod tests {
     fn detail_reply_hides_generic_module() {
         let mut s = fleet()[0].clone();
         s.module = "GenericModule".to_owned();
-        assert!(detail_reply(&s, None).starts_with("GregTech: New Horizon online · "));
+        let head = msg::running("GregTech: New Horizon", None::<&str>, None::<&str>);
+        assert!(detail_reply(&s, None).starts_with(&format!("{head} · ")));
     }
 
     mod live {
@@ -464,7 +509,7 @@ mod tests {
             let cmd = command(&server, Duration::from_secs(5));
             // Chatterino's duplicate-message bypass appends U+E0000.
             let (reply, charged) = cmd.reply_for("\u{E0000}").await;
-            assert!(reply.starts_with("Online:"), "{reply}");
+            assert!(reply.starts_with(&msg::online("")), "{reply}");
             assert!(charged);
         }
 
@@ -475,7 +520,7 @@ mod tests {
             assert!(!cmd.reply_for("vintage").await.1);
             assert!(!cmd.reply_for("zelda").await.1);
             let (reply, charged) = cmd.reply_for("vintage story").await;
-            assert!(reply.starts_with("Vintage Story ist offline"), "{reply}");
+            assert!(reply.starts_with(&msg::offline("Vintage Story")), "{reply}");
             assert!(charged);
         }
 
@@ -500,8 +545,13 @@ mod tests {
             );
             assert_eq!(
                 reply,
-                "GregTech: New Horizon [Minecraft] online · 0/20 Spieler · RAM 9496/10240 MB · \
-                 192.0.2.10:25566"
+                [
+                    msg::running("GregTech: New Horizon", Some("Minecraft"), None::<&str>),
+                    msg::player_count(0, 20),
+                    msg::ram(9496, 10240),
+                    "192.0.2.10:25566".to_owned(),
+                ]
+                .join(" · ")
             );
         }
     }

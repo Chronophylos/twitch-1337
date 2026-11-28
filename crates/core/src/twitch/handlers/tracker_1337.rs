@@ -39,6 +39,138 @@ use crate::{
     util::{clock::Clock, resolve_berlin_time, to_berlin},
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    use super::one_of;
+
+    /// Posted at 13:37.
+    pub const REMINDER: &str = "PausersHype";
+    pub const NEW_RECORD: &str = " - neuer Rekord WICKED";
+    pub const NEW_PB: &str = " - neue PB!";
+
+    pub fn fastest(user: impl Display, ms: impl Display) -> String {
+        format!(" | {user} war mass schnellste mit {ms}ms")
+    }
+    pub fn slowest(user: impl Display, remaining: impl Display) -> String {
+        format!(" | Am langsamsten war {user} mit {remaining} übrig")
+    }
+
+    /// Probability of a meme override firing when the count qualifies.
+    const MEME_OVERRIDE_CHANCE: f32 = 0.10;
+
+    /// Generates a stats message based on the number of users who said 1337.
+    ///
+    /// Returns a contextual message with emotes based on participation level.
+    pub(crate) fn stats(count: usize, user_list: &[String]) -> String {
+        if let Some(meme) = meme_override(count, &mut rand::rng()) {
+            return meme;
+        }
+        match count {
+            0 => one_of(&["Erm", "fuh"]).to_string(),
+            1 => {
+                let zu_viel = format!(
+                    "War wohl zu viel verlangt {}",
+                    one_of(&["BRUHSIT", "UltraMad", "Madeg"])
+                );
+                // count and user_list arrive as independent params; degrade
+                // gracefully if a caller ever passes (1, []) instead of panicking.
+                match user_list.first() {
+                    Some(user) => one_of(&[
+                        format!("@{user} zumindest einer {}", one_of(&["fuh", "uhh"])),
+                        zu_viel,
+                    ])
+                    .clone(),
+                    None => zu_viel,
+                }
+            }
+            2..=3 if !user_list.iter().any(|u| u == "gargoyletec") => {
+                format!(
+                    "{count}{} gnocci {}",
+                    one_of(&[" und nichtmal", ", aber wo", " und ohne"]),
+                    one_of(&["Sadding", "Sadge", "Sadeg", "SadgeCry", "Saddies"])
+                )
+            }
+            2..=3 => format!(
+                "{count}, {}",
+                one_of(&[
+                    "geht besser Okayge",
+                    "verbesserungswürdig Waiting",
+                    "unterdurchschnittlich Waiting",
+                    "ausbaufähig Waiting",
+                    "entspricht nicht ganz den Erwartungen Waiting",
+                    "bemüht",
+                    "anpassungsfähig YEP"
+                ])
+            ),
+            4 => one_of(&[
+                "3.6, nicht gut, nicht dramatisch".to_string(),
+                format!("{count}, {}", one_of(&["Standard Performance", "solide"])),
+            ])
+            .clone(),
+            5..=7 => {
+                format!(
+                    "{count}, gute Auslese {}",
+                    one_of(&["bieberbutzemanPepe", "peepoHappy"])
+                )
+            }
+            _ => {
+                format!(
+                    "{count}, {}",
+                    one_of(&["insane quota Pag", "rekordverdächtig WICKED"])
+                )
+            }
+        }
+    }
+
+    /// Small-chance meme overrides keyed to specific counts. Each qualifying rule
+    /// rolls independently; first success wins. Counts with no rule fall through
+    /// to the regular `match` in [`stats`].
+    fn meme_override(count: usize, rng: &mut impl rand::RngExt) -> Option<String> {
+        if count == 7 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(
+                one_of(&[
+                    "777 FORSEN 777 FORSEN 777 FORSEN 777",
+                    "777 FORSEN 777 FORSEN 777",
+                    "777 FORSEN 777",
+                ])
+                .to_string(),
+            );
+        }
+        if matches!(count, 6 | 7) && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(one_of(&["6-7", "6-7 ICANT", "6-7 OOOO"]).to_string());
+        }
+        if count == 3 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(one_of(&["3Head", "3Head Clueless", "3Head erm"]).to_string());
+        }
+        if count == 4 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(one_of(&["4Head Keepo", "4Head", "4Head FeelsGoodMan"]).to_string());
+        }
+        if count == 5 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(
+                one_of(&[
+                    "5Head 🍷 Ah yes, I can feel my head throbbing with knowledge and wisdom as I sip upon this Sauvignon blanc",
+                    "5Head Galaxybrain",
+                    "5Head",
+                ])
+                .to_string(),
+            );
+        }
+        if count == 10 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(
+                one_of(&["10/10 IGN", "Perfect 10 Clap", "10, masterpiece Clap"]).to_string(),
+            );
+        }
+        if count == 13 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
+            return Some(
+                one_of(&["unlucky 13 monkaW", "13 monkaW", "13, spooky monkaS"]).to_string(),
+            );
+        }
+        None
+    }
+}
+
 pub const TARGET_HOUR: u32 = 13;
 pub const TARGET_MINUTE: u32 = 37;
 
@@ -279,73 +411,6 @@ pub(crate) fn is_valid_1337_message(message: &PrivmsgMessage, origin: ChatOrigin
     message.message_text.contains("DANKIES") || message.message_text.contains("1337")
 }
 
-/// Probability of a meme override firing when the count qualifies.
-const MEME_OVERRIDE_CHANCE: f32 = 0.10;
-
-/// Generates a stats message based on the number of users who said 1337.
-///
-/// Returns a contextual message with emotes based on participation level.
-pub(crate) fn generate_stats_message(count: usize, user_list: &[String]) -> String {
-    if let Some(meme) = meme_override(count, &mut rand::rng()) {
-        return meme;
-    }
-    match count {
-        0 => one_of(&["Erm", "fuh"]).to_string(),
-        1 => {
-            let zu_viel = format!(
-                "War wohl zu viel verlangt {}",
-                one_of(&["BRUHSIT", "UltraMad", "Madeg"])
-            );
-            // count and user_list arrive as independent params; degrade
-            // gracefully if a caller ever passes (1, []) instead of panicking.
-            match user_list.first() {
-                Some(user) => one_of(&[
-                    format!("@{user} zumindest einer {}", one_of(&["fuh", "uhh"])),
-                    zu_viel,
-                ])
-                .clone(),
-                None => zu_viel,
-            }
-        }
-        2..=3 if !user_list.iter().any(|u| u == "gargoyletec") => {
-            format!(
-                "{count}{} gnocci {}",
-                one_of(&[" und nichtmal", ", aber wo", " und ohne"]),
-                one_of(&["Sadding", "Sadge", "Sadeg", "SadgeCry", "Saddies"])
-            )
-        }
-        2..=3 => format!(
-            "{count}, {}",
-            one_of(&[
-                "geht besser Okayge",
-                "verbesserungswürdig Waiting",
-                "unterdurchschnittlich Waiting",
-                "ausbaufähig Waiting",
-                "entspricht nicht ganz den Erwartungen Waiting",
-                "bemüht",
-                "anpassungsfähig YEP"
-            ])
-        ),
-        4 => one_of(&[
-            "3.6, nicht gut, nicht dramatisch".to_string(),
-            format!("{count}, {}", one_of(&["Standard Performance", "solide"])),
-        ])
-        .clone(),
-        5..=7 => {
-            format!(
-                "{count}, gute Auslese {}",
-                one_of(&["bieberbutzemanPepe", "peepoHappy"])
-            )
-        }
-        _ => {
-            format!(
-                "{count}, {}",
-                one_of(&["insane quota Pag", "rekordverdächtig WICKED"])
-            )
-        }
-    }
-}
-
 /// Returns a random element from an array.
 ///
 /// Used for adding variety to bot responses by randomly selecting from predefined options.
@@ -355,48 +420,6 @@ pub(crate) fn one_of<const L: usize, T>(array: &[T; L]) -> &T {
     array
         .choose(&mut rand::rng())
         .expect("L > 0 asserted above")
-}
-
-/// Small-chance meme overrides keyed to specific counts. Each qualifying rule
-/// rolls independently; first success wins. Counts with no rule fall through
-/// to the regular `match` in `generate_stats_message`.
-fn meme_override(count: usize, rng: &mut impl rand::RngExt) -> Option<String> {
-    if count == 7 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(
-            one_of(&[
-                "777 FORSEN 777 FORSEN 777 FORSEN 777",
-                "777 FORSEN 777 FORSEN 777",
-                "777 FORSEN 777",
-            ])
-            .to_string(),
-        );
-    }
-    if matches!(count, 6 | 7) && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(one_of(&["6-7", "6-7 ICANT", "6-7 OOOO"]).to_string());
-    }
-    if count == 3 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(one_of(&["3Head", "3Head Clueless", "3Head erm"]).to_string());
-    }
-    if count == 4 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(one_of(&["4Head Keepo", "4Head", "4Head FeelsGoodMan"]).to_string());
-    }
-    if count == 5 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(
-            one_of(&[
-                "5Head 🍷 Ah yes, I can feel my head throbbing with knowledge and wisdom as I sip upon this Sauvignon blanc",
-                "5Head Galaxybrain",
-                "5Head",
-            ])
-            .to_string(),
-        );
-    }
-    if count == 10 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(one_of(&["10/10 IGN", "Perfect 10 Clap", "10, masterpiece Clap"]).to_string());
-    }
-    if count == 13 && rng.random::<f32>() < MEME_OVERRIDE_CHANCE {
-        return Some(one_of(&["unlucky 13 monkaW", "13 monkaW", "13, spooky monkaS"]).to_string());
-    }
-    None
 }
 
 /// Loads the all-time leaderboard from disk.
@@ -666,7 +689,7 @@ where
             }
 
             info!("Posting reminder to channel");
-            sender.say(channel.clone(), "PausersHype").await;
+            sender.say(channel.clone(), msg::REMINDER).await;
 
             // Close the scoring wall at exact 13:38:00 — do not subtract latency.
             // Compensated early wake is only for outbound appearance (reminder
@@ -736,12 +759,10 @@ where
                 (count, user_vec, fastest, slowest)
             };
 
-            let mut message = generate_stats_message(count, &user_list);
+            let mut message = msg::stats(count, &user_list);
 
             if let Some((ref fastest_user, fastest_ms)) = fastest {
-                message.push_str(&format!(
-                    " | {fastest_user} war mass schnellste mit {fastest_ms}ms"
-                ));
+                message.push_str(&msg::fastest(fastest_user, fastest_ms));
 
                 if fastest_ms < 1000 {
                     let leaderboard_guard = leaderboard.read().await;
@@ -750,8 +771,8 @@ where
                     drop(leaderboard_guard);
 
                     match achievement {
-                        Achievement::OverallRecord => message.push_str(" - neuer Rekord WICKED"),
-                        Achievement::PersonalBest => message.push_str(" - neue PB!"),
+                        Achievement::OverallRecord => message.push_str(msg::NEW_RECORD),
+                        Achievement::PersonalBest => message.push_str(msg::NEW_PB),
                         Achievement::None => {}
                     }
                 }
@@ -763,9 +784,7 @@ where
                 })
             {
                 let remaining = format_remaining(slowest_ms);
-                message.push_str(&format!(
-                    " | Am langsamsten war {slowest_user} mit {remaining} übrig"
-                ));
+                message.push_str(&msg::slowest(&slowest_user, remaining));
             }
 
             if lifecycle.is_cancelled() {
@@ -927,7 +946,7 @@ mod tests {
         // count and user_list are independent params; a mismatched (1, []) must
         // degrade gracefully instead of unwinding the handler task.
         for _ in 0..50 {
-            assert!(!generate_stats_message(1, &[]).is_empty());
+            assert!(!msg::stats(1, &[]).is_empty());
         }
     }
 

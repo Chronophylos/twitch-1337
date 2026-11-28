@@ -5,6 +5,7 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use common::irc_line::privmsg_at;
 use jiff::{SignedDuration, Timestamp, civil};
+use twitch_1337_core::twitch::handlers::tracker_1337::msg;
 
 use crate::common::test_bot::TestBot;
 
@@ -40,7 +41,7 @@ async fn advance_to_1337_window(bot: &mut TestBot) {
 
     let reminder = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        reminder.contains("PausersHype"),
+        reminder.contains(msg::REMINDER),
         "expected PausersHype reminder, got: {reminder}"
     );
 }
@@ -74,7 +75,7 @@ async fn tracker_1337_posts_reminder_and_stats() {
     yield_a_bit().await;
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
-    // 2 users, neither "gargoyletec" → generate_stats_message produces "2… gnocci …".
+    // 2 users, neither "gargoyletec" → msg::stats produces "2… gnocci …".
     // twitch-irc say() prepends ". " to prevent slash-command execution.
     let stats_body = stats.trim_start_matches(". ");
     assert!(
@@ -152,11 +153,11 @@ async fn tracker_1337_announces_overall_record_when_no_faster_entry_exists() {
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        stats.contains("neuer Rekord"),
+        stats.contains(msg::NEW_RECORD),
         "expected overall-record announce, got: {stats}"
     );
     assert!(
-        !stats.contains("neue PB!"),
+        !stats.contains(msg::NEW_PB),
         "record should not be downgraded to a plain PB, got: {stats}"
     );
 
@@ -193,11 +194,11 @@ async fn tracker_1337_announces_personal_best_when_record_is_held_by_another() {
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        stats.contains("neue PB!"),
+        stats.contains(msg::NEW_PB),
         "expected personal-best announce, got: {stats}"
     );
     assert!(
-        !stats.contains("neuer Rekord"),
+        !stats.contains(msg::NEW_RECORD),
         "beating only one's own best must not announce a record, got: {stats}"
     );
 
@@ -234,7 +235,7 @@ async fn tracker_1337_posts_slowest_only_for_final_ten_seconds() {
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        stats.contains("Am langsamsten war charlie mit 1.3s übrig"),
+        stats.contains(&msg::slowest("charlie", "1.3s")),
         "expected slowest remaining as tenths of seconds, got: {stats}"
     );
     assert!(

@@ -5,6 +5,78 @@ use crate::aviation::AviationstackFlightMetadata;
 
 use super::TrackedFlight;
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const FLIGHT_TIME_UNKNOWN: &str = "unbekannt (Takeoff nicht beobachtet)";
+    pub const NO_FLIGHTS: &str = "Keine Fl\u{00fc}ge getrackt";
+
+    pub fn track_started(prefix: impl Display, adsb_link: impl Display) -> String {
+        format!("Tracke {prefix} Okayge{adsb_link}")
+    }
+    pub fn takeoff(prefix: impl Display) -> String {
+        format!("{prefix} ist gestartet! \u{2708}")
+    }
+    pub fn cruise(prefix: impl Display, alt: impl Display) -> String {
+        format!("{prefix} cruist auf {alt}")
+    }
+    pub fn descent(prefix: impl Display) -> String {
+        format!("{prefix} hat Descent eingeleitet")
+    }
+    pub fn approach(prefix: impl Display) -> String {
+        format!("{prefix} ist im Approach")
+    }
+    pub fn instead_of(dest: impl Display) -> String {
+        format!(" statt in {dest}")
+    }
+    pub fn landed_elsewhere(
+        prefix: impl Display,
+        airport: impl Display,
+        instead: impl Display,
+        flight_time: impl Display,
+    ) -> String {
+        format!("\u{26a0} {prefix} ist in {airport}{instead} gelandet! Flugzeit: {flight_time}")
+    }
+    pub fn landed(prefix: impl Display, flight_time: impl Display) -> String {
+        format!("{prefix} ist gelandet! Flugzeit: {flight_time}")
+    }
+    pub fn squawk_emergency(prefix: impl Display, code: &str, meaning: &str) -> String {
+        format!("\u{26a0} {prefix} squawkt {code}! ({meaning})")
+    }
+    pub fn possible_divert(prefix: impl Display) -> String {
+        format!("\u{26a0} {prefix} scheint zu diverten!")
+    }
+    pub fn tracking_lost(name: impl Display) -> String {
+        format!("{name} Signal verloren, wird nicht mehr getrackt")
+    }
+    pub fn adsb_visible(prefix: impl Display) -> String {
+        format!("{prefix} ist jetzt im ADS-B sichtbar")
+    }
+    pub fn pending_expired(prefix: impl Display) -> String {
+        format!("{prefix} ist nicht im ADS-B aufgetaucht, wird nicht mehr getrackt")
+    }
+    pub fn observed_callsign(callsign: impl Display) -> String {
+        format!(" | ADS-B aktuell {callsign}")
+    }
+    pub fn status_unconfirmed(
+        prefix: impl Display,
+        observed: impl Display,
+        elapsed: impl Display,
+        adsb_link: impl Display,
+    ) -> String {
+        format!(
+            "{prefix} | Aircraft sichtbar, Zielflug noch nicht bestätigt{observed} | seit {elapsed} getrackt{adsb_link}"
+        )
+    }
+    pub fn tracking_since(elapsed: impl Display) -> String {
+        format!("seit {elapsed} getrackt")
+    }
+    pub fn flights_list(parts: impl Display) -> String {
+        format!("Getrackte Fl\u{00fc}ge: {parts}")
+    }
+}
+
 fn format_duration_hm(d: SignedDuration) -> String {
     let hours = d.as_hours();
     let mins = d.as_mins() % 60;
@@ -197,31 +269,26 @@ fn format_flight_prefix(flight: &TrackedFlight) -> String {
 }
 
 pub(crate) fn msg_track_started(flight: &TrackedFlight) -> String {
-    format!(
-        "Tracke {} Okayge{}",
+    msg::track_started(
         format_flight_prefix(flight),
-        format_adsb_link_suffix(flight.hex.as_deref())
+        format_adsb_link_suffix(flight.hex.as_deref()),
     )
 }
 
 pub(crate) fn msg_takeoff(flight: &TrackedFlight) -> String {
-    format!("{} ist gestartet! \u{2708}", format_flight_prefix(flight))
+    msg::takeoff(format_flight_prefix(flight))
 }
 
 pub(crate) fn msg_cruise(flight: &TrackedFlight) -> String {
-    format!(
-        "{} cruist auf {}",
-        format_flight_prefix(flight),
-        format_alt(flight.altitude_ft)
-    )
+    msg::cruise(format_flight_prefix(flight), format_alt(flight.altitude_ft))
 }
 
 pub(crate) fn msg_descent(flight: &TrackedFlight) -> String {
-    format!("{} hat Descent eingeleitet", format_flight_prefix(flight))
+    msg::descent(format_flight_prefix(flight))
 }
 
 pub(crate) fn msg_approach(flight: &TrackedFlight) -> String {
-    format!("{} ist im Approach", format_flight_prefix(flight))
+    msg::approach(format_flight_prefix(flight))
 }
 
 pub(crate) fn msg_landing(
@@ -232,7 +299,7 @@ pub(crate) fn msg_landing(
 ) -> String {
     let flight_time = match takeoff_at {
         Some(takeoff_at) => format_duration_hm(now.duration_since(takeoff_at)),
-        None => "unbekannt (Takeoff nicht beobachtet)".to_string(),
+        None => msg::FLIGHT_TIME_UNKNOWN.to_string(),
     };
     let prefix = format_flight_prefix(flight);
     match elsewhere {
@@ -240,26 +307,20 @@ pub(crate) fn msg_landing(
             let instead = flight
                 .route
                 .as_ref()
-                .map(|(_, dest)| format!(" statt in {dest}"))
+                .map(|(_, dest)| msg::instead_of(dest))
                 .unwrap_or_default();
-            format!("\u{26a0} {prefix} ist in {airport}{instead} gelandet! Flugzeit: {flight_time}")
+            msg::landed_elsewhere(prefix, airport, instead, flight_time)
         }
-        None => format!("{prefix} ist gelandet! Flugzeit: {flight_time}"),
+        None => msg::landed(prefix, flight_time),
     }
 }
 
 pub(crate) fn msg_squawk_emergency(flight: &TrackedFlight, code: &str, meaning: &str) -> String {
-    format!(
-        "\u{26a0} {} squawkt {code}! ({meaning})",
-        format_flight_prefix(flight)
-    )
+    msg::squawk_emergency(format_flight_prefix(flight), code, meaning)
 }
 
 pub(crate) fn msg_possible_divert(flight: &TrackedFlight) -> String {
-    format!(
-        "\u{26a0} {} scheint zu diverten!",
-        format_flight_prefix(flight)
-    )
+    msg::possible_divert(format_flight_prefix(flight))
 }
 
 pub(crate) fn msg_tracking_lost(flight: &TrackedFlight) -> String {
@@ -267,21 +328,15 @@ pub(crate) fn msg_tracking_lost(flight: &TrackedFlight) -> String {
         .callsign
         .as_deref()
         .unwrap_or(flight.identifier.as_str());
-    format!("{name} Signal verloren, wird nicht mehr getrackt")
+    msg::tracking_lost(name)
 }
 
 pub(crate) fn msg_adsb_visible(flight: &TrackedFlight) -> String {
-    format!(
-        "{} ist jetzt im ADS-B sichtbar",
-        format_flight_prefix(flight)
-    )
+    msg::adsb_visible(format_flight_prefix(flight))
 }
 
 pub(crate) fn msg_pending_expired(flight: &TrackedFlight) -> String {
-    format!(
-        "{} ist nicht im ADS-B aufgetaucht, wird nicht mehr getrackt",
-        format_flight_prefix(flight)
-    )
+    msg::pending_expired(format_flight_prefix(flight))
 }
 
 pub(crate) fn msg_flight_status(flight: &TrackedFlight, now: Timestamp) -> String {
@@ -291,13 +346,10 @@ pub(crate) fn msg_flight_status(flight: &TrackedFlight, now: Timestamp) -> Strin
         let observed = flight
             .observed_callsign
             .as_deref()
-            .map(|callsign| format!(" | ADS-B aktuell {callsign}"))
+            .map(msg::observed_callsign)
             .unwrap_or_default();
         let elapsed = now.duration_since(flight.tracked_at);
-        return format!(
-            "{prefix} | Aircraft sichtbar, Zielflug noch nicht bestätigt{observed} | seit {} getrackt{adsb_link}",
-            format_duration_hm(elapsed)
-        );
+        return msg::status_unconfirmed(prefix, observed, format_duration_hm(elapsed), adsb_link);
     }
 
     let alt = format_alt(flight.altitude_ft);
@@ -311,7 +363,7 @@ pub(crate) fn msg_flight_status(flight: &TrackedFlight, now: Timestamp) -> Strin
         .map(|s| format!(" | Squawk {s}"))
         .unwrap_or_default();
     let elapsed = now.duration_since(flight.tracked_at);
-    let tracking_time = format!("seit {} getrackt", format_duration_hm(elapsed));
+    let tracking_time = msg::tracking_since(format_duration_hm(elapsed));
     format!(
         "{prefix} | {} {alt}{speed}{squawk} | {tracking_time}{adsb_link}",
         flight.phase
@@ -320,7 +372,7 @@ pub(crate) fn msg_flight_status(flight: &TrackedFlight, now: Timestamp) -> Strin
 
 pub(crate) fn msg_flights_list(flights: &[TrackedFlight]) -> String {
     if flights.is_empty() {
-        return "Keine Fl\u{00fc}ge getrackt".to_string();
+        return msg::NO_FLIGHTS.to_string();
     }
     let parts: Vec<String> = flights
         .iter()
@@ -335,7 +387,7 @@ pub(crate) fn msg_flights_list(flights: &[TrackedFlight]) -> String {
             format!("{name} ({phase} {alt})")
         })
         .collect();
-    let mut msg = format!("Getrackte Fl\u{00fc}ge: {}", parts.join(" | "));
+    let mut msg = msg::flights_list(parts.join(" | "));
     if flights.len() == 1 {
         msg.push_str(&format_adsb_link_suffix(flights[0].hex.as_deref()));
     }

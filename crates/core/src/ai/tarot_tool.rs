@@ -8,6 +8,11 @@ use crate::tarot::{
     parse_spread,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const MISSING_QUESTION: &str = "guidance and future require a non-empty question";
+}
+
 pub const TAROT_TOOL_NAME: &str = "draw_tarot";
 
 #[derive(Debug, Deserialize)]
@@ -99,7 +104,7 @@ pub async fn execute_draw_tarot(call: &ToolCall) -> ToolResultMessage {
             json!({
                 "error": "missing_question",
                 "spread": spread.as_str(),
-                "details": "guidance and future require a non-empty question",
+                "details": msg::MISSING_QUESTION,
             })
             .to_string(),
         );

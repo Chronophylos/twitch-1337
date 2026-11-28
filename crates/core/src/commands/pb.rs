@@ -9,6 +9,23 @@ use twitch_irc::{login::LoginCredentials, transport::Transport};
 use super::{Command, CommandContext, ExecutionClass, normalize_username};
 use crate::twitch::handlers::tracker_1337::PersonalBest;
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const NONE_SELF: &str = "Du hast noch keinen PB";
+
+    pub fn own(ms: impl Display, date: impl Display) -> String {
+        format!("Dein PB ist {ms}ms am {date}")
+    }
+    pub fn other(target: impl Display, ms: impl Display, date: impl Display) -> String {
+        format!("PB von {target}: {ms}ms am {date}")
+    }
+    pub fn none_other(target: impl Display) -> String {
+        format!("{target} hat noch keinen PB")
+    }
+}
+
 pub struct PbCommand {
     leaderboard: Arc<RwLock<HashMap<String, PersonalBest>>>,
 }
@@ -56,20 +73,10 @@ where
         let pb = self.leaderboard.read().await.get(&target).cloned();
 
         let response = match (pb, is_self) {
-            (Some(pb), true) => {
-                format!(
-                    "Dein PB ist {}ms am {}",
-                    pb.ms,
-                    pb.date.strftime("%d.%m.%Y")
-                )
-            }
-            (Some(pb), false) => format!(
-                "PB von {target}: {}ms am {}",
-                pb.ms,
-                pb.date.strftime("%d.%m.%Y")
-            ),
-            (None, true) => "Du hast noch keinen PB".to_string(),
-            (None, false) => format!("{target} hat noch keinen PB"),
+            (Some(pb), true) => msg::own(pb.ms, pb.date.strftime("%d.%m.%Y")),
+            (Some(pb), false) => msg::other(&target, pb.ms, pb.date.strftime("%d.%m.%Y")),
+            (None, true) => msg::NONE_SELF.to_string(),
+            (None, false) => msg::none_other(&target),
         };
 
         ctx.sender.reply(&ctx.privmsg, response).await;

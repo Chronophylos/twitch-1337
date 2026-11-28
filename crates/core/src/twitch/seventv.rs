@@ -19,6 +19,21 @@ use crate::{
     util::http::SendTraced as _,
 };
 
+/// User-facing wording for this module (`search_emotes` tool results).
+pub mod msg {
+    pub const CATALOG_UNAVAILABLE: &str = "Emote catalog is unavailable right now; use only the emote codes already provided in this turn's context.";
+
+    pub fn no_match(query: &str) -> String {
+        format!(
+            "No emotes matched {query:?}. Use only the emote codes already provided in this turn's context; do not invent codes."
+        )
+    }
+    /// `lines` is the newline-joined prompt-line list of `count` emotes.
+    pub fn matches(query: &str, count: usize, lines: &str) -> String {
+        format!("7TV emotes matching {query:?} ({count} shown). Use the exact codes:\n{lines}")
+    }
+}
+
 const DEFAULT_BASE_URL: &str = "https://7tv.io/v3";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -215,7 +230,7 @@ impl SevenTvEmoteProvider {
         let caps = self.live_caps();
         match self.prompt_emotes(&caps).await {
             Some(emotes) => build_search_block(&emotes, query, SEARCH_EMOTES_LIMIT),
-            None => "Emote catalog is unavailable right now; use only the emote codes already provided in this turn's context.".to_string(),
+            None => msg::CATALOG_UNAVAILABLE.to_string(),
         }
     }
 
@@ -548,19 +563,13 @@ fn select_prompt_emotes<'a>(
 fn build_search_block(emotes: &[PromptEmote], query: &str, limit: usize) -> String {
     let matches = select_search_emotes(emotes, query, limit);
     if matches.is_empty() {
-        return format!(
-            "No emotes matched {query:?}. Use only the emote codes already provided in this turn's context; do not invent codes."
-        );
+        return msg::no_match(query);
     }
     let lines = matches
         .into_iter()
         .map(format_prompt_emote_line)
         .collect::<Vec<_>>();
-    format!(
-        "7TV emotes matching {query:?} ({} shown). Use the exact codes:\n{}",
-        lines.len(),
-        lines.join("\n")
-    )
+    msg::matches(query, lines.len(), &lines.join("\n"))
 }
 
 /// Rank the full available set against a free-text query, returning the top

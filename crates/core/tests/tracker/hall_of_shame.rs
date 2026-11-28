@@ -7,6 +7,7 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use jiff::civil;
 use twitch_1337::PersonalWorst;
+use twitch_1337::commands::hall_of_shame::msg;
 
 #[tokio::test]
 async fn sb_returns_slowest_personal_worst() {
@@ -33,12 +34,10 @@ async fn sb_returns_slowest_personal_worst() {
 
     bot.send("alice", "!sb").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(out.contains("alice"), "missing alice: {out}");
     assert!(
-        out.contains("1.2s übrig"),
+        out.contains(&msg::slowest("alice", "1.2s", "17.04.2026")),
         "expected remaining as tenths of seconds, got: {out}"
     );
-    assert!(out.contains("17.04.2026"), "missing date: {out}");
     assert!(!out.contains("bob"), "only worst should show: {out}");
 
     bot.shutdown().await;

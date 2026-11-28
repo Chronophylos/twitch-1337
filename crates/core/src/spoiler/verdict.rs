@@ -7,6 +7,37 @@ use llm::decision::{Answer, Question, StatePart};
 use serde::Deserialize;
 use twitch_1337_data::prompts::SPOILER_QUESTION;
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const INSUFFICIENT: &str = "⬜ kann ich nicht beurteilen";
+
+    pub fn unrelated(game: impl Display) -> String {
+        format!("⬜ scheint nicht über {game} zu sein")
+    }
+
+    pub fn marketing(game: impl Display, pct: u8) -> String {
+        format!("🟩 sieht nach offiziellem Material aus ({game}, {pct}%)")
+    }
+
+    pub fn news(game: impl Display, pct: u8) -> String {
+        format!("🟩 nur News/Gerede ({game}, {pct}%)")
+    }
+
+    pub fn gameplay(game: impl Display, pct: u8) -> String {
+        format!("🟨 Gameplay-Details ({game}, {pct}%)")
+    }
+
+    pub fn story(game: impl Display, pct: u8) -> String {
+        format!("🟥 Story-Spoiler ({game}, {pct}%) – nicht klicken")
+    }
+
+    pub fn unsure(game: impl Display, a: &str, pa: u8, b: &str, pb: u8) -> String {
+        format!("🤔 unsicher ({game}): {a} {pa}% / {b} {pb}%")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Unrelated,
@@ -147,22 +178,16 @@ pub fn verdict(answer: &Answer, floor_pct: u8) -> Result<Verdict, VerdictError> 
 pub fn render(v: &Verdict, game: &str) -> String {
     match *v {
         Verdict::Sure { category, pct } => match category {
-            Category::Unrelated => format!("⬜ scheint nicht über {game} zu sein"),
-            Category::Marketing => {
-                format!("🟩 sieht nach offiziellem Material aus ({game}, {pct}%)")
-            }
-            Category::News => format!("🟩 nur News/Gerede ({game}, {pct}%)"),
-            Category::Gameplay => format!("🟨 Gameplay-Details ({game}, {pct}%)"),
-            Category::Story => format!("🟥 Story-Spoiler ({game}, {pct}%) – nicht klicken"),
-            Category::Insufficient => "⬜ kann ich nicht beurteilen".to_string(),
+            Category::Unrelated => msg::unrelated(game),
+            Category::Marketing => msg::marketing(game, pct),
+            Category::News => msg::news(game, pct),
+            Category::Gameplay => msg::gameplay(game, pct),
+            Category::Story => msg::story(game, pct),
+            Category::Insufficient => msg::INSUFFICIENT.to_string(),
         },
         Verdict::Unsure {
             top: [(a, pa), (b, pb)],
-        } => format!(
-            "🤔 unsicher ({game}): {} {pa}% / {} {pb}%",
-            a.label(),
-            b.label()
-        ),
+        } => msg::unsure(game, a.label(), pa, b.label(), pb),
     }
 }
 

@@ -134,7 +134,7 @@ async fn chat_turn_timeout_comes_from_each_freshly_resolved_profile() {
     assert!(
         bot.expect_reply(Duration::from_secs(3))
             .await
-            .contains("hat zu hart gedacht"),
+            .contains(twitch_1337::ai::turn::msg::TIMEOUT),
         "Grok must use its own one-second timeout"
     );
 
@@ -154,7 +154,7 @@ async fn chat_turn_timeout_comes_from_each_freshly_resolved_profile() {
     assert!(
         bot.expect_reply(Duration::from_secs(3))
             .await
-            .contains("hat zu hart gedacht"),
+            .contains(twitch_1337::ai::turn::msg::TIMEOUT),
         "Aurora timeout edits must apply on the next turn"
     );
 

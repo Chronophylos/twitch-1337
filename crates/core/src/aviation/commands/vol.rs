@@ -19,7 +19,58 @@ use crate::cooldown::PerUserCooldown;
 use crate::settings::SettingsHandle;
 use crate::util::clock::Clock;
 
-const USAGE: &str = "Nutzung: !vol [pilot] | !vol track <pilot> | !vol untrack <pilot>";
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const USAGE: &str = "Nutzung: !vol [pilot] | !vol track <pilot> | !vol untrack <pilot>";
+    pub const DISABLED: &str = "Volanta-Tracking ist aus";
+    pub const NO_DATA: &str = "Noch keine Volanta-Daten, gleich nochmal";
+    pub const NOBODY_FLYING: &str = "Gerade ist niemand von der Volanta-Liste unterwegs";
+    pub const NO_FLIGHT_PLAN: &str = "ohne Flugplan";
+    pub const ON_GROUND: &str = "am Boden";
+    pub const AIRBORNE: &str = "in der Luft";
+
+    pub fn from(origin: impl Display) -> String {
+        format!("ab {origin}")
+    }
+    pub fn to(destination: impl Display) -> String {
+        format!("nach {destination}")
+    }
+    pub fn flying_list(list: impl Display) -> String {
+        format!("Unterwegs in Volanta: {list}")
+    }
+    pub fn not_listed(name: impl Display) -> String {
+        format!("{name} ist nicht auf der Volanta-Liste")
+    }
+    pub fn unresolved(pilot: impl Display) -> String {
+        format!("{pilot} kenne ich bei Volanta noch nicht")
+    }
+    pub fn no_signal(pilot: impl Display, minutes: impl Display) -> String {
+        format!("{pilot}: seit {minutes} min kein Signal")
+    }
+    pub fn not_flying(pilot: impl Display) -> String {
+        format!("{pilot} fliegt gerade nicht")
+    }
+    pub fn tracking(pilot: impl Display, route: impl Display) -> String {
+        format!("Verfolge {pilot} ({route})")
+    }
+    pub fn armed(pilot: impl Display) -> String {
+        format!("{pilot} fliegt gerade nicht, ich verfolge den nächsten Flug (24 h)")
+    }
+    pub fn already_tracked(pilot: impl Display, by: impl Display) -> String {
+        format!("{pilot} wird schon verfolgt (von {by})")
+    }
+    pub fn untracked(pilot: impl Display) -> String {
+        format!("Tracking von {pilot} beendet")
+    }
+    pub fn not_tracked(pilot: impl Display) -> String {
+        format!("{pilot} wird nicht verfolgt")
+    }
+    pub fn untrack_denied(by: impl Display) -> String {
+        format!("Nur {by} oder Mods können das beenden")
+    }
+}
 
 pub struct VolCommand {
     hub: Arc<VolantaHub>,
@@ -77,9 +128,9 @@ fn parse(args: &[String]) -> Request<'_> {
 fn route(f: &LiveFlight) -> String {
     match (&f.origin_icao, &f.destination_icao) {
         (Some(o), Some(d)) => format!("{o} → {d}"),
-        (Some(o), None) => format!("ab {o}"),
-        (None, Some(d)) => format!("nach {d}"),
-        (None, None) => "ohne Flugplan".to_owned(),
+        (Some(o), None) => msg::from(o),
+        (None, Some(d)) => msg::to(d),
+        (None, None) => msg::NO_FLIGHT_PLAN.to_owned(),
     }
 }
 
@@ -87,9 +138,9 @@ fn route(f: &LiveFlight) -> String {
 fn phase(f: &LiveFlight) -> Option<&'static str> {
     f.position.as_ref().map(|p| {
         if p.on_ground {
-            "am Boden"
+            msg::ON_GROUND
         } else {
-            "in der Luft"
+            msg::AIRBORNE
         }
     })
 }
@@ -155,11 +206,7 @@ where
         let err = |category, text: &str| error_reply(&self.settings, category, text);
 
         if !self.settings.load().volanta.enabled {
-            reply(err(
-                ReplyEmoteCategory::Unavailable,
-                "Volanta-Tracking ist aus",
-            ))
-            .await;
+            reply(err(ReplyEmoteCategory::Unavailable, msg::DISABLED)).await;
             return Ok(());
         }
         if let Err(remaining) = self.cooldown.try_acquire(&ctx.privmsg.sender.login).await {
@@ -172,13 +219,8 @@ where
             Request::Overview => {
                 let pilots = self.settings.load().volanta.pilots.clone();
                 let line = match self.hub.flying(&pilots).await {
-                    None => err(
-                        ReplyEmoteCategory::Unavailable,
-                        "Noch keine Volanta-Daten, gleich nochmal",
-                    ),
-                    Some(flying) if flying.is_empty() => {
-                        "Gerade ist niemand von der Volanta-Liste unterwegs".to_owned()
-                    }
+                    None => err(ReplyEmoteCategory::Unavailable, msg::NO_DATA),
+                    Some(flying) if flying.is_empty() => msg::NOBODY_FLYING.to_owned(),
                     Some(flying) => {
                         let list: Vec<String> = flying
                             .iter()
@@ -187,58 +229,42 @@ where
                                 None => format!("{} ({})", who(name, f), route(f)),
                             })
                             .collect();
-                        format!("Unterwegs in Volanta: {}", list.join(" · "))
+                        msg::flying_list(list.join(" · "))
                     }
                 };
                 reply(line).await;
                 return Ok(());
             }
             Request::Usage => {
-                reply(err(ReplyEmoteCategory::Invalid, USAGE)).await;
+                reply(err(ReplyEmoteCategory::Invalid, msg::USAGE)).await;
                 return Ok(());
             }
             Request::Status(n) | Request::Track(n) | Request::Untrack(n) => n,
         };
         let Some(pilot) = self.listed(name) else {
-            reply(err(
-                ReplyEmoteCategory::Invalid,
-                &format!("{name} ist nicht auf der Volanta-Liste"),
-            ))
-            .await;
+            reply(err(ReplyEmoteCategory::Invalid, &msg::not_listed(name))).await;
             return Ok(());
         };
-        let unresolved = || {
-            err(
-                ReplyEmoteCategory::Invalid,
-                &format!("{pilot} kenne ich bei Volanta noch nicht"),
-            )
-        };
+        let unresolved = || err(ReplyEmoteCategory::Invalid, &msg::unresolved(&pilot));
         let now = self.clock.now_utc();
 
         let line = match request {
             Request::Status(_) => match self.hub.status(&pilot, now).await {
-                PilotStatus::NoData => err(
-                    ReplyEmoteCategory::Unavailable,
-                    "Noch keine Volanta-Daten, gleich nochmal",
-                ),
+                PilotStatus::NoData => err(ReplyEmoteCategory::Unavailable, msg::NO_DATA),
                 PilotStatus::Unresolved => unresolved(),
                 PilotStatus::Flying(f) => {
                     live_line(f.network_user_name.as_deref().unwrap_or(&pilot), &f)
                 }
-                PilotStatus::NoSignal { minutes } => {
-                    format!("{pilot}: seit {minutes} min kein Signal")
-                }
-                PilotStatus::NotFlying => format!("{pilot} fliegt gerade nicht"),
+                PilotStatus::NoSignal { minutes } => msg::no_signal(&pilot, minutes),
+                PilotStatus::NotFlying => msg::not_flying(&pilot),
             },
             Request::Track(_) => {
                 match self.hub.track(&pilot, &ctx.privmsg.sender.login, now).await {
-                    TrackOutcome::Tracking(f) => format!("Verfolge {pilot} ({})", route(&f)),
-                    TrackOutcome::Armed => format!(
-                        "{pilot} fliegt gerade nicht, ich verfolge den nächsten Flug (24 h)"
-                    ),
+                    TrackOutcome::Tracking(f) => msg::tracking(&pilot, route(&f)),
+                    TrackOutcome::Armed => msg::armed(&pilot),
                     TrackOutcome::AlreadyTracked { by } => err(
                         ReplyEmoteCategory::Invalid,
-                        &format!("{pilot} wird schon verfolgt (von {by})"),
+                        &msg::already_tracked(&pilot, by),
                     ),
                     TrackOutcome::Unresolved => unresolved(),
                 }
@@ -254,15 +280,13 @@ where
                     .untrack(&pilot, &ctx.privmsg.sender.login, is_mod)
                     .await
                 {
-                    UntrackOutcome::Removed => format!("Tracking von {pilot} beendet"),
-                    UntrackOutcome::NotTracked => err(
-                        ReplyEmoteCategory::Invalid,
-                        &format!("{pilot} wird nicht verfolgt"),
-                    ),
-                    UntrackOutcome::NotAllowed { by } => err(
-                        ReplyEmoteCategory::Denied,
-                        &format!("Nur {by} oder Mods können das beenden"),
-                    ),
+                    UntrackOutcome::Removed => msg::untracked(&pilot),
+                    UntrackOutcome::NotTracked => {
+                        err(ReplyEmoteCategory::Invalid, &msg::not_tracked(&pilot))
+                    }
+                    UntrackOutcome::NotAllowed { by } => {
+                        err(ReplyEmoteCategory::Denied, &msg::untrack_denied(by))
+                    }
                     UntrackOutcome::Unresolved => unresolved(),
                 }
             }

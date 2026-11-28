@@ -9,8 +9,7 @@ use super::{
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 use crate::emote_tracker::{
-    EMOTE_CMD_USAGE, EMOTE_NOT_FOUND, EmoteQueryParse, EmoteTrackerHandle, format_emote_chat_reply,
-    parse_emote_query,
+    EmoteQueryParse, EmoteTrackerHandle, format_emote_chat_reply, lookup::msg, parse_emote_query,
 };
 
 pub struct EmoteCommand {
@@ -56,7 +55,7 @@ where
                 ctx.sender
                     .reply(
                         &ctx.privmsg,
-                        error_reply(&ctx.settings, ReplyEmoteCategory::Invalid, EMOTE_CMD_USAGE),
+                        error_reply(&ctx.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                     )
                     .await;
                 return Ok(());
@@ -66,11 +65,7 @@ where
                     ctx.sender
                         .reply(
                             &ctx.privmsg,
-                            error_reply(
-                                &ctx.settings,
-                                ReplyEmoteCategory::Invalid,
-                                EMOTE_NOT_FOUND,
-                            ),
+                            error_reply(&ctx.settings, ReplyEmoteCategory::Invalid, msg::NOT_FOUND),
                         )
                         .await;
                     return Ok(());

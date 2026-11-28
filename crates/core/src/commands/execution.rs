@@ -34,14 +34,18 @@ use super::{
 use crate::settings::{CommandExecutionSettings, SettingsHandle};
 use crate::twitch::ChatSender;
 
+/// User-facing wording for this module.
+pub mod msg {
+    /// Generic capacity response emitted by the execution layer.
+    pub const CAPACITY_REJECTION: &str = "zu viel zu tun";
+    /// Chat fallback for a command whose `execute` returned a non-cancellation
+    /// `Err` (ADR-0012 rule 7).
+    pub const COMMAND_FAILURE: &str = "Da ist was schiefgelaufen";
+}
+
 /// Capacity of the task-to-task admission handoff.
 pub const COMMAND_ADMISSION_CAPACITY: usize = 256;
 
-/// Generic capacity response emitted by the execution layer.
-pub const CAPACITY_REJECTION_MESSAGE: &str = "zu viel zu tun";
-/// Chat fallback for a command whose `execute` returned a non-cancellation
-/// `Err` (ADR-0012 rule 7).
-pub const COMMAND_FAILURE_MESSAGE: &str = "Da ist was schiefgelaufen";
 /// Upper bound on a capacity reply attempt before the manager resumes scheduling.
 const CAPACITY_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
 /// Maximum number of login/ID pairs retained only for discrepancy tracing.
@@ -258,7 +262,7 @@ where
             trigger = %invocation.context.trigger,
             user_key = %invocation.context.user_key,
             reason = reason.as_str(),
-            CAPACITY_REJECTION_MESSAGE,
+            CAPACITY_REJECTION_MESSAGE = msg::CAPACITY_REJECTION,
             "command invocation rejected for capacity"
         );
         if tokio::time::timeout(
@@ -268,7 +272,7 @@ where
                 error_reply(
                     &invocation.context.settings,
                     ReplyEmoteCategory::Limit,
-                    CAPACITY_REJECTION_MESSAGE,
+                    msg::CAPACITY_REJECTION,
                 ),
             ),
         )
@@ -303,11 +307,7 @@ pub(crate) async fn reply_command_failure<T, L>(
     sender
         .reply(
             privmsg,
-            error_reply(
-                settings,
-                ReplyEmoteCategory::Failure,
-                COMMAND_FAILURE_MESSAGE,
-            ),
+            error_reply(settings, ReplyEmoteCategory::Failure, msg::COMMAND_FAILURE),
         )
         .await;
 }
@@ -1850,7 +1850,7 @@ mod tests {
             }
         };
         let body = line.rsplit_once(" :").expect("PRIVMSG body").1;
-        assert_eq!(body.trim_prefix(". "), CAPACITY_REJECTION_MESSAGE);
+        assert_eq!(body.trim_prefix(". "), msg::CAPACITY_REJECTION);
     }
 
     #[tokio::test]
@@ -2216,7 +2216,7 @@ mod tests {
         assert!(manager.pending.is_empty());
         let rejected_user = UserKey::TwitchId("id-two".to_owned());
         assert!(!manager.users.contains_key(&rejected_user));
-        assert_eq!(test_sender.next_reply().await, CAPACITY_REJECTION_MESSAGE);
+        assert_eq!(test_sender.next_reply().await, msg::CAPACITY_REJECTION);
 
         gate.add_permits(1);
         let completion = next_command_completion(&manager.task_group).await;
@@ -2280,7 +2280,7 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(test_sender.next_reply().await, CAPACITY_REJECTION_MESSAGE);
+        assert_eq!(test_sender.next_reply().await, msg::CAPACITY_REJECTION);
         assert_eq!(*started.lock().await, ["first"]);
 
         set_limits(
@@ -2503,7 +2503,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(manager.pending.len(), 3);
-        assert_eq!(test_sender.next_reply().await, CAPACITY_REJECTION_MESSAGE);
+        assert_eq!(test_sender.next_reply().await, msg::CAPACITY_REJECTION);
 
         // Drain the old queue in FIFO order.
         for _ in 0..3 {

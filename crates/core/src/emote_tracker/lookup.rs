@@ -7,8 +7,30 @@ use super::db::{get_emote, resolve_active_name};
 use super::format::format_berlin_millis;
 use super::types::{EmoteRow, SetEventKind, SetEventRow};
 
-pub const EMOTE_CMD_USAGE: &str = "Benutzung: !e <Name, ID oder https://7tv.app/emotes/…>";
-pub const EMOTE_NOT_FOUND: &str = "Emote nicht gefunden";
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const USAGE: &str = "Benutzung: !e <Name, ID oder https://7tv.app/emotes/…>";
+    pub const NOT_FOUND: &str = "Emote nicht gefunden";
+
+    pub fn no_history(name: impl Display, id: impl Display) -> String {
+        format!("{name} ({id}) noch keine Set-History")
+    }
+    pub fn bootstrap(name: impl Display, id: impl Display, when: impl Display) -> String {
+        format!("{name} ({id}) war schon da als Tracking anfing ({when})")
+    }
+    /// `verb` is one of the lifecycle verbs in `format::msg`.
+    pub fn change(
+        name: impl Display,
+        id: impl Display,
+        verb: impl Display,
+        by: impl Display,
+        when: impl Display,
+    ) -> String {
+        format!("{name} ({id}) {verb} von {by} am {when}")
+    }
+}
 
 pub enum EmoteQueryParse<'a> {
     Missing,
@@ -83,21 +105,17 @@ pub fn format_emote_chat_reply(emote: &EmoteRow, lifecycle: Option<&SetEventRow>
     let name = &emote.name;
     let id = &emote.emote_id;
     let Some(event) = lifecycle else {
-        return format!("{name} ({id}) noch keine Set-History");
+        return msg::no_history(name, id);
     };
     let when = format_berlin_millis(event.at);
     match event.kind {
-        SetEventKind::Bootstrap => {
-            format!("{name} ({id}) war schon da als Tracking anfing ({when})")
-        }
+        SetEventKind::Bootstrap => msg::bootstrap(name, id, when),
         SetEventKind::Add | SetEventKind::Remove | SetEventKind::Rename => {
             let verb = super::format::lifecycle_verb(event.kind).unwrap_or_default();
             let by = super::format::format_set_event_by(event);
-            format!("{name} ({id}) {verb} von {by} am {when}")
+            msg::change(name, id, verb, by, when)
         }
-        SetEventKind::Gap => {
-            format!("{name} ({id}) noch keine Set-History")
-        }
+        SetEventKind::Gap => msg::no_history(name, id),
     }
 }
 
@@ -107,6 +125,7 @@ mod tests {
     use rusqlite::Connection;
 
     use super::super::db::{ensure_global_emotes, insert_set_event, upsert_emote};
+    use super::super::format::msg as fmt_msg;
     use super::super::schema::migrate;
     use super::super::types::NewSetEvent;
 
@@ -371,7 +390,7 @@ mod tests {
         };
         assert_eq!(
             format_emote_chat_reply(&emote, Some(&bootstrap)),
-            format!("Kappa ({ID}) war schon da als Tracking anfing ({when})")
+            msg::bootstrap("Kappa", ID, &when)
         );
         let add = SetEventRow {
             kind: SetEventKind::Add,
@@ -382,7 +401,7 @@ mod tests {
         };
         assert_eq!(
             format_emote_chat_reply(&emote, Some(&add)),
-            format!("Kappa ({ID}) hinzugefügt von Mod User am {when}")
+            msg::change("Kappa", ID, fmt_msg::ADDED, "Mod User", &when)
         );
         let add_unknown = SetEventRow {
             actor_display_name: None,
@@ -392,7 +411,7 @@ mod tests {
         };
         assert_eq!(
             format_emote_chat_reply(&emote, Some(&add_unknown)),
-            format!("Kappa ({ID}) hinzugefügt von unbekannt am {when}")
+            msg::change("Kappa", ID, fmt_msg::ADDED, fmt_msg::UNKNOWN_ACTOR, &when)
         );
         let remove = SetEventRow {
             kind: SetEventKind::Remove,
@@ -400,7 +419,7 @@ mod tests {
         };
         assert_eq!(
             format_emote_chat_reply(&emote, Some(&remove)),
-            format!("Kappa ({ID}) entfernt von unbekannt am {when}")
+            msg::change("Kappa", ID, fmt_msg::REMOVED, fmt_msg::UNKNOWN_ACTOR, &when)
         );
         let attributed = SetEventRow {
             kind: SetEventKind::Add,
@@ -414,7 +433,7 @@ mod tests {
         };
         assert_eq!(
             format_emote_chat_reply(&emote, Some(&attributed)),
-            format!("Kappa ({ID}) hinzugefügt von emotefan via PotatBotat am {when}")
+            msg::change("Kappa", ID, fmt_msg::ADDED, fmt_msg::via("emotefan"), &when)
         );
         let rename = SetEventRow {
             kind: SetEventKind::Rename,
@@ -428,11 +447,11 @@ mod tests {
         };
         assert_eq!(
             format_emote_chat_reply(&emote, Some(&rename)),
-            format!("Kappa ({ID}) umbenannt von Mod User am {when}")
+            msg::change("Kappa", ID, fmt_msg::RENAMED, "Mod User", &when)
         );
         assert_eq!(
             format_emote_chat_reply(&emote, None),
-            "Kappa (0123456789abcdef01234567) noch keine Set-History"
+            msg::no_history("Kappa", ID)
         );
     }
 }

@@ -27,6 +27,27 @@ use crate::{
     settings::SettingsHandle,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const UPSTREAM_ERROR: &str = "Die Börse geht gerade nicht ran, keine Tipps heute";
+    pub const TOO_FEW_QUOTES: &str = "Zu wenige Kurse gerade, der Markt pennt wohl";
+
+    pub fn picks(
+        a: impl Display,
+        a_pct: impl Display,
+        b: impl Display,
+        b_pct: impl Display,
+        dip: impl Display,
+        dip_pct: impl Display,
+    ) -> String {
+        format!(
+            "Aktien-Tipps vom Profi: {a} {a_pct}, {b} {b_pct} und {dip} {dip_pct} (buy the dip) 📈"
+        )
+    }
+}
+
 /// One pool entry: the Finnhub symbol and the name chat sees.
 #[derive(Debug, Clone, Copy)]
 struct Ticker {
@@ -80,9 +101,6 @@ const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 /// How long an error reply is reused, so callers queued behind a failed
 /// round (e.g. a 429) do not each retry the whole pool upstream.
 const ERROR_CACHE_TTL: Duration = Duration::from_secs(45);
-
-const UPSTREAM_ERROR_REPLY: &str = "Die Börse geht gerade nicht ran, keine Tipps heute";
-const TOO_FEW_QUOTES_REPLY: &str = "Zu wenige Kurse gerade, der Markt pennt wohl";
 
 #[derive(Debug, thiserror::Error)]
 enum PickError {
@@ -195,18 +213,20 @@ fn signed_percent(dp: f64) -> String {
 fn picks_reply(p: &Picks) -> String {
     let [(a, a_dp), (b, b_dp)] = p.top;
     let (dip, dip_dp) = p.dip;
-    format!(
-        "Aktien-Tipps vom Profi: {a} {}, {b} {} und {dip} {} (buy the dip) 📈",
+    msg::picks(
+        a,
         signed_percent(a_dp),
+        b,
         signed_percent(b_dp),
+        dip,
         signed_percent(dip_dp),
     )
 }
 
 fn pick_error_reply(e: &PickError) -> &'static str {
     match e {
-        PickError::Upstream { .. } => UPSTREAM_ERROR_REPLY,
-        PickError::TooFewQuotes { .. } => TOO_FEW_QUOTES_REPLY,
+        PickError::Upstream { .. } => msg::UPSTREAM_ERROR,
+        PickError::TooFewQuotes { .. } => msg::TOO_FEW_QUOTES,
     }
 }
 
@@ -338,7 +358,7 @@ mod tests {
         let cmd = command(&server, SMALL_POOL);
         assert_eq!(
             cmd.reply().await,
-            "Aktien-Tipps vom Profi: NVDA +4,2%, GME +3,1% und SAP -5,3% (buy the dip) 📈"
+            msg::picks("NVDA", "+4,2%", "GME", "+3,1%", "SAP", "-5,3%")
         );
     }
 
@@ -357,7 +377,7 @@ mod tests {
         mount(&server, "AAPL", quote(270.0, Some(0.4))).await;
         mount(&server, "SIEGY", quote(130.0, Some(-1.2))).await;
         let cmd = command(&server, SMALL_POOL);
-        assert_eq!(cmd.reply().await, TOO_FEW_QUOTES_REPLY);
+        assert_eq!(cmd.reply().await, msg::TOO_FEW_QUOTES);
     }
 
     #[tokio::test]
@@ -382,7 +402,7 @@ mod tests {
         let cmd = command(&server, POOL4);
         assert_eq!(
             cmd.reply().await,
-            "Aktien-Tipps vom Profi: GME +3,1%, AAPL +0,4% und Siemens -1,2% (buy the dip) 📈"
+            msg::picks("GME", "+3,1%", "AAPL", "+0,4%", "Siemens", "-1,2%")
         );
     }
 
@@ -399,10 +419,10 @@ mod tests {
             .mount(&server)
             .await;
         let cmd = command(&server, SMALL_POOL);
-        assert_eq!(cmd.reply().await, UPSTREAM_ERROR_REPLY);
+        assert_eq!(cmd.reply().await, msg::UPSTREAM_ERROR);
         // A caller queued behind the failed round gets the cached error
         // without retrying upstream.
-        assert_eq!(cmd.reply().await, UPSTREAM_ERROR_REPLY);
+        assert_eq!(cmd.reply().await, msg::UPSTREAM_ERROR);
         // The pool fits in one concurrency window, so the failed round put
         // every request in flight at once; quotes still in flight when the
         // 429 aborted the round may land after it returns. Any retry would

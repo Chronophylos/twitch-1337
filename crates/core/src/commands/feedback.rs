@@ -17,10 +17,17 @@ use crate::cooldown::PerUserCooldown;
 use crate::feedback::{FeedbackHub, SubmitError};
 use crate::settings::{Settings, SettingsHandle};
 
-const USAGE: &str = "Benutzung: !fb <nachricht>";
-const DISABLED: &str = "Feedback ist gerade aus";
-const CAPPED: &str = "Heute schon genug Feedback, morgen wieder";
-const FAILED: &str = "Da ist was schiefgelaufen";
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str = "Benutzung: !fb <nachricht>";
+    pub const DISABLED: &str = "Feedback ist gerade aus";
+    pub const CAPPED: &str = "Heute schon genug Feedback, morgen wieder";
+    pub const FAILED: &str = "Da ist was schiefgelaufen";
+
+    pub fn filed(id: impl std::fmt::Display) -> String {
+        format!("Danke, notiert (#F{id})")
+    }
+}
 
 fn feedback_cooldown_duration(s: &Settings) -> Duration {
     Duration::from_secs(s.cooldowns.feedback)
@@ -75,7 +82,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    reply_error(ReplyEmoteCategory::Unavailable, DISABLED),
+                    reply_error(ReplyEmoteCategory::Unavailable, msg::DISABLED),
                 )
                 .await;
             return Ok(());
@@ -87,7 +94,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    reply_error(ReplyEmoteCategory::Invalid, USAGE),
+                    reply_error(ReplyEmoteCategory::Invalid, msg::USAGE),
                 )
                 .await;
             return Ok(());
@@ -107,17 +114,17 @@ where
         let line = match self.hub.submit(&sender.id, &sender.login, text).await {
             Ok(id) => {
                 debug!(entry = id, user = %sender.login, "Feedback entry filed");
-                format!("Danke, notiert (#F{id})")
+                msg::filed(id)
             }
             Err(SubmitError::DailyCap) => {
                 // Nothing was filed, so the cooldown is not charged.
                 self.cooldown.refund(&sender.login, stamp).await;
-                reply_error(ReplyEmoteCategory::Limit, CAPPED)
+                reply_error(ReplyEmoteCategory::Limit, msg::CAPPED)
             }
             Err(SubmitError::Persist(error)) => {
                 crate::log_handled!(error, error, "Failed to save feedback entry");
                 self.cooldown.refund(&sender.login, stamp).await;
-                reply_error(ReplyEmoteCategory::Failure, FAILED)
+                reply_error(ReplyEmoteCategory::Failure, msg::FAILED)
             }
         };
         ctx.sender.reply(&ctx.privmsg, line).await;

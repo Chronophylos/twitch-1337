@@ -34,6 +34,19 @@ use super::{
 };
 use crate::{cooldown::PerUserCooldown, settings::SettingsHandle};
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str = "Nutzung: !bash <script>";
+    pub const BUSY: &str = "zu viel zu tun";
+    pub const SYNTAX_ERROR: &str = "Syntaxfehler";
+    pub const TIMEOUT: &str = "Zeitlimit erreicht";
+    pub const RESOURCE_LIMIT: &str = "Ressourcenlimit erreicht";
+
+    pub fn exit(code: impl std::fmt::Display) -> String {
+        format!("exit {code}")
+    }
+}
+
 /// Ingress buffer for one script. Anything longer is rejected by Bashkit's
 /// own input check, which maps onto the resource-limit reply. `run_bash`
 /// refuses a longer script before it builds an interpreter.
@@ -50,9 +63,6 @@ const MAX_VFS_ENTRIES: u64 = 128;
 const SANDBOX_USER: &str = "unpaid-intern";
 const SANDBOX_HOST: &str = "bureau-of-unsupervised-processes";
 const SANDBOX_HOME: &str = "/home/unpaid-intern";
-
-const USAGE: &str = "Nutzung: !bash <script>";
-const BUSY: &str = "zu viel zu tun";
 
 /// The one interpreter semaphore every Bashkit run takes a permit from:
 /// `!bash` and Aurora's `run_bash` tool alike. Sized once from
@@ -196,12 +206,12 @@ fn reply_for(output: &ExecResult, settings: &SettingsHandle) -> String {
         return stdout.into_owned();
     }
     if output.exit_code == 0 {
-        return "exit 0".to_owned();
+        return msg::exit(0);
     }
     error_reply(
         settings,
         ReplyEmoteCategory::Failure,
-        format_args!("exit {}", output.exit_code),
+        msg::exit(output.exit_code),
     )
 }
 
@@ -243,9 +253,9 @@ enum Failure {
 
 fn classify(error: &BashkitError, settings: &SettingsHandle) -> Failure {
     let (category, text) = match failure_kind(error) {
-        FailureKind::Syntax => (ReplyEmoteCategory::Invalid, "Syntaxfehler"),
-        FailureKind::Timeout => (ReplyEmoteCategory::Timeout, "Zeitlimit erreicht"),
-        FailureKind::ResourceLimit => (ReplyEmoteCategory::Limit, "Ressourcenlimit erreicht"),
+        FailureKind::Syntax => (ReplyEmoteCategory::Invalid, msg::SYNTAX_ERROR),
+        FailureKind::Timeout => (ReplyEmoteCategory::Timeout, msg::TIMEOUT),
+        FailureKind::ResourceLimit => (ReplyEmoteCategory::Limit, msg::RESOURCE_LIMIT),
         FailureKind::Cancelled => return Failure::Cancelled,
         FailureKind::Unexpected => return Failure::Unexpected,
     };
@@ -285,7 +295,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Invalid, USAGE),
+                    error_reply(&self.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                 )
                 .await;
             return Ok(());
@@ -299,7 +309,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Limit, BUSY),
+                    error_reply(&self.settings, ReplyEmoteCategory::Limit, msg::BUSY),
                 )
                 .await;
             return Ok(());
@@ -308,7 +318,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(&self.settings, ReplyEmoteCategory::Limit, BUSY),
+                    error_reply(&self.settings, ReplyEmoteCategory::Limit, msg::BUSY),
                 )
                 .await;
             return Ok(());

@@ -19,6 +19,23 @@ use super::super::formatting::format_altitude;
 use super::super::location::{ResolveResult, ResolvedLocation, resolve_location};
 use super::super::types::{AltBaro, NearbyAircraft};
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const USAGE: &str = "Benutzung: !up <PLZ/ICAO/IATA/Ort>";
+    pub const UNKNOWN_PLZ: &str = "Kenne ich nicht die PLZ";
+    pub const UNKNOWN_LOCATION: &str = "Kenne ich nicht";
+    pub const FAILED: &str = "Da ist was schiefgelaufen";
+
+    pub fn nothing_above(place: impl Display) -> String {
+        format!("Nix los über {place}")
+    }
+    pub fn aircraft_above(total: usize, place: impl Display, list: impl Display) -> String {
+        format!("✈ {total} Flieger über {place}: {list}")
+    }
+}
+
 const UP_SEARCH_RADIUS_NM: u16 = 15;
 const UP_COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 const UP_ADSB_TIMEOUT: Duration = Duration::from_secs(10);
@@ -68,11 +85,7 @@ where
         sender
             .reply(
                 privmsg,
-                error_reply(
-                    settings,
-                    ReplyEmoteCategory::Invalid,
-                    "Benutzung: !up <PLZ/ICAO/IATA/Ort>",
-                ),
+                error_reply(settings, ReplyEmoteCategory::Invalid, msg::USAGE),
             )
             .await;
         return Ok(());
@@ -96,11 +109,7 @@ where
             sender
                 .reply(
                     privmsg,
-                    error_reply(
-                        settings,
-                        ReplyEmoteCategory::Invalid,
-                        "Kenne ich nicht die PLZ",
-                    ),
+                    error_reply(settings, ReplyEmoteCategory::Invalid, msg::UNKNOWN_PLZ),
                 )
                 .await;
             return Ok(());
@@ -110,7 +119,7 @@ where
             sender
                 .reply(
                     privmsg,
-                    error_reply(settings, ReplyEmoteCategory::Invalid, "Kenne ich nicht"),
+                    error_reply(settings, ReplyEmoteCategory::Invalid, msg::UNKNOWN_LOCATION),
                 )
                 .await;
             return Ok(());
@@ -121,11 +130,7 @@ where
             sender
                 .reply(
                     privmsg,
-                    error_reply(
-                        settings,
-                        ReplyEmoteCategory::Failure,
-                        "Da ist was schiefgelaufen",
-                    ),
+                    error_reply(settings, ReplyEmoteCategory::Failure, msg::FAILED),
                 )
                 .await;
             return Ok(());
@@ -274,9 +279,7 @@ where
 
     cancellation.check()?;
     let response = match result {
-        Ok(Ok(entries)) if entries.is_empty() => {
-            format!("Nix los über {display_name}")
-        }
+        Ok(Ok(entries)) if entries.is_empty() => msg::nothing_above(display_name),
         Ok(Ok(entries)) => {
             let total = entries.len();
             let parts: Vec<String> = entries
@@ -296,23 +299,15 @@ where
                 })
                 .collect();
             let joined = parts.join(" | ");
-            format!("✈ {total} Flieger über {display_name}: {joined}")
+            msg::aircraft_above(total, display_name, joined)
         }
         Ok(Err(e)) => {
             crate::log_handled!(error, e, input = %input, "!up command failed");
-            error_reply(
-                settings,
-                ReplyEmoteCategory::Failure,
-                "Da ist was schiefgelaufen",
-            )
+            error_reply(settings, ReplyEmoteCategory::Failure, msg::FAILED)
         }
         Err(_) => {
             error!(input = %input, "!up command timed out");
-            error_reply(
-                settings,
-                ReplyEmoteCategory::Timeout,
-                "Da ist was schiefgelaufen",
-            )
+            error_reply(settings, ReplyEmoteCategory::Timeout, msg::FAILED)
         }
     };
 

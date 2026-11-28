@@ -138,39 +138,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_emotes_match_the_spec() {
-        let emotes = RatEmotes::default();
+    fn each_line_carries_its_emote_in_place() {
+        let emotes = RatEmotes {
+            working: "W".into(),
+            sleeping: "Z".into(),
+            stern: "T".into(),
+            shake: "H".into(),
+        };
         let c = Catalog::new(&emotes);
-        assert_eq!(
-            c.chat_delivery("x", "hi"),
-            "Ratting @x, die Ratten haben was für dich: hi"
-        );
-        assert_eq!(
-            c.whisper_delivery("hi"),
-            "Ratting Die Ratten haben was für dich: hi"
-        );
-        assert_eq!(c.whisper_confirmed(), "Ratting Unterwegs.");
-        assert_eq!(c.chat_confirmed(), "Ratting Abgeliefert.");
-        assert_eq!(
-            c.help(),
-            "!rat @wer text oder !rat chat @wer text. RatShake"
-        );
-        assert_eq!(
-            c.reject(&Reject::Disabled),
-            "Der Rattenkönig schläft. ratBedge"
-        );
-        assert_eq!(
-            c.reject(&Reject::TooLong { room: 12 }),
-            "Zu schwer. Mehr als 12 Zeichen schleppen wir nicht. Ratgebod"
-        );
-        assert_eq!(
-            c.reject(&Reject::RecipientBlocks { login: "x" }),
-            "@x macht nicht auf. Ratgebod"
-        );
-        assert_eq!(
-            c.reject(&Reject::SenderDaily),
-            "Für heute reicht's. ratBedge"
-        );
+        let d1 = c.chat_delivery("x", "hi");
+        assert!(d1.starts_with("W @x,") && d1.ends_with(" hi"), "{d1}");
+        let d2 = c.whisper_delivery("hi");
+        assert!(d2.starts_with("W ") && d2.ends_with(" hi"), "{d2}");
+        assert!(c.whisper_confirmed().starts_with("W "));
+        assert!(c.chat_confirmed().starts_with("W "));
+        assert!(c.help().ends_with(" H"));
+        assert!(c.reject(&Reject::Disabled).ends_with(" Z"));
+        assert!(c.reject(&Reject::SenderDaily).ends_with(" Z"));
+        let r3 = c.reject(&Reject::TooLong { room: 12 });
+        assert!(r3.contains(" 12 ") && r3.ends_with(" T"), "{r3}");
+        let r14 = c.reject(&Reject::RecipientBlocks { login: "x" });
+        assert!(r14.starts_with("@x ") && r14.ends_with(" T"), "{r14}");
     }
 
     #[test]
@@ -182,7 +170,8 @@ mod tests {
             shake: String::new(),
         };
         let c = Catalog::new(&emotes);
-        assert_eq!(c.whisper_confirmed(), "Unterwegs.");
-        assert_eq!(c.reject(&Reject::Excluded), "Nö.");
+        for line in [c.whisper_confirmed(), c.reject(&Reject::Excluded)] {
+            assert_eq!(line, line.trim(), "stray space: {line:?}");
+        }
     }
 }

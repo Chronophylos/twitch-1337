@@ -3,6 +3,7 @@ use super::common;
 use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
+use twitch_1337_core::commands::{reply_emotes::msg::COOLDOWN_PREFIX, servers::msg};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
@@ -47,7 +48,7 @@ async fn servers_lists_online_instances() {
 
     bot.send("alice", "!servers").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(reply, "Online: GregTech: New Horizon (0/20, :25566)");
+    assert_eq!(reply, msg::online("GregTech: New Horizon (0/20, :25566)"));
 
     bot.shutdown().await;
 }
@@ -60,11 +61,11 @@ async fn servers_has_per_user_cooldown() {
     bot.expect_reply(Duration::from_secs(2)).await;
     bot.send("alice", "!servers gregtech").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(reply.starts_with("Bitte warte noch"), "got: {reply}");
+    assert!(reply.starts_with(COOLDOWN_PREFIX), "got: {reply}");
     // Other users are not throttled by alice.
     bot.send("bob", "!servers").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(reply.starts_with("Online:"), "got: {reply}");
+    assert!(reply.starts_with(&msg::online("")), "got: {reply}");
 
     bot.shutdown().await;
 }
@@ -75,11 +76,11 @@ async fn ambiguous_query_does_not_start_the_cooldown() {
 
     bot.send("alice", "!servers vintage").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(reply.starts_with("Mehrere Treffer"), "got: {reply}");
+    assert!(reply.starts_with(&msg::many("")), "got: {reply}");
     bot.send("alice", "!servers vintage story").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        reply.starts_with("Vintage Story ist offline"),
+        reply.starts_with(&msg::offline("Vintage Story")),
         "got: {reply}"
     );
 

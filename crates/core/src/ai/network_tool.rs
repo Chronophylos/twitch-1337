@@ -20,6 +20,20 @@ use crate::ipinfo::IpinfoClient;
 use crate::rdap::{RdapClient, RdapError};
 use crate::util::net::is_non_public_ip;
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const NOT_PUBLIC: &str =
+        "privater, lokaler oder reservierter Bereich, dazu gibt es keinen öffentlichen Eintrag";
+    pub const NOT_FOUND: &str =
+        "kein RDAP-Eintrag: nicht registriert, oder die Registry bietet kein RDAP an";
+    pub const EMPTY_QUERY: &str = "query must not be empty";
+    pub const ASN_OUT_OF_RANGE: &str = "AS number out of range";
+    pub const BARE_NUMBER: &str =
+        "bare numbers are ambiguous; write AS numbers with the AS prefix, e.g. AS3320";
+    pub const BAD_SHAPE: &str = "query must be an IP address, an AS number like AS3320, or a bare \
+        domain name like example.de (no scheme, path, or port)";
+}
+
 pub const LOOKUP_NETWORK_TOOL_NAME: &str = "lookup_network";
 
 /// Top-level labels with no public registry behind them (RFC 6761, 6762,
@@ -90,7 +104,7 @@ pub fn lookup_network_tool() -> ToolDefinition {
 fn classify(raw: &str) -> Result<Target, Rejection> {
     let q = raw.trim();
     if q.is_empty() {
-        return Err(Rejection::Invalid("query must not be empty"));
+        return Err(Rejection::Invalid(msg::EMPTY_QUERY));
     }
 
     let unbracketed = q
@@ -112,7 +126,7 @@ fn classify(raw: &str) -> Result<Target, Rejection> {
         let digits = q[2..].trim_start();
         if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
             let Ok(asn) = digits.parse::<u32>() else {
-                return Err(Rejection::Invalid("AS number out of range"));
+                return Err(Rejection::Invalid(msg::ASN_OUT_OF_RANGE));
             };
             return if is_non_public_asn(asn) {
                 Err(Rejection::NotPublic)
@@ -124,17 +138,14 @@ fn classify(raw: &str) -> Result<Target, Rejection> {
     }
 
     if q.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Rejection::Invalid(
-            "bare numbers are ambiguous; write AS numbers with the AS prefix, e.g. AS3320",
-        ));
+        return Err(Rejection::Invalid(msg::BARE_NUMBER));
     }
 
     classify_domain(q)
 }
 
 fn classify_domain(q: &str) -> Result<Target, Rejection> {
-    const SHAPE: &str = "query must be an IP address, an AS number like AS3320, or a bare \
-        domain name like example.de (no scheme, path, or port)";
+    const SHAPE: &str = msg::BAD_SHAPE;
     if q.contains(['/', ':', '@', '?', '#', ' ', '\\']) {
         return Err(Rejection::Invalid(SHAPE));
     }
@@ -205,7 +216,7 @@ pub async fn execute_lookup_network(
                 call,
                 json!({
                     "error": "not_public",
-                    "details": "privater, lokaler oder reservierter Bereich, dazu gibt es keinen öffentlichen Eintrag",
+                    "details": msg::NOT_PUBLIC,
                 })
                 .to_string(),
             );
@@ -228,7 +239,7 @@ pub async fn execute_lookup_network(
         Ok(v) => v,
         Err(RdapError::NotFound) => json!({
             "error": "not_found",
-            "details": "kein RDAP-Eintrag: nicht registriert, oder die Registry bietet kein RDAP an",
+            "details": msg::NOT_FOUND,
         }),
         Err(error @ RdapError::Upstream(_)) => {
             tracing::warn!(?error, "lookup_network RDAP lookup failed");

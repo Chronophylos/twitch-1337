@@ -161,10 +161,7 @@ async fn promote_creates_one_issue_links_and_notices() {
     ));
     assert_eq!(
         notices(&mut f.rx),
-        vec![format!(
-            "@alice dein Feedback F{id} ist jetzt ein Issue: {}",
-            url(7)
-        )]
+        vec![render::msg::promoted("alice", id, url(7))]
     );
 
     let created = requests(&server, "POST", "/repos/o/r/issues").await;
@@ -419,10 +416,7 @@ async fn attach_comments_labels_links_and_notices() {
     ));
     assert_eq!(
         notices(&mut f.rx),
-        vec![format!(
-            "@bob dein Feedback F{id} hängt jetzt an #12: {}",
-            url(12)
-        )]
+        vec![render::msg::attached("bob", id, 12, url(12))]
     );
     let comment = &requests(&server, "POST", "/repos/o/r/issues/12/comments").await[0];
     let body: Value = serde_json::from_slice(&comment.body).expect("json");
@@ -768,10 +762,7 @@ async fn close_poll_sets_cursor_then_announces_completed_once() {
     let lines = f.hub.poll_closes(later).await.expect("poll");
     assert_eq!(
         lines,
-        vec![format!(
-            "@alice @bob euer Feedback zu #5 ist erledigt: {}",
-            url(5)
-        )]
+        vec![render::msg::closed("@alice @bob", false, 5, url(5))]
     );
     assert!(matches!(
         state(&f.hub, 3),

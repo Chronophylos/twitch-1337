@@ -9,7 +9,7 @@ use secrecy::SecretString;
 use twitch_1337::aviation::AviationClient;
 use twitch_1337::aviation::tracker::{
     FlightPhase, FlightTrackerState, HexSource, TargetConfirmation, TrackedFlight, TrackerCommand,
-    run_flight_tracker,
+    commands::msg as tracker_msg, format::msg as format_msg, run_flight_tracker,
 };
 use twitch_1337::config::AviationstackBootstrap;
 use twitch_1337::lifecycle::Lifecycle;
@@ -276,11 +276,11 @@ async fn track_ack_appends_takeoff_and_does_not_say_adsb_visible() {
         "got: {ack}"
     );
     assert!(
-        ack.contains("ist gestartet"),
+        ack.contains(&format_msg::takeoff("")),
         "Takeoff must be on the ack: {ack}"
     );
     assert!(
-        !ack.contains("ADS-B sichtbar"),
+        !ack.contains(&format_msg::adsb_visible("")),
         "AdsbVisible must be swallowed: {ack}"
     );
 
@@ -849,7 +849,10 @@ async fn duplicate_tracking_rejects_existing_operating_alias() {
 
     bot.send("bob", "!track AFR1234").await;
     let duplicate = bot.expect_reply(Duration::from_secs(5)).await;
-    assert_eq!(duplicate, "AFR1234 wird schon getrackt TestInvalid");
+    assert_eq!(
+        duplicate,
+        format!("{} TestInvalid", tracker_msg::already_tracked("AFR1234"))
+    );
 
     bot.shutdown().await;
 }
@@ -1123,7 +1126,7 @@ async fn visible_assigned_hex_then_one_empty_poll_keeps_flight_within_grace_wind
     bot.clock.advance(SignedDuration::from_mins(31));
     let lost = bot.expect_say(Duration::from_secs(5)).await;
     assert!(
-        lost.contains("Signal verloren"),
+        lost.contains(&format_msg::tracking_lost("")),
         "expected tracking-lost message, got: {lost}"
     );
 
@@ -1391,7 +1394,7 @@ async fn pending_unknown_cap_rejects_second_unknown_track_per_user() {
     let rejection = bot.expect_reply(Duration::from_secs(5)).await;
     assert_eq!(
         rejection,
-        "DLH5678 nicht gefunden und du wartest schon auf einen unbekannten Flug TestLimit"
+        format!("{} TestLimit", tracker_msg::pending_user_limit("DLH5678"))
     );
 
     let state_path = bot.data_dir.path().join("flights.ron");
@@ -1784,7 +1787,7 @@ async fn pending_flight_expires_without_extra_adsb_call() {
 
     let expired = bot.expect_say(Duration::from_secs(5)).await;
     assert!(
-        expired.contains("EIN336") && expired.contains("nicht im ADS-B aufgetaucht"),
+        expired.contains("EIN336") && expired.contains(&format_msg::pending_expired("")),
         "got: {expired}"
     );
 

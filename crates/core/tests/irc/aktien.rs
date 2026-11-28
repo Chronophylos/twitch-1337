@@ -3,6 +3,7 @@ use super::common;
 use std::time::Duration;
 
 use common::TestBotBuilder;
+use twitch_1337_core::commands::{aktien, reply_emotes};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path, query_param},
@@ -63,12 +64,15 @@ async fn stocks_alias_replies_with_the_picks() {
     let reply = bot.expect_reply(TIMEOUT).await;
     assert_eq!(
         reply,
-        "Aktien-Tipps vom Profi: NVDA +4,2%, GME +3,1% und SAP -5,3% (buy the dip) 📈"
+        aktien::msg::picks("NVDA", "+4,2%", "GME", "+3,1%", "SAP", "-5,3%")
     );
 
     bot.send("alice", "!aktien").await;
     let reply = bot.expect_reply(TIMEOUT).await;
-    assert!(reply.starts_with("Bitte warte noch"), "got: {reply}");
+    assert!(
+        reply.starts_with(reply_emotes::msg::COOLDOWN_PREFIX),
+        "got: {reply}"
+    );
 
     bot.shutdown().await;
 }

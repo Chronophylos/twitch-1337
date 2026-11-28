@@ -14,6 +14,11 @@ use crate::commands::{
 use crate::cooldown::PerUserCooldown;
 use crate::settings::{Settings, SettingsHandle};
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str = "Benutzung: !track <callsign/hex>";
+}
+
 fn track_cooldown_duration(s: &Settings) -> Duration {
     Duration::from_secs(s.cooldowns.track)
 }
@@ -64,11 +69,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(
-                        &ctx.settings,
-                        ReplyEmoteCategory::Invalid,
-                        "Benutzung: !track <callsign/hex>",
-                    ),
+                    error_reply(&ctx.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                 )
                 .await;
             return Ok(());

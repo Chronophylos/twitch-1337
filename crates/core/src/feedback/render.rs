@@ -7,6 +7,34 @@
 use super::{Classification, EntryId, FeedbackEntry, InvalidReason};
 use crate::twitch::chat_sender::fits_outbound;
 
+/// User-facing wording for this module (chat notices only; issue bodies are
+/// GitHub text).
+pub mod msg {
+    use std::fmt::Display;
+
+    pub fn promoted(login: impl Display, id: impl Display, url: impl Display) -> String {
+        format!("@{login} dein Feedback F{id} ist jetzt ein Issue: {url}")
+    }
+    pub fn attached(
+        login: impl Display,
+        id: impl Display,
+        issue: impl Display,
+        url: impl Display,
+    ) -> String {
+        format!("@{login} dein Feedback F{id} hängt jetzt an #{issue}: {url}")
+    }
+    /// `mentions` is the space-joined `@login` list; `single` picks dein/euer.
+    pub fn closed(
+        mentions: impl Display,
+        single: bool,
+        issue: impl Display,
+        url: impl Display,
+    ) -> String {
+        let whose = if single { "dein" } else { "euer" };
+        format!("{mentions} {whose} Feedback zu #{issue} ist erledigt: {url}")
+    }
+}
+
 /// Longest accepted issue title, in characters, after cleaning.
 pub const MAX_TITLE_CHARS: usize = 256;
 /// Longest accepted mod note, in characters.
@@ -147,11 +175,11 @@ pub(crate) fn attach_comment(entry: &FeedbackEntry, attached_by: &str) -> String
 }
 
 pub(crate) fn promote_notice(login: &str, id: EntryId, url: &str) -> String {
-    format!("@{login} dein Feedback F{id} ist jetzt ein Issue: {url}")
+    msg::promoted(login, id, url)
 }
 
 pub(crate) fn attach_notice(login: &str, id: EntryId, issue: u64, url: &str) -> String {
-    format!("@{login} dein Feedback F{id} hängt jetzt an #{issue}: {url}")
+    msg::attached(login, id, issue, url)
 }
 
 fn close_line(logins: &[&str], issue: u64, url: &str) -> String {
@@ -160,8 +188,7 @@ fn close_line(logins: &[&str], issue: u64, url: &str) -> String {
         .map(|l| format!("@{l}"))
         .collect::<Vec<_>>()
         .join(" ");
-    let whose = if logins.len() == 1 { "dein" } else { "euer" };
-    format!("{mentions} {whose} Feedback zu #{issue} ist erledigt: {url}")
+    msg::closed(mentions, logins.len() == 1, issue, url)
 }
 
 /// Completion notice for every reporter of `issue`: one line, split by

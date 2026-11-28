@@ -11,10 +11,12 @@ use super::common;
 use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
+use twitch_1337_core::commands::help::msg;
+use twitch_1337_core::commands::reply_emotes::msg::COOLDOWN_PREFIX;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
-const USAGE_REPLY: &str = "Nutze !help <befehl> für Hilfe zu einem Befehl";
-const UNKNOWN_REPLY: &str = "Den Befehl kenn ich nicht";
+const USAGE_REPLY: &str = msg::USAGE;
+const UNKNOWN_REPLY: &str = msg::UNKNOWN;
 
 async fn ask(bot: &mut TestBot, user: &str, text: &str) -> String {
     bot.send(user, text).await;
@@ -110,7 +112,7 @@ async fn public_ping_is_found_without_members_or_template() {
     create_hi_ping(&mut bot).await;
 
     let reply = ask(&mut bot, "alice", "!help hi").await;
-    assert_eq!(reply, "!hi: Pingt die hi-Gruppe · Nutzung: !hi");
+    assert_eq!(reply, msg::entry("!hi", "", "Pingt die hi-Gruppe", "!hi"));
 
     bot.shutdown().await;
 }
@@ -149,7 +151,10 @@ async fn help_lb_and_commands_page_describe_the_top_10() {
     let mut bot = TestBotBuilder::new().with_web("127.0.0.1:0").spawn().await;
 
     let reply = ask(&mut bot, "alice", "!help lb").await;
-    assert_eq!(reply, "!lb: 1337-Leaderboard, Top 10 · Nutzung: !lb");
+    assert_eq!(
+        reply,
+        msg::entry("!lb", "", "1337-Leaderboard, Top 10", "!lb")
+    );
 
     let html = reqwest::get(bot.web_url("/commands"))
         .await
@@ -168,7 +173,7 @@ async fn help_has_a_per_user_cooldown_shared_by_its_aliases() {
 
     ask(&mut bot, "alice", "!help").await;
     let again = ask(&mut bot, "alice", "!hilfe lb").await;
-    assert!(again.starts_with("Bitte warte noch"), "got: {again}");
+    assert!(again.starts_with(COOLDOWN_PREFIX), "got: {again}");
     assert_eq!(ask(&mut bot, "bob", "!help").await, USAGE_REPLY);
 
     bot.shutdown().await;

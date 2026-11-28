@@ -1,9 +1,9 @@
 mod db;
 mod eventapi;
-mod format;
+pub mod format;
 mod handle;
 mod ingest;
-mod lookup;
+pub mod lookup;
 mod potat_attribution;
 mod reconcile;
 mod rest;
@@ -18,9 +18,7 @@ pub use format::{
 };
 pub use handle::{EmoteAdded, EmoteTrackerHandle};
 pub use ingest::{INGEST_HTTP_TIMEOUT, IngestConfig, run_set_ingest};
-pub use lookup::{
-    EMOTE_CMD_USAGE, EMOTE_NOT_FOUND, EmoteQueryParse, format_emote_chat_reply, parse_emote_query,
-};
+pub use lookup::{EmoteQueryParse, format_emote_chat_reply, parse_emote_query};
 pub use rest::{GlobalCatalogEmote, fetch_global_set};
 pub use schema::migrate;
 pub use types::{

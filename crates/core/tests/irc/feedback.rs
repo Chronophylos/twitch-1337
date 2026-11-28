@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use common::TestBotBuilder;
 use jiff::Timestamp;
+use twitch_1337_core::commands::{feedback::msg, reply_emotes::msg::COOLDOWN_PREFIX};
 use twitch_1337_core::feedback::{EntryState, FeedbackEntry};
 
 /// Every test PRIVMSG carries this `user-id` (see `irc_line::privmsg`).
@@ -15,7 +16,7 @@ async fn feedback_files_an_entry_and_thanks_with_its_id() {
 
     bot.send("alice", "!fb   this is useful feedback  ").await;
     let ack = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(ack.contains("Danke, notiert (#F1)"), "got: {ack}");
+    assert!(ack.contains(&msg::filed(1)), "got: {ack}");
 
     let entries = bot.feedback.entries();
     assert_eq!(entries.len(), 1);
@@ -49,7 +50,7 @@ async fn feedback_empty_message_shows_usage() {
     bot.send("alice", "!fb   ").await;
     let reply = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        reply.contains("Benutzung: !fb"),
+        reply.contains(msg::USAGE),
         "expected usage message, got: {reply}"
     );
     assert!(bot.feedback.entries().is_empty());
@@ -80,19 +81,16 @@ async fn feedback_over_the_daily_cap_gets_a_limit_reply() {
 
     bot.send("alice", "!fb number five").await;
     let ack = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(ack.contains("Danke, notiert (#F5)"), "got: {ack}");
+    assert!(ack.contains(&msg::filed(5)), "got: {ack}");
 
     tokio::time::sleep(Duration::from_millis(1100)).await;
     bot.send("alice", "!fb number six").await;
     let capped = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        capped.contains("Heute schon genug Feedback, morgen wieder"),
-        "got: {capped}"
-    );
+    assert!(capped.contains(msg::CAPPED), "got: {capped}");
     // A capped attempt files nothing and charges no cooldown.
     bot.send("alice", "!fb number seven").await;
     let again = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(again.contains("Heute schon genug Feedback"), "got: {again}");
+    assert!(again.contains(msg::CAPPED), "got: {again}");
     assert_eq!(bot.feedback.entries().len(), 5);
 
     bot.shutdown().await;
@@ -107,7 +105,7 @@ async fn feedback_disabled_answers_unavailable() {
 
     bot.send("alice", "!fb hello").await;
     let reply = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(reply.contains("Feedback ist gerade aus"), "got: {reply}");
+    assert!(reply.contains(msg::DISABLED), "got: {reply}");
     assert!(bot.feedback.entries().is_empty());
 
     bot.shutdown().await;
@@ -122,7 +120,7 @@ async fn feedback_cooldown_applies_after_a_filed_entry() {
     assert!(ack.contains("#F1"), "got: {ack}");
     bot.send("alice", "!fb second").await;
     let reply = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(reply.contains("Bitte warte"), "got: {reply}");
+    assert!(reply.contains(COOLDOWN_PREFIX), "got: {reply}");
     assert_eq!(bot.feedback.entries().len(), 1);
 
     bot.shutdown().await;

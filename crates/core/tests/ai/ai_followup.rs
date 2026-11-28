@@ -214,7 +214,7 @@ async fn lb_reply_to_mouth_runs_command_only() {
 
     let body = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        body.contains("Noch keine Einträge"),
+        body.contains(twitch_1337_core::commands::leaderboard::msg::EMPTY),
         "command must run: {body}"
     );
     assert!(
@@ -384,7 +384,7 @@ async fn followup_consumes_ai_cooldown() {
         .await;
     let body = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        body.contains("Bitte warte noch"),
+        body.contains(twitch_1337_core::commands::reply_emotes::msg::COOLDOWN_PREFIX),
         "follow-up must share the AI cooldown: {body}"
     );
     assert_eq!(bot.llm.tool_calls().len(), 1);

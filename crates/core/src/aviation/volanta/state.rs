@@ -16,6 +16,45 @@ use serde::{Deserialize, Serialize};
 use super::client::{FlightDetail, FlightState, LiveFlight, block_time};
 use super::rating::{self, Rating};
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub fn block_time(hours: i64, mins: i64) -> String {
+        format!("Blockzeit {hours}:{mins:02} h")
+    }
+    pub fn route_from(origin: impl Display) -> String {
+        format!(" ab {origin}")
+    }
+    pub fn route_to(destination: impl Display) -> String {
+        format!(" nach {destination}")
+    }
+    pub fn at(airport: impl Display) -> String {
+        format!(" in {airport}")
+    }
+    pub fn started(pilot: impl Display, route: impl Display, aircraft: impl Display) -> String {
+        format!("🛫 {pilot} startet in Volanta{route}{aircraft}")
+    }
+    pub fn takeoff(pilot: impl Display, route: impl Display) -> String {
+        format!("✈️ {pilot} ist abgehoben{route}")
+    }
+    pub fn diversion(pilot: impl Display, airport: impl Display) -> String {
+        format!("⚠️ {pilot} weicht nach {airport} aus")
+    }
+    pub fn landed(pilot: impl Display, at: impl Display) -> String {
+        format!("🛬 {pilot} ist gelandet{at}")
+    }
+    pub fn arrived(pilot: impl Display, at: impl Display) -> String {
+        format!("🅿️ {pilot} ist angekommen{at}")
+    }
+    pub fn ended_without_landing(pilot: impl Display) -> String {
+        format!("{pilot}: Flug ohne Landung beendet")
+    }
+    pub fn lost(pilot: impl Display) -> String {
+        format!("📡 Verbindung zu {pilot} verloren, Tracking beendet")
+    }
+}
+
 /// An armed track with no flight expires after this long.
 pub const ARM_TTL: SignedDuration = SignedDuration::from_hours(24);
 /// A tracked flight still `Active` but out of the feed this long is dropped.
@@ -168,7 +207,7 @@ impl Arrival {
         }
         if let Some(block) = self.block {
             let mins = block.as_mins();
-            parts.push(format!("Blockzeit {}:{:02} h", mins / 60, mins % 60));
+            parts.push(msg::block_time(mins / 60, mins % 60));
         }
         (!parts.is_empty()).then(|| parts.join(", "))
     }
@@ -475,16 +514,11 @@ fn advance(
 pub fn render(event: &Event) -> String {
     let route = |o: &Option<String>, d: &Option<String>| match (o, d) {
         (Some(o), Some(d)) => format!(" {o} → {d}"),
-        (Some(o), None) => format!(" ab {o}"),
-        (None, Some(d)) => format!(" nach {d}"),
+        (Some(o), None) => msg::route_from(o),
+        (None, Some(d)) => msg::route_to(d),
         (None, None) => String::new(),
     };
-    let at = |airport: &Option<String>| {
-        airport
-            .as_ref()
-            .map(|a| format!(" in {a}"))
-            .unwrap_or_default()
-    };
+    let at = |airport: &Option<String>| airport.as_ref().map(msg::at).unwrap_or_default();
     match event {
         Event::Started {
             pilot,
@@ -496,26 +530,21 @@ pub fn render(event: &Event) -> String {
                 .as_ref()
                 .map(|a| format!(" ({a})"))
                 .unwrap_or_default();
-            format!(
-                "🛫 {pilot} startet in Volanta{}{ac}",
-                route(origin, destination)
-            )
+            msg::started(pilot, route(origin, destination), ac)
         }
         Event::Takeoff {
             pilot,
             origin,
             destination,
-        } => format!("✈️ {pilot} ist abgehoben{}", route(origin, destination)),
-        Event::Diversion { pilot, airport } => {
-            format!("⚠️ {pilot} weicht nach {airport} aus")
-        }
+        } => msg::takeoff(pilot, route(origin, destination)),
+        Event::Diversion { pilot, airport } => msg::diversion(pilot, airport),
         Event::Landed {
             pilot,
             airport,
             rating,
             arrival,
         } => {
-            let mut line = format!("🛬 {pilot} ist gelandet{}", at(airport));
+            let mut line = msg::landed(pilot, at(airport));
             if let Some(rating) = rating {
                 line.push_str(": ");
                 line.push_str(&rating::render(rating));
@@ -531,15 +560,11 @@ pub fn render(event: &Event) -> String {
             airport,
             arrival,
         } => match arrival.render() {
-            Some(details) => format!("🅿️ {pilot} ist angekommen{} ({details})", at(airport)),
-            None => format!("🅿️ {pilot} ist angekommen{}", at(airport)),
+            Some(details) => format!("{} ({details})", msg::arrived(pilot, at(airport))),
+            None => msg::arrived(pilot, at(airport)),
         },
-        Event::EndedWithoutLanding { pilot } => {
-            format!("{pilot}: Flug ohne Landung beendet")
-        }
-        Event::Lost { pilot } => {
-            format!("📡 Verbindung zu {pilot} verloren, Tracking beendet")
-        }
+        Event::EndedWithoutLanding { pilot } => msg::ended_without_landing(pilot),
+        Event::Lost { pilot } => msg::lost(pilot),
     }
 }
 

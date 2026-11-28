@@ -19,12 +19,38 @@ use crate::{
     util::truncate_response,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    /// Same reply for unknown and hidden commands, so a disabled command or a
+    /// members-only ping cannot be probed for.
+    pub const UNKNOWN: &str = "Den Befehl kenn ich nicht";
+    pub const USAGE: &str = "Nutze !help <befehl> für Hilfe zu einem Befehl";
+    pub const MOD_MARKER: &str = " (nur Mods)";
+
+    pub fn page(url: impl Display) -> String {
+        format!("Alle Befehle: {url} · Details mit !help <befehl>")
+    }
+    /// `marker` is [`MOD_MARKER`] or empty.
+    pub fn entry(
+        name: impl Display,
+        marker: impl Display,
+        description: impl Display,
+        usage: impl Display,
+    ) -> String {
+        format!("{name}{marker}: {description} · Nutzung: {usage}")
+    }
+    pub fn alias(alias: impl Display) -> String {
+        format!(" · Alias: {alias}")
+    }
+    pub fn aliases(joined: impl Display) -> String {
+        format!(" · Aliase: {joined}")
+    }
+}
+
 /// Same budget as other one-line replies; Twitch caps a message at 500.
 const MAX_REPLY_CHARS: usize = 480;
-/// Same reply for unknown and hidden commands, so a disabled command or a
-/// members-only ping cannot be probed for.
-pub const UNKNOWN_REPLY: &str = "Den Befehl kenn ich nicht";
-pub const USAGE_REPLY: &str = "Nutze !help <befehl> für Hilfe zu einem Befehl";
 
 fn help_cooldown_duration(s: &Settings) -> Duration {
     Duration::from_secs(s.cooldowns.help)
@@ -49,8 +75,8 @@ impl HelpCommand {
     fn categorized_reply(&self, query: Option<&str>) -> (String, bool) {
         let Some(query) = query else {
             let reply = match &self.page_url {
-                Some(url) => format!("Alle Befehle: {url} · Details mit !help <befehl>"),
-                None => USAGE_REPLY.to_owned(),
+                Some(url) => msg::page(url),
+                None => msg::USAGE.to_owned(),
             };
             return (reply, false);
         };
@@ -61,7 +87,7 @@ impl HelpCommand {
                 truncate_response(&entry_line(&info), MAX_REPLY_CHARS),
                 false,
             ),
-            None => (UNKNOWN_REPLY.to_owned(), true),
+            None => (msg::UNKNOWN.to_owned(), true),
         }
     }
 
@@ -74,17 +100,14 @@ impl HelpCommand {
 /// `!ai: Frag Aurora … · Nutzung: !ai <anweisung> · Alias: @grok`.
 fn entry_line(info: &CommandInfo) -> String {
     let marker = match info.permission {
-        Permission::Moderator => " (nur Mods)",
+        Permission::Moderator => msg::MOD_MARKER,
         Permission::Everyone => "",
     };
-    let mut line = format!(
-        "{}{marker}: {} · Nutzung: {}",
-        info.name, info.description, info.usage
-    );
+    let mut line = msg::entry(&info.name, marker, &info.description, &info.usage);
     match info.aliases.as_slice() {
         [] => {}
-        [alias] => line.push_str(&format!(" · Alias: {alias}")),
-        aliases => line.push_str(&format!(" · Aliase: {}", aliases.join(", "))),
+        [alias] => line.push_str(&msg::alias(alias)),
+        aliases => line.push_str(&msg::aliases(aliases.join(", "))),
     }
     line
 }
@@ -197,10 +220,10 @@ mod tests {
     fn bare_help_links_the_page_or_explains_usage() {
         assert_eq!(
             help(Some("https://bot.example/")).reply_for(None),
-            "Alle Befehle: https://bot.example/commands · Details mit !help <befehl>"
+            msg::page("https://bot.example/commands")
         );
         let reply = help(None).reply_for(None);
-        assert_eq!(reply, USAGE_REPLY);
+        assert_eq!(reply, msg::USAGE);
         assert!(!reply.contains("http"));
     }
 
@@ -209,19 +232,29 @@ mod tests {
         let help = help(None);
         assert_eq!(
             help.reply_for(Some("@grok")),
-            "!ai: Frag Aurora, mit @grok antwortet Grok · Nutzung: !ai <anweisung> · Alias: @grok"
+            msg::entry(
+                "!ai",
+                "",
+                "Frag Aurora, mit @grok antwortet Grok",
+                "!ai <anweisung>"
+            ) + &msg::alias("@grok")
         );
         assert_eq!(
             help.reply_for(Some("suspend")),
-            "!suspend (nur Mods): Befehl pausieren · Nutzung: !suspend <befehl> [dauer]"
+            msg::entry(
+                "!suspend",
+                msg::MOD_MARKER,
+                "Befehl pausieren",
+                "!suspend <befehl> [dauer]"
+            )
         );
-        assert_eq!(help.reply_for(Some("nope")), UNKNOWN_REPLY);
+        assert_eq!(help.reply_for(Some("nope")), msg::UNKNOWN);
     }
 
     #[test]
     fn unset_catalog_answers_unknown() {
         let help = HelpCommand::new(CatalogCell::default(), None, test_handle());
-        assert_eq!(help.reply_for(Some("ai")), UNKNOWN_REPLY);
+        assert_eq!(help.reply_for(Some("ai")), msg::UNKNOWN);
     }
 
     #[test]

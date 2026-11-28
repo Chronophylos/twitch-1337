@@ -16,7 +16,26 @@ pub use crate::twitch::handlers::tracker_1337::PersonalBest;
 
 /// Places `!lb` shows at most.
 const TOP_PLACES: usize = 10;
-const EMPTY_REPLY: &str = "Noch keine Einträge vorhanden";
+
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const EMPTY: &str = "Noch keine Einträge vorhanden";
+
+    /// Full sentence for place #1.
+    pub fn first(login: impl Display, ms: impl Display, date: impl Display) -> String {
+        format!("Der schnellste 1337 ist {login} mit {ms}ms am {date}")
+    }
+    /// Suffix for places 2..=10.
+    pub fn place(place: impl Display, login: impl Display, ms: impl Display) -> String {
+        format!(", {place}. {login} {ms}ms")
+    }
+    /// Trailing link to the public page.
+    pub fn link(url: impl Display) -> String {
+        format!(" · Alle: {url}")
+    }
+}
 
 /// The one 1337 ranking: best time ascending, login as tie-break so equal
 /// times rank deterministically. `!lb`, the public `/1337` page, and the
@@ -87,12 +106,10 @@ where
 /// until the reply, including its transport prefix, passes the outbound clamp
 /// untouched. If even #1 and the link do not fit, the link is omitted.
 fn format_top(leaderboard: &HashMap<String, PersonalBest>, page_url: Option<&str>) -> String {
-    let link = page_url
-        .map(|url| format!(" · Alle: {url}"))
-        .unwrap_or_default();
+    let link = page_url.map(msg::link).unwrap_or_default();
     let ranked = ranking(leaderboard);
     let Some(((first, pb), rest)) = ranked.split_first() else {
-        let reply = format!("{EMPTY_REPLY}{link}");
+        let reply = format!("{}{link}", msg::EMPTY);
         if fits_outbound_reply(&reply) {
             return reply;
         }
@@ -100,19 +117,15 @@ fn format_top(leaderboard: &HashMap<String, PersonalBest>, page_url: Option<&str
             reply_bytes = reply.len(),
             "leaderboard head and link exceed the outbound reply limit; omitting link"
         );
-        return EMPTY_REPLY.to_owned();
+        return msg::EMPTY.to_owned();
     };
 
-    let head = format!(
-        "Der schnellste 1337 ist {first} mit {}ms am {}",
-        pb.ms,
-        pb.date.strftime("%d.%m.%Y")
-    );
+    let head = msg::first(first, pb.ms, pb.date.strftime("%d.%m.%Y"));
     let places: Vec<String> = rest
         .iter()
         .take(TOP_PLACES - 1)
         .enumerate()
-        .map(|(i, (login, pb))| format!(", {}. {login} {}ms", i + 2, pb.ms))
+        .map(|(i, (login, pb))| msg::place(i + 2, login, pb.ms))
         .collect();
 
     let mut shown = places.len();
@@ -164,9 +177,8 @@ mod tests {
     fn twelve_entries_without_dashboard_list_places_one_to_ten() {
         assert_eq!(
             format_top(&twelve(), None),
-            "Der schnellste 1337 ist p01 mit 100ms am 15.01.2026, 2. p02 200ms, \
-             3. p03 300ms, 4. p04 400ms, 5. p05 500ms, 6. p06 600ms, 7. p07 700ms, \
-             8. p08 800ms, 9. p09 900ms, 10. p10 1000ms"
+            (2..=10u64).fold(msg::first("p01", 100, "15.01.2026"), |acc, i| acc
+                + &msg::place(i, format!("p{i:02}"), i * 100))
         );
     }
 
@@ -178,7 +190,11 @@ mod tests {
 
         let reply = format_top(&twelve(), page_url);
         assert!(
-            reply.ends_with(", 10. p10 1000ms · Alle: https://bot.example/1337"),
+            reply.ends_with(&format!(
+                "{}{}",
+                msg::place(10, "p10", 1000),
+                msg::link("https://bot.example/1337")
+            )),
             "{reply}"
         );
     }
@@ -205,9 +221,9 @@ mod tests {
         );
         assert_eq!(sanitize_outbound(&reply), reply, "outbound clamp kicked in");
         assert!(!reply.contains('…'), "{reply}");
-        let link = format!(" · Alle: {public_url}/1337");
+        let link = msg::link(format!("{public_url}/1337"));
         assert!(reply.ends_with(&link), "{reply}");
-        let first = format!("Der schnellste 1337 ist {stem}0 mit 9000ms");
+        let first = msg::first(format!("{stem}0"), 9000, "15.01.2026");
         assert!(reply.starts_with(&first), "{reply}");
         // Something had to go, and only from the end.
         assert!(!reply.contains(", 10. "), "{reply}");
@@ -229,29 +245,31 @@ mod tests {
     fn oversized_link_is_omitted_instead_of_clamped() {
         let page_url = format!("https://{}/1337", "a".repeat(480));
         let reply = format_top(&board(&[("a", 100), ("b", 200)]), Some(&page_url));
-        assert_eq!(reply, "Der schnellste 1337 ist a mit 100ms am 15.01.2026");
+        assert_eq!(reply, msg::first("a", 100, "15.01.2026"));
         assert!(fits_outbound_reply(&reply));
         assert!(!reply.contains('…'));
-        assert_eq!(format_top(&HashMap::new(), Some(&page_url)), EMPTY_REPLY);
+        assert_eq!(format_top(&HashMap::new(), Some(&page_url)), msg::EMPTY);
     }
 
     #[test]
     fn fewer_than_ten_entries_show_all() {
         assert_eq!(
             format_top(&board(&[("c", 300), ("a", 100), ("b", 200)]), None),
-            "Der schnellste 1337 ist a mit 100ms am 15.01.2026, 2. b 200ms, 3. c 300ms"
+            format!(
+                "{}{}{}",
+                msg::first("a", 100, "15.01.2026"),
+                msg::place(2, "b", 200),
+                msg::place(3, "c", 300)
+            )
         );
     }
 
     #[test]
     fn empty_board_says_so_with_and_without_link() {
-        assert_eq!(
-            format_top(&HashMap::new(), None),
-            "Noch keine Einträge vorhanden"
-        );
+        assert_eq!(format_top(&HashMap::new(), None), msg::EMPTY);
         assert_eq!(
             format_top(&HashMap::new(), Some("https://bot.example/1337")),
-            "Noch keine Einträge vorhanden · Alle: https://bot.example/1337"
+            format!("{}{}", msg::EMPTY, msg::link("https://bot.example/1337"))
         );
     }
 

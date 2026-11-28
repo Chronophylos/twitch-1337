@@ -30,6 +30,31 @@ use crate::settings::SettingsHandle;
 use crate::twitch::mouth::Agent;
 use crate::util::observability::{self, metrics};
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    /// One User-Index row; `nicht geladen` matches the rule in [`roster`].
+    pub fn roster_line(user_id: impl Display, login: Option<&str>, loaded: bool) -> String {
+        match (login, loaded) {
+            (Some(login), true) => format!("- users/{user_id}.md ({login})"),
+            (Some(login), false) => format!("- users/{user_id}.md ({login}, nicht geladen)"),
+            (None, true) => format!("- users/{user_id}.md"),
+            (None, false) => format!("- users/{user_id}.md (nicht geladen)"),
+        }
+    }
+
+    pub fn roster(lines: impl Display) -> String {
+        format!(
+            "## User-Index\n\nGenau diese User-Dateien existieren. Für jemanden ohne Datei ist die id die Zahl hinter dem `#` im Transkript. Jede andere id lehnt `write_file` mit `unknown_user_id` ab. Eine Datei mit `nicht geladen` hat aus Platzgründen keinen Body im Prompt; `write_file` lehnt sie in diesem Lauf ab.\n\n{lines}"
+        )
+    }
+
+    pub fn transcript_truncated(kept: impl Display) -> String {
+        format!("[ältere Zeilen des Tages ausgelassen]\n{kept}")
+    }
+}
+
 /// Newest part of the day the dreamer sees. A day bigger than the model's
 /// context would fail every round and, already rotated, never be dreamed.
 const MAX_DREAMER_TRANSCRIPT_BYTES: usize = 256 * 1024;
@@ -349,7 +374,7 @@ async fn run_ritual_until(
             total_bytes = full_text.len(),
             "dreamer transcript capped to its newest lines"
         );
-        format!("[ältere Zeilen des Tages ausgelassen]\n{kept}")
+        msg::transcript_truncated(kept)
     };
     // Today's chatters pack first: their sheets are the ones the dreamer
     // rewrites, and it may only rewrite a sheet whose body it was shown.
@@ -438,20 +463,12 @@ async fn run_ritual_until(
             unseen_user_ids.insert(user_id.clone());
         }
         let login = f.frontmatter.username.as_deref().filter(|l| !l.is_empty());
-        roster_lines.push(match (login, loaded) {
-            (Some(login), true) => format!("- users/{user_id}.md ({login})"),
-            (Some(login), false) => format!("- users/{user_id}.md ({login}, nicht geladen)"),
-            (None, true) => format!("- users/{user_id}.md"),
-            (None, false) => format!("- users/{user_id}.md (nicht geladen)"),
-        });
+        roster_lines.push(msg::roster_line(user_id, login, loaded));
     }
     // Ids seen in the transcript are real (IRC tags), so the dreamer may open a
     // sheet for a newcomer. Everything outside roster ∪ transcript is invented.
     writable_ids.extend(transcript_user_ids(&transcript_text));
-    let roster = format!(
-        "## User-Index\n\nGenau diese User-Dateien existieren. Für jemanden ohne Datei ist die id die Zahl hinter dem `#` im Transkript. Jede andere id lehnt `write_file` mit `unknown_user_id` ab. Eine Datei mit `nicht geladen` hat aus Platzgründen keinen Body im Prompt; `write_file` lehnt sie in diesem Lauf ab.\n\n{}",
-        roster_lines.join("\n")
-    );
+    let roster = msg::roster(roster_lines.join("\n"));
     let system_prompt = format!("{head}\n\n{roster}\n\n{mem_block}\n{transcript_block}");
 
     let exec = DreamerExecutor::new(DreamerExecutorOpts {

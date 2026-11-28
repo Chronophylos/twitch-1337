@@ -70,7 +70,10 @@ async fn ai_command_empty_shows_usage() {
 
     bot.send("alice", "!ai").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(out.contains("Benutzung: !ai"), "usage reply: {out}");
+    assert!(
+        out.contains(twitch_1337::ai::command::msg::USAGE_AI),
+        "usage reply: {out}"
+    );
 
     let chat_calls = bot.llm.chat_calls();
     let tool_calls = bot.llm.tool_calls();

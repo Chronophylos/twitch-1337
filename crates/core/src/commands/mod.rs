@@ -30,16 +30,18 @@ pub mod version;
 
 pub use catalog::{CommandCatalog, CommandInfo, CommandKind, Permission};
 pub use execution::{
-    CAPACITY_REJECTION_MESSAGE, COMMAND_FAILURE_MESSAGE, CommandAdmissionError,
-    CommandAdmissionReceiver, CommandAdmissionSender, CommandCancellation, CommandCancelled,
-    CommandContext, CommandExecutionManager, CommandInvocation, CommandTaskGroup, TaskCompletion,
-    TaskGroupError, TaskResult, UserKey, UserKeyError, command_admission_channel,
+    CommandAdmissionError, CommandAdmissionReceiver, CommandAdmissionSender, CommandCancellation,
+    CommandCancelled, CommandContext, CommandExecutionManager, CommandInvocation, CommandTaskGroup,
+    TaskCompletion, TaskGroupError, TaskResult, UserKey, UserKeyError, command_admission_channel,
 };
 pub use registry::{CommandEntry, CommandId, CommandRegistry, ExecutionClass, RegistryBuildError};
 
-/// German rejection reply used by admin-gated commands when the sender
-/// lacks the required badge or id.
-pub const ADMIN_DENIED_MSG: &str = "Das darfst du nicht";
+/// User-facing wording for this module.
+pub mod msg {
+    /// German rejection reply used by admin-gated commands when the sender
+    /// lacks the required badge or id.
+    pub const ADMIN_DENIED: &str = "Das darfst du nicht";
+}
 
 /// Per-user cooldown duration for `!spoiler`.
 pub fn spoiler_cooldown_duration(s: &crate::settings::Settings) -> Duration {
@@ -243,7 +245,7 @@ where
     ///
     /// Error contract (ADR-0012 rule 7): an `Err` other than
     /// [`CommandCancelled`] is logged by the execution layer, which then
-    /// replies [`COMMAND_FAILURE_MESSAGE`] to the invoking message. Once a
+    /// replies [`execution::msg::COMMAND_FAILURE`] to the invoking message. Once a
     /// command has replied it owns its errors: it logs them itself and
     /// returns `Ok`, otherwise the user gets a second message. A
     /// `CommandCancelled` stays silent.

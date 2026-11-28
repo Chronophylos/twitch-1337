@@ -6,6 +6,7 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use jiff::{SignedDuration, Timestamp};
 use llm::Role;
+use twitch_1337::commands::news::msg;
 use twitch_1337::twitch::whisper::{FIRST_WHISPER_MAX_CHARS, WHISPER_MAX_CHARS};
 
 #[tokio::test]
@@ -247,7 +248,7 @@ async fn news_command_without_history_does_not_call_llm() {
     bot.send("alice", "!news").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        out.contains("noch keine Chat-Historie"),
+        out.contains(msg::EMPTY_HISTORY),
         "unexpected empty-history reply: {out}"
     );
 

@@ -26,6 +26,19 @@ use crate::{
     util::http::SendTraced as _,
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    pub const MYDEALZ_PREFIX: &str = "🔗";
+    pub const REDDIT_PREFIX: &str = "BRUH 👉";
+    pub const X_PREFIX: &str = "🐦";
+
+    pub fn correction(prefix: impl Display, url: impl Display) -> String {
+        format!("{prefix} {url}")
+    }
+}
+
 /// An unanswered request would block the whole handler loop, so this is not
 /// optional.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -426,9 +439,9 @@ fn new_result(
         _ => result.clone(),
     };
     let prefix = match kind {
-        CorrectionKind::Mydealz => "🔗",
-        CorrectionKind::Reddit => "BRUH 👉",
-        CorrectionKind::XTwitter => "🐦",
+        CorrectionKind::Mydealz => msg::MYDEALZ_PREFIX,
+        CorrectionKind::Reddit => msg::REDDIT_PREFIX,
+        CorrectionKind::XTwitter => msg::X_PREFIX,
     };
     emitted.insert(key).then_some((prefix, result))
 }
@@ -466,7 +479,7 @@ async fn handle_message<T, L>(
         match result {
             Some(url) => {
                 if let Some((prefix, url)) = new_result(&mut emitted, candidate.kind, url) {
-                    sender.reply(p, format!("{prefix} {url}")).await;
+                    sender.reply(p, msg::correction(prefix, url)).await;
                 }
             }
             None => debug!(url = %candidate.url, "nothing to correct"),
@@ -746,12 +759,15 @@ mod tests {
             if let Some((prefix, url)) =
                 new_result(&mut emitted, CorrectionKind::Reddit, canonical.clone())
             {
-                replies.push(format!("{prefix} {url}"));
+                replies.push(msg::correction(prefix, url));
             }
         }
         assert_eq!(
             replies,
-            ["BRUH 👉 https://www.reddit.com/r/rust/comments/1abc/"],
+            [msg::correction(
+                msg::REDDIT_PREFIX,
+                "https://www.reddit.com/r/rust/comments/1abc/"
+            )],
             "one canonical post, one BRUH reply"
         );
     }

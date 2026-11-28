@@ -3,6 +3,7 @@ use super::common;
 use std::time::Duration;
 
 use common::TestBotBuilder;
+use twitch_1337_core::twitch::announce;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -20,8 +21,9 @@ async fn startup_announce_posts_to_admin_channel() {
     );
     // TwitchIRCClient::say() prepends ". " to defeat command injection.
     let stripped = body.trim_prefix(". ");
-    assert!(
-        stripped.starts_with("I'm up KOK · "),
+    assert_eq!(
+        stripped,
+        announce::msg::startup(announce::version_line()),
         "unexpected startup body: {body}"
     );
 

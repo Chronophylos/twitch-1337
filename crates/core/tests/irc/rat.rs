@@ -3,7 +3,7 @@
 
 use super::common;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
@@ -13,6 +13,8 @@ use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 use tracing_subscriber::registry::LookupSpan;
+use twitch_1337_core::council::rat::messages::{Catalog, Reject};
+use twitch_1337_core::settings::council::RatEmotes;
 
 const ALICE_ID: &str = "100";
 const BOB_ID: &str = "200";
@@ -39,6 +41,12 @@ async fn expect_whisper(bot: &TestBot, to: &str, message: &str) {
     );
 }
 
+/// Rat wording under the default emotes the test bot runs with.
+fn rat() -> Catalog<'static> {
+    static EMOTES: LazyLock<RatEmotes> = LazyLock::new(RatEmotes::default);
+    Catalog::new(&EMOTES)
+}
+
 #[tokio::test]
 async fn whisper_delivery_confirms_c1() {
     let mut bot = rat_bot().spawn().await;
@@ -46,13 +54,8 @@ async fn whisper_delivery_confirms_c1() {
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @Bob du bist super")
         .await;
 
-    expect_whisper(
-        &bot,
-        BOB_ID,
-        "Ratting Die Ratten haben was für dich: du bist super",
-    )
-    .await;
-    expect_whisper(&bot, ALICE_ID, "Ratting Unterwegs.").await;
+    expect_whisper(&bot, BOB_ID, &rat().whisper_delivery("du bist super")).await;
+    expect_whisper(&bot, ALICE_ID, &rat().whisper_confirmed()).await;
     bot.expect_silent(SILENCE).await;
     assert!(bot.llm.chat_calls().is_empty(), "whispers are not screened");
     bot.shutdown().await;
@@ -70,9 +73,9 @@ async fn chat_delivery_posts_d1_and_confirms_c2() {
     let line = bot.expect_say(Duration::from_secs(2)).await;
     assert_eq!(
         line,
-        ". Ratting @bob, die Ratten haben was für dich: du bist toll"
+        format!(". {}", rat().chat_delivery("bob", "du bist toll"))
     );
-    expect_whisper(&bot, ALICE_ID, "Ratting Abgeliefert.").await;
+    expect_whisper(&bot, ALICE_ID, &rat().chat_confirmed()).await;
 
     let calls = bot.llm.chat_calls();
     assert_eq!(calls.len(), 1);
@@ -106,7 +109,7 @@ async fn disabled_rat_answers_r1() {
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob hallo")
         .await;
 
-    expect_whisper(&bot, ALICE_ID, "Der Rattenkönig schläft. ratBedge").await;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::Disabled)).await;
     bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
@@ -120,7 +123,7 @@ async fn guard_violation_answers_r12_and_posts_nothing() {
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob du bist doof")
         .await;
 
-    expect_whisper(&bot, ALICE_ID, "Der Rattenkönig sagt nein. Ratgebod").await;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::GuardBlocked)).await;
     bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
@@ -135,7 +138,7 @@ async fn no_guard_profile_answers_r13() {
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob hallo")
         .await;
 
-    expect_whisper(&bot, ALICE_ID, "Im Chat streiken wir gerade. Ratgebod").await;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::GuardUnavailable)).await;
     bot.expect_silent(SILENCE).await;
     assert!(bot.llm.chat_calls().is_empty());
     bot.shutdown().await;
@@ -148,7 +151,12 @@ async fn recipient_blocking_strangers_answers_r14() {
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob hallo")
         .await;
 
-    expect_whisper(&bot, ALICE_ID, "@bob macht nicht auf. Ratgebod").await;
+    expect_whisper(
+        &bot,
+        ALICE_ID,
+        &rat().reject(&Reject::RecipientBlocks { login: "bob" }),
+    )
+    .await;
     bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
@@ -160,7 +168,7 @@ async fn whispering_yourself_answers_r11a() {
     bot.whisper_to_bot(ALICE_ID, "Alice", "!rat @alice hallo ich")
         .await;
 
-    expect_whisper(&bot, ALICE_ID, "An dich selbst? Ratgebod").await;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::ToSelf)).await;
     bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
@@ -172,7 +180,12 @@ async fn unknown_recipient_answers_r10() {
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @ghost hallo")
         .await;
 
-    expect_whisper(&bot, ALICE_ID, "Wer soll @ghost sein? Ratgebod").await;
+    expect_whisper(
+        &bot,
+        ALICE_ID,
+        &rat().reject(&Reject::UnknownRecipient { login: "ghost" }),
+    )
+    .await;
     bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
@@ -183,18 +196,18 @@ async fn sender_interval_answers_r5() {
 
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob eins")
         .await;
-    expect_whisper(&bot, BOB_ID, "Ratting Die Ratten haben was für dich: eins").await;
-    expect_whisper(&bot, ALICE_ID, "Ratting Unterwegs.").await;
+    expect_whisper(&bot, BOB_ID, &rat().whisper_delivery("eins")).await;
+    expect_whisper(&bot, ALICE_ID, &rat().whisper_confirmed()).await;
 
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob zwei")
         .await;
-    expect_whisper(&bot, ALICE_ID, "Wir sind noch aus der Puste. ratBedge").await;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::SenderInterval)).await;
 
     // The interval (120 s) passes on the bot clock.
     bot.clock.advance(jiff::SignedDuration::from_secs(120));
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob drei")
         .await;
-    expect_whisper(&bot, BOB_ID, "Ratting Die Ratten haben was für dich: drei").await;
+    expect_whisper(&bot, BOB_ID, &rat().whisper_delivery("drei")).await;
     bot.shutdown().await;
 }
 
@@ -203,15 +216,10 @@ async fn help_and_empty_text() {
     let bot = rat_bot().spawn().await;
 
     bot.whisper_to_bot(ALICE_ID, "alice", "hallo bot").await;
-    expect_whisper(
-        &bot,
-        ALICE_ID,
-        "!rat @wer text oder !rat chat @wer text. RatShake",
-    )
-    .await;
+    expect_whisper(&bot, ALICE_ID, &rat().help()).await;
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob")
         .await;
-    expect_whisper(&bot, ALICE_ID, "Und was sollen wir tragen? Ratgebod").await;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::EmptyText)).await;
     bot.shutdown().await;
 }
 
@@ -313,7 +321,7 @@ async fn rat_run_records_no_identity_or_text() {
     )
     .await;
     bot.expect_whisper(Duration::from_secs(2)).await;
-    expect_whisper(&bot, SENDER_ID, "Ratting Unterwegs.").await;
+    expect_whisper(&bot, SENDER_ID, &rat().whisper_confirmed()).await;
 
     bot.whisper_to_bot(
         SENDER_ID,
@@ -323,7 +331,7 @@ async fn rat_run_records_no_identity_or_text() {
     .await;
     let line = bot.expect_say(Duration::from_secs(2)).await;
     assert!(line.ends_with(CHAT_TEXT));
-    expect_whisper(&bot, SENDER_ID, "Ratting Abgeliefert.").await;
+    expect_whisper(&bot, SENDER_ID, &rat().chat_confirmed()).await;
 
     bot.whisper_to_bot(SENDER_ID, SENDER_LOGIN, "!rat @nobody_here x")
         .await;

@@ -22,14 +22,20 @@ use super::{
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const EMPTY_HISTORY: &str = "Ich habe noch keine Chat-Historie für eine Zusammenfassung";
+    pub const NO_NEW_MESSAGES: &str =
+        "Seit deiner letzten Nachricht ist noch nichts Neues passiert";
+    pub const NO_TLDR_MESSAGES: &str = "chat dead no tldr";
+    pub const LLM_ERROR: &str = "Da ist was schiefgelaufen";
+    pub const LLM_TIMEOUT: &str = "Das hat zu lange gedauert";
+}
+
 const NEWS_PREFIX: &str = "ICYMI:";
 const NEWS_SYSTEM_PROMPT: &str = "Du fasst Twitch-Chat-Verläufe hilfreich zusammen. Antworte auf Deutsch, erfinde keine Details und konzentriere dich auf Themen, Highlights und wichtige Antworten. Beginne die Antwort mit \"ICYMI:\". Wenn du mehrere Themen auflistest, trenne sie mit \" | \". Bleibe kompakt, aber du musst dich nicht auf eine einzelne Twitch-Chatnachricht beschränken.";
 const TLDR_PREFIX: &str = "In den letzten 24h:";
 const TLDR_SYSTEM_PROMPT: &str = "Du erstellst ein hilfreiches TLDR der letzten verfügbaren 24 Stunden eines Twitch-Chats. Antworte auf Deutsch, erfinde keine Details und strukturiere die wichtigsten Themen, Highlights, Fragen/Antworten, Running Gags und offenen Punkte knapp. Twitch zeigt nur Plain Text an: Verwende kein Markdown. Beginne die Antwort mit \"In den letzten 24h:\".";
-const EMPTY_HISTORY_MESSAGE: &str = "Ich habe noch keine Chat-Historie für eine Zusammenfassung";
-const NO_NEW_MESSAGES_MESSAGE: &str =
-    "Seit deiner letzten Nachricht ist noch nichts Neues passiert";
-const NO_TLDR_MESSAGES_MESSAGE: &str = "chat dead no tldr";
 const RECENT_USER_CONTEXT_MESSAGES: usize = 20;
 const TLDR_WINDOW_HOURS: i64 = 24;
 
@@ -56,8 +62,8 @@ impl NewsMode {
 
     fn empty_message(self) -> &'static str {
         match self {
-            Self::News => EMPTY_HISTORY_MESSAGE,
-            Self::Tldr => NO_TLDR_MESSAGES_MESSAGE,
+            Self::News => msg::EMPTY_HISTORY,
+            Self::Tldr => msg::NO_TLDR_MESSAGES,
         }
     }
 
@@ -263,8 +269,8 @@ where
                         &self.settings,
                         ReplyEmoteCategory::Invalid,
                         match self.mode {
-                            NewsMode::News => NO_NEW_MESSAGES_MESSAGE,
-                            NewsMode::Tldr => NO_TLDR_MESSAGES_MESSAGE,
+                            NewsMode::News => msg::NO_NEW_MESSAGES,
+                            NewsMode::Tldr => msg::NO_TLDR_MESSAGES,
                         },
                     ),
                 )
@@ -291,11 +297,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(
-                        &self.settings,
-                        ReplyEmoteCategory::Failure,
-                        "Da ist was schiefgelaufen",
-                    ),
+                    error_reply(&self.settings, ReplyEmoteCategory::Failure, msg::LLM_ERROR),
                 )
                 .await;
             return Ok(());
@@ -354,11 +356,7 @@ where
             Ok(Err(e)) => {
                 crate::log_handled!(error, e, "News AI execution failed");
                 (
-                    error_reply(
-                        &self.settings,
-                        ReplyEmoteCategory::Failure,
-                        "Da ist was schiefgelaufen",
-                    ),
+                    error_reply(&self.settings, ReplyEmoteCategory::Failure, msg::LLM_ERROR),
                     false,
                 )
             }
@@ -368,7 +366,7 @@ where
                     error_reply(
                         &self.settings,
                         ReplyEmoteCategory::Timeout,
-                        "Das hat zu lange gedauert",
+                        msg::LLM_TIMEOUT,
                     ),
                     false,
                 )

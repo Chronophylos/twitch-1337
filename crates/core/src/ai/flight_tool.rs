@@ -8,6 +8,11 @@ use twitch_1337_data::flight::{Aircraft, Airport};
 use crate::commands::{CommandCancellation, CommandTaskGroup};
 use crate::util::parse_flight_duration;
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const NO_AIRCRAFT_FITS: &str = "no known aircraft clears both runways and has the range";
+}
+
 pub const PLAN_FLIGHT_TOOL_NAME: &str = "plan_flight";
 
 #[derive(Debug, Deserialize)]
@@ -310,7 +315,7 @@ fn execute_fixed_route(
                         "error": "no_aircraft_fits",
                         "departure": departure.icao,
                         "arrival": arrival.icao,
-                        "details": "no known aircraft clears both runways and has the range",
+                        "details": msg::NO_AIRCRAFT_FITS,
                     }),
                 );
             }

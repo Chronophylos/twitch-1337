@@ -46,6 +46,50 @@ use super::poll_cycle::{
 use super::poll_decision::{PollPlan, poll_plan};
 use super::schedule::PollReadiness;
 
+/// User-facing wording for this module.
+pub mod msg {
+    use std::fmt::Display;
+
+    use super::{MAX_FLIGHTS_PER_USER, MAX_PENDING_UNKNOWN_FLIGHTS, MAX_TRACKED_FLIGHTS};
+
+    pub const AVIATIONSTACK_FALLBACK: &str = " | AviationStack nix, ADS-B-only";
+    pub const ADSB_FAILED: &str = "ADS-B Anfrage fehlgeschlagen";
+    pub const ADSB_TIMEOUT: &str = "ADS-B Anfrage Timeout";
+    pub const UNTRACK_DENIED: &str = "Nur der Tracker oder Mods können das untracking machen";
+    pub const AVIATIONSTACK_FAILED: &str = "AviationStack Anfrage fehlgeschlagen";
+    pub const AVIATIONSTACK_NOT_CONFIGURED: &str = "AviationStack nicht konfiguriert";
+
+    pub fn global_limit() -> String {
+        format!("Maximal {MAX_TRACKED_FLIGHTS} Flüge gleichzeitig")
+    }
+    pub fn user_limit() -> String {
+        format!("Du trackst schon {MAX_FLIGHTS_PER_USER} Flüge")
+    }
+    pub fn already_tracked(id: impl Display) -> String {
+        format!("{id} wird schon getrackt")
+    }
+    pub fn not_found_in_adsb(id: impl Display) -> String {
+        format!("{id} nicht gefunden im ADS-B")
+    }
+    pub fn pending_user_limit(id: impl Display) -> String {
+        format!("{id} nicht gefunden und du wartest schon auf einen unbekannten Flug")
+    }
+    pub fn pending_global_limit(id: impl Display) -> String {
+        format!(
+            "{id} nicht gefunden und schon {MAX_PENDING_UNKNOWN_FLIGHTS} unbekannte Flüge warten auf ADS-B"
+        )
+    }
+    pub fn not_found(id: impl Display) -> String {
+        format!("{id} nicht gefunden")
+    }
+    pub fn untracked(name: impl Display) -> String {
+        format!("{name} wird nicht mehr getrackt Okayge")
+    }
+    pub fn not_on_aviationstack(id: impl Display) -> String {
+        format!("{id} nicht bei AviationStack gefunden")
+    }
+}
+
 fn find_index_by_identifier(
     flights: &[TrackedFlight],
     identifier: &FlightIdentifier,
@@ -113,7 +157,7 @@ fn track_started_response(
         response.push_str(info);
     }
     if aviationstack_fallback {
-        response.push_str(" | AviationStack nix, ADS-B-only");
+        response.push_str(msg::AVIATIONSTACK_FALLBACK);
     }
     response
 }
@@ -521,11 +565,7 @@ async fn handle_track<T, L>(
     L: LoginCredentials,
 {
     if state.flights.len() >= MAX_TRACKED_FLIGHTS {
-        let reply = error_reply(
-            settings,
-            ReplyEmoteCategory::Limit,
-            format_args!("Maximal {MAX_TRACKED_FLIGHTS} Flüge gleichzeitig"),
-        );
+        let reply = error_reply(settings, ReplyEmoteCategory::Limit, msg::global_limit());
         sender.reply(reply_to, reply).await;
         return;
     }
@@ -536,11 +576,7 @@ async fn handle_track<T, L>(
         .filter(|f| f.tracked_by == requested_by)
         .count();
     if user_count >= MAX_FLIGHTS_PER_USER {
-        let reply = error_reply(
-            settings,
-            ReplyEmoteCategory::Limit,
-            format_args!("Du trackst schon {MAX_FLIGHTS_PER_USER} Flüge"),
-        );
+        let reply = error_reply(settings, ReplyEmoteCategory::Limit, msg::user_limit());
         sender.reply(reply_to, reply).await;
         return;
     }
@@ -549,7 +585,7 @@ async fn handle_track<T, L>(
         let reply = error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
-            format_args!("{identifier} wird schon getrackt"),
+            msg::already_tracked(&identifier),
         );
         sender.reply(reply_to, reply).await;
         return;
@@ -567,7 +603,7 @@ async fn handle_track<T, L>(
         let reply = error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
-            format_args!("{identifier} wird schon getrackt"),
+            msg::already_tracked(&identifier),
         );
         sender.reply(reply_to, reply).await;
         return;
@@ -670,7 +706,7 @@ async fn handle_track<T, L>(
         let reply = error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
-            format_args!("{identifier} wird schon getrackt"),
+            msg::already_tracked(&identifier),
         );
         sender.reply(reply_to, reply).await;
         return;
@@ -689,18 +725,14 @@ async fn handle_track<T, L>(
                 PollOutcome::Hit(_) | PollOutcome::Miss => error_reply(
                     settings,
                     ReplyEmoteCategory::Invalid,
-                    format_args!("{identifier} nicht gefunden im ADS-B"),
+                    msg::not_found_in_adsb(&identifier),
                 ),
-                PollOutcome::Error => error_reply(
-                    settings,
-                    ReplyEmoteCategory::Failure,
-                    "ADS-B Anfrage fehlgeschlagen",
-                ),
-                PollOutcome::Timeout => error_reply(
-                    settings,
-                    ReplyEmoteCategory::Timeout,
-                    "ADS-B Anfrage Timeout",
-                ),
+                PollOutcome::Error => {
+                    error_reply(settings, ReplyEmoteCategory::Failure, msg::ADSB_FAILED)
+                }
+                PollOutcome::Timeout => {
+                    error_reply(settings, ReplyEmoteCategory::Timeout, msg::ADSB_TIMEOUT)
+                }
             };
             match complete_poll_cycle(&mut flight, observation, now, aviation_client).await {
                 Some(update) => {
@@ -760,7 +792,7 @@ async fn handle_track<T, L>(
         let reply = error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
-            format_args!("{identifier} wird schon getrackt"),
+            msg::already_tracked(&identifier),
         );
         sender.reply(reply_to, reply).await;
         return;
@@ -815,18 +847,14 @@ fn pending_unknown_rejection(
         return Some(error_reply(
             settings,
             ReplyEmoteCategory::Limit,
-            format_args!(
-                "{identifier} nicht gefunden und du wartest schon auf einen unbekannten Flug"
-            ),
+            msg::pending_user_limit(identifier),
         ));
     }
     if total >= MAX_PENDING_UNKNOWN_FLIGHTS {
         return Some(error_reply(
             settings,
             ReplyEmoteCategory::Limit,
-            format_args!(
-                "{identifier} nicht gefunden und schon {MAX_PENDING_UNKNOWN_FLIGHTS} unbekannte Flüge warten auf ADS-B"
-            ),
+            msg::pending_global_limit(identifier),
         ));
     }
     None
@@ -854,7 +882,7 @@ async fn handle_untrack<T, L>(
         let reply = error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
-            format_args!("{identifier} nicht gefunden"),
+            msg::not_found(identifier),
         );
         sender.reply(reply_to, reply).await;
         return;
@@ -865,11 +893,7 @@ async fn handle_untrack<T, L>(
         sender
             .reply(
                 reply_to,
-                error_reply(
-                    settings,
-                    ReplyEmoteCategory::Denied,
-                    "Nur der Tracker oder Mods können das untracking machen",
-                ),
+                error_reply(settings, ReplyEmoteCategory::Denied, msg::UNTRACK_DENIED),
             )
             .await;
         return;
@@ -879,9 +903,7 @@ async fn handle_untrack<T, L>(
         .await
         .unwrap_or_else(|| identifier.to_owned());
 
-    sender
-        .reply(reply_to, format!("{name} wird nicht mehr getrackt Okayge"))
-        .await;
+    sender.reply(reply_to, msg::untracked(name)).await;
 }
 
 #[expect(
@@ -930,19 +952,19 @@ async fn handle_info<T, L>(
         error_reply(
             settings,
             ReplyEmoteCategory::Failure,
-            "AviationStack Anfrage fehlgeschlagen",
+            msg::AVIATIONSTACK_FAILED,
         )
     } else if lookup.checked || aviation_client.aviationstack_enabled() {
         error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
-            format_args!("{identifier} nicht bei AviationStack gefunden"),
+            msg::not_on_aviationstack(&identifier),
         )
     } else {
         error_reply(
             settings,
             ReplyEmoteCategory::Unavailable,
-            "AviationStack nicht konfiguriert",
+            msg::AVIATIONSTACK_NOT_CONFIGURED,
         )
     };
 
@@ -964,11 +986,7 @@ async fn handle_status<T, L>(
         None => msg_flights_list(&state.flights),
         Some(id) => match find_flight_index(&state.flights, id) {
             Some(idx) => msg_flight_status(&state.flights[idx], clock.now_utc()),
-            None => error_reply(
-                settings,
-                ReplyEmoteCategory::Invalid,
-                format_args!("{id} nicht gefunden"),
-            ),
+            None => error_reply(settings, ReplyEmoteCategory::Invalid, msg::not_found(id)),
         },
     };
 
@@ -1438,11 +1456,11 @@ mod consume_emits_tests {
             now,
         );
         assert!(
-            !response.contains("ADS-B sichtbar"),
+            !response.contains(&crate::aviation::tracker::format::msg::adsb_visible("")),
             "AdsbVisible must be swallowed: {response}"
         );
         assert!(
-            response.contains("ist gestartet"),
+            response.contains(&crate::aviation::tracker::format::msg::takeoff("")),
             "Takeoff must be appended: {response}"
         );
         assert!(response.starts_with("Tracke DLH1929 Okayge | "));

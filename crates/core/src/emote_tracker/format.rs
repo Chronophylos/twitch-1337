@@ -1,5 +1,18 @@
 use super::types::{SetEventKind, SetEventRow};
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const UNKNOWN_ACTOR: &str = "unbekannt";
+    pub const INVALID_TIME: &str = "ungültige Zeit";
+    pub const ADDED: &str = "hinzugefügt";
+    pub const REMOVED: &str = "entfernt";
+    pub const RENAMED: &str = "umbenannt";
+
+    pub fn via(login: impl std::fmt::Display) -> String {
+        format!("{login} via PotatBotat")
+    }
+}
+
 /// Display rule for set-change actors: display name → username → 7TV id → `unbekannt`.
 pub fn format_actor_display(
     actor_display_name: Option<&str>,
@@ -15,7 +28,7 @@ pub fn format_actor_display(
     if let Some(id) = actor_7tv_id.filter(|s| !s.is_empty()) {
         return id.to_owned();
     }
-    "unbekannt".to_owned()
+    msg::UNKNOWN_ACTOR.to_owned()
 }
 
 /// Attribution cell / chat clause: `{login} via PotatBotat` when both fields present.
@@ -31,16 +44,16 @@ pub fn format_set_event_attribution(
     if via != "potatbotat" {
         return None;
     }
-    Some(format!("{login} via PotatBotat"))
+    Some(msg::via(login))
 }
 
 /// Past-participle verb for a lifecycle change; `None` for bootstrap/gap rows,
 /// which are tracker bookkeeping, not changes.
 pub fn lifecycle_verb(kind: SetEventKind) -> Option<&'static str> {
     match kind {
-        SetEventKind::Add => Some("hinzugefügt"),
-        SetEventKind::Remove => Some("entfernt"),
-        SetEventKind::Rename => Some("umbenannt"),
+        SetEventKind::Add => Some(msg::ADDED),
+        SetEventKind::Remove => Some(msg::REMOVED),
+        SetEventKind::Rename => Some(msg::RENAMED),
         SetEventKind::Bootstrap | SetEventKind::Gap => None,
     }
 }
@@ -64,7 +77,7 @@ pub fn format_berlin_millis(at_ms: i64) -> String {
         Ok(ts) => crate::util::to_berlin(ts)
             .strftime("%d.%m.%Y %H:%M")
             .to_string(),
-        Err(_) => "ungültige Zeit".to_owned(),
+        Err(_) => msg::INVALID_TIME.to_owned(),
     }
 }
 
@@ -83,15 +96,18 @@ mod tests {
             "coolmod"
         );
         assert_eq!(format_actor_display(None, None, Some("abc")), "abc");
-        assert_eq!(format_actor_display(None, None, None), "unbekannt");
-        assert_eq!(format_actor_display(Some(""), Some(""), None), "unbekannt");
+        assert_eq!(format_actor_display(None, None, None), msg::UNKNOWN_ACTOR);
+        assert_eq!(
+            format_actor_display(Some(""), Some(""), None),
+            msg::UNKNOWN_ACTOR
+        );
     }
 
     #[test]
     fn format_set_event_attribution_requires_login_and_via() {
         assert_eq!(
             format_set_event_attribution(Some("EmoteFan"), Some("potatbotat")).as_deref(),
-            Some("EmoteFan via PotatBotat")
+            Some(msg::via("EmoteFan").as_str())
         );
         assert_eq!(format_set_event_attribution(Some("x"), None), None);
         assert_eq!(format_set_event_attribution(None, Some("potatbotat")), None);

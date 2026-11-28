@@ -18,8 +18,19 @@ use super::{
     reupload_cooldown_duration,
 };
 
-const USAGE: &str = "Nutzung: !reupload <link>, oder als Antwort auf eine Nachricht mit Link";
-const NO_LINK_IN_PARENT: &str = "In der Nachricht ist kein Link";
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str =
+        "Nutzung: !reupload <link>, oder als Antwort auf eine Nachricht mit Link";
+    pub const NO_LINK_IN_PARENT: &str = "In der Nachricht ist kein Link";
+    pub const REFUSED: &str = "Den Link fass ich nicht an";
+    pub const TOO_LARGE: &str = "Datei ist zu groß";
+    pub const NO_DIRECT_LINK: &str = "Kein direkter Link gefunden, da ist kein Bild oder Video";
+    pub const EMPTY: &str = "Da ist nichts zum Hochladen";
+    pub const FETCH_TIMEOUT: &str = "Der Link antwortet nicht";
+    pub const FETCH_FAILED: &str = "Komm an den Link nicht ran";
+    pub const UPLOAD_FAILED: &str = "Der Upload-Host will gerade nicht";
+}
 
 pub struct ReuploadCommand {
     /// SSRF-guarded client for the viewer-supplied link.
@@ -67,19 +78,13 @@ fn target(args: &[String], parent: Option<&str>) -> Target {
 /// Chat wording per failure (ADR-0012: never the error's `Display`).
 fn failure_reply(error: &ReuploadError) -> (ReplyEmoteCategory, &'static str) {
     match error {
-        ReuploadError::Refused(_) => (ReplyEmoteCategory::Denied, "Den Link fass ich nicht an"),
-        ReuploadError::TooLarge => (ReplyEmoteCategory::Limit, "Datei ist zu groß"),
-        ReuploadError::NoDirectLink => (
-            ReplyEmoteCategory::Invalid,
-            "Kein direkter Link gefunden, da ist kein Bild oder Video",
-        ),
-        ReuploadError::Empty => (ReplyEmoteCategory::Invalid, "Da ist nichts zum Hochladen"),
-        ReuploadError::FetchTimeout(_) => (ReplyEmoteCategory::Timeout, "Der Link antwortet nicht"),
-        ReuploadError::Fetch(_) => (ReplyEmoteCategory::Failure, "Komm an den Link nicht ran"),
-        ReuploadError::Upload(_) => (
-            ReplyEmoteCategory::Unavailable,
-            "Der Upload-Host will gerade nicht",
-        ),
+        ReuploadError::Refused(_) => (ReplyEmoteCategory::Denied, msg::REFUSED),
+        ReuploadError::TooLarge => (ReplyEmoteCategory::Limit, msg::TOO_LARGE),
+        ReuploadError::NoDirectLink => (ReplyEmoteCategory::Invalid, msg::NO_DIRECT_LINK),
+        ReuploadError::Empty => (ReplyEmoteCategory::Invalid, msg::EMPTY),
+        ReuploadError::FetchTimeout(_) => (ReplyEmoteCategory::Timeout, msg::FETCH_TIMEOUT),
+        ReuploadError::Fetch(_) => (ReplyEmoteCategory::Failure, msg::FETCH_FAILED),
+        ReuploadError::Upload(_) => (ReplyEmoteCategory::Unavailable, msg::UPLOAD_FAILED),
     }
 }
 
@@ -127,7 +132,7 @@ where
                         error_reply(
                             &self.settings,
                             ReplyEmoteCategory::Invalid,
-                            NO_LINK_IN_PARENT,
+                            msg::NO_LINK_IN_PARENT,
                         ),
                     )
                     .await;
@@ -137,7 +142,7 @@ where
                 ctx.sender
                     .reply(
                         &ctx.privmsg,
-                        error_reply(&self.settings, ReplyEmoteCategory::Invalid, USAGE),
+                        error_reply(&self.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                     )
                     .await;
                 return Ok(());

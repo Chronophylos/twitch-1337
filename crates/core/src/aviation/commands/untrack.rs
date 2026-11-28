@@ -9,6 +9,11 @@ use crate::commands::{
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 
+/// User-facing wording for this module.
+pub mod msg {
+    pub const USAGE: &str = "Benutzung: !untrack <callsign/hex>";
+}
+
 pub struct UntrackCommand {
     tracker_tx: mpsc::Sender<TrackerCommand>,
 }
@@ -51,11 +56,7 @@ where
             ctx.sender
                 .reply(
                     &ctx.privmsg,
-                    error_reply(
-                        &ctx.settings,
-                        ReplyEmoteCategory::Invalid,
-                        "Benutzung: !untrack <callsign/hex>",
-                    ),
+                    error_reply(&ctx.settings, ReplyEmoteCategory::Invalid, msg::USAGE),
                 )
                 .await;
             return Ok(());

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use common::TestBotBuilder;
 use llm::Role;
+use twitch_1337_core::commands::{haiku::msg, reply_emotes::msg::COOLDOWN_PREFIX};
 
 #[tokio::test]
 async fn haiku_command_posts_haiku_in_chat() {
@@ -171,7 +172,7 @@ async fn haiku_command_without_history_does_not_call_llm() {
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("noch keinen Chat-Verlauf"),
+        out.contains(msg::EMPTY_HISTORY),
         "unexpected empty-history reply: {out}"
     );
 
@@ -203,7 +204,7 @@ async fn haiku_command_respects_cooldown() {
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("Bitte warte noch"),
+        out.contains(COOLDOWN_PREFIX),
         "expected cooldown reply, got: {out}"
     );
 
@@ -230,14 +231,14 @@ async fn haiku_command_llm_failure_applies_cooldown() {
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("schiefgelaufen"),
+        out.contains(msg::LLM_ERROR),
         "expected error reply, got: {out}"
     );
 
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("Bitte warte noch"),
+        out.contains(COOLDOWN_PREFIX),
         "expected cooldown reply, got: {out}"
     );
 
@@ -266,7 +267,7 @@ async fn haiku_command_rejects_invalid_model_output() {
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("schiefgelaufen"),
+        out.contains(msg::LLM_ERROR),
         "expected validation error, got: {out}"
     );
 
@@ -274,7 +275,7 @@ async fn haiku_command_rejects_invalid_model_output() {
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("Bitte warte noch"),
+        out.contains(COOLDOWN_PREFIX),
         "expected cooldown reply, got: {out}"
     );
 
@@ -310,7 +311,7 @@ async fn haiku_shares_cooldown_with_news() {
     bot.send("alice", "!haiku").await;
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(
-        out.contains("Bitte warte noch"),
+        out.contains(COOLDOWN_PREFIX),
         "expected shared cooldown with !news, got: {out}"
     );
 
