@@ -368,6 +368,17 @@ kbd {
   font-weight: 600;
   margin: 0;
 }
+/* Linkable heading: a `#` hangs left of the text on hover, no layout shift. */
+.heading-link { position: relative; }
+.heading-link::before {
+  content: "#";
+  position: absolute;
+  right: 100%;
+  padding-right: 6px;
+  color: var(--fg-4);
+  opacity: 0;
+}
+.heading-link:is(:hover, :focus-visible)::before { opacity: 1; }
 .back-link { display: inline-block; margin-bottom: 6px; }
 .page-sub {
   color: var(--fg-3);
@@ -1198,7 +1209,7 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   top: 12px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 8px;
   /* 100cqh = .scroll content box; sticky top sits 28px pad + 12px down,
      so content + 68px padding - 40px - 12px bottom gap. */
   max-height: calc(100cqh + 16px);
@@ -1279,7 +1290,7 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 10px;
+  padding: 3px 10px;
   border-radius: var(--r-sm);
   font-family: var(--mono);
   font-size: 13px;
@@ -1297,8 +1308,8 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   content: '';
   position: absolute;
   left: -19px;
-  top: 6px;
-  bottom: 6px;
+  top: 4px;
+  bottom: 4px;
   width: 2px;
   background: var(--accent);
   border-radius: 2px;
@@ -2372,6 +2383,10 @@ textarea.text-input {
   color: var(--fg);
   font-size: 13px;
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.4);
+}
+.toast.ok {
+  border-color: var(--line-2);
+  border-left-color: var(--accent);
 }
 .toast-msg { flex: 1; overflow-wrap: anywhere; }
 .toast-close { color: var(--fg-3); line-height: 1; padding: 2px; }
