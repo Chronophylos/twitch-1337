@@ -1,5 +1,11 @@
 //! `!spoiler`: classify a linked page as a game spoiler via a Decision
 //! profile. See `docs/superpowers/specs/2026-11-12-spoiler-check-design.md`.
+//!
+//! Decision profiles (ADR-0010) are OpenRouter-only and skip
+//! `reasoning_effort` / `service_tier`. They are called through
+//! `llm::decision` per call, outside `LlmRegistry`; only the key comes from
+//! `LlmRegistry::secret_for`. A profile without a model or without a key in
+//! `[ai.keys]` makes the command answer "nicht konfiguriert".
 
 pub mod input;
 pub mod url;

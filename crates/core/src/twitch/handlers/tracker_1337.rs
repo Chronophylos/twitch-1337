@@ -1,6 +1,8 @@
 //! Daily 13:36–13:38 Berlin window monitor. Counts unique users who say
 //! "1337" or "DANKIES" during the 13:37 minute, posts contextual stats at 13:38,
 //! and persists the fastest sub-second times to the all-time leaderboard.
+//! Known bots (`clanker::is_clanker`) are ignored; users are deduped in a
+//! capped set.
 
 use std::{
     collections::HashMap,

@@ -1,3 +1,11 @@
+//! Emotes agent: writes German Emote Meanings from a static 7TV frame, the
+//! name, post-window usage count and up to 20 matched transcript lines
+//! (ADR-0014). Needs a vision-capable Chat profile, resolved per call via
+//! `LlmRegistry`. Runs on add, at its Berlin `run_at`, on Regenerate and on
+//! owner Run now; `enabled`, `batch_size`, `min_usages` and `tryout_hours`
+//! apply live. Editor changes set Curated Field bits; automatic writes never
+//! replace curated fields until Unlock.
+
 mod context;
 mod generator;
 mod queue;

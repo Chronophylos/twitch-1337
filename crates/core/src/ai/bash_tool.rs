@@ -11,6 +11,9 @@
 //! rejecting at once, then answers [`BASH_BUSY`]. It never touches
 //! `cooldowns.bash` or the command's per-user active set; per-user rate
 //! limiting is `cooldowns.ai`, and the per-Turn cap lives in `turn.rs`.
+//! Oversized scripts are refused before admission; Turn cancellation stops
+//! both the permit wait and an in-flight run. Unexpected Bashkit faults are
+//! logged with their cause and reported to the model as `timeout`.
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;

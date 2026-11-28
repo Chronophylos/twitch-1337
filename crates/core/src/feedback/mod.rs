@@ -7,6 +7,16 @@
 //! in-flight states (`Promoting`, `Attaching`) double as the lock against
 //! double clicks; an ambiguous GitHub failure parks the entry in a *Unknown
 //! state that is resolved by searching for the entry's hidden marker.
+//!
+//! Viewer text reaches GitHub (ADR-0016) only through a mod's Promote/Attach,
+//! always inside a code fence longer than any backtick run it contains, never
+//! as title or editable body. Issues from this path carry
+//! `status:needs-triage` and `source:chat` and are never `ready-for-agent`.
+//! Every body/comment embeds `<!-- twitch-1337-feedback:F<id> -->`, so an
+//! entry never files two issues.
+//!
+//! Without `[github]` the inbox and its classifier still work; Promote/Attach
+//! and the close poll are off. The `feedback` settings apply live.
 
 mod classify;
 mod inbox;

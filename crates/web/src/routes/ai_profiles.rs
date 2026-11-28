@@ -8,6 +8,14 @@
 //! are never re-implemented here — they come from `AiProvider::caps()` and
 //! the caps check that already runs inside `SettingsStore::apply_with` via
 //! `settings::validation`.
+//!
+//! Field errors render beside their control (`aria-invalid` +
+//! `aria-describedby`, first one focused by `app.js`); the top summary lists
+//! only errors with no control, named by profile, never by `ai.profiles[N]`.
+//! **Load models** (`POST /ai-profiles/models`, owner-only, CSRF-checked)
+//! never caches, is bounded by the profile timeout and an 8 MiB body cap,
+//! and reports sanitized failures via the htmx toast. Model fields stay free
+//! text: saving never validates the model against that list.
 
 use askama::Template;
 use axum::Router;

@@ -1,3 +1,7 @@
+//! IRC latency monitor: a PING/PONG round trip every 5 min, smoothed as an
+//! EMA into a shared `Arc<AtomicU32>`. The 1337 tracker reads it to wake
+//! early by the expected latency, so 13:37 starts on time at the wire.
+
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU32, Ordering},

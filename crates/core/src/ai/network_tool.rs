@@ -1,5 +1,13 @@
 //! On-demand `lookup_network` chat-turn tool: IP, AS number and domain
 //! ownership via RDAP, with optional ipinfo enrichment for IPs.
+//!
+//! RDAP is keyless, so the tool is registered on every Aurora turn whether
+//! or not `[ipinfo]` exists; Grok never gets it. Non-public input (private,
+//! loopback, link-local, CGNAT, multicast, documentation and reserved ranges,
+//! private-use ASNs, special-use TLDs) is refused before any request, using
+//! the same `util::net::is_non_public_ip` classifier as the web fetcher's SSRF
+//! guard. No per-tool settings toggle; adding or removing `[ipinfo]` needs a
+//! bot restart, and an empty token fails startup validation.
 
 use std::net::IpAddr;
 

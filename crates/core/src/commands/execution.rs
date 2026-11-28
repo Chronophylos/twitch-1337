@@ -1,3 +1,18 @@
+//! `CommandExecutionManager`: admission and scheduling of Background commands.
+//!
+//! An invocation starts when the global, per-user and per-command active
+//! counts are all below their limits; otherwise it joins one pending queue,
+//! and a full queue (any of the three) answers `zu viel zu tun`. Refill starts
+//! the oldest queued invocation that may start now, so an entry held back by
+//! its own user's or command's limit never stalls the others behind it. A
+//! pending limit of 0 means no queue.
+//!
+//! The limits are live `commands.execution.*` knobs: every check reads the
+//! current snapshot and the manager refills on settings changes, so a raised
+//! limit starts queued work at once. A lowered one never cancels a running
+//! command or drops a queued one; it only gates new starts and admissions.
+//! The admission handoff capacity stays a constant.
+
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;

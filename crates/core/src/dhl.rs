@@ -2,6 +2,15 @@
 //! tool. Coarse tier only: no `recipientPostalCode` is ever sent, so DHL
 //! withholds address, sender/recipient and transit cities. See
 //! `docs/superpowers/specs/2026-08-18-dhl-shipment-tracking-design.md`.
+//!
+//! Tracking numbers are guessable and the bot speaks in public chat; DHL's
+//! postal-code challenge is its own mitigation and the tool stands behind it.
+//! No rate limiter: the free tier (250 calls/day, 1 call per 5 s) is far above
+//! what one channel reaches.
+//!
+//! `[dhl]` in config.toml (just `api_key`) is optional; absent, the tool is
+//! never registered with the model. AI tools have no per-tool settings
+//! toggle. Adding or removing the key needs a bot restart.
 
 use std::time::Duration;
 

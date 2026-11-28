@@ -3,6 +3,9 @@
 //! and looked up by `!help`. Aurora's separate Viewer-Facing Tool metadata is
 //! deliberately not part of this contract. Built live from the
 //! [`CommandRegistry`], so it cannot drift from what the dispatcher matches.
+//! The catalog's `lookup` is the one trigger/alias resolver. The `/commands`
+//! page's HTML-only sections (Viewer-Facing Tools, the Rat) never change
+//! `/commands.json`, autocomplete or `!help`.
 
 use serde::Serialize;
 use twitch_irc::{login::LoginCredentials, transport::Transport};

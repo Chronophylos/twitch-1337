@@ -1,3 +1,7 @@
+//! `!lb`: the 1337 top 10, plus ` · Alle: <public_url>/1337` when the
+//! dashboard is up. Places drop from the end until the line fits the
+//! outbound clamp untouched; #1 and the link are never dropped.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 

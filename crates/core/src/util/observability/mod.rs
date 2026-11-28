@@ -6,6 +6,13 @@
 //! filter that starts `off`. [`Observability::enable_otel`] turns export to
 //! the collector and Langfuse on once config.toml and the settings store are
 //! loaded.
+//!
+//! `[otel]` / `[langfuse]` presence in config.toml enables each sink; adding
+//! or removing either needs a restart. Init or export failures only `warn`
+//! (once per outage, `info` on recovery); the bot stays up. Langfuse gets
+//! every Turn tree regardless of `traces_filter`, with prompts and
+//! completions; turn off OpenRouter's own Langfuse broadcast for the same
+//! project or traces duplicate.
 
 pub mod attr;
 mod langfuse;

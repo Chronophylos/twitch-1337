@@ -2,6 +2,16 @@
 //! mouth-identity filter. Kept separate from `mouth.rs` (which only speaks)
 //! since this is a distinct responsibility — recognizing our own echoes on
 //! the way back in.
+//!
+//! Both mechanisms are needed: the Helix `message_id` of each sent reply is
+//! peeked (not removed) on the way back, and the mouth login/user-id identity
+//! catches echoes whose id doesn't match. Handlers call `inbound.origin()`
+//! at their point of use, never earlier (the id is registered only after the
+//! send returns, so the echo may already be routed), and ask `ChatOrigin`'s
+//! named eligibilities instead of querying `EchoGuard`. Chat history,
+//! transcript and commands skip `Mouth` and `PendingEcho`; the 1337 tracker,
+//! link correction and emote usage skip only `Mouth`, so a stale pending id
+//! never filters a viewer.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},

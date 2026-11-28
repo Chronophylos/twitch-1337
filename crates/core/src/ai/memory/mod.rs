@@ -1,3 +1,28 @@
+//! AI memory v2: per-user sheets (`users/<id>.md`), chat `LORE.md` and bot
+//! `SOUL.md` as markdown under `$DATA_DIR/memories/`, plus sibling Scratch
+//! (`memories/scratch/`), not a tier of Memory (ADR-0003, CONTEXT.md).
+//!
+//! Permissions: SOUL is dreamer-only, never in Grok's manifest and never
+//! writable from any chat turn. Grok is read-only: it gets no bodies, only a
+//! paths-only manifest and `read_memory(path)` allowlisted against it. In
+//! Aurora turns LORE needs moderator+, a regular writes only their own sheet,
+//! and regulars write/delete only scratch they created.
+//!
+//! Sheet ids are never minted by the model: `write_file` refuses an id that
+//! is not the speaker's, in this turn's chat history, or an existing sheet
+//! (the dreamer also accepts ids from transcript lines
+//! `HH:MM:SS  login#<user-id>: text`). Without this the dreamer invented ids
+//! for logins it read, creating duplicate sheets no Twitch account owns.
+//!
+//! Dreamer: `enabled`/`run_at` are re-read when the sleep ends; a date already
+//! rotated is never rotated again (a later `run_at` would rename today.md
+//! over it). A file that fails to parse is skipped with a `warn`, never
+//! failing a turn or the dashboard list.
+//!
+//! Recap is not Memory: its notes (`chat-recap.ron`) are viewer-steerable, so
+//! they go nonce-fenced into the user message before Recent Chat, never the
+//! system message.
+
 pub mod frontmatter;
 pub mod inject;
 pub mod ritual;
