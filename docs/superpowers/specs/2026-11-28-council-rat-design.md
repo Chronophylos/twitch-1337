@@ -240,7 +240,7 @@ attribute in the same change.
 | Signal | Kind | Attributes / labels |
 |---|---|---|
 | `rat.message` | span (RED by collector) | `rat.delivery` = `whisper`/`chat`/`none`; `rat.outcome` = `handed_over`, `disabled`, `invalid`, `rate_limited`, `budget`, `unknown_recipient`, `excluded_recipient`, `guard_blocked`, `guard_error`, `recipient_blocks_whispers`, `twitch_error` |
-| guard `chat` span | child span | `ai.agent = rat_guard`, `rat.guard.category` |
+| `rat.guard` | child span of `rat.message`, parent of the `llm` crate's `chat` span | `ai.agent = rat_guard`, `rat.guard.category` |
 | `llm.tokens` / `llm.cost` | existing counters | `ai.agent = rat_guard`, `ai.profile` |
 | `whisper.budget.used` | gauge | `whisper.caller` = `rat`/`news` |
 | `eventsub.connected` | gauge 0/1 | — |
