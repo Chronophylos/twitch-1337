@@ -542,24 +542,24 @@ fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
     for (label, settings_anchor, selected) in [
         (
             "Aurora",
-            "sec-ai-aurora",
+            "sec-ai_aurora",
             settings.ai.aurora.profile.as_str(),
         ),
-        ("Grok", "sec-ai-grok", settings.ai.grok.profile.as_str()),
+        ("Grok", "sec-ai_grok", settings.ai.grok.profile.as_str()),
         (
             "Dreamer",
-            "sec-ai-dreamer",
+            "sec-ai_dreamer",
             settings.ai.dreamer.profile.as_str(),
         ),
         (
             "Emotes",
-            "sec-ai-emotes-agent",
+            "sec-ai_emotes_agent",
             settings.ai.emotes_agent.profile.as_str(),
         ),
-        ("Media", "sec-ai-media", settings.ai.media.profile.as_str()),
+        ("Media", "sec-ai_media", settings.ai.media.profile.as_str()),
         (
             "Recap",
-            "sec-ai-recap",
+            "sec-ai_recap",
             settings.ai.recap.profile.as_deref().unwrap_or(""),
         ),
         (

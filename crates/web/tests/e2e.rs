@@ -468,7 +468,7 @@ async fn settings_pinned_emote_pills_reorder_by_keyboard_and_drag() {
     )
     .await;
     s.wait_js(
-        "return !document.getElementById('sec-ai-emotes').classList.contains('is-card-off');",
+        "return !document.getElementById('sec-ai_emotes').classList.contains('is-card-off');",
     )
     .await;
 
@@ -1198,7 +1198,7 @@ async fn palette_ctrl_k_jumps_to_settings() {
         .expect("send Enter");
     s.wait_js(PALETTE_CLOSED).await;
     s.wait_js(
-        "const top = document.getElementById('sec-ai-grok').getBoundingClientRect().top; \
+        "const top = document.getElementById('sec-ai_grok').getBoundingClientRect().top; \
          return top >= 0 && top < 200;",
     )
     .await;

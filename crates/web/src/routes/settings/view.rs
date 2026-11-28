@@ -42,20 +42,15 @@ pub(super) struct NavGroup {
     pub(super) items: &'static [NavItem],
 }
 
-/// One sidebar link. `slug` is the card's `sec-<slug>` anchor, `target` its
-/// `data-section`.
+/// One sidebar link. `target` is the card's `data-section`; its anchor is
+/// `sec-<target>`.
 pub(super) struct NavItem {
-    pub(super) slug: &'static str,
     pub(super) target: &'static str,
     pub(super) label: &'static str,
 }
 
-const fn item(slug: &'static str, target: &'static str, label: &'static str) -> NavItem {
-    NavItem {
-        slug,
-        target,
-        label,
-    }
+const fn item(target: &'static str, label: &'static str) -> NavItem {
+    NavItem { target, label }
 }
 
 /// Sidebar sections, in page order. Group counts are derived from this.
@@ -64,87 +59,83 @@ const NAV: &[NavGroup] = &[
         id: "twitch",
         label: "Twitch",
         items: &[
-            item("twitch_permissions", "twitch_permissions", "Permissions"),
-            item("twitch_channels", "twitch_channels", "Channels"),
+            item("twitch_permissions", "Permissions"),
+            item("twitch_channels", "Channels"),
         ],
     },
     NavGroup {
         id: "agents",
         label: "Agents",
         items: &[
-            item("ai-aurora", "ai_aurora", "Aurora"),
-            item("ai-grok", "ai_grok", "Grok"),
-            item("ai-recap", "ai_recap", "Recap"),
-            item("ai-dreamer", "ai_dreamer", "Dreamer"),
-            item("ai-emotes-agent", "ai_emotes_agent", "Emotes"),
-            item("ai-media", "ai_media", "Media"),
+            item("ai_aurora", "Aurora"),
+            item("ai_grok", "Grok"),
+            item("ai_recap", "Recap"),
+            item("ai_dreamer", "Dreamer"),
+            item("ai_emotes_agent", "Emotes"),
+            item("ai_media", "Media"),
         ],
     },
     NavGroup {
         id: "shared",
         label: "Shared",
         items: &[
-            item("ai-history", "ai_history", "History"),
-            item("ai-prefill", "ai_prefill", "Prefill"),
-            item("ai-memory", "ai_memory", "Memory"),
-            item("ai-emotes", "ai_emotes", "Emotes"),
-            item("ai-web", "ai_web", "Web"),
+            item("ai_history", "History"),
+            item("ai_prefill", "Prefill"),
+            item("ai_memory", "Memory"),
+            item("ai_emotes", "Emotes"),
+            item("ai_web", "Web"),
         ],
     },
     NavGroup {
         id: "commands",
         label: "Commands",
         items: &[
-            item("cooldowns", "cooldowns", "Cooldowns"),
-            item("commands_execution", "commands_execution", "Execution"),
-            item("reply_emotes", "reply_emotes", "Error-Emotes"),
-            item("link_correction", "link_correction", "Link corrections"),
-            item("bash", "bash", "Bash"),
-            item("pings", "pings", "Pings"),
-            item("suspend", "suspend", "Suspend"),
-            item("spoiler", "spoiler", "Spoiler check"),
-            item("reupload", "reupload", "Reupload"),
-            item("feedback", "feedback", "Feedback"),
+            item("cooldowns", "Cooldowns"),
+            item("commands_execution", "Execution"),
+            item("reply_emotes", "Error-Emotes"),
+            item("link_correction", "Link corrections"),
+            item("bash", "Bash"),
+            item("pings", "Pings"),
+            item("suspend", "Suspend"),
+            item("spoiler", "Spoiler check"),
+            item("reupload", "Reupload"),
+            item("feedback", "Feedback"),
         ],
     },
     NavGroup {
         id: "emote_tracker",
         label: "Emote Tracker",
-        items: &[item(
-            "emote_tracker_potat",
-            "emote_tracker_potat",
-            "Potat attribution",
-        )],
+        items: &[item("emote_tracker_potat", "Potat attribution")],
     },
     NavGroup {
         id: "flight_tracking",
         label: "Flight Tracking",
         items: &[
-            item("aviationstack", "aviationstack", "Aviationstack"),
-            item("volanta", "volanta", "Volanta"),
+            item("aviationstack", "Aviationstack"),
+            item("volanta", "Volanta"),
         ],
     },
     NavGroup {
         id: "alerts",
         label: "Alerts",
         items: &[
-            item("alerts_quake", "alerts_quake", "Earthquakes"),
-            item("alerts_solar", "alerts_solar", "Solar flares"),
-            item("alerts_cme", "alerts_cme", "CMEs"),
-            item("alerts_f1", "alerts_f1", "F1"),
+            item("alerts_quake", "Earthquakes"),
+            item("alerts_solar", "Solar flares"),
+            item("alerts_cme", "CMEs"),
+            item("alerts_f1", "F1"),
         ],
     },
     NavGroup {
         id: "council",
         label: "The Council",
-        items: &[item("council_rat", "council_rat", "Rat")],
+        items: &[item("council_rat", "Rat")],
     },
     NavGroup {
         id: "system",
         label: "System",
         items: &[
-            item("web_runtime", "web_runtime", "Dashboard"),
-            item("observability", "observability", "Observability"),
+            item("web_runtime", "Dashboard"),
+            item("observability", "Observability"),
         ],
     },
 ];
