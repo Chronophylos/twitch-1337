@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Feature behaviour is documented in each module's `//!` header, in `docs/adr/`, and in `docs/superpowers/specs/`; domain terms in `CONTEXT.md`. Read the module header before changing a feature. This file holds only what applies across the repo.
+Feature behaviour is documented in each module's `//!` header and in `docs/adr/`; domain terms in `CONTEXT.md`. Read the module header before changing a feature. This file holds only what applies across the repo.
 
 ## Working style
 
-Adapted from [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills). These bias toward caution over speed; for trivial tasks, use judgment.
+These bias toward caution over speed; for trivial tasks, use judgment.
 
 **Think before coding.** Don't assume, don't hide confusion, surface tradeoffs.
 - State your assumptions explicitly. If uncertain, ask.
