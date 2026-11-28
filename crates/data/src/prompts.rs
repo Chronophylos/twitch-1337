@@ -3,6 +3,8 @@ pub const DREAMER: &str = include_str!("../assets/prompts/dreamer.md");
 pub const EMOTES_AGENT: &str = include_str!("../assets/prompts/emotes_agent.md");
 pub const RECAP: &str = include_str!("../assets/prompts/recap.md");
 pub const SEED_SOUL: &str = include_str!("../assets/prompts/seed_soul.md");
+/// Rat guard policy (system message): classifies one anonymous chat line.
+pub const COUNCIL_GUARD: &str = include_str!("../assets/prompts/council/guard.md");
 
 /// Bodies referenced by `File(...)` entries in [`PRESET`], keyed by the path
 /// the preset names. Baked, not read from disk — a new `File(...)` entry needs

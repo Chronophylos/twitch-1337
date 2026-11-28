@@ -4,7 +4,7 @@ Guide for coding agents working in this repo. Claude Code loads it through `CLAU
 
 ## Project
 
-Rust Twitch IRC bot. Features: 1337 tracker (13:37 Berlin), leaderboard (`!lb`), hall of shame (`!sb`, `!pw`), ping system (`!p`, `!<ping>`), scheduled messages (config.toml), latency monitor, AI (`!ai`, provider profiles managed at `/ai-profiles`), flight tracker (`!track`, `!untrack`, `!flight`, `!flights`), aviation lookups (`!up`, `!fl`), shipment tracking (AI tool, DHL), network lookups (AI tool, RDAP + optional ipinfo), game servers (`!servers [name]`, AMP), a public script sandbox (`!bash <script>`, Bashkit, limits at `/settings → Bash`), joke stock picks (`!aktien`/`!stocks`, Finnhub), feedback (`!fb` into the Feedback Inbox, reviewed at `/feedback` and promoted to GitHub issues through a GitHub App, ADR-0016), spoiler check (`!spoiler`, decision model), file reupload (`!reupload`, imgdrip + Litterbox), Volanta pilot tracking (`!vol`, `!vol track/untrack`, undocumented Volanta feed), alerts (earthquake + solar flare + Earth-directed CME monitors and F1 Race-Week Reminders, passive, configured at `/settings → Alerts`), version (`!v`), help (`!help [befehl]`, aliases `!commands`/`!hilfe`; one catalog entry, or a link to the public `/commands` page when the dashboard is on; cooldown `cooldowns.help`), public command list for chat-client autocomplete (`/commands.json`, see `docs/commands-json.md`, and the AI `list_commands` tool; every `Command` must supply `description`/`usage`/`permission`, aliases go in `aliases()`; the catalog's `lookup` is the one trigger/alias resolver). `/commands` additionally documents enabled Aurora Viewer-Facing Tools from the shared availability catalog in `crates/core/src/ai/viewer_tools.rs`; this HTML-only section never changes `/commands.json`, autocomplete, or `!help`.
+Rust Twitch IRC bot. Features: 1337 tracker (13:37 Berlin), leaderboard (`!lb`), hall of shame (`!sb`, `!pw`), ping system (`!p`, `!<ping>`), scheduled messages (config.toml), latency monitor, AI (`!ai`, provider profiles managed at `/ai-profiles`), flight tracker (`!track`, `!untrack`, `!flight`, `!flights`), aviation lookups (`!up`, `!fl`), shipment tracking (AI tool, DHL), network lookups (AI tool, RDAP + optional ipinfo), game servers (`!servers [name]`, AMP), a public script sandbox (`!bash <script>`, Bashkit, limits at `/settings → Bash`), joke stock picks (`!aktien`/`!stocks`, Finnhub), feedback (`!fb` into the Feedback Inbox, reviewed at `/feedback` and promoted to GitHub issues through a GitHub App, ADR-0016), spoiler check (`!spoiler`, decision model), file reupload (`!reupload`, imgdrip + Litterbox), Volanta pilot tracking (`!vol`, `!vol track/untrack`, undocumented Volanta feed), the Council's Rat (anonymous messages whispered to the bot as `!rat [chat] @user text`, received over EventSub, delivered by whisper or in chat, ADR-0018/0019, configured at `/settings → The Council · Rat`), alerts (earthquake + solar flare + Earth-directed CME monitors and F1 Race-Week Reminders, passive, configured at `/settings → Alerts`), version (`!v`), help (`!help [befehl]`, aliases `!commands`/`!hilfe`; one catalog entry, or a link to the public `/commands` page when the dashboard is on; cooldown `cooldowns.help`), public command list for chat-client autocomplete (`/commands.json`, see `docs/commands-json.md`, and the AI `list_commands` tool; every `Command` must supply `description`/`usage`/`permission`, aliases go in `aliases()`; the catalog's `lookup` is the one trigger/alias resolver). `/commands` additionally documents enabled Aurora Viewer-Facing Tools from the shared availability catalog in `crates/core/src/ai/viewer_tools.rs`, and the Rat while it is enabled; these HTML-only sections never change `/commands.json`, autocomplete, or `!help`.
 
 Single persistent IRC connection, broadcast channel routes to independent handler tasks.
 
@@ -441,6 +441,20 @@ and the `/logs` ring stays fixed at `info`. Pipeline code:
 
 `[suspend]` is removed from config.toml entirely. `default_duration_secs`
 lives in `settings.ron`, managed via `/settings → Suspend`.
+
+The Council's Rat (`crates/core/src/council/`, spec
+`docs/superpowers/specs/2026-11-28-council-rat-design.md`) has no config.toml
+section: it reuses the bot token (`user:manage:whispers` covers both sending
+and the EventSub `user.whisper.message` subscription). Knobs live under
+`council.rat` in `settings.ron`, managed via `/settings → The Council · Rat`,
+all live: `enabled` (default off, the only off switch, owner-only),
+`guard_profile` (a Chat profile running the guard model, e.g.
+gpt-oss-safeguard; empty turns chat delivery off), `whisper_daily_cap`, the
+per-sender/per-recipient/global limits, and the four rat emotes. The Rat is
+fully anonymous (ADR-0018): no store, span, log field or metric label may hold
+a sender or recipient id/login or the message text; rate-limit counters and
+the shared `WhisperBudget` (Twitch's 40 unique recipients/day, also counted
+by `!news`) live in memory only. `!rat` typed in public chat is ignored.
 
 Bot-authored chat error replies use the `reply_emotes` section in
 `settings.ron`, managed via `/settings → Chat · Error-Emotes`. The seven

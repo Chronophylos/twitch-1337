@@ -29,6 +29,7 @@ A trace is one unit of work started by one stimulus.
 |Dreamer run|`dreamer.ritual`|
 |Daily 13:37 window|`tracker_1337.window`, from the 13:36 wake through the stats post|
 |Dashboard request|`TraceLayer` request span|
+|Whisper to the bot (EventSub)|`rat.message`, one per whisper the Rat handles, with `rat.delivery` and `rat.outcome`|
 |Startup|`startup`, closed once the bot runs|
 
 Child spans: `handler` (a broadcast consumer acting on an `irc.message`,
@@ -38,7 +39,15 @@ Child spans: `handler` (a broadcast consumer acting on an `irc.message`,
 `observability::with_turn` with `ai.agent`, `ai.profile`,
 `ai.turn.session_id` and the speaker's `twitch.user.login`),
 `http.client` (outbound HTTP, `otel.kind = client`), `persist.write` (file
-persistence), `chat` (LLM call), `execute_tool` (tool execution).
+persistence), `chat` (LLM call), `execute_tool` (tool execution),
+`rat.guard` (the Rat's guard call around its `chat`, `ai.agent = rat_guard`,
+`rat.guard.category`).
+
+A Rat message is one tree: `rat.message` → `rat.guard` → `chat` for chat
+delivery, plus `http.client` for the Helix lookup and whispers. No Rat span,
+log or metric carries a sender or recipient id/login or the message text
+(ADR-0018); the text reaches only the guard `chat` span's `gen_ai.prompt`,
+which runs outside a Turn and so carries no `langfuse.user.id`.
 
 An `!ai` message is one tree: `irc.message` → `handler` → `command` → `turn`
 → `chat` / `execute_tool` → `http.client`. The root ends when the last
@@ -149,6 +158,8 @@ licence: secrets still stay in `SecretString` and out of log fields.
   |Instrument|Kind|Labels|Recorded|
   |---|---|---|---|
   |`irc.latency` (ms)|gauge|—|latency EMA, read at each export|
+  |`eventsub.connected`|gauge|—|1 while the EventSub session is up with the whisper subscription active, 0 otherwise; read at each export|
+  |`whisper.budget.used`|gauge|`whisper.caller`|unique whisper recipients each caller counted today (Berlin day; Twitch allows 40), read at each export|
   |`tracker.flights.tracked`|gauge|`aviation.flight.phase`|every phase (zeros included) after each tracker command and poll cycle|
   |`broadcast.lagged`|counter|`bot.handler`|messages skipped on `RecvError::Lagged`|
   |`llm.tokens`|counter|`ai.agent`, `ai.profile`, `gen_ai.token.type`|every completion that reports usage|
@@ -193,7 +204,7 @@ field syntax needs literals, so spans and logs rely on this table).
 |`bot.schedule.name`|schedule|yes|
 |`ping.name`|Ping|yes|
 |`emote.id`|stable 7TV emote id for one Emote Meaning generation|**no**|
-|`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `grok`, `dreamer`, `emotes`, `recap`, `haiku`, `news`, `tldr`, `spoiler`, `feedback`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
+|`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `grok`, `dreamer`, `emotes`, `recap`, `haiku`, `news`, `tldr`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
 |`ai.profile`|profile name; `unknown` for a call outside `with_llm_scope`|yes|
 |`memory.kind`|Memory / Scratch file kind: `soul`, `lore`, `character_sheet`, `scratch`|yes|
 |`ai.turn.session_id`|Turn session nonce (Langfuse session)|**no**|
@@ -212,5 +223,9 @@ field syntax needs literals, so spans and logs rely on this table).
 |`aviation.tracker.detail`|JSON payload of a flight tracker decision, secrets stripped|**no**|
 |`bot.persist.file`|file written by `util::persist`: RON file name (`pings.ron`, …) or a fixed kind (`memory`); never a path|yes|
 |`alerts.feed`|`quake`, `solar`, `cme`, `f1`|yes|
+|`rat.delivery`|Rat message delivery: `whisper`, `chat`, `none` (rejected before a delivery was chosen)|yes|
+|`rat.outcome`|how a Rat message ended: `handed_over`, `disabled`, `invalid`, `rate_limited`, `budget`, `unknown_recipient`, `excluded_recipient`, `guard_blocked`, `guard_error`, `recipient_blocks_whispers`, `twitch_error`|yes|
+|`rat.guard.category`|guard policy category: `slur`, `threat`, `sexual`, `doxxing`, `harassment`, `other`, `none`; unset when the guard failed|yes|
+|`whisper.caller`|feature counted against the daily whisper budget: `rat`, `news`|yes|
 
 A new attribute gets a row here in the same change.

@@ -311,6 +311,37 @@ comment; Dismiss hides it (deleted after 30 days). A linked entry is deleted
 30 days after its issue is closed as completed.
 _Avoid_: queue (the command execution queue), backlog.
 
+## The Council
+
+**Council**:
+The umbrella for features where viewers act on the channel together. Its
+whisper commands share the `!rat` namespace. The Rat is the first; voting is
+planned.
+_Avoid_: committee, board.
+
+**Rat**:
+The Council feature that delivers anonymous messages. A viewer whispers
+`!rat [chat] @user text` to the bot; in channel lore a swarm of rats carries
+it. Only the Owner can switch it off. See ADR-0018.
+_Avoid_: anonymous DM, confession, relay.
+
+**Rat Message**:
+One message handed to the Rat: text and a recipient, never a stored sender.
+It cannot be answered.
+_Avoid_: anonymous whisper (a Rat Message may go to chat), letter.
+
+**Delivery**:
+How a Rat Message reaches its recipient, chosen by the sender: Whisper
+(private, unscreened) or Chat (public, screened by the Guard). A failed
+Whisper Delivery never falls back to Chat.
+_Avoid_: send mode, channel.
+
+**Guard**:
+The safety model that reads a Chat Delivery's text, and only its text, before
+it is posted, and refuses slurs, threats, sexual content, doxxing and
+harassment. Fails closed.
+_Avoid_: filter, AutoMod (Twitch's own feature).
+
 ## Dashboard access
 
 **Dashboard Tier**:
@@ -345,9 +376,10 @@ _Avoid_: validation error, user error, failure (reserve for things the bot
 could not do).
 
 **Surface**:
-Where a Rejection or failure is shown: Chat (German, to viewers), Dashboard
-(English, to Mods and the Owner), or Model (stable codes in a tool result).
-Each Surface words the same Rejection its own way.
+Where a Rejection or failure is shown: Chat (German, to viewers), Whisper
+(German, to one viewer privately), Dashboard (English, to Mods and the
+Owner), or Model (stable codes in a tool result). Each Surface words the same
+Rejection its own way.
 _Avoid_: frontend, channel (that is the Twitch channel), UI.
 
 **Fault**:

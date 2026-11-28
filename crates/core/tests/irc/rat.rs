@@ -1,0 +1,357 @@
+//! The Rat end to end: whispers in through the fake EventSub inbox, deliveries
+//! and confirmations out through the fake whisper sender and IRC transport.
+
+use super::common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{TestBot, TestBotBuilder};
+use llm::Role;
+use tracing::field::{Field, Visit};
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
+use tracing_subscriber::registry::LookupSpan;
+
+const ALICE_ID: &str = "100";
+const BOB_ID: &str = "200";
+const GUARD_OK: &str = r#"{"violation": 0, "category": "none"}"#;
+const SILENCE: Duration = Duration::from_millis(300);
+
+/// A bot with the Rat on, the guard on the test profile, and Alice + Bob
+/// known to Helix.
+fn rat_bot() -> TestBotBuilder {
+    TestBotBuilder::new()
+        .with_ai()
+        .with_rat(&[("alice", ALICE_ID), ("bob", BOB_ID)])
+        .with_settings(|o| {
+            o.council.rat.enabled = Some(true);
+            o.council.rat.guard_profile = Some("default".into());
+        })
+}
+
+async fn expect_whisper(bot: &TestBot, to: &str, message: &str) {
+    let out = bot.expect_whisper(Duration::from_secs(2)).await;
+    assert_eq!(
+        (out.to_user_id.as_str(), out.message.as_str()),
+        (to, message)
+    );
+}
+
+#[tokio::test]
+async fn whisper_delivery_confirms_c1() {
+    let mut bot = rat_bot().spawn().await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @Bob du bist super")
+        .await;
+
+    expect_whisper(
+        &bot,
+        BOB_ID,
+        "Ratting Die Ratten haben was für dich: du bist super",
+    )
+    .await;
+    expect_whisper(&bot, ALICE_ID, "Ratting Unterwegs.").await;
+    bot.expect_silent(SILENCE).await;
+    assert!(bot.llm.chat_calls().is_empty(), "whispers are not screened");
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn chat_delivery_posts_d1_and_confirms_c2() {
+    let mut bot = rat_bot().spawn().await;
+    bot.llm.push_chat(format!("```json\n{GUARD_OK}\n```"));
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob du bist toll")
+        .await;
+
+    // `say` prefixes ". " so no chat line can run a Twitch command.
+    let line = bot.expect_say(Duration::from_secs(2)).await;
+    assert_eq!(
+        line,
+        ". Ratting @bob, die Ratten haben was für dich: du bist toll"
+    );
+    expect_whisper(&bot, ALICE_ID, "Ratting Abgeliefert.").await;
+
+    let calls = bot.llm.chat_calls();
+    assert_eq!(calls.len(), 1);
+    let messages = &calls[0].messages;
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, Role::System);
+    assert_eq!(
+        messages[0].content,
+        twitch_1337_data::prompts::COUNCIL_GUARD
+    );
+    assert_eq!(messages[1].role, Role::User);
+    assert_eq!(
+        messages[1].content, "du bist toll",
+        "guard sees the text only"
+    );
+    assert_eq!(calls[0].reasoning_effort.as_deref(), Some("low"));
+    assert!(
+        calls[0].trace.user.is_none(),
+        "no user reaches the provider"
+    );
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn disabled_rat_answers_r1() {
+    let mut bot = rat_bot()
+        .with_settings(|o| o.council.rat.enabled = Some(false))
+        .spawn()
+        .await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob hallo")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, "Der Rattenkönig schläft. ratBedge").await;
+    bot.expect_silent(SILENCE).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn guard_violation_answers_r12_and_posts_nothing() {
+    let mut bot = rat_bot().spawn().await;
+    bot.llm
+        .push_chat(r#"{"violation": 1, "category": "harassment"}"#);
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob du bist doof")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, "Der Rattenkönig sagt nein. Ratgebod").await;
+    bot.expect_silent(SILENCE).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn no_guard_profile_answers_r13() {
+    let mut bot = rat_bot()
+        .with_settings(|o| o.council.rat.guard_profile = Some(String::new()))
+        .spawn()
+        .await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob hallo")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, "Im Chat streiken wir gerade. Ratgebod").await;
+    bot.expect_silent(SILENCE).await;
+    assert!(bot.llm.chat_calls().is_empty());
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn recipient_blocking_strangers_answers_r14() {
+    let mut bot = rat_bot().with_whispers_blocked_by(BOB_ID).spawn().await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob hallo")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, "@bob macht nicht auf. Ratgebod").await;
+    bot.expect_silent(SILENCE).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn whispering_yourself_answers_r11a() {
+    let mut bot = rat_bot().spawn().await;
+
+    bot.whisper_to_bot(ALICE_ID, "Alice", "!rat @alice hallo ich")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, "An dich selbst? Ratgebod").await;
+    bot.expect_silent(SILENCE).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn unknown_recipient_answers_r10() {
+    let mut bot = rat_bot().spawn().await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @ghost hallo")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, "Wer soll @ghost sein? Ratgebod").await;
+    bot.expect_silent(SILENCE).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn sender_interval_answers_r5() {
+    let bot = rat_bot().spawn().await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob eins")
+        .await;
+    expect_whisper(&bot, BOB_ID, "Ratting Die Ratten haben was für dich: eins").await;
+    expect_whisper(&bot, ALICE_ID, "Ratting Unterwegs.").await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob zwei")
+        .await;
+    expect_whisper(&bot, ALICE_ID, "Wir sind noch aus der Puste. ratBedge").await;
+
+    // The interval (120 s) passes on the bot clock.
+    bot.clock.advance(jiff::SignedDuration::from_secs(120));
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob drei")
+        .await;
+    expect_whisper(&bot, BOB_ID, "Ratting Die Ratten haben was für dich: drei").await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn help_and_empty_text() {
+    let bot = rat_bot().spawn().await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "hallo bot").await;
+    expect_whisper(
+        &bot,
+        ALICE_ID,
+        "!rat @wer text oder !rat chat @wer text. RatShake",
+    )
+    .await;
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob")
+        .await;
+    expect_whisper(&bot, ALICE_ID, "Und was sollen wir tragen? Ratgebod").await;
+    bot.shutdown().await;
+}
+
+/// Every field, message and span name a `tracing` run records from our
+/// crates, except inside the guard's `chat` span (whose prompt is exported
+/// by design, ADR-0018).
+#[derive(Clone, Default)]
+struct Capture(Arc<Mutex<Vec<String>>>);
+
+struct Fields<'a>(&'a mut Vec<String>);
+
+impl Visit for Fields<'_> {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.0.push(format!("{}={value}", field.name()));
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.0.push(format!("{}={value:?}", field.name()));
+    }
+}
+
+fn ours(target: &str) -> bool {
+    target.starts_with("twitch_1337") || target.starts_with("llm")
+}
+
+impl<S> Layer<S> for Capture
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
+        let meta = attrs.metadata();
+        if !ours(meta.target()) || in_chat(ctx.span_scope(id)) {
+            return;
+        }
+        let mut seen = self.0.lock().unwrap();
+        seen.push(format!("span {}", meta.name()));
+        attrs.record(&mut Fields(&mut seen));
+    }
+
+    fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
+        let Some(span) = ctx.span(id) else { return };
+        if !ours(span.metadata().target()) || in_chat(ctx.span_scope(id)) {
+            return;
+        }
+        values.record(&mut Fields(&mut self.0.lock().unwrap()));
+    }
+
+    fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
+        if !ours(event.metadata().target()) || in_chat(ctx.event_scope(event)) {
+            return;
+        }
+        event.record(&mut Fields(&mut self.0.lock().unwrap()));
+    }
+}
+
+fn in_chat<'a, R: LookupSpan<'a>>(
+    scope: Option<tracing_subscriber::registry::Scope<'a, R>>,
+) -> bool {
+    scope.is_some_and(|mut scope| scope.any(|span| span.name() == "chat"))
+}
+
+/// A full Rat run (one whisper and one chat delivery, plus a rejection)
+/// records no sender or recipient identity and no text anywhere in our
+/// spans and logs (ADR-0018).
+#[tokio::test]
+async fn rat_run_records_no_identity_or_text() {
+    const SENDER_ID: &str = "84211337";
+    const SENDER_LOGIN: &str = "sneakyrat";
+    const RECIPIENT_ID: &str = "73311248";
+    const RECIPIENT_LOGIN: &str = "victimbob";
+    const WHISPER_TEXT: &str = "geheimnis-xyz-4711";
+    const CHAT_TEXT: &str = "verraeter-qrs-0815";
+
+    let capture = Capture::default();
+    let subscriber = tracing_subscriber::registry().with(
+        capture
+            .clone()
+            .with_filter(tracing_subscriber::filter::LevelFilter::TRACE),
+    );
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_rat(&[(SENDER_LOGIN, SENDER_ID), (RECIPIENT_LOGIN, RECIPIENT_ID)])
+        .with_settings(|o| {
+            o.council.rat.enabled = Some(true);
+            o.council.rat.guard_profile = Some("default".into());
+            o.council.rat.whisper.sender_interval_secs = Some(0);
+            o.council.rat.chat.sender_interval_secs = Some(0);
+        })
+        .spawn()
+        .await;
+    bot.llm.push_chat(GUARD_OK);
+
+    bot.whisper_to_bot(
+        SENDER_ID,
+        SENDER_LOGIN,
+        &format!("!rat @{RECIPIENT_LOGIN} {WHISPER_TEXT}"),
+    )
+    .await;
+    bot.expect_whisper(Duration::from_secs(2)).await;
+    expect_whisper(&bot, SENDER_ID, "Ratting Unterwegs.").await;
+
+    bot.whisper_to_bot(
+        SENDER_ID,
+        SENDER_LOGIN,
+        &format!("!rat chat @{RECIPIENT_LOGIN} {CHAT_TEXT}"),
+    )
+    .await;
+    let line = bot.expect_say(Duration::from_secs(2)).await;
+    assert!(line.ends_with(CHAT_TEXT));
+    expect_whisper(&bot, SENDER_ID, "Ratting Abgeliefert.").await;
+
+    bot.whisper_to_bot(SENDER_ID, SENDER_LOGIN, "!rat @nobody_here x")
+        .await;
+    bot.expect_whisper(Duration::from_secs(2)).await;
+    bot.shutdown().await;
+
+    let seen = capture.0.lock().unwrap();
+    assert!(
+        seen.iter().any(|s| s == "span rat.message"),
+        "capture saw no rat.message span: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|s| s == "rat.outcome=handed_over"),
+        "capture saw no outcome: {seen:?}"
+    );
+    for secret in [
+        SENDER_ID,
+        SENDER_LOGIN,
+        RECIPIENT_ID,
+        RECIPIENT_LOGIN,
+        WHISPER_TEXT,
+        CHAT_TEXT,
+        "nobody_here",
+    ] {
+        let leaks: Vec<&String> = seen.iter().filter(|s| s.contains(secret)).collect();
+        assert!(
+            leaks.is_empty(),
+            "{secret:?} leaked into signals: {leaks:?}"
+        );
+    }
+}

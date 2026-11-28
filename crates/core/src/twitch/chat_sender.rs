@@ -19,7 +19,7 @@ use twitch_irc::{
 /// Maximum byte length of the post-sanitize payload. Twitch enforces a
 /// 500-byte PRIVMSG limit; the 480-byte ceiling leaves headroom for IRC
 /// framing tags injected by `say_in_reply_to`.
-const MAX_OUTBOUND_BYTES: usize = 480;
+pub const MAX_OUTBOUND_BYTES: usize = 480;
 
 /// `TwitchIRCClient::say_in_reply_to` adds this after sanitization.
 const REPLY_PREFIX: &str = ". ";

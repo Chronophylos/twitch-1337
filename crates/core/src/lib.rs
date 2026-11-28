@@ -11,6 +11,7 @@ pub mod aviation;
 pub mod commands;
 pub mod config;
 pub mod cooldown;
+pub mod council;
 pub mod dhl;
 pub mod emote_tracker;
 pub mod feedback;
@@ -108,6 +109,15 @@ pub struct Services {
     /// absent from config.toml, which leaves the command unregistered.
     pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     pub whisper: Option<Arc<dyn WhisperSender>>,
+    /// Whispers to the bot (EventSub `user.whisper.message`, ADR-0019),
+    /// feeding the Rat. `None` leaves the Rat unspawned.
+    pub whisper_inbox: Option<Arc<dyn crate::twitch::eventsub::WhisperInbox>>,
+    /// Helix login → user id, resolving Rat recipients. `None` leaves the
+    /// Rat unspawned.
+    pub user_lookup: Option<Arc<dyn crate::twitch::helix_users::UserLookup>>,
+    /// Unique whisper recipients per Berlin day, shared by `!news` and the
+    /// Rat (Twitch allows 40).
+    pub whisper_budget: Arc<crate::twitch::whisper::WhisperBudget>,
     pub data_dir: PathBuf,
     /// Shared dashboard-managed runtime settings. Constructed by the bin so
     /// the same `Arc` is handed to the IRC command handlers and to

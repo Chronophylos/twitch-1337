@@ -51,7 +51,8 @@ pub const BOT_SCHEDULE_NAME: &str = "bot.schedule.name";
 pub const PING_NAME: &str = "ping.name";
 
 /// Agent, or the feature calling the LLM outside one: `aurora`, `grok`,
-/// `dreamer`, `recap`, `haiku`, `news`, `tldr`, `spoiler`, `feedback`, `profile_test`;
+/// `dreamer`, `recap`, `haiku`, `news`, `tldr`, `spoiler`, `feedback`, `rat_guard`,
+/// `profile_test`;
 /// `unknown` outside `metrics::with_llm_scope`. Label.
 pub const AI_AGENT: &str = "ai.agent";
 /// AI profile name; `unknown` outside `metrics::with_llm_scope`. Label.
@@ -72,3 +73,16 @@ pub const AVIATION_PROVIDER: &str = "aviation.provider";
 
 /// Alert feed: `quake`, `solar`, `cme`, `f1`. Label.
 pub const ALERTS_FEED: &str = "alerts.feed";
+
+/// Rat Message delivery: `whisper`, `chat`, `none`. Label.
+pub const RAT_DELIVERY: &str = "rat.delivery";
+/// How a Rat Message ended: `handed_over`, `disabled`, `invalid`,
+/// `rate_limited`, `budget`, `unknown_recipient`, `excluded_recipient`,
+/// `guard_blocked`, `guard_error`, `recipient_blocks_whispers`,
+/// `twitch_error`. Label.
+pub const RAT_OUTCOME: &str = "rat.outcome";
+/// Guard policy category: `slur`, `threat`, `sexual`, `doxxing`,
+/// `harassment`, `other`, `none`. Label.
+pub const RAT_GUARD_CATEGORY: &str = "rat.guard.category";
+/// Feature counted against the whisper budget: `rat`, `news`. Label.
+pub const WHISPER_CALLER: &str = "whisper.caller";

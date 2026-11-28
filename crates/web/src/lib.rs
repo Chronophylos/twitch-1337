@@ -173,6 +173,7 @@ pub fn build_router(state: WebState) -> Router {
             state.command_catalog.clone(),
             state.channel.clone(),
             state.aurora_tools.clone(),
+            state.settings.clone(),
         ))
         .merge(routes::public_leaderboard::router(
             state.leaderboard.clone(),
