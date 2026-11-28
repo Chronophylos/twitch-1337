@@ -1,8 +1,30 @@
 # AGENTS.md
 
-Guide for coding agents working in this repo. Claude Code loads it through `CLAUDE.md` (`@AGENTS.md`); edit this file, not that one.
-
 Feature behaviour is documented in each module's `//!` header, in `docs/adr/`, and in `docs/superpowers/specs/`; domain terms in `CONTEXT.md`. Read the module header before changing a feature. This file holds only what applies across the repo.
+
+## Working style
+
+Adapted from [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills). These bias toward caution over speed; for trivial tasks, use judgment.
+
+**Think before coding.** Don't assume, don't hide confusion, surface tradeoffs.
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them; don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop, name what's confusing, and ask.
+
+**Simplicity first.** Minimum code that solves the problem, nothing speculative.
+- No features beyond what was asked, no abstractions for single-use code, no unrequested flexibility or configurability.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it. Would a senior engineer call it overcomplicated? Then simplify.
+
+**Surgical changes.** Touch only what you must; clean up only your own mess.
+- Don't "improve" adjacent code, comments, or formatting, and don't refactor what isn't broken. Match existing style.
+- Unrelated dead code: mention it, don't delete it. Do remove imports, variables, and functions that *your* change made unused.
+- Every changed line should trace directly to the request.
+
+**Goal-driven execution.** Define success criteria and loop until verified.
+- Turn tasks into checks: "fix the bug" → write a test that reproduces it, then make it pass; "refactor X" → tests pass before and after.
+- For multi-step tasks, state a brief plan with a verification per step (`1. [step] → verify: [check]`).
 
 ## Project
 
@@ -59,24 +81,21 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, deps, D
 - **Subject**: maximum unhinged gen-z / brainrot. Lowercase, slang pile-up, memes. If a sober engineer would write it, rewrite it dumber. Emoji encouraged (`died` → 💀).
 - **Body**: crisp professional prose — what changed, why, trade-offs. Zero slang.
 
-```bash
-git commit -m "$(cat <<'EOF'
+Example:
+
+```
 fix(chat): bestie the websocket literally ate shit and 💀
 
 The handler assumed every inbound message included a user ID. Anonymous
 viewer messages omitted the field and caused a panic in the parser.
 Guard the optional field and skip processing when absent.
-EOF
-)"
 ```
 
 Too tame, rewrite: `fix(auth): improve token refresh handling`, anything a changelog bot would write. No `--no-verify`, no secrets, no amend unless explicitly allowed.
 
 **Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with **Summary** and **Test plan**. The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). When all required checks are green, `gh pr merge --squash`; rebase on `main` if `strict` blocks the merge. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
 
-**Never commit** (gitignored — never force-add; check `git status`): `.env*`, local `config.toml`, runtime `*.ron`, `emotes.db*`, `./dev-data/`, `./prod-data/`, `/data/`, `.worktrees/`, new files under `docs/superpowers/plans/`.
-
-**Plans are scratch.** A working plan may live untracked under `docs/superpowers/plans/`; delete it once the PR is open. Durable decisions go to `docs/superpowers/specs/` or `docs/adr/`.
+**Never commit** (gitignored — never force-add; check `git status`): `.env*`, local `config.toml`, runtime `*.ron`, `emotes.db*`, `./dev-data/`, `./prod-data/`, `/data/`, `.worktrees/`.
 
 **Release.** Every merge to `main` that touches the image rebuilds and redeploys `:latest`. No version tags, no changelog; the workspace version stays `0.0.0` — never bump it. Preserve the `GIT_SHA` / build-number injection when changing Docker or CI build args.
 
