@@ -11,6 +11,7 @@ These bias toward caution over speed; for trivial tasks, use judgment.
 - If multiple interpretations exist, present them; don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
 - If something is unclear, stop, name what's confusing, and ask.
+- Ask about unclear requirements, not routine steps: committing, pushing, and opening a PR need no confirmation.
 
 **Simplicity first.** Minimum code that solves the problem, nothing speculative.
 - No features beyond what was asked, no abstractions for single-use code, no unrequested flexibility or configurability.
@@ -93,7 +94,7 @@ Guard the optional field and skip processing when absent.
 
 Too tame, rewrite: `fix(auth): improve token refresh handling`, anything a changelog bot would write. No `--no-verify`, no secrets, no amend unless explicitly allowed.
 
-**Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with **Summary** and **Test plan**. The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). When all required checks are green, `gh pr merge --squash`; rebase on `main` if `strict` blocks the merge. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
+**Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with **Summary** and **Test plan**. The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). Never merge: the maintainer merges. If `strict` blocks a PR behind `main`, rebase it. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
 
 **Never commit** (gitignored — never force-add; check `git status`): `.env*`, local `config.toml`, runtime `*.ron`, `emotes.db*`, `./dev-data/`, `./prod-data/`, `/data/`, `.worktrees/`.
 
