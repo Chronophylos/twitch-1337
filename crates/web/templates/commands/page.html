@@ -81,6 +81,33 @@
       </div>
     </section>
     {%- endif %}
+
+    {%- if rat_enabled %}
+    <section id="rat" aria-labelledby="rat-title">
+      <div class="page-head sub-head">
+        <div>
+          <h2 class="sub-title" id="rat-title">Der Rat (nur per Flüstern)</h2>
+          <p class="page-sub">Flüstere dem Bot, und der Rat überbringt deine Nachricht. Absender bleiben anonym. Nachrichten in den Chat prüft vorher ein Modell. Empfänger können sich nicht abmelden und nicht antworten.</p>
+        </div>
+      </div>
+      <div class="table commands">
+        <div class="thead">
+          <div class="th">Flüstern</div>
+          <div class="th">Zustellung</div>
+        </div>
+        <div class="tbody">
+          <div class="tr rat">
+            <div class="td mono" data-label="Flüstern"><code>/w &lt;Bot&gt; !rat @wer text</code></div>
+            <div class="td" data-label="Zustellung">Per Flüstern an @wer</div>
+          </div>
+          <div class="tr rat">
+            <div class="td mono" data-label="Flüstern"><code>/w &lt;Bot&gt; !rat chat @wer text</code></div>
+            <div class="td" data-label="Zustellung">Im Chat an @wer, nach Prüfung</div>
+          </div>
+        </div>
+      </div>
+    </section>
+    {%- endif %}
   </main>
 </body>
 </html>

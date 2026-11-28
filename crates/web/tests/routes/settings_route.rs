@@ -1839,6 +1839,44 @@ async fn f1_alerts_card_renders_and_round_trips() {
     assert_eq!(f1.poll_secs, 3600);
 }
 
+#[tokio::test]
+async fn council_rat_card_renders_and_round_trips() {
+    let (state, _dirs) = owner_state().await;
+    seed_chat_profiles(&state, &["a", "guard"], "a").await;
+    let res = Owner::login(&state).get(&state, "/settings").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let html = body_string(res).await;
+    assert!(html.contains("sec-council_rat"), "card section present");
+    assert!(html.contains("The Council"), "nav group present");
+    let cap = tag_with_name(&html, "council.rat.whisper_daily_cap");
+    assert_eq!(attr(cap, "max"), Some("40"));
+    let guard = select_inner(&html, "council.rat.guard_profile");
+    assert!(guard.contains("<option value=\"\">(off)</option>"));
+    assert!(guard.contains("value=\"guard\""));
+
+    let res = post_raw(
+        &state,
+        &[
+            ("council.rat.__shown", "1"),
+            ("council.rat.enabled", "1"),
+            ("council.rat.guard_profile", "guard"),
+            ("council.rat.chat.global_hourly", "9"),
+            ("council.rat.emotes.stern", "NOPERS"),
+        ],
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let rat = state.settings.load().council.rat.clone();
+    assert!(rat.enabled);
+    assert_eq!(rat.guard_profile, "guard");
+    assert_eq!(rat.chat.global_hourly, 9);
+    assert_eq!(rat.emotes.stern, "NOPERS");
+
+    let res = post_raw(&state, &[("council.rat.emotes.stern", "two words")]).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(state.settings.load().council.rat.emotes.stern, "NOPERS");
+}
+
 /// Every row is labelled with the knob's short name, never its dotted path.
 /// Every newline-list knob uses the reusable pill editor in a wide row and
 /// keeps its canonical value in a hidden input, not a textarea.

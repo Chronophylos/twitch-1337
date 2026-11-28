@@ -21,6 +21,7 @@ mod link_corrections;
 mod news;
 mod ping;
 mod ping_name_guard;
+mod rat;
 mod schedules_engine;
 mod servers;
 mod suspend;

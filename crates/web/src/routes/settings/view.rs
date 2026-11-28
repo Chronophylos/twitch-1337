@@ -135,6 +135,11 @@ const NAV: &[NavGroup] = &[
         ],
     },
     NavGroup {
+        id: "council",
+        label: "The Council",
+        items: &[item("council_rat", "council_rat", "Rat")],
+    },
+    NavGroup {
         id: "system",
         label: "System",
         items: &[

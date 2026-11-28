@@ -48,6 +48,7 @@ impl Settings {
         validate_ai(&self.ai, validate_agent_profile_targets, &mut errs);
         validate_spoiler(self, validate_agent_profile_targets, &mut errs);
         validate_feedback(self, validate_agent_profile_targets, &mut errs);
+        validate_council(self, validate_agent_profile_targets, &mut errs);
         if !super::reupload::EXPIRES_DAYS_CHOICES.contains(&self.reupload.expires_days) {
             errs.push(FieldError {
                 field: "reupload.expires_days".into(),
@@ -194,29 +195,7 @@ fn validate_reply_emotes(settings: &ReplyEmotesSettings, errs: &mut Vec<FieldErr
 
         let mut seen = BTreeSet::new();
         for emote in pool {
-            if emote.is_empty() {
-                errs.push(FieldError {
-                    field: field.into(),
-                    message: "entries must not be empty".into(),
-                });
-            }
-            if emote
-                .chars()
-                .any(|ch| ch.is_whitespace() || ch.is_control())
-            {
-                errs.push(FieldError {
-                    field: field.into(),
-                    message:
-                        "entries must be single tokens without whitespace or control characters"
-                            .into(),
-                });
-            }
-            if emote.chars().count() > 25 {
-                errs.push(FieldError {
-                    field: field.into(),
-                    message: "entries must contain at most 25 characters".into(),
-                });
-            }
+            push_emote_token_errors(field, emote, errs);
             if !seen.insert(emote) {
                 errs.push(FieldError {
                     field: field.into(),
@@ -224,6 +203,60 @@ fn validate_reply_emotes(settings: &ReplyEmotesSettings, errs: &mut Vec<FieldErr
                 });
             }
         }
+    }
+}
+
+/// One emote is one chat token: non-empty, no whitespace or control
+/// characters, at most 25 characters.
+fn push_emote_token_errors(field: &str, emote: &str, errs: &mut Vec<FieldError>) {
+    let mut push = |message: &str| {
+        errs.push(FieldError {
+            field: field.into(),
+            message: message.into(),
+        });
+    };
+    if emote.is_empty() {
+        push("entries must not be empty");
+    }
+    if emote
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        push("entries must be single tokens without whitespace or control characters");
+    }
+    if emote.chars().count() > 25 {
+        push("entries must contain at most 25 characters");
+    }
+}
+
+/// `council.rat.guard_profile` is an optional Chat-profile pointer: empty
+/// turns chat delivery off. Like the agent pointers, the target check only
+/// gates saves.
+fn validate_council(s: &Settings, validate_profile_target: bool, errs: &mut Vec<FieldError>) {
+    let rat = &s.council.rat;
+    for (field, emote) in [
+        ("council.rat.emotes.working", rat.emotes.working.as_str()),
+        ("council.rat.emotes.sleeping", rat.emotes.sleeping.as_str()),
+        ("council.rat.emotes.stern", rat.emotes.stern.as_str()),
+        ("council.rat.emotes.shake", rat.emotes.shake.as_str()),
+    ] {
+        push_emote_token_errors(field, emote, errs);
+    }
+    let name = rat.guard_profile.as_str();
+    if !validate_profile_target || name.is_empty() {
+        return;
+    }
+    let field = "council.rat.guard_profile";
+    match s.ai.by_name(name) {
+        None => errs.push(FieldError {
+            field: field.into(),
+            message: format!("no profile named {name:?}"),
+        }),
+        Some(p) if p.kind != ProfileKind::Chat => errs.push(FieldError {
+            field: field.into(),
+            message: format!("{name:?} is a decision profile; pick a chat profile"),
+        }),
+        Some(_) => {}
     }
 }
 
@@ -709,6 +742,42 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn council_guard_profile_must_name_a_chat_profile() {
+        let mut s = with_profiles(
+            vec![profile(AiProvider::OpenRouter), decision_profile()],
+            "p",
+        );
+        s.validate(&ctx()).expect("empty guard profile is off");
+
+        s.council.rat.guard_profile = "p".into();
+        s.validate(&ctx()).expect("chat profile passes");
+
+        for name in ["ghost", "d"] {
+            s.council.rat.guard_profile = name.into();
+            let errs = s.validate(&ctx()).expect_err("must fail");
+            assert!(
+                errs.iter().any(|e| e.field == "council.rat.guard_profile"),
+                "{name}: {errs:?}"
+            );
+            s.validate_for_load(&ctx())
+                .expect("boot load tolerates a dangling guard profile");
+        }
+    }
+
+    #[test]
+    fn council_emotes_must_be_single_tokens() {
+        for bad in ["", "two words", "tab\there", &"x".repeat(26)] {
+            let mut s = Settings::compiled_defaults();
+            s.council.rat.emotes.stern = bad.to_string();
+            let errs = s.validate(&ctx()).expect_err("must fail");
+            assert!(
+                errs.iter().any(|e| e.field == "council.rat.emotes.stern"),
+                "{bad:?}: {errs:?}"
+            );
         }
     }
 

@@ -169,6 +169,44 @@ pub fn observe_irc_latency(latency: Arc<AtomicU32>) {
         .build();
 }
 
+/// `eventsub.connected`: 1 while the EventSub session is up with its whisper
+/// subscription active, 0 otherwise, read at every export.
+/// Call once, after `enable_otel`.
+pub fn observe_eventsub_connected(inbox: Arc<dyn crate::twitch::eventsub::WhisperInbox>) {
+    let Some(instruments) = INSTRUMENTS.get() else {
+        return;
+    };
+    let _gauge = instruments
+        .meter
+        .u64_observable_gauge("eventsub.connected")
+        .with_description("1 while the EventSub whisper inbox is connected and subscribed")
+        .with_callback(move |gauge| gauge.observe(u64::from(inbox.connected()), &[]))
+        .build();
+}
+
+/// `whisper.budget.used`: unique whisper recipients each `whisper.caller`
+/// counted today (Berlin), read at every export. Call once, after
+/// `enable_otel`.
+pub fn observe_whisper_budget(budget: Arc<crate::twitch::whisper::WhisperBudget>) {
+    let Some(instruments) = INSTRUMENTS.get() else {
+        return;
+    };
+    let _gauge = instruments
+        .meter
+        .u64_observable_gauge("whisper.budget.used")
+        .with_unit("{recipient}")
+        .with_description("Unique whisper recipients counted today, by caller (Twitch allows 40)")
+        .with_callback(move |gauge| {
+            for caller in crate::twitch::whisper::WhisperCaller::ALL {
+                gauge.observe(
+                    budget.used(caller),
+                    &[KeyValue::new(attr::WHISPER_CALLER, caller.as_str())],
+                );
+            }
+        })
+        .build();
+}
+
 /// `memory.bytes`: registers the gauge over one cached value per `kinds`
 /// entry and returns the cache for a sampler to refresh, so the export
 /// callback never touches the disk. `None` when metrics are off.

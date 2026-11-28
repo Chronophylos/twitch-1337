@@ -1,7 +1,9 @@
 //! Public, unauthenticated command list: `GET /commands.json` for chat-client
 //! autocomplete (format in `docs/commands-json.md`) and `GET /commands`, the
 //! same chat catalog as a German help page, plus a separate Viewer-Facing
-//! Tool section fed by Aurora's executable registration availability.
+//! Tool section fed by Aurora's executable registration availability and,
+//! while `council.rat.enabled`, an HTML-only section on the whisper-only
+//! `!rat` (absent from `/commands.json`: it is no chat command).
 
 use std::sync::{Arc, OnceLock};
 
@@ -13,6 +15,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use twitch_1337_core::ai::viewer_tools::{AuroraToolCatalog, ViewerToolInfo};
 use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
+use twitch_1337_core::settings::SettingsHandle;
 
 type CatalogCell = Arc<OnceLock<Arc<dyn CommandCatalog>>>;
 
@@ -27,7 +30,12 @@ struct CommandsDoc<'a> {
     commands: Vec<CommandInfo>,
 }
 
-pub fn router(catalog: CatalogCell, channel: Arc<str>, aurora_tools: AuroraToolCatalog) -> Router {
+pub fn router(
+    catalog: CatalogCell,
+    channel: Arc<str>,
+    aurora_tools: AuroraToolCatalog,
+    settings: SettingsHandle,
+) -> Router {
     let page_catalog = catalog.clone();
     let page_channel = channel.clone();
     let page_aurora_tools = aurora_tools;
@@ -54,7 +62,13 @@ pub fn router(catalog: CatalogCell, channel: Arc<str>, aurora_tools: AuroraToolC
                 let Some(catalog) = page_catalog.get() else {
                     return StatusCode::SERVICE_UNAVAILABLE.into_response();
                 };
-                page(&page_channel, catalog.catalog(), &page_aurora_tools)
+                let rat_enabled = settings.load().council.rat.enabled;
+                page(
+                    &page_channel,
+                    catalog.catalog(),
+                    &page_aurora_tools,
+                    rat_enabled,
+                )
             }),
         )
 }
@@ -66,9 +80,15 @@ struct CommandsPage<'a> {
     commands: Vec<CommandInfo>,
     pings: Vec<CommandInfo>,
     aurora_tools: Vec<ViewerToolInfo>,
+    rat_enabled: bool,
 }
 
-fn page(channel: &str, catalog: Vec<CommandInfo>, aurora_tools: &AuroraToolCatalog) -> Response {
+fn page(
+    channel: &str,
+    catalog: Vec<CommandInfo>,
+    aurora_tools: &AuroraToolCatalog,
+    rat_enabled: bool,
+) -> Response {
     let (commands, pings) = catalog
         .into_iter()
         .partition(|info| info.kind == CommandKind::Command);
@@ -77,6 +97,7 @@ fn page(channel: &str, catalog: Vec<CommandInfo>, aurora_tools: &AuroraToolCatal
         commands,
         pings,
         aurora_tools: aurora_tools.enabled_metadata().collect(),
+        rat_enabled,
     })
     .render()
     {

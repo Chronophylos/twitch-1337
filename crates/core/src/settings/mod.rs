@@ -20,6 +20,7 @@ pub mod audit;
 pub mod aviationstack;
 pub mod bash;
 pub mod commands;
+pub mod council;
 pub mod emote_tracker;
 pub mod feedback;
 pub mod knob;
@@ -57,6 +58,10 @@ pub use aviationstack::{AviationstackOverrides, AviationstackSettings};
 pub use bash::{BashOverrides, BashSettings};
 pub use commands::{
     CommandExecutionOverrides, CommandExecutionSettings, CommandsOverrides, CommandsSettings,
+};
+pub use council::{
+    CouncilOverrides, CouncilSettings, RatChatLimits, RatChatLimitsOverrides, RatEmotes,
+    RatEmotesOverrides, RatOverrides, RatSettings, RatWhisperLimits, RatWhisperLimitsOverrides,
 };
 pub use emote_tracker::{
     EmoteTrackerOverrides, EmoteTrackerSettings, PotatAttributionOverrides,
@@ -218,6 +223,8 @@ pub struct Settings {
     #[knob(nested)]
     pub alerts: AlertsSettings,
     #[knob(nested)]
+    pub council: CouncilSettings,
+    #[knob(nested)]
     pub web: WebRuntime,
     #[knob(nested)]
     pub observability: ObservabilitySettings,
@@ -343,6 +350,7 @@ impl Settings {
             volanta: VolantaSettings::default(),
             emote_tracker: EmoteTrackerSettings::default(),
             alerts: AlertsSettings::default(),
+            council: CouncilSettings::default(),
             web: WebRuntime::default(),
             observability: ObservabilitySettings::default(),
             schedules: Vec::new(),

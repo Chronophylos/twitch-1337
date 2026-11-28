@@ -1,0 +1,75 @@
+{# crates/web/templates/settings/cards/council_rat.html #}
+{% import "settings/_macros.html" as m %}
+
+<section id="sec-council_rat" class="settings-card" data-section="council_rat">
+  {# Sentinel: the card was rendered, so an absent checkbox means "off". #}
+  <input type="hidden" name="council.rat.__shown" value="1">
+  <header class="settings-card-head">
+    <div>
+      <h2>The Council · Rat</h2>
+      <p>Anonymous messages viewers whisper to the bot with <code>!rat</code>, relayed by whisper or into chat. Senders are never logged. A limit of 0 means no limit. Changes apply immediately.</p>
+    </div>
+    <div class="settings-card-tag">
+      <span class="card-dirty" hidden>0 modified</span>
+    </div>
+  </header>
+  <div class="settings-rows">
+    {% call m::toggle_row("council_rat", self.knob("council.rat.enabled"),
+       "Accept !rat whispers. Off, the rat answers that it sleeps.",
+       current.council.rat.enabled, defaults.council.rat.enabled) %}{% endcall %}
+    {% let guard_profile = current.council.rat.guard_profile.as_str() %}
+    {% let guard_default = defaults.council.rat.guard_profile.as_str() %}
+    <div class="settings-row" data-section="council_rat">
+      {% call m::row_head(self.knob("council.rat.guard_profile").label(), "Chat profile that checks chat deliveries. Empty turns chat delivery off.", "council.rat.guard_profile") %}{% endcall %}
+      <div class="row-control-cell">
+        <select id="council.rat.guard_profile" name="council.rat.guard_profile" data-key="council.rat.guard_profile" data-default="{{ guard_default }}">
+          <option value="">(off)</option>
+          {% for p in current.ai.profiles %}
+          {% if p.kind.as_str() == "chat" %}<option value="{{ p.name }}"{% if guard_profile == p.name %} selected{% endif %}>{{ p.name }}</option>{% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="row-right">
+        {% call m::restart_badge(self.knob("council.rat.guard_profile")) %}{% endcall %}
+        {% call m::row_reset("council.rat.guard_profile") %}{% endcall %}
+        <span class="row-default">default <span class="mono">(off)</span></span>
+      </div>
+    </div>
+    {% call m::num_row("council_rat", self.knob("council.rat.whisper_daily_cap"),
+       "Whispers the bot sends per day for the rat, all senders together.",
+       current.council.rat.whisper_daily_cap, defaults.council.rat.whisper_daily_cap, "/day") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.whisper.sender_interval_secs"),
+       "Whisper delivery: minimum gap between one sender's messages.",
+       current.council.rat.whisper.sender_interval_secs, defaults.council.rat.whisper.sender_interval_secs, "s") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.whisper.sender_daily"),
+       "Whisper delivery: messages per sender per day.",
+       current.council.rat.whisper.sender_daily, defaults.council.rat.whisper.sender_daily, "/day") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.whisper.recipient_hourly"),
+       "Whisper delivery: messages one recipient gets per hour.",
+       current.council.rat.whisper.recipient_hourly, defaults.council.rat.whisper.recipient_hourly, "/h") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.chat.sender_interval_secs"),
+       "Chat delivery: minimum gap between one sender's messages.",
+       current.council.rat.chat.sender_interval_secs, defaults.council.rat.chat.sender_interval_secs, "s") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.chat.sender_daily"),
+       "Chat delivery: messages per sender per day.",
+       current.council.rat.chat.sender_daily, defaults.council.rat.chat.sender_daily, "/day") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.chat.recipient_hourly"),
+       "Chat delivery: messages addressed to one recipient per hour.",
+       current.council.rat.chat.recipient_hourly, defaults.council.rat.chat.recipient_hourly, "/h") %}{% endcall %}
+    {% call m::num_row("council_rat", self.knob("council.rat.chat.global_hourly"),
+       "Chat delivery: messages per hour across everyone.",
+       current.council.rat.chat.global_hourly, defaults.council.rat.chat.global_hourly, "/h") %}{% endcall %}
+    {% call m::text_row("council_rat", self.knob("council.rat.emotes.working"),
+       "Deliveries and sender confirmations.",
+       current.council.rat.emotes.working, defaults.council.rat.emotes.working, "") %}{% endcall %}
+    {% call m::text_row("council_rat", self.knob("council.rat.emotes.sleeping"),
+       "Rat off, or a sender interval/daily limit hit.",
+       current.council.rat.emotes.sleeping, defaults.council.rat.emotes.sleeping, "") %}{% endcall %}
+    {% call m::text_row("council_rat", self.knob("council.rat.emotes.stern"),
+       "Every other refusal.",
+       current.council.rat.emotes.stern, defaults.council.rat.emotes.stern, "") %}{% endcall %}
+    {% call m::text_row("council_rat", self.knob("council.rat.emotes.shake"),
+       "Usage help for a malformed !rat.",
+       current.council.rat.emotes.shake, defaults.council.rat.emotes.shake, "") %}{% endcall %}
+  </div>
+</section>

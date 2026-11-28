@@ -94,7 +94,6 @@ fn trace_identity(msg: &ServerMessage) -> (Option<&str>, Option<&str>, Option<&s
         ServerMessage::RoomState(m) => (Some(m.channel_login.as_str()), None, None),
         ServerMessage::UserState(m) => (Some(m.channel_login.as_str()), None, None),
         ServerMessage::Notice(m) => (m.channel_login.as_deref(), None, None),
-        ServerMessage::Whisper(m) => (None, None, Some(m.sender.id.as_str())),
         _ => (None, None, None),
     };
     fn present(value: Option<&str>) -> Option<&str> {
@@ -134,6 +133,11 @@ pub async fn run_message_router(
         if lifecycle.is_cancelled() {
             return;
         }
+        // Whispers arrive through EventSub (ADR-0019). An IRC whisper is
+        // dropped unseen: never traced, never broadcast (ADR-0018).
+        if matches!(message, ServerMessage::Whisper(_)) {
+            continue;
+        }
         if matches!(message, ServerMessage::GlobalUserState(_)) {
             info!("IRC connection (re)authenticated");
         }
@@ -172,5 +176,35 @@ mod tests {
 
         echo.register("mid1").await;
         assert_eq!(inbound.origin().await, ChatOrigin::PendingEcho);
+    }
+
+    /// IRC whispers never reach a handler (ADR-0018/0019).
+    #[tokio::test]
+    async fn whispers_are_dropped_before_broadcast() {
+        let whisper = ServerMessage::try_from(
+            IRCMessage::parse(
+                "@badges=;color=;display-name=Foo;emotes=;message-id=1;thread-id=1_2;turbo=0;user-id=999;user-type= :foo!foo@foo.tmi.twitch.tv WHISPER bot :!rat @x secret",
+            )
+            .expect("valid IRC line"),
+        )
+        .expect("valid WHISPER");
+        assert!(matches!(whisper, ServerMessage::Whisper(_)));
+
+        let (in_tx, in_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, mut rx) = broadcast::channel(8);
+        let lifecycle = Lifecycle::new();
+        let router = tokio::spawn(run_message_router(
+            in_rx,
+            tx,
+            lifecycle.clone(),
+            Arc::new(EchoGuard::disabled()),
+        ));
+        in_tx.send(whisper).expect("send whisper");
+        in_tx.send(privmsg("after")).expect("send privmsg");
+        drop(in_tx);
+
+        let first = rx.recv().await.expect("broadcast");
+        assert!(matches!(first.msg, ServerMessage::Privmsg(_)));
+        router.await.expect("router");
     }
 }

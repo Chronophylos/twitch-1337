@@ -23,6 +23,8 @@ use twitch_1337::{
     config::{AiBootstrap, Configuration},
     load_hall_of_shame, load_leaderboard, run_bot,
     twitch::echo::{EchoGuard, MouthIdentities},
+    twitch::eventsub::{InboundWhisper, WhisperInbox},
+    twitch::helix_users::{UserLookup, UserLookupError},
     twitch::mouth::{Agent, Mouth, MouthRouter, SpeakError, SpeakRequest, SpokenMessage},
     twitch::whisper::{self, WhisperError, WhisperSender},
 };
@@ -79,6 +81,8 @@ pub struct TestBot {
     pub seventv_mock: MockServer,
     pub llm: Arc<FakeLlm>,
     whisper: Arc<FakeWhisperSender>,
+    /// Feeds the Rat's fake EventSub inbox; `None` without `with_rat`.
+    rat_inbox: Option<tokio::sync::mpsc::Sender<InboundWhisper>>,
     pub channel: String,
     pub irc_connected: Arc<AtomicBool>,
     /// Filled by the commands handler when AI + chat history are enabled; lets
@@ -123,6 +127,11 @@ pub struct TestBotBuilder {
     seeded_leaderboard: Option<HashMap<String, PersonalBest>>,
     seeded_hall_of_shame: Option<HashMap<String, PersonalWorst>>,
     whisper_failure: bool,
+    /// User ids whose whispers fail with Helix `400` (blocks strangers).
+    whisper_blocked: HashSet<String>,
+    /// Login → user id known to the fake Helix user lookup; `Some` wires
+    /// the Rat (fake inbox + lookup).
+    rat_users: Option<HashMap<String, String>>,
     dhl_base_url: Option<String>,
     amp_base_url: Option<String>,
     finnhub_base_url: Option<String>,
@@ -146,6 +155,8 @@ impl TestBotBuilder {
             seeded_leaderboard: None,
             seeded_hall_of_shame: None,
             whisper_failure: false,
+            whisper_blocked: HashSet::new(),
+            rat_users: None,
             dhl_base_url: None,
             amp_base_url: None,
             finnhub_base_url: None,
@@ -235,6 +246,26 @@ impl TestBotBuilder {
 
     pub fn with_failing_whispers(mut self) -> Self {
         self.whisper_failure = true;
+        self
+    }
+
+    /// Wire the Rat: a channel-fed fake EventSub inbox and a fake Helix user
+    /// lookup knowing `users` (`(login, user_id)`). Drive it with
+    /// [`TestBot::whisper_to_bot`].
+    pub fn with_rat(mut self, users: &[(&str, &str)]) -> Self {
+        self.rat_users = Some(
+            users
+                .iter()
+                .map(|(login, id)| (login.to_ascii_lowercase(), (*id).to_owned()))
+                .collect(),
+        );
+        self
+    }
+
+    /// Whispers to `user_id` fail with Helix `400`, like a recipient who
+    /// blocks whispers from strangers.
+    pub fn with_whispers_blocked_by(mut self, user_id: &str) -> Self {
+        self.whisper_blocked.insert(user_id.to_owned());
         self
     }
 
@@ -411,7 +442,23 @@ impl TestBotBuilder {
                 }
             }
             let llm = Arc::new(FakeLlm::new());
-            let whisper = Arc::new(FakeWhisperSender::new(self.whisper_failure));
+            let whisper = Arc::new(FakeWhisperSender::new(
+                self.whisper_failure,
+                std::mem::take(&mut self.whisper_blocked),
+            ));
+            let (rat_inbox, whisper_inbox, user_lookup) = match self.rat_users.take() {
+                Some(users) => {
+                    let (tx, rx) = tokio::sync::mpsc::channel(16);
+                    (
+                        Some(tx),
+                        Some(Arc::new(FakeWhisperInbox {
+                            rx: Mutex::new(Some(rx)),
+                        }) as Arc<dyn WhisperInbox>),
+                        Some(Arc::new(FakeUserLookup { users }) as Arc<dyn UserLookup>),
+                    )
+                }
+                None => (None, None, None),
+            };
             let clock = FakeClock::new(self.now);
             let channel = self.config.twitch.channel.clone();
 
@@ -626,6 +673,11 @@ impl TestBotBuilder {
                     ))
                 }),
                 whisper: Some(whisper.clone() as Arc<dyn WhisperSender>),
+                whisper_inbox,
+                user_lookup,
+                whisper_budget: Arc::new(twitch_1337::twitch::whisper::WhisperBudget::new(
+                    clock.clone(),
+                )),
                 data_dir: data_dir.path().to_path_buf(),
                 settings: settings_handle.clone(),
                 settings_store: settings_store.clone(),
@@ -778,6 +830,7 @@ impl TestBotBuilder {
                 seventv_mock,
                 llm,
                 whisper,
+                rat_inbox,
                 channel,
                 irc_connected,
                 primary_history_tap,
@@ -949,6 +1002,22 @@ impl TestBot {
 
     pub async fn expect_whisper(&self, timeout: Duration) -> WhisperRecord {
         self.whisper.expect(timeout.max(MIN_OUTPUT_TIMEOUT)).await
+    }
+
+    /// Deliver a whisper to the bot through the Rat's fake EventSub inbox.
+    /// Panics without `with_rat`.
+    pub async fn whisper_to_bot(&self, from_user_id: &str, from_login: &str, text: &str) {
+        self.rat_inbox
+            .as_ref()
+            .expect("bot spawned without with_rat")
+            .send(InboundWhisper {
+                from_user_id: from_user_id.to_owned(),
+                from_login: from_login.to_owned(),
+                text: text.to_owned(),
+                whisper_id: format!("w-{from_user_id}-{}", text.len()),
+            })
+            .await
+            .expect("rat inbox");
     }
 
     pub async fn expect_silent(&mut self, dur: Duration) {
@@ -1199,14 +1268,16 @@ pub struct FakeWhisperSender {
     state: Mutex<FakeWhisperState>,
     notify: Notify,
     fail: bool,
+    blocked: HashSet<String>,
 }
 
 impl FakeWhisperSender {
-    fn new(fail: bool) -> Self {
+    fn new(fail: bool, blocked: HashSet<String>) -> Self {
         Self {
             state: Mutex::new(FakeWhisperState::default()),
             notify: Notify::new(),
             fail,
+            blocked,
         }
     }
 
@@ -1238,6 +1309,12 @@ impl WhisperSender for FakeWhisperSender {
                 "test whisper sender is not authenticated",
             ));
         }
+        if self.blocked.contains(to_user_id) {
+            return Err(WhisperError::Api {
+                status: reqwest::StatusCode::BAD_REQUEST,
+                body: "the recipient's settings prevent this sender from whispering them".into(),
+            });
+        }
 
         let mut state = self.state.lock().await;
         let known_recipient = state.known_recipients.contains(to_user_id);
@@ -1249,6 +1326,71 @@ impl WhisperSender for FakeWhisperSender {
         });
         self.notify.notify_waiters();
         Ok(message)
+    }
+
+    async fn knows_recipient(&self, to_user_id: &str) -> bool {
+        self.state
+            .lock()
+            .await
+            .known_recipients
+            .contains(to_user_id)
+    }
+}
+
+/// Channel-fed stand-in for the EventSub whisper inbox.
+struct FakeWhisperInbox {
+    rx: Mutex<Option<tokio::sync::mpsc::Receiver<InboundWhisper>>>,
+}
+
+#[async_trait]
+impl WhisperInbox for FakeWhisperInbox {
+    async fn run(
+        &self,
+        tx: tokio::sync::mpsc::Sender<InboundWhisper>,
+        lifecycle: twitch_1337::lifecycle::Lifecycle,
+    ) {
+        let Some(mut rx) = self.rx.lock().await.take() else {
+            lifecycle.wait_for_cancellation().await;
+            return;
+        };
+        loop {
+            tokio::select! {
+                biased;
+                _ = lifecycle.wait_for_cancellation() => return,
+                whisper = rx.recv() => match whisper {
+                    Some(whisper) => {
+                        if tx.send(whisper).await.is_err() {
+                            return;
+                        }
+                    }
+                    // The test dropped its sender: idle until shutdown, as
+                    // the real inbox never returns early.
+                    None => {
+                        lifecycle.wait_for_cancellation().await;
+                        return;
+                    }
+                },
+            }
+        }
+    }
+
+    fn connected(&self) -> bool {
+        true
+    }
+}
+
+/// Helix user lookup over a fixed login → id table.
+struct FakeUserLookup {
+    users: HashMap<String, String>,
+}
+
+#[async_trait]
+impl UserLookup for FakeUserLookup {
+    async fn user_id_by_login(
+        &self,
+        login: &str,
+    ) -> std::result::Result<Option<String>, UserLookupError> {
+        Ok(self.users.get(login).cloned())
     }
 }
 

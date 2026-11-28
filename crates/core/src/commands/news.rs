@@ -13,7 +13,7 @@ use crate::ai::chat_context::ChatContext;
 use crate::cooldown::PerUserCooldown;
 use crate::llm_factory::LlmRegistry;
 use crate::settings::SettingsHandle;
-use crate::twitch::whisper::{WHISPER_MAX_CHARS, WhisperSender};
+use crate::twitch::whisper::{WHISPER_MAX_CHARS, WhisperBudget, WhisperCaller, WhisperSender};
 use crate::util::observability::{self, metrics};
 use crate::util::truncate_response;
 
@@ -76,6 +76,7 @@ pub struct NewsCommand {
     cooldown: Arc<PerUserCooldown>,
     chat_ctx: Option<ChatContext>,
     whisper: Option<Arc<dyn WhisperSender>>,
+    whisper_budget: Arc<WhisperBudget>,
 }
 
 impl NewsCommand {
@@ -85,6 +86,7 @@ impl NewsCommand {
         mode: NewsMode,
         chat_ctx: Option<ChatContext>,
         whisper: Option<Arc<dyn WhisperSender>>,
+        whisper_budget: Arc<WhisperBudget>,
         cooldown: Arc<PerUserCooldown>,
     ) -> Self {
         Self {
@@ -94,6 +96,7 @@ impl NewsCommand {
             cooldown,
             chat_ctx,
             whisper,
+            whisper_budget,
         }
     }
 
@@ -152,11 +155,23 @@ impl NewsCommand {
     {
         ctx.cancellation.check()?;
         if let Some(whisper) = &self.whisper {
-            match whisper.send_whisper(&ctx.privmsg.sender.id, response).await {
-                Ok(sent) => return Ok(sent),
-                Err(error) => {
-                    crate::log_handled!(warn, error, user = %ctx.privmsg.sender.login,
-                    "News whisper is not authenticated or unavailable; falling back to chat");
+            let recipient = ctx.privmsg.sender.id.as_str();
+            if self
+                .whisper_budget
+                .try_reserve(WhisperCaller::News, &[recipient], None)
+                .is_err()
+            {
+                debug!(
+                    user = %ctx.privmsg.sender.login,
+                    "News whisper budget exhausted; falling back to chat"
+                );
+            } else {
+                match whisper.send_whisper(recipient, response).await {
+                    Ok(sent) => return Ok(sent),
+                    Err(error) => {
+                        crate::log_handled!(warn, error, user = %ctx.privmsg.sender.login,
+                        "News whisper is not authenticated or unavailable; falling back to chat");
+                    }
                 }
             }
         } else {

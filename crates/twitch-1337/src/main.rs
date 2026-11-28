@@ -230,15 +230,35 @@ async fn prepare(
         setup_and_verify_twitch_client(&config, &extra_channels).await?;
     let client = Arc::new(client);
 
+    let client_id = config.twitch.client_id.expose_secret().to_string();
     let whisper_credentials = credentials.clone();
     let whisper = whisper::HelixWhisperSender::new(
         whisper_credentials,
-        config.twitch.client_id.expose_secret().to_string(),
-        bot_user_id,
+        client_id.clone(),
+        bot_user_id.clone(),
         get_data_dir(),
     )
     .await
     .map(|sender| Arc::new(sender) as Arc<dyn whisper::WhisperSender>)?;
+
+    // Whispers to the bot (the Rat's inbox, ADR-0019) and recipient lookup
+    // use the same bot token, client id and user id as the whisper sender.
+    let whisper_inbox: Arc<dyn twitch_1337::twitch::eventsub::WhisperInbox> = Arc::new(
+        twitch_1337::twitch::eventsub::EventSubClient::new(
+            credentials.clone(),
+            client_id.clone(),
+            bot_user_id,
+        )
+        .wrap_err("Failed to build EventSub client")?,
+    );
+    metrics::observe_eventsub_connected(Arc::clone(&whisper_inbox));
+    let user_lookup: Arc<dyn twitch_1337::twitch::helix_users::UserLookup> = Arc::new(
+        twitch_1337::twitch::helix_users::HelixUserLookup::new(credentials.clone(), client_id)
+            .wrap_err("Failed to build Helix user lookup")?,
+    );
+    let clock: Arc<dyn twitch_1337::util::clock::Clock> = Arc::new(SystemClock);
+    let whisper_budget = Arc::new(whisper::WhisperBudget::new(Arc::clone(&clock)));
+    metrics::observe_whisper_budget(Arc::clone(&whisper_budget));
 
     let irc_connected = Arc::new(AtomicBool::new(false));
 
@@ -446,7 +466,7 @@ async fn prepare(
     // One interpreter semaphore for `!bash` and Aurora's `run_bash`.
     let bash_permits = twitch_1337_core::commands::bash::shared_permits(&settings_handle);
     let services = Services {
-        clock: Arc::new(SystemClock),
+        clock,
         llm,
         aviation: aviation_client,
         dhl: dhl_client,
@@ -454,6 +474,9 @@ async fn prepare(
         amp: amp_client,
         finnhub: finnhub_client,
         whisper: Some(whisper),
+        whisper_inbox: Some(whisper_inbox),
+        user_lookup: Some(user_lookup),
+        whisper_budget,
         data_dir: get_data_dir(),
         settings: settings_handle,
         settings_store,

@@ -247,6 +247,7 @@ where
             commands::news::NewsMode::News,
             services.chat_ctx.clone(),
             services.whisper.clone(),
+            services.whisper_budget.clone(),
             news_cooldown.clone(),
         )));
         command_list.push(Arc::new(commands::news::NewsCommand::new(
@@ -255,6 +256,7 @@ where
             commands::news::NewsMode::Tldr,
             services.chat_ctx.clone(),
             services.whisper.clone(),
+            services.whisper_budget.clone(),
             news_cooldown.clone(),
         )));
         command_list.push(Arc::new(commands::haiku::HaikuCommand::new(
@@ -671,6 +673,43 @@ pub(crate) fn spawn_handlers<T, L>(
                 )
                 .await;
             },
+        );
+    }
+
+    // The Rat: whispers to the bot from EventSub, handled one at a time.
+    // Without an inbox, a whisper sender or a user lookup it cannot work.
+    if let (Some(inbox), Some(whisper), Some(users)) = (
+        services.whisper_inbox.clone(),
+        services.whisper.clone(),
+        services.user_lookup.clone(),
+    ) {
+        let (tx, rx) = mpsc::channel(crate::council::rat::INBOX_CAPACITY);
+        let inbox_lifecycle = lifecycle.clone();
+        register_lifecycle_loop(
+            supervisor,
+            lifecycle.clone(),
+            "eventsub whisper inbox",
+            async move { inbox.run(tx, inbox_lifecycle).await },
+        );
+
+        let deps = crate::council::rat::RatDeps {
+            chat: chat_sender.clone(),
+            channel: services.channel.clone(),
+            settings: services.settings.clone(),
+            registry: services.llm.clone(),
+            whisper,
+            users,
+            budget: services.whisper_budget.clone(),
+            bot_login: services.bot_username.clone(),
+            mouth_logins: services.echo.mouth_logins().clone(),
+            clock: services.clock.clone(),
+        };
+        let task_lifecycle = lifecycle.clone();
+        register_lifecycle_loop(
+            supervisor,
+            lifecycle.clone(),
+            "rat handler",
+            crate::council::rat::run_rat(deps, rx, task_lifecycle),
         );
     }
 

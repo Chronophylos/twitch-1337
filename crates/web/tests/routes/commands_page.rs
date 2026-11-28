@@ -253,3 +253,34 @@ async fn commands_page_omits_aurora_section_when_tool_set_is_empty() {
     assert!(!html.contains("id=\"aurora-tools\""));
     assert!(!html.contains("class=\"tr aurora-tool\""));
 }
+
+fn set_rat_enabled(state: &twitch_1337_web::WebState, enabled: bool) {
+    let mut s = (*state.settings.load()).clone();
+    s.council.rat.enabled = enabled;
+    state.settings.store(Arc::new(s));
+}
+
+#[tokio::test]
+async fn commands_page_shows_rat_section_only_while_enabled() {
+    let (app, state) = app().await;
+    assert!(state.command_catalog.set(Arc::new(Catalog)).is_ok());
+
+    let html = body(app.clone().oneshot(get("/commands")).await.unwrap()).await;
+    assert!(!html.contains("id=\"rat\""));
+    assert!(!html.contains("Der Rat"));
+
+    let json_off = body(app.clone().oneshot(get("/commands.json")).await.unwrap()).await;
+    set_rat_enabled(&state, true);
+    let json_on = body(app.clone().oneshot(get("/commands.json")).await.unwrap()).await;
+    assert_eq!(json_off, json_on, "/commands.json must not change");
+    assert!(!json_on.contains("!rat"), "!rat is no chat command");
+
+    let html = body(app.oneshot(get("/commands")).await.unwrap()).await;
+    assert_eq!(html.matches("id=\"rat\"").count(), 1);
+    assert!(html.contains("Der Rat (nur per Flüstern)"));
+    assert!(html.contains("!rat @wer text"));
+    assert!(html.contains("!rat chat @wer text"));
+    assert!(html.contains("anonym"));
+    // The section is no chat command: it adds no catalog triggers.
+    assert!(!html.contains("data-trigger>!rat"));
+}
