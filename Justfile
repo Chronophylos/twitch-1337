@@ -59,7 +59,7 @@ dev:
 # Lets a worktree iterate on /pings + /memory views in parallel with the
 # full bot above — both share dev-data via atomic tmp+rename, so writes
 # from either side land cleanly (last-writer-wins, never corrupted).
-# Default bind 127.0.0.1:8761; pass `bind=...` to override.
+# Default bind 127.0.0.1:8761; override positionally: `just dev-web 127.0.0.1:8762`.
 dev-web bind="127.0.0.1:8761":
   DATA_DIR=./dev-data BIND_ADDR={{bind}} RUST_LOG=info,twitch_1337_web=debug cargo run -p twitch-1337-web --bin web-dev --features dev-login
 
@@ -75,15 +75,6 @@ dev-web-watch bind="127.0.0.1:8761":
 # doesn't escape to the parent shell or to a cargo invocation elsewhere).
 dev-web-stop:
   -pkill -f 'target/debug/web-dev' 2>/dev/null
-
-# One-shot: mint a dev session at /_dev/login + screenshot a path to PNG.
-# Requires `dev-web` already running on `base`. Reuses /tmp/wd-cprof so
-# the second+ shot skips the auth round-trip. Defaults: /pings →
-# /tmp/wd.png. Override `path=`, `file=`, `base=` as needed.
-dev-web-shot path="/pings" file="/tmp/wd.png" base="http://127.0.0.1:8761":
-  @rm -rf /tmp/wd-cprof
-  @chromium --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=1400,900 --user-data-dir=/tmp/wd-cprof --virtual-time-budget=4000 --screenshot={{file}} "{{base}}/_dev/login?next={{path}}" 2>&1 | tail -1
-  @echo "shot {{base}}{{path}} -> {{file}}"
 
 # ADR-0007: fail if aws-lc-sys appears anywhere in the workspace graph
 # (including test/dev deps). Ring-only rustls for musl/`FROM scratch`.
@@ -106,33 +97,20 @@ data-refresh:
   uv run scripts/update-plz.py
   bash scripts/update-ourairports.sh
 
-# Run browser e2e tests. Starts chromedriver on :9515 if not already up.
-# Requires chromedriver + Chrome installed and version-matched.
+# The `test` CI job covers the web crate's other tests. Starts chromedriver on
+# :9515 if not already up and stops it on exit; needs a chromedriver that
+# matches the installed Chrome.
+# Run only the browser e2e tests
 e2e:
-  @if ! curl -sf http://localhost:9515/status >/dev/null 2>&1; then \
-      echo "starting chromedriver on :9515"; \
-      chromedriver --port=9515 & \
-      for _ in $(seq 1 30); do curl -sf http://localhost:9515/status >/dev/null && break; sleep 0.3; done; \
-      curl -sf http://localhost:9515/status >/dev/null || { echo "chromedriver did not start (is it installed?)"; exit 1; }; \
+  #!/usr/bin/env bash
+  set -euo pipefail
+  if ! curl -sf http://localhost:9515/status >/dev/null 2>&1; then
+    echo "starting chromedriver on :9515"
+    # Detached output: an inherited stdout would keep `just e2e | …` open.
+    chromedriver --port=9515 >/dev/null 2>&1 &
+    pid=$!
+    trap 'kill "$pid"' EXIT
+    for _ in $(seq 1 30); do curl -sf http://localhost:9515/status >/dev/null && break; sleep 0.3; done
+    curl -sf http://localhost:9515/status >/dev/null || { echo "chromedriver did not start (is it installed?)"; exit 1; }
   fi
-  WEBDRIVER_URL=http://localhost:9515 cargo nextest run -p twitch-1337-web --features e2e
-
-# Run tests with minimal output
-test-brief:
-    @cargo test --workspace --quiet 2>&1 | grep "test result" | awk ' \
-    BEGIN { status = "ok" } \
-    /FAILED/ { status = "FAILED" } \
-    { \
-        passed += $4; \
-        failed += $6; \
-        ignored += $8; \
-        measured += $10; \
-        filtered += $12; \
-        gsub(/s/, "", $17); \
-        time += $17; \
-    } \
-    END { \
-        printf "test result: %s. %d passed; %d failed; %d ignored; %d measured; %d filtered out; finished in %.2fs\n", \
-        status, passed, failed, ignored, measured, filtered, time \
-    }'
-
+  WEBDRIVER_URL=http://localhost:9515 cargo nextest run -p twitch-1337-web --features e2e -E 'binary(e2e)'

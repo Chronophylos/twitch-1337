@@ -233,7 +233,7 @@ jobs:
           # version matches the installed chromedriver (the runner's
           # preinstalled Chrome may differ).
           E2E_CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
-        run: cargo nextest run -p twitch-1337-web --features e2e
+        run: cargo nextest run -p twitch-1337-web --features e2e -E 'binary(e2e)'
 
       - name: Test report
         if: (success() || failure()) && hashFiles('target/nextest/ci/junit.xml') != ''

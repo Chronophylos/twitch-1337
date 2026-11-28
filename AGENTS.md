@@ -64,7 +64,7 @@ cargo deny check                # when touching deps
 | `just dev-web-watch` | Same with `cargo watch` + livereload |
 | `just e2e` | Browser e2e (chromedriver + version-matched Chrome) |
 
-Prefer `just` recipes over hand-rolled cargo invocations. In a worktree run `just dev-web bind=127.0.0.1:8762` beside the main checkout; both may share `./dev-data`. Open `/_dev/login` once to mint a mod session (`dev-login` feature only). `RUST_LOG=debug` shows all IRC + handler activity, `trace` every `ServerMessage`.
+Prefer `just` recipes over hand-rolled cargo invocations. In a worktree run `just dev-web 127.0.0.1:8762` (recipe parameters are positional) beside the main checkout; both may share `./dev-data`. Open `/_dev/login` once to mint a mod session (`dev-login` feature only). `RUST_LOG=debug` shows all IRC + handler activity, `trace` every `ServerMessage`.
 
 ## Agent workflow
 
@@ -165,7 +165,7 @@ New chat command: implement `Command` and register it in `commands.rs`.
 - Bot integration: `TestBotBuilder` in `crates/core/tests/common/test_bot.rs`. Core itests are grouped into `[[test]]` targets (`ai`, `aviation`, `tracker`, `irc`; `autotests = false`): add a file under `crates/core/tests/<group>/` and `mod` it from that group's `main.rs`.
 - External HTTP: `wiremock`.
 - Web: route tests in `crates/web/tests/{auth,routes}/`, helpers in `tests/helpers/mod.rs`.
-- E2e: `cargo nextest run -p twitch-1337-web --features e2e` (or `just e2e`).
+- E2e: `just e2e` (runs only the `e2e` binary: `cargo nextest run -p twitch-1337-web --features e2e -E 'binary(e2e)'`).
 
 ## Issues and triage
 
