@@ -368,6 +368,17 @@ kbd {
   font-weight: 600;
   margin: 0;
 }
+/* Linkable heading: a `#` hangs left of the text on hover, no layout shift. */
+.heading-link { position: relative; }
+.heading-link::before {
+  content: "#";
+  position: absolute;
+  right: 100%;
+  padding-right: 6px;
+  color: var(--fg-4);
+  opacity: 0;
+}
+.heading-link:is(:hover, :focus-visible)::before { opacity: 1; }
 .back-link { display: inline-block; margin-bottom: 6px; }
 .page-sub {
   color: var(--fg-3);
@@ -2372,6 +2383,10 @@ textarea.text-input {
   color: var(--fg);
   font-size: 13px;
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.4);
+}
+.toast.ok {
+  border-color: var(--line-2);
+  border-left-color: var(--accent);
 }
 .toast-msg { flex: 1; overflow-wrap: anywhere; }
 .toast-close { color: var(--fg-3); line-height: 1; padding: 2px; }

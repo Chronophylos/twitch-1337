@@ -42,7 +42,7 @@
   <main class="public-page page">
     <div class="page-head">
       <div>
-        <h1>Befehle <span class="count">({{ commands.len() }})</span></h1>
+        <h1 id="commands"><a class="heading-link" href="#commands">Befehle</a> <span class="count">({{ commands.len() }})</span></h1>
         <p class="page-sub">Chat-Befehle des Bots in #{{ channel }}. <code>&lt;x&gt;</code> ist Pflicht, <code>[x]</code> optional. <span class="badge-mod">Mod</span> heißt nur für Broadcaster und Mods. Im Chat hilft <code>!help &lt;befehl&gt;</code>.</p>
       </div>
     </div>
@@ -50,7 +50,7 @@
 
     {%- if !pings.is_empty() %}
     <div class="page-head sub-head">
-      <h2 class="sub-title">Pings <span class="count">({{ pings.len() }})</span></h2>
+      <h2 class="sub-title" id="pings"><a class="heading-link" href="#pings">Pings</a> <span class="count">({{ pings.len() }})</span></h2>
     </div>
     {% call list(pings) %}{% endcall %}
     {%- endif %}
@@ -59,7 +59,7 @@
     <section id="aurora-tools" aria-labelledby="aurora-tools-title">
       <div class="page-head sub-head">
         <div>
-          <h2 class="sub-title" id="aurora-tools-title">Aurora-Werkzeuge <span class="count">({{ aurora_tools.len() }})</span></h2>
+          <h2 class="sub-title" id="aurora-tools-title"><a class="heading-link" href="#aurora-tools">Aurora-Werkzeuge</a> <span class="count">({{ aurora_tools.len() }})</span></h2>
           <p class="page-sub">Diese Fähigkeiten nutzt Aurora auf Anfrage über <code>!ai</code>. Sie sind keine eigenen Chat-Befehle.</p>
         </div>
       </div>
@@ -86,7 +86,7 @@
     <section id="rat" aria-labelledby="rat-title">
       <div class="page-head sub-head">
         <div>
-          <h2 class="sub-title" id="rat-title">Der Rat (nur per Flüstern)</h2>
+          <h2 class="sub-title" id="rat-title"><a class="heading-link" href="#rat">Der Rat (nur per Flüstern)</a></h2>
           <p class="page-sub">Flüstere dem Bot, und der Rat überbringt deine Nachricht. Absender bleiben anonym. Nachrichten in den Chat prüft vorher ein Modell. Empfänger können sich nicht abmelden und nicht antworten.</p>
         </div>
       </div>

@@ -777,13 +777,13 @@ for (const ta of document.querySelectorAll('textarea[data-char-count]')) {
   render();
 }
 
-// ─── Error toast ─────────────────────────────────────────────────────────────
+// ─── Toast ───────────────────────────────────────────────────────────────────
 // htmx does not swap 4xx/5xx responses, so failed requests would otherwise be
 // silent. The server answers htmx errors with short plain text (see
 // `error::htmx_errors`); anything else falls back to the status code.
-(function errorToast() {
+const showToast = (function toast() {
   const region = document.getElementById('toast');
-  if (!region) return;
+  if (!region) return () => {};
   const TOAST_MS = 6000;
   let timer;
 
@@ -792,10 +792,10 @@ for (const ta of document.querySelectorAll('textarea[data-char-count]')) {
     region.replaceChildren();
   }
 
-  function show(text) {
+  function show(text, kind) {
     hide();
     const card = document.createElement('div');
-    card.className = 'toast';
+    card.className = kind ? `toast ${kind}` : 'toast';
     const msg = document.createElement('span');
     msg.className = 'toast-msg';
     msg.textContent = text;
@@ -819,6 +819,25 @@ for (const ta of document.querySelectorAll('textarea[data-char-count]')) {
   document.body.addEventListener('htmx:sendError', () => {
     show('Request failed (network error)');
   });
+  return show;
+})();
+
+// ─── Settings: keep the scroll position across a save ───────────────────────
+// A save POSTs and redirects back to /settings, which would land at the top.
+// Only a successful save restores the position (a validation error keeps its
+// banner at the top in view); the success flash is repeated as a toast.
+(function settingsScrollRestore() {
+  const form = document.getElementById('settings-form');
+  const scroller = document.querySelector('.scroll');
+  if (!form || !scroller) return;
+  const KEY = 'settings-scroll';
+  const saved = sessionStorage.getItem(KEY);
+  sessionStorage.removeItem(KEY);
+  form.addEventListener('submit', () => sessionStorage.setItem(KEY, String(scroller.scrollTop)));
+  const flash = document.querySelector('.flash:not(.error)');
+  if (saved === null || !flash || document.querySelector('.flash.error')) return;
+  scroller.scrollTop = Number(saved);
+  showToast(flash.textContent.trim(), 'ok');
 })();
 
 // Error page "← Back": history.back() keeps the user's form input. A tab
