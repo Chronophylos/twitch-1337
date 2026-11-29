@@ -39,7 +39,7 @@ use crate::twitch::whisper::{WhisperBudget, WhisperCaller, WhisperError, Whisper
 use crate::util::clock::Clock;
 
 use self::limits::{Limited, Limiter, Limits};
-use self::messages::{Catalog, Reject};
+use self::messages::{Catalog, Courier, Reject};
 use self::parse::{Delivery, Parsed};
 
 /// Whispers queued between the EventSub inbox and the Rat handler.
@@ -260,11 +260,12 @@ where
             return Err(Refusal::Reply(Outcome::ExcludedRecipient, Reject::ToSelf));
         }
 
+        let courier = Courier::pick(&mut rand::rng());
         let line = match delivery {
-            Delivery::Chat => length::chat_line(catalog, login, text),
+            Delivery::Chat => length::chat_line(catalog, courier, login, text),
             Delivery::Whisper => {
                 let known = self.deps.whisper.knows_recipient(&recipient).await;
-                length::whisper_line(catalog, text, known)
+                length::whisper_line(catalog, courier, text, known)
             }
         }
         .map_err(|room| Refusal::Reply(Outcome::Invalid, Reject::TooLong { room }))?;
