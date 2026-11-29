@@ -39,9 +39,8 @@ use eyre::{Result, WrapErr as _};
 use tower_http::set_header::SetResponseHeaderLayer;
 use twitch_1337_core::{install_crypto_provider, install_tracing, lifecycle::Lifecycle};
 use twitch_1337_web::clock::SystemClock;
-use twitch_1337_web::dev::{
-    DEV_CSRF, DEV_SID, DEV_USER_ID, StubHelix, dev_new_session, fill_commands_page,
-};
+use twitch_1337_web::dev::{DEV_CSRF, DEV_SID, DEV_USER_ID, StubHelix, dev_new_session};
+use twitch_1337_web::fixtures::fill_commands_page;
 use twitch_1337_web::state::{WebState, WebTestConfig};
 use twitch_1337_web::{CONTENT_SECURITY_POLICY, bind, build_router, serve_app};
 

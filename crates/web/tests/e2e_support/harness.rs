@@ -11,7 +11,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use serde_json::json;
 use tokio::task::JoinHandle;
 use twitch_1337_core::lifecycle::Lifecycle;
-use twitch_1337_web::{bind, build_router, serve_app};
+use twitch_1337_web::{WebState, bind, build_router, serve_app};
 
 #[path = "../helpers/mod.rs"]
 mod helpers;
@@ -139,26 +139,37 @@ pub struct E2eSession {
     _dirs: (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir),
     /// The server's tracing ring, so tests can feed the `/logs` page.
     pub log_ring: std::sync::Arc<twitch_1337_core::util::log_ring::LogRing>,
+    /// The served state; its handles are shared, so tests can inspect or
+    /// change what the server sees after start.
+    pub state: WebState,
 }
 
 impl E2eSession {
     /// Build state + router, serve on an ephemeral port, connect a headless
     /// Chrome, and inject signed session cookies for a mod user.
     pub async fn start() -> Self {
-        Self::start_inner(SessionKind::Mod).await
+        Self::start_inner(SessionKind::Mod, async |_| {}).await
     }
 
     /// Like [`start`] but configures an owner session.
     /// Required for owner-gated pages like `/settings`.
     pub async fn start_as_owner() -> Self {
-        Self::start_inner(SessionKind::Owner).await
+        Self::start_inner(SessionKind::Owner, async |_| {}).await
     }
 
-    async fn start_inner(kind: SessionKind) -> Self {
+    /// Like [`start_as_owner`], with `seed` run on the state before the
+    /// router is built: the place for fields the router copies (e.g.
+    /// `emote_tracker`, `tracker_tx`) and for `crate::fixtures` data.
+    pub async fn start_as_owner_with(seed: impl AsyncFnOnce(&mut WebState)) -> Self {
+        Self::start_inner(SessionKind::Owner, seed).await
+    }
+
+    async fn start_inner(kind: SessionKind, seed: impl AsyncFnOnce(&mut WebState)) -> Self {
         helpers::install_crypto();
         let user_id = "9001";
         let helix = helpers::admin_helix(user_id);
-        let (state, d1, d2, d3) = helpers::build_state_with_all_dirs(helix).await;
+        let (mut state, d1, d2, d3) = helpers::build_state_with_all_dirs(helix).await;
+        seed(&mut state).await;
         let (signed_sid, signed_csrf, _bare) = match kind {
             SessionKind::Mod => helpers::insert_session(&state, user_id, "admin"),
             SessionKind::Owner => {
@@ -182,7 +193,7 @@ impl E2eSession {
         // "invalid argument: invalid 'domain'".
         let base_url = format!("http://localhost:{port}");
         let log_ring = state.log_ring.clone();
-        let app = build_router(state);
+        let app = build_router(state.clone());
         let lifecycle = Lifecycle::new();
         let server = tokio::spawn({
             let lifecycle = lifecycle.clone();
@@ -252,6 +263,7 @@ impl E2eSession {
             server,
             _dirs: (d1, d2, d3),
             log_ring,
+            state,
         }
     }
 

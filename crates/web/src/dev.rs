@@ -9,13 +9,11 @@
 //!
 //! Also exposes [`StubHelix`] — a zero-network HelixClient impl used by
 //! the `web-dev` bin so the dashboard can run from a worktree against
-//! shared dev-data without colliding with a real Twitch connection, and
-//! [`fill_commands_page`], which gives that bin a `/commands` page.
+//! shared dev-data without colliding with a real Twitch connection. Page
+//! data the bot would provide comes from [`crate::fixtures`].
 //!
 //! Never compile into a production binary — anyone who can reach the
 //! bind addr can mint a moderator session without OAuth.
-
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
@@ -24,8 +22,6 @@ use axum::response::Redirect;
 use axum::routing::get;
 use serde::Deserialize;
 use tower_cookies::Cookies;
-use twitch_1337_core::ai::viewer_tools::AuroraToolAvailability;
-use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
 
 use crate::auth::routes::issue_session_cookies;
 use crate::helix::{HelixClient, HelixUser};
@@ -112,108 +108,5 @@ impl HelixClient for StubHelix {
             display_name: login.to_owned(),
             profile_image_url: None,
         }))
-    }
-}
-
-/// Fills everything `/commands` renders, since `web-dev` runs no bot: the
-/// [`DevCommandCatalog`] fixture, every Aurora tool, and the Rat section
-/// (`council.rat.enabled`, in memory only, so dev-data keeps its value until
-/// a `/settings` save).
-pub fn fill_commands_page(state: &WebState) {
-    state.command_catalog.set(Arc::new(DevCommandCatalog)).ok();
-    state.aurora_tools.initialize(AuroraToolAvailability::all());
-    let mut settings = (*state.settings.load()).clone();
-    settings.council.rat.enabled = true;
-    state.settings.store(Arc::new(settings));
-}
-
-/// Made-up commands for `/commands` layout work, not the real registry
-/// (that needs the bot's `Services`). Covers what the page must lay out:
-/// several aliases, the Mod badge, a long usage, a long description, pings.
-pub struct DevCommandCatalog;
-
-impl CommandCatalog for DevCommandCatalog {
-    fn catalog(&self) -> Vec<CommandInfo> {
-        let info = |name: &str,
-                    aliases: &[&str],
-                    kind: CommandKind,
-                    permission: Permission,
-                    usage: &str,
-                    description: &str| CommandInfo {
-            name: name.to_owned(),
-            aliases: aliases.iter().map(|&a| a.to_owned()).collect(),
-            kind,
-            permission,
-            description: description.to_owned(),
-            usage: usage.to_owned(),
-        };
-        use CommandKind::{Command, Ping};
-        use Permission::{Everyone, Moderator};
-        vec![
-            info(
-                "!ai",
-                &["@aurora"],
-                Command,
-                Everyone,
-                "!ai <anweisung>",
-                "Aurora antwortet im Chat",
-            ),
-            info(
-                "!help",
-                &["!hilfe", "!befehle", "!commands", "!h"],
-                Command,
-                Everyone,
-                "!help [befehl]",
-                "Zeigt die Beschreibung und Nutzung eines Befehls oder verlinkt diese Seite",
-            ),
-            info(
-                "!flight",
-                &["!flug"],
-                Command,
-                Everyone,
-                "!flight <abflug-icao> <ziel-icao> [flugzeugtyp] [reiseflughöhe] [alternate-icao]",
-                "Plant einen Flug",
-            ),
-            info(
-                "!feedback",
-                &[],
-                Command,
-                Everyone,
-                "!feedback <text>",
-                "Schickt Feedback an die Mods. Lange Nachrichten werden gekürzt, Links bleiben erhalten, und die Mods sehen den Absender im Dashboard unter Feedback.",
-            ),
-            info(
-                "!suspend",
-                &[],
-                Command,
-                Moderator,
-                "!suspend <command> [dauer]",
-                "Command zeitweise stummschalten",
-            ),
-            info(
-                "!unsuspend",
-                &[],
-                Command,
-                Moderator,
-                "!unsuspend <command>",
-                "Stummschaltung eines Commands aufheben",
-            ),
-            info(
-                "!kaffee",
-                &[],
-                Ping,
-                Everyone,
-                "!kaffee",
-                "Pingt alle Mitglieder von kaffee",
-            ),
-            info(
-                "!raid",
-                &["!raiders"],
-                Ping,
-                Everyone,
-                "!raid",
-                "Pingt alle Mitglieder von raid",
-            ),
-        ]
     }
 }

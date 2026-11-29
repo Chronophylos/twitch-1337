@@ -1,0 +1,260 @@
+//! Made-up data for the dashboard pages the running bot normally fills: the
+//! `/commands` catalog with Aurora tools and the Rat section, the
+//! leaderboard, the feedback inbox, tracked flights and the emote tracker.
+//! The browser e2e tests (`testing`) and the `web-dev` bin (`dev-login`)
+//! seed from here, so both render the same rows. Never in production.
+
+use std::sync::Arc;
+
+use jiff::Timestamp;
+use jiff::civil::date;
+use twitch_1337_core::ai::viewer_tools::AuroraToolAvailability;
+use twitch_1337_core::aviation::tracker::TrackedFlightView;
+use twitch_1337_core::commands::leaderboard::PersonalBest;
+use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
+use twitch_1337_core::emote_tracker::{
+    EmoteTrackerHandle, NewSetEvent, NewUsageEvent, SetEventKind,
+};
+use twitch_1337_core::feedback::{EntryState, FeedbackEntry};
+
+use crate::state::WebState;
+
+/// Fills everything `/commands` renders: the [`FixtureCommandCatalog`],
+/// every Aurora tool, and the Rat section (`council.rat.enabled`, in memory
+/// only, so a data dir keeps its stored value until a `/settings` save).
+pub fn fill_commands_page(state: &WebState) {
+    state
+        .command_catalog
+        .set(Arc::new(FixtureCommandCatalog))
+        .ok();
+    state.aurora_tools.initialize(AuroraToolAvailability::all());
+    let mut settings = (*state.settings.load()).clone();
+    settings.council.rat.enabled = true;
+    state.settings.store(Arc::new(settings));
+}
+
+/// Made-up commands for `/commands`, not the real registry (that needs the
+/// bot's `Services`). Covers what the page must lay out: several aliases,
+/// the Mod badge, a long usage, a long description, pings.
+pub struct FixtureCommandCatalog;
+
+impl CommandCatalog for FixtureCommandCatalog {
+    fn catalog(&self) -> Vec<CommandInfo> {
+        let info = |name: &str,
+                    aliases: &[&str],
+                    kind: CommandKind,
+                    permission: Permission,
+                    usage: &str,
+                    description: &str| CommandInfo {
+            name: name.to_owned(),
+            aliases: aliases.iter().map(|&a| a.to_owned()).collect(),
+            kind,
+            permission,
+            description: description.to_owned(),
+            usage: usage.to_owned(),
+        };
+        use CommandKind::{Command, Ping};
+        use Permission::{Everyone, Moderator};
+        vec![
+            info(
+                "!ai",
+                &["@aurora"],
+                Command,
+                Everyone,
+                "!ai <anweisung>",
+                "Aurora antwortet im Chat",
+            ),
+            info(
+                "!help",
+                &["!hilfe", "!befehle", "!commands", "!h"],
+                Command,
+                Everyone,
+                "!help [befehl]",
+                "Zeigt die Beschreibung und Nutzung eines Befehls oder verlinkt diese Seite",
+            ),
+            info(
+                "!flight",
+                &["!flug"],
+                Command,
+                Everyone,
+                "!flight <abflug-icao> <ziel-icao> [flugzeugtyp] [reiseflughöhe] [alternate-icao]",
+                "Plant einen Flug",
+            ),
+            info(
+                "!feedback",
+                &[],
+                Command,
+                Everyone,
+                "!feedback <text>",
+                "Schickt Feedback an die Mods. Lange Nachrichten werden gekürzt, Links bleiben erhalten, und die Mods sehen den Absender im Dashboard unter Feedback.",
+            ),
+            info(
+                "!suspend",
+                &[],
+                Command,
+                Moderator,
+                "!suspend <command> [dauer]",
+                "Command zeitweise stummschalten",
+            ),
+            info(
+                "!unsuspend",
+                &[],
+                Command,
+                Moderator,
+                "!unsuspend <command>",
+                "Stummschaltung eines Commands aufheben",
+            ),
+            info(
+                "!kaffee",
+                &[],
+                Ping,
+                Everyone,
+                "!kaffee",
+                "Pingt alle Mitglieder von kaffee",
+            ),
+            info(
+                "!raid",
+                &["!raiders"],
+                Ping,
+                Everyone,
+                "!raid",
+                "Pingt alle Mitglieder von raid",
+            ),
+        ]
+    }
+}
+
+/// Personal bests for `/leaderboard` and `/1337`: more rows than `!lb`
+/// shows, with a tie (`carl`/`dora`) only the login orders.
+pub async fn seed_leaderboard(state: &WebState) {
+    let mut lb = state.leaderboard.write().await;
+    for (login, ms, day) in [
+        ("anna", 100, 3),
+        ("bert", 200, 5),
+        ("carl", 300, 7),
+        ("dora", 300, 9),
+        ("emil", 500, 11),
+        ("fritz", 650, 13),
+        ("gerd", 720, 15),
+        ("hans", 810, 17),
+        ("ida", 905, 19),
+        ("jan", 999, 21),
+        ("kurt", 999, 23),
+        ("lena_mit_einem_sehr_langen_namen", 999, 25),
+    ] {
+        lb.insert(
+            login.to_owned(),
+            PersonalBest {
+                ms,
+                date: date(2026, 3, day),
+            },
+        );
+    }
+}
+
+/// New entries in the feedback inbox: short, long, and markup-looking text.
+pub async fn seed_feedback(state: &WebState) {
+    for (id, text) in [
+        (1, "der ping command ist kaputt"),
+        (
+            2,
+            "Wäre cool, wenn !flight auch Alternates vorschlagen könnte. Manchmal ist der Zielflughafen zu, und dann muss man im Chat nachfragen, welcher in der Nähe offen hat.",
+        ),
+        (3, "<b>bold</b> & {mentions} sollte escaped werden"),
+    ] {
+        state
+            .feedback
+            .insert_for_tests(FeedbackEntry {
+                id,
+                user_id: format!("u{id}"),
+                login: format!("viewer{id}"),
+                text: text.to_owned(),
+                created_at: Timestamp::now(),
+                classification: None,
+                state: EntryState::New,
+            })
+            .await;
+    }
+}
+
+/// What a `TrackerCommand::Snapshot` reply looks like for `/flights`.
+pub fn tracked_flights() -> Vec<TrackedFlightView> {
+    vec![
+        TrackedFlightView {
+            identifier: "DLH123".into(),
+            callsign: Some("DLH123".into()),
+            owner_login: "alice".into(),
+            phase: "Cruise".into(),
+            altitude_ft: Some(34000),
+            ground_speed_kts: Some(450.0),
+            last_seen_secs_ago: Some(12),
+        },
+        TrackedFlightView {
+            identifier: "N172SP".into(),
+            callsign: None,
+            owner_login: "bob".into(),
+            phase: "Taxi".into(),
+            altitude_ft: None,
+            ground_speed_kts: Some(8.0),
+            last_seen_secs_ago: Some(240),
+        },
+    ]
+}
+
+/// Two emotes on the set, a bootstrap event, usage (one flagged), and a
+/// meaning, so `/emotes`, `/emotes/audit`, `/emotes/usage` and
+/// `/emotes/meanings` all have rows.
+pub async fn seed_emote_tracker(tracker: &EmoteTrackerHandle) -> eyre::Result<()> {
+    const KAPPA: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    const RAT: &str = "bbbbbbbbbbbbbbbbbbbbbbbb";
+    for (at, id, name) in [(100, KAPPA, "Kappa"), (101, RAT, "RatShake")] {
+        tracker.upsert_emote(id, name, true, at).await?;
+        tracker
+            .insert_set_event(NewSetEvent {
+                at,
+                kind: SetEventKind::Bootstrap,
+                emote_id: Some(id.into()),
+                old_name: None,
+                new_name: Some(name.into()),
+                actor_7tv_id: None,
+                actor_username: None,
+                actor_display_name: None,
+                gap_from: None,
+                gap_to: None,
+                requester_login: None,
+                requester_twitch_id: None,
+                via: None,
+                attribution_method: None,
+            })
+            .await?;
+    }
+    tracker
+        .insert_usage_events(
+            [
+                (200, KAPPA, "1", "alice", false),
+                (201, RAT, "1", "alice", false),
+                (202, RAT, "3", "bob", false),
+                (203, KAPPA, "2", "supibot", true),
+            ]
+            .map(|(at, emote_id, user_id, login, flagged)| NewUsageEvent {
+                at,
+                emote_id: emote_id.into(),
+                twitch_user_id: user_id.into(),
+                login: Some(login.into()),
+                flagged,
+            })
+            .into(),
+        )
+        .await?;
+    tracker
+        .upsert_emote_meaning(
+            RAT,
+            "zitternde Ratte",
+            Some("Aufregung, Nervosität"),
+            Some("wenn etwas Spannendes passiert"),
+            None,
+            300,
+        )
+        .await?;
+    Ok(())
+}

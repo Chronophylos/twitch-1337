@@ -11,7 +11,12 @@
 #[path = "e2e_support/harness.rs"]
 mod harness;
 
+use std::sync::Arc;
+
 use harness::E2eSession;
+use twitch_1337_core::aviation::tracker::TrackerCommand;
+use twitch_1337_core::emote_tracker::{DB_FILENAME, EmoteTrackerHandle};
+use twitch_1337_web::fixtures;
 
 fn pill_editor(name: &str) -> String {
     format!("[data-pill-editor=\"{name}\"]")
@@ -1363,6 +1368,8 @@ async fn every_route_runs_clean_under_the_csp() {
         "/emotes",
         "/emotes/audit",
         "/emotes/usage",
+        "/emotes/meanings",
+        "/feedback",
         "/logs",
         "/ai-profiles",
         "/ai-profiles?new=true",
@@ -1866,6 +1873,57 @@ async fn percent_bars_take_their_width_from_data_pct() {
         .await,
         true
     );
+
+    s.close().await;
+}
+
+/// The pages the running bot fills (leaderboard, flights, feedback, emotes,
+/// the public `/commands` and `/1337`) render their seeded rows cleanly
+/// under the CSP; elsewhere the e2e state only shows their empty states.
+#[tokio::test]
+async fn bot_fed_pages_render_seeded_rows() {
+    let db_dir = tempfile::TempDir::new().unwrap();
+    let db = db_dir.path().join(DB_FILENAME);
+    let s = E2eSession::start_as_owner_with(async |state| {
+        fixtures::fill_commands_page(state);
+        fixtures::seed_leaderboard(state).await;
+        fixtures::seed_feedback(state).await;
+        let tracker = EmoteTrackerHandle::open(&db).unwrap();
+        fixtures::seed_emote_tracker(&tracker).await.unwrap();
+        state.emote_tracker = Some(Arc::new(tracker));
+        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        state.tracker_tx = Some(Arc::new(tx));
+        tokio::spawn(async move {
+            while let Some(cmd) = rx.recv().await {
+                if let TrackerCommand::Snapshot { reply } = cmd {
+                    reply.send(fixtures::tracked_flights()).ok();
+                }
+            }
+        });
+    })
+    .await;
+
+    for (path, row) in [
+        ("/leaderboard", "lena_mit_einem_sehr_langen_namen"),
+        ("/1337", "anna"),
+        ("/flights", "DLH123"),
+        ("/feedback", "viewer2"),
+        ("/emotes", "RatShake"),
+        ("/emotes/audit", "RatShake"),
+        ("/emotes/usage", "alice"),
+        ("/emotes/meanings", "zitternde Ratte"),
+        ("/commands", "!unsuspend"),
+    ] {
+        s.goto(path).await;
+        // Rows render as text, or (meanings) as editable field values.
+        s.wait_js(&format!(
+            "return document.body.innerText.includes('{row}') \
+             || [...document.querySelectorAll('textarea, input')].some((el) => el.value.includes('{row}'));"
+        ))
+        .await;
+        let problems = s.problems().await;
+        assert!(problems.is_empty(), "{path}: {problems:#?}");
+    }
 
     s.close().await;
 }
