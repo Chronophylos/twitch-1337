@@ -1,8 +1,226 @@
 //! Every line the Rat posts or whispers (spec § Messages). Emotes are
 //! separate words from the live `council.rat.emotes` knobs; an empty emote
 //! leaves no stray space. Rat rejections never use the `reply_emotes` pools.
+//!
+//! The voice is Deadlock's Rat King: each delivery is carried by one of his
+//! named rats ([`Courier`]), drawn fresh per delivery and never from the
+//! sender, so the courier can't fingerprint anyone (ADR-0018).
+
+use rand::seq::IndexedRandom as _;
+use rand::{Rng, RngExt as _};
 
 use crate::settings::council::RatEmotes;
+
+/// The Rat King's Rat Swarm roster (deadlock.wiki, Rat King/Lore), minus
+/// Rabies Ronnie, who is [`Courier::Ronnie`].
+pub const ROSTER: &[&str] = &[
+    "Abbi with an I",
+    "Abby with a Y",
+    "Achilles",
+    "Ajax",
+    "Ares",
+    "Arizona",
+    "Ash",
+    "Aspen",
+    "Auggie",
+    "Big Sal",
+    "Bitin' Mike",
+    "Blaine",
+    "Bobby",
+    "Bobby Detroit",
+    "Boone",
+    "Bruce",
+    "Calhoun",
+    "Caliope",
+    "Carl",
+    "2nd Carl",
+    "Carlito",
+    "Cash",
+    "Cathy with a C",
+    "Charlotte",
+    "Chester",
+    "Chubs",
+    "Chuck",
+    "Cumin",
+    "Cupcake",
+    "Dane",
+    "Dante",
+    "Dax",
+    "Denise",
+    "Dillon",
+    "Donna",
+    "Donovan",
+    "Dutch",
+    "Eddie",
+    "Eli",
+    "Erika",
+    "Fat Face",
+    "Frankie",
+    "Freddie",
+    "Gene",
+    "George",
+    "Gomez",
+    "Gumdrop",
+    "Hector",
+    "Helen",
+    "Hera",
+    "Ingrid",
+    "Jackie",
+    "Jacques",
+    "Jake",
+    "Jamenez",
+    "Jane",
+    "Jasmine",
+    "Jasper",
+    "Jessie",
+    "Jimmy",
+    "Jimmy T",
+    "Junior",
+    "Kathy with a K",
+    "Kelly",
+    "Kingston",
+    "Knick-Knack",
+    "Kulas",
+    "Levi",
+    "Lexington",
+    "Lilia",
+    "Little Sal",
+    "Liv",
+    "Lou",
+    "Louie",
+    "Louise",
+    "Mango",
+    "Marcus",
+    "Margot",
+    "Matt",
+    "Miguel",
+    "Mildred",
+    "Mocha",
+    "Monty",
+    "Nacho",
+    "New Guy",
+    "Nick",
+    "Nutmeg",
+    "Odie",
+    "Oregano",
+    "Palomo",
+    "Paul",
+    "Peanut",
+    "Phoebe",
+    "Phillip",
+    "Polka Dot",
+    "Potato",
+    "Prosecco",
+    "Pumpkin",
+    "Rainbow",
+    "Regianno",
+    "Reginald",
+    "Reno",
+    "Rodrigo",
+    "Rokko",
+    "Sam",
+    "Sanchez",
+    "Sarah",
+    "Snub Nose Molly",
+    "Soda-Pop",
+    "Stabbin' Mike",
+    "Stuart",
+    "Switchblade Mac",
+    "TJ",
+    "Tomaso",
+    "Two-shoe Greg",
+    "Valerie",
+    "Vince",
+    "Vino",
+    "Wally",
+    "Widget",
+    "Zero",
+];
+
+/// His named gangs and the rats he sends in packs (Rat Swarm voice lines),
+/// each with the verb that agrees with it.
+pub const CREWS: &[&str] = &[
+    "Die Pantegana Boys bringen",
+    "Die Scarlito Sisters bringen",
+    "Die Pendleton-Familie bringt",
+    "Die Devens Brothers bringen",
+    "Die Jasper-Cousins bringen",
+    "Die McMullen Gang bringt",
+    "Jimmy T und die Silver Bullet Crew bringen",
+    "Bobby Detroit und seine Crew bringen",
+    "Switchblade Mac und seine Crew bringen",
+    "Gumdrops ganzes Polycule bringt",
+    "Hera und ihre Pals bringen",
+    "Kulas und die ganze Familie bringen",
+    "Potato und seine ganze Familie bringen",
+    "Mocha, Cash und Blaine bringen",
+    "Cupcake, Rokko und Sanchez bringen",
+    "Prosecco und Regianno bringen",
+    "Bruce und Carlito bringen",
+    "Dax und Phoebe bringen",
+    "Zero und Polka Dot bringen",
+];
+
+/// One in this many deliveries is Rabies Ronnie's.
+const RONNIE_ODDS: u32 = 50;
+/// Of the rest, one in this many is a crew's.
+const CREW_ODDS: u32 = 10;
+
+/// Who carries one delivery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Courier {
+    Rat(&'static str),
+    /// "I got a whole lotta rats, baby!"
+    Crew(&'static str),
+    /// "Rabies Ronnie has a gift for ya: Surprise, it's rabies!"
+    Ronnie,
+}
+
+impl Courier {
+    pub fn pick<R: Rng + ?Sized>(rng: &mut R) -> Self {
+        if rng.random_ratio(1, RONNIE_ODDS) {
+            return Self::Ronnie;
+        }
+        if rng.random_ratio(1, CREW_ODDS) {
+            return CREWS
+                .choose(rng)
+                .map_or(Self::Ronnie, |crew| Self::Crew(crew));
+        }
+        ROSTER
+            .choose(rng)
+            .map_or(Self::Ronnie, |name| Self::Rat(name))
+    }
+
+    /// Every courier a delivery can carry.
+    pub fn all() -> impl Iterator<Item = Self> {
+        ROSTER
+            .iter()
+            .map(|name| Self::Rat(name))
+            .chain(CREWS.iter().map(|crew| Self::Crew(crew)))
+            .chain([Self::Ronnie])
+    }
+
+    /// The courier whose frame `width` measures widest, so a length check
+    /// against it holds for every courier.
+    pub fn widest(width: impl Fn(Self) -> usize) -> Self {
+        Self::all()
+            .max_by_key(|&c| width(c))
+            .unwrap_or(Self::Ronnie)
+    }
+
+    /// `<courier phrase>: <text>`
+    fn carries(self, text: &str) -> String {
+        match self {
+            Self::Rat(name) => format!("{name} bringt dir was aus Ratannia: {text}"),
+            Self::Crew(crew) => {
+                format!("Ich hab 'ne ganze Menge Ratten, Baby! {crew} dir: {text}")
+            }
+            Self::Ronnie => format!(
+                "Rabies Ronnie hat ein Geschenk für dich. Überraschung, es ist Tollwut! Und: {text}"
+            ),
+        }
+    }
+}
 
 /// Why a Rat Message was refused, one per rejection line (R1–R15).
 pub enum Reject<'a> {
@@ -51,35 +269,36 @@ impl<'a> Catalog<'a> {
     }
 
     /// D1, posted in chat. Starts with the `working` emote.
-    pub fn chat_delivery(&self, login: &str, text: &str) -> String {
+    pub fn chat_delivery(&self, courier: Courier, login: &str, text: &str) -> String {
         lead(
             &self.emotes.working,
-            &format!("@{login}, die Ratten haben was für dich: {text}"),
+            &format!("@{login}, {}", courier.carries(text)),
         )
     }
 
     /// D2, whispered to the recipient.
-    pub fn whisper_delivery(&self, text: &str) -> String {
-        lead(
-            &self.emotes.working,
-            &format!("Die Ratten haben was für dich: {text}"),
-        )
+    pub fn whisper_delivery(&self, courier: Courier, text: &str) -> String {
+        lead(&self.emotes.working, &courier.carries(text))
     }
 
     /// C1: whisper handed to Twitch ("on the way", never "delivered").
     pub fn whisper_confirmed(&self) -> String {
-        lead(&self.emotes.working, "Unterwegs.")
+        lead(
+            &self.emotes.working,
+            "Unterwegs, wir quetschen uns durch den Gully…",
+        )
     }
 
     /// C2: posted in chat.
     pub fn chat_confirmed(&self) -> String {
-        lead(&self.emotes.working, "Abgeliefert.")
+        lead(&self.emotes.working, "Zugestellt. Lang lebe Ratannia.")
     }
 
-    /// H
+    /// H: the Rat King's plan; step 3 is the syntax.
     pub fn help(&self) -> String {
         trail(
-            "!rat @wer text oder !rat chat @wer text.",
+            "Hof von Ratannia. Der Plan: 1. Long Island nehmen. 2. Ratannia ausrufen. \
+             3. Post zustellen: !rat @wer text (Flüstern) oder !rat chat @wer text (Chat).",
             &self.emotes.shake,
         )
     }
@@ -101,16 +320,16 @@ impl<'a> Catalog<'a> {
                 trail(&format!("@{login} hat erstmal genug Ratten."), stern)
             }
             Reject::ChatGlobal => trail("Der Chat hat erstmal genug von uns.", stern),
-            Reject::Budget => trail("Alle Ratten sind ausgeflogen.", stern),
+            Reject::Budget => trail("Alle drei Millionen sind unterwegs.", stern),
             Reject::UnknownRecipient { login } => trail(&format!("Wer soll @{login} sein?"), stern),
             Reject::ToSelf => trail("An dich selbst?", stern),
-            Reject::Excluded => trail("Nö.", stern),
-            Reject::GuardBlocked => trail("Der Rattenkönig sagt nein.", stern),
+            Reject::Excluded => trail("Nö, Topsider.", stern),
+            Reject::GuardBlocked => trail("Königliches Dekret: nein, Crumbum.", stern),
             Reject::GuardUnavailable => trail("Im Chat streiken wir gerade.", stern),
             Reject::RecipientBlocks { login } => {
                 trail(&format!("@{login} macht nicht auf."), stern)
             }
-            Reject::TwitchError => trail("Eine Ratte ist verschwunden.", stern),
+            Reject::TwitchError => trail("Fairfax hat eine Ratte erwischt. Vermizid.", stern),
         }
     }
 }
@@ -146,10 +365,16 @@ mod tests {
             shake: "H".into(),
         };
         let c = Catalog::new(&emotes);
-        let d1 = c.chat_delivery("x", "hi");
-        assert!(d1.starts_with("W @x,") && d1.ends_with(" hi"), "{d1}");
-        let d2 = c.whisper_delivery("hi");
-        assert!(d2.starts_with("W ") && d2.ends_with(" hi"), "{d2}");
+        let d1 = c.chat_delivery(Courier::Rat("Big Sal"), "x", "hi");
+        assert!(
+            d1.starts_with("W @x, Big Sal ") && d1.ends_with(" hi"),
+            "{d1}"
+        );
+        let d2 = c.whisper_delivery(Courier::Ronnie, "hi");
+        assert!(
+            d2.starts_with("W Rabies Ronnie ") && d2.ends_with(" hi"),
+            "{d2}"
+        );
         assert!(c.whisper_confirmed().starts_with("W "));
         assert!(c.chat_confirmed().starts_with("W "));
         assert!(c.help().ends_with(" H"));
@@ -172,6 +397,18 @@ mod tests {
         let c = Catalog::new(&emotes);
         for line in [c.whisper_confirmed(), c.reject(&Reject::Excluded)] {
             assert_eq!(line, line.trim(), "stray space: {line:?}");
+        }
+    }
+
+    #[test]
+    fn ronnie_is_rare_and_every_courier_gets_picked() {
+        use rand::SeedableRng as _;
+        let mut rng = rand::rngs::SmallRng::seed_from_u64(1337);
+        let picks: Vec<Courier> = (0..40_000).map(|_| Courier::pick(&mut rng)).collect();
+        let ronnie = picks.iter().filter(|&&c| c == Courier::Ronnie).count();
+        assert!((500..1100).contains(&ronnie), "Ronnie {ronnie}/40000");
+        for courier in Courier::all() {
+            assert!(picks.contains(&courier), "{courier:?} never picked");
         }
     }
 }

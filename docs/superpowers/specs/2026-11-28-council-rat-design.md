@@ -176,11 +176,11 @@ the `reply_emotes` pools. The four emotes are knobs under
 
 | ID | Surface | Text |
 |---|---|---|
-| D1 | Chat | `Ratting @x, die Ratten haben was für dich: <text>` |
-| D2 | Whisper → recipient | `Ratting Die Ratten haben was für dich: <text>` |
-| C1 | Whisper → sender | `Ratting Unterwegs.` |
-| C2 | Whisper → sender | `Ratting Abgeliefert.` |
-| H | Whisper → sender | `!rat @wer text oder !rat chat @wer text. RatShake` |
+| D1 | Chat | `Ratting @x, <rat> bringt dir was aus Ratannia: <text>` |
+| D2 | Whisper → recipient | `Ratting <rat> bringt dir was aus Ratannia: <text>` |
+| C1 | Whisper → sender | `Ratting Unterwegs, wir quetschen uns durch den Gully…` |
+| C2 | Whisper → sender | `Ratting Zugestellt. Lang lebe Ratannia.` |
+| H | Whisper → sender | `Hof von Ratannia. Der Plan: 1. Long Island nehmen. 2. Ratannia ausrufen. 3. Post zustellen: !rat @wer text (Flüstern) oder !rat chat @wer text (Chat). RatShake` |
 | R1 | disabled | `Der Rattenkönig schläft. ratBedge` |
 | R2 | empty text | `Und was sollen wir tragen? Ratgebod` |
 | R3 | too long | `Zu schwer. Mehr als N Zeichen schleppen wir nicht. Ratgebod` |
@@ -189,14 +189,23 @@ the `reply_emotes` pools. The four emotes are knobs under
 | R6 | sender daily | `Für heute reicht's. ratBedge` |
 | R7 | recipient hourly | `@x hat erstmal genug Ratten. Ratgebod` |
 | R8 | chat global hourly | `Der Chat hat erstmal genug von uns. Ratgebod` |
-| R9 | whisper budget | `Alle Ratten sind ausgeflogen. Ratgebod` |
+| R9 | whisper budget | `Alle drei Millionen sind unterwegs. Ratgebod` |
 | R10 | unknown recipient | `Wer soll @x sein? Ratgebod` |
 | R11a | recipient is sender | `An dich selbst? Ratgebod` |
-| R11b | recipient is bot / Mouth | `Nö. Ratgebod` |
-| R12 | guard violation | `Der Rattenkönig sagt nein. Ratgebod` |
+| R11b | recipient is bot / Mouth | `Nö, Topsider. Ratgebod` |
+| R12 | guard violation | `Königliches Dekret: nein, Crumbum. Ratgebod` |
 | R13 | guard unavailable | `Im Chat streiken wir gerade. Ratgebod` |
 | R14 | recipient blocks strangers | `@x macht nicht auf. Ratgebod` |
-| R15 | Twitch error | `Eine Ratte ist verschwunden. Ratgebod` |
+| R15 | Twitch error | `Fairfax hat eine Ratte erwischt. Vermizid. Ratgebod` |
+
+The voice is Deadlock's Rat King. `<rat>` is a courier drawn at random per
+delivery from his Rat Swarm roster (`messages::ROSTER`), never derived from
+the sender. One delivery in 50 is Rabies Ronnie's instead: `Rabies Ronnie hat
+ein Geschenk für dich. Überraschung, es ist Tollwut! Und: <text>`. Of the
+rest, one in 10 goes to a gang or pack (`messages::CREWS`): `Ich hab 'ne
+ganze Menge Ratten, Baby! <crew> dir: <text>`, e.g. `Die Pantegana Boys
+bringen dir: …`. The length check (§ Lengths) measures against the widest
+courier frame, so whether a text fits never depends on the draw.
 
 D1 always starts with the `working` emote, so the posted line can never
 begin with `!` or `/` and trigger another bot. R14 deliberately does not
