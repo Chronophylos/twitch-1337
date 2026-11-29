@@ -2,7 +2,7 @@
 //! and Grok.
 //!
 //! `search_chat` filters the in-memory chat-history buffer
-//! ([`ChatHistoryBuffer::query`]): the last `ai.history.length` lines, any
+//! ([`ChatHistoryBuffer::query`](crate::ai::chat_history::ChatHistoryBuffer::query)): the last `ai.history.length` lines, any
 //! user. `search_chat_archive` reads the rustlog-compatible API behind
 //! `ai.chat_logs`, which reaches back years but only full-text searches one
 //! user at a time; channel-wide it can only read a time window.
