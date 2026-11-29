@@ -11,6 +11,11 @@
 //!   - `DATA_DIR`   default `./dev-data`
 //!   - `CHANNEL`    default `devchannel`  (cosmetic, login/denied copy only)
 //!
+//! Pages the running bot fills show dev-data where the bot left data there
+//! (`leaderboard.ron`, `feedback.ron`, a non-empty `emotes.db`) and
+//! [`twitch_1337_web::fixtures`] otherwise; flights and `/commands` are
+//! always fixtures. Fixture stores live in a temp dir, never in dev-data.
+//!
 //! Caveat: The ping actor and `MemoryStore` use atomic tmp+rename to
 //! persist, so two processes against the same dir will not corrupt each
 //! other's writes — but a last-writer-wins race is real. Don't run this
@@ -36,11 +41,15 @@ use std::time::{Duration, SystemTime};
 
 use axum::http::{HeaderValue, header};
 use eyre::{Result, WrapErr as _};
+use tokio::sync::mpsc;
 use tower_http::set_header::SetResponseHeaderLayer;
+use twitch_1337_core::aviation::tracker::TrackerCommand;
+use twitch_1337_core::emote_tracker::{DB_FILENAME, EmoteTrackerHandle};
+use twitch_1337_core::feedback::{self, FeedbackHub};
 use twitch_1337_core::{install_crypto_provider, install_tracing, lifecycle::Lifecycle};
 use twitch_1337_web::clock::SystemClock;
 use twitch_1337_web::dev::{DEV_CSRF, DEV_SID, DEV_USER_ID, StubHelix, dev_new_session};
-use twitch_1337_web::fixtures::fill_commands_page;
+use twitch_1337_web::fixtures;
 use twitch_1337_web::state::{WebState, WebTestConfig};
 use twitch_1337_web::{CONTENT_SECURITY_POLICY, bind, build_router, serve_app};
 
@@ -79,7 +88,9 @@ async fn main() -> Result<()> {
     .await?;
     // Feed the dashboard `/logs` page from this process's real subscriber.
     state.log_ring = log_ring;
-    fill_commands_page(&state);
+    // Fixture stores; the dir is deleted when web-dev exits.
+    let scratch = tempfile::tempdir().wrap_err("fixture temp dir")?;
+    let flight_snapshots = fill_bot_fed_pages(&mut state, &data_dir, scratch.path()).await?;
 
     // Inject the fixed dev session (bootstrap owner via DEV_USER_ID above so
     // the role-recheck gate admits it). Stored in the session table, not
@@ -104,14 +115,56 @@ async fn main() -> Result<()> {
     install_asset_watcher(reloader);
 
     let mut serving = Box::pin(serve_app(listener, app, lifecycle.clone()));
+    let mut flights = std::pin::pin!(fixtures::answer_flight_snapshots(flight_snapshots));
     tokio::select! {
         result = &mut serving => result,
+        // Ends only when the router's `tracker_tx` drops, i.e. never first.
+        () = &mut flights => serving.await,
         signal = tokio::signal::ctrl_c() => {
             signal.wrap_err("register Ctrl-C handler for web-dev")?;
             lifecycle.request_graceful_stop();
             serving.await
         }
     }
+}
+
+/// Fills the pages the running bot would feed (see the module docs) and
+/// returns the receiver the flights page's snapshots go to.
+async fn fill_bot_fed_pages(
+    state: &mut WebState,
+    data_dir: &Path,
+    scratch: &Path,
+) -> Result<mpsc::Receiver<TrackerCommand>> {
+    fixtures::fill_commands_page(state);
+
+    let leaderboard = twitch_1337_core::load_leaderboard(data_dir).await;
+    if leaderboard.is_empty() {
+        fixtures::seed_leaderboard(state).await;
+    } else {
+        *state.leaderboard.write().await = leaderboard;
+    }
+
+    if !data_dir.join(feedback::FILENAME).exists() {
+        state.feedback = FeedbackHub::open(scratch, None, state.settings.clone())
+            .await
+            .wrap_err("open fixture feedback inbox")?;
+        fixtures::seed_feedback(state).await;
+    }
+
+    let dev_db = data_dir.join(DB_FILENAME);
+    let tracker = if std::fs::metadata(&dev_db).is_ok_and(|m| m.len() > 0) {
+        EmoteTrackerHandle::open(&dev_db).wrap_err("open dev-data emote tracker")?
+    } else {
+        let tracker = EmoteTrackerHandle::open(&scratch.join(DB_FILENAME))
+            .wrap_err("open fixture emote tracker")?;
+        fixtures::seed_emote_tracker(&tracker).await?;
+        tracker
+    };
+    state.emote_tracker = Some(Arc::new(tracker));
+
+    let (tx, rx) = mpsc::channel(8);
+    state.tracker_tx = Some(Arc::new(tx));
+    Ok(rx)
 }
 
 /// The production CSP plus the hash of the inline script tower-livereload

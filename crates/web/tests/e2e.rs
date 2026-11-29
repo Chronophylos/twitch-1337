@@ -14,7 +14,6 @@ mod harness;
 use std::sync::Arc;
 
 use harness::E2eSession;
-use twitch_1337_core::aviation::tracker::TrackerCommand;
 use twitch_1337_core::emote_tracker::{DB_FILENAME, EmoteTrackerHandle};
 use twitch_1337_web::fixtures;
 
@@ -1891,15 +1890,9 @@ async fn bot_fed_pages_render_seeded_rows() {
         let tracker = EmoteTrackerHandle::open(&db).unwrap();
         fixtures::seed_emote_tracker(&tracker).await.unwrap();
         state.emote_tracker = Some(Arc::new(tracker));
-        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
         state.tracker_tx = Some(Arc::new(tx));
-        tokio::spawn(async move {
-            while let Some(cmd) = rx.recv().await {
-                if let TrackerCommand::Snapshot { reply } = cmd {
-                    reply.send(fixtures::tracked_flights()).ok();
-                }
-            }
-        });
+        tokio::spawn(fixtures::answer_flight_snapshots(rx));
     })
     .await;
 
