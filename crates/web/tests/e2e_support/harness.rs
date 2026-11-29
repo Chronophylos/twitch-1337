@@ -3,7 +3,8 @@
 
 #![allow(dead_code, reason = "not every e2e test uses every harness helper")]
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::io::{Read as _, Write as _};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 use fantoccini::{Client, ClientBuilder, Locator};
@@ -126,12 +127,12 @@ enum SessionKind {
 
 /// A running dashboard + browser session, authenticated as a mod.
 /// Holds tempdirs alive for the server's lifetime and tears everything
-/// down on `close()`. On a panic before `close()`, the browser session
-/// leaks until chromedriver exits — acceptable here since the CI/local
-/// driver is ephemeral (fantoccini's async `close` consumes `self`, so it
-/// can't run from `Drop`).
+/// down on `close()`. A test that panics before `close()` still ends its
+/// browser session, from `Drop`.
 pub struct E2eSession {
     client: Client,
+    /// `{webdriver}/session/{id}` until `close()` ends the session.
+    session_url: Option<String>,
     base_url: String,
     lifecycle: Lifecycle,
     server: JoinHandle<()>,
@@ -255,9 +256,19 @@ impl E2eSession {
         // rejects loopback origins with "invalid 'domain'" on Chrome 148.
         set_cookie_js(&client, "tw1337_sid", &signed_sid).await;
         set_cookie_js(&client, "tw1337_csrf", &signed_csrf).await;
+        let session_id = client
+            .session_id()
+            .await
+            .expect("session id")
+            .expect("session started");
+        let session_url = format!(
+            "{}/session/{session_id}",
+            webdriver_url().trim_end_matches('/')
+        );
 
         Self {
             client,
+            session_url: Some(session_url),
             base_url,
             lifecycle,
             server,
@@ -444,16 +455,52 @@ impl E2eSession {
     }
 
     /// Close the browser and stop the server.
-    pub async fn close(self) {
+    pub async fn close(mut self) {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "teardown: a browser session that already ended is fine"
         )]
-        let _ = self.client.close().await;
+        let _ = self.client.clone().close().await;
+        self.session_url = None;
         self.lifecycle.request_graceful_stop();
-        self.server
+        (&mut self.server)
             .await
             .expect("E2E web server task panicked during shutdown");
+    }
+}
+
+impl Drop for E2eSession {
+    /// `close()` never ran, so the test panicked. fantoccini ends a dropped
+    /// session from a task on the test runtime, which unwinding tears down
+    /// before it sends, leaving Chrome running; send the WebDriver `DELETE`
+    /// here, blocking.
+    fn drop(&mut self) {
+        if let Some(url) = self.session_url.take() {
+            delete_session_blocking(&url);
+        }
+    }
+}
+
+/// `DELETE {session_url}` over plain HTTP/1.1; chromedriver answers once
+/// Chrome has quit. Best effort: a driver that is already gone is fine.
+fn delete_session_blocking(session_url: &str) {
+    let Some((host, path)) = session_url
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return;
+    };
+    let Ok(mut stream) = TcpStream::connect(host) else {
+        return;
+    };
+    stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    let request = format!(
+        "DELETE /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+    );
+    // The first response byte means Chrome is gone; chromedriver ignores
+    // `Connection: close`, so reading to the end would wait out the timeout.
+    if stream.write_all(request.as_bytes()).is_ok() {
+        stream.read_exact(&mut [0; 1]).ok();
     }
 }
 

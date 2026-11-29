@@ -59,12 +59,12 @@ cargo deny check                # when touching deps
 
 | Command | Use |
 |---|---|
-| `just dev` | Full bot + dashboard, `DATA_DIR=./dev-data`, debug logging, `dev-login` OAuth bypass |
+| `just dev` | Full bot + dashboard on the shared dev-data (see Data dir), debug logging, `dev-login` OAuth bypass |
 | `just dev-web` | Dashboard only (no IRC) on `:8761` |
 | `just dev-web-watch` | Same with `cargo watch` + livereload |
 | `just e2e` | Browser e2e (chromedriver + version-matched Chrome) |
 
-Prefer `just` recipes over hand-rolled cargo invocations. In a worktree run `just dev-web 127.0.0.1:8762` (recipe parameters are positional) beside the main checkout; both may share `./dev-data`. Open `/_dev/login` once to mint a mod session (`dev-login` feature only). `RUST_LOG=debug` shows all IRC + handler activity, `trace` every `ServerMessage`.
+Prefer `just` recipes over hand-rolled cargo invocations. In a worktree run `just dev-web 127.0.0.1:8762` (recipe parameters are positional) beside the main checkout; both use the main checkout's `dev-data`. Open `/_dev/login` once to mint a mod session (`dev-login` feature only). `RUST_LOG=debug` shows all IRC + handler activity, `trace` every `ServerMessage`.
 
 ## Agent workflow
 
@@ -116,6 +116,8 @@ AI profiles (`ai.profiles`, `/ai-profiles`) store a key *name* from `[ai.keys]`,
 ## Data dir
 
 All runtime files live under `$DATA_DIR` (default `/var/lib/twitch-1337`, Docker `/data`); use `get_data_dir().join(...)`, never relative paths. Persist with tmp + rename (`util::persist`); files holding credentials (`token*.ron`, `sessions.ron`) use `atomic_save_ron_private_async` (`0600`). Prompt templates are not here: they are baked from `crates/data/assets/prompts/` (see `docs/ai-prompts.md`).
+
+**dev-data.** `just dev`, `dev-web` and `dev-web-watch` all use the main checkout's `dev-data/`, worktrees included (set `DATA_DIR` to use another). Settings, pings, schedules, memory and AI profiles: edit on the dashboard. `leaderboard.ron`, `feedback.ron` and `emotes.db` are written only by a running bot; hand edits need a `dev-web` restart. `dev-web` shows `twitch_1337_web::fixtures` for any of those three that is missing (an empty `emotes.db` counts as missing), and always for flights and `/commands`; fixtures live in a temp dir, so seeding never writes dev-data. Delete a file to get its page back to fixtures.
 
 ## Architecture invariants
 
