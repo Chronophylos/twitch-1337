@@ -96,6 +96,12 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+      # `dev-login` (web-dev bin, `twitch_1337_web::dev`, `just dev`) is off by
+      # default. No `--all-targets`: test targets turn on the `testing`
+      # features, which can hide a gated API the dev build relies on.
+      - name: cargo clippy (dev-login)
+        run: cargo clippy --locked -p twitch-1337-web -p twitch-1337 --features dev-login -- -D warnings
+
       # Broken intra-doc links. Private links are fine: docs are internal-only.
       - name: cargo doc
         env:
@@ -209,7 +215,7 @@ jobs:
       - id: chrome
         uses: browser-actions/setup-chrome@v2.2.0
         with:
-          chrome-version: '149'
+          chrome-version: '156'
           install-chromedriver: true
           install-dependencies: true
 
