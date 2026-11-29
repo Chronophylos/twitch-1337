@@ -39,7 +39,9 @@ use eyre::{Result, WrapErr as _};
 use tower_http::set_header::SetResponseHeaderLayer;
 use twitch_1337_core::{install_crypto_provider, install_tracing, lifecycle::Lifecycle};
 use twitch_1337_web::clock::SystemClock;
-use twitch_1337_web::dev::{DEV_CSRF, DEV_SID, DEV_USER_ID, StubHelix, dev_new_session};
+use twitch_1337_web::dev::{
+    DEV_CSRF, DEV_SID, DEV_USER_ID, StubHelix, dev_new_session, fill_commands_page,
+};
 use twitch_1337_web::state::{WebState, WebTestConfig};
 use twitch_1337_web::{CONTENT_SECURITY_POLICY, bind, build_router, serve_app};
 
@@ -78,6 +80,7 @@ async fn main() -> Result<()> {
     .await?;
     // Feed the dashboard `/logs` page from this process's real subscriber.
     state.log_ring = log_ring;
+    fill_commands_page(&state);
 
     // Inject the fixed dev session (bootstrap owner via DEV_USER_ID above so
     // the role-recheck gate admits it). Stored in the session table, not
