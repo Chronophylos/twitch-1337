@@ -1,0 +1,9 @@
+{% extends "auth/_wings.html" %}
+{% block title %}Restarting — Ɛ:3{% endblock %}
+{% block card %}
+<h1>Restarting</h1>
+<p>The bot is shutting down and Docker starts it again. This page reloads in {{ reload_secs }} seconds.</p>
+<div class="error-actions">
+  <a href="/settings" class="btn primary">Back to settings</a>
+</div>
+{% endblock %}

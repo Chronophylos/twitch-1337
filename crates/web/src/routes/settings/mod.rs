@@ -9,14 +9,18 @@
 //!
 //! The form posts dotted settings paths (`cooldowns.ai`), parsed by the
 //! knob table (`settings::overrides_from_form`); the page-render template
-//! lives in `view`. This module keeps the router and the `save` handler.
+//! lives in `view`. This module keeps the router, the `save` handler, and
+//! `restart`: a graceful stop of the whole bot, which Docker's
+//! `restart: always` turns into a restart (outside Docker it only stops).
 
 mod view;
 
+use askama::Template;
 use axum::Router;
 use axum::extract::{Extension, State};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
+use serde::Deserialize;
 use tower_cookies::Cookies;
 use twitch_1337_core::settings::knob::Knobs;
 use twitch_1337_core::settings::{self, Actor, FieldError, Settings, SettingsError};
@@ -31,7 +35,56 @@ use crate::state::WebState;
 use view::{ShowTpl, show};
 
 pub fn owner_router() -> Router<WebState> {
-    Router::new().route("/settings", get(show).post(save))
+    Router::new()
+        .route("/settings", get(show).post(save))
+        .route("/settings/restart", post(restart))
+}
+
+/// Seconds before the restarting page reloads `/settings`.
+const RELOAD_SECS: u32 = 10;
+
+#[derive(Deserialize)]
+struct RestartForm {
+    #[serde(rename = "_csrf")]
+    csrf: String,
+}
+
+#[derive(Template)]
+#[template(path = "settings/restarting.html")]
+struct RestartingTpl {
+    reload_secs: u32,
+}
+
+async fn restart(
+    State(state): State<WebState>,
+    Extension(session): Extension<Session>,
+    axum::Form(form): axum::Form<RestartForm>,
+) -> Result<Response, WebError> {
+    if !csrf::verify(&form.csrf, &session.csrf_value) {
+        return Err(WebError::CsrfMismatch);
+    }
+    tracing::info!(
+        target: "twitch_1337_web",
+        user_id = %session.user_id,
+        action = "restart",
+        "Restart requested from dashboard",
+    );
+    // Graceful shutdown still finishes this in-flight response.
+    state.lifecycle.request_graceful_stop();
+    let res = render_with(
+        axum::http::StatusCode::OK,
+        &RestartingTpl {
+            reload_secs: RELOAD_SECS,
+        },
+    )?;
+    Ok((
+        [(
+            axum::http::header::REFRESH,
+            format!("{RELOAD_SECS}; url=/settings"),
+        )],
+        res,
+    )
+        .into_response())
 }
 
 async fn save(

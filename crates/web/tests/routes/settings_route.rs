@@ -1950,3 +1950,22 @@ async fn settings_rows_use_short_labels_and_wide_pill_editors() {
         "unexpected pill editor count"
     );
 }
+
+#[tokio::test]
+async fn restart_requires_csrf_then_stops_the_lifecycle() {
+    let (state, _dirs) = owner_state().await;
+    let owner = Owner::login(&state);
+
+    let res = owner
+        .post(&state, "/settings/restart", "_csrf=bogus".to_owned())
+        .await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert!(!state.lifecycle.is_cancelled(), "bad CSRF must not stop");
+
+    let res = owner
+        .post(&state, "/settings/restart", format!("_csrf={}", owner.csrf))
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers().contains_key(header::REFRESH));
+    assert!(state.lifecycle.is_cancelled(), "owner restart must stop");
+}
