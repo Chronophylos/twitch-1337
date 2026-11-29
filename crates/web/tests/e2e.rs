@@ -1671,3 +1671,201 @@ async fn ai_profile_delete_confirms_and_provider_picker_toggles() {
     assert!(problems.is_empty(), "{problems:#?}");
     s.close().await;
 }
+
+/// `section@offset` of the first settings card visible in `.scroll`.
+const SETTINGS_ANCHOR: &str = "const sc = document.querySelector('.scroll');\
+     const top = sc.getBoundingClientRect().top;\
+     const card = [...document.querySelectorAll('.settings-card')]\
+       .find((c) => c.getBoundingClientRect().bottom > top);\
+     const anchor = card.dataset.section + '@' + Math.round(card.getBoundingClientRect().top - top);";
+
+/// Saving /settings comes back to the same spot: the same card at the same
+/// offset, although the flash banner and the webfont swap reflow the page
+/// above it after the redirect.
+#[tokio::test]
+async fn settings_save_keeps_the_scroll_position() {
+    let s = E2eSession::start_as_owner().await;
+    s.goto("/settings").await;
+    s.wait_for("#settings-form").await;
+
+    s.exec("document.querySelector('.scroll').scrollTop = 2500;")
+        .await;
+    let before = s.eval(&format!("{SETTINGS_ANCHOR} return anchor;")).await;
+    s.exec("document.getElementById('settings-form').requestSubmit();")
+        .await;
+    s.wait_for(".toast.ok").await;
+    s.wait_js(&format!("{SETTINGS_ANCHOR} return anchor === {before};"))
+        .await;
+
+    s.close().await;
+}
+
+/// The nav highlights the section in view, the last one included although it
+/// is too short to reach the top; a clicked section stays highlighted even
+/// when it shares the bottom with the last; only the active group is open.
+#[tokio::test]
+async fn settings_nav_follows_the_section_in_view() {
+    const ACTIVE_TARGET: &str =
+        "return document.querySelector('.settings-nav-item.active')?.dataset.target";
+    const ONLY_ACTIVE_GROUP_OPEN: &str = "const open = [...document.querySelectorAll('.settings-nav-group[data-open=\"true\"]')];\
+         return open.length === 1 && open[0].contains(document.querySelector('.settings-nav-item.active'));";
+    let click = |target: &str| {
+        format!("document.querySelector('.settings-nav-item[data-target=\"{target}\"]').click();")
+    };
+    let active_is = |target: &str| format!("{ACTIVE_TARGET} === '{target}';");
+
+    let s = E2eSession::start_as_owner().await;
+    s.goto("/settings").await;
+    s.wait_for("#settings-form").await;
+    let targets: Vec<String> = serde_json::from_value(
+        s.eval("return [...document.querySelectorAll('.settings-nav-item')].map((a) => a.dataset.target);")
+            .await,
+    )
+    .unwrap();
+    let [first, .., second_last, last] = targets.as_slice() else {
+        panic!("need at least three sections: {targets:?}");
+    };
+
+    s.wait_js(&active_is(first)).await;
+    s.wait_js(ONLY_ACTIVE_GROUP_OPEN).await;
+
+    s.exec("const sc = document.querySelector('.scroll'); sc.scrollTop = sc.scrollHeight;")
+        .await;
+    s.wait_js(&active_is(last)).await;
+    s.wait_js(ONLY_ACTIVE_GROUP_OPEN).await;
+
+    s.exec(&click(second_last)).await;
+    s.wait_js(&active_is(second_last)).await;
+    // Outlast the smooth scroll: the pin must survive its end.
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    s.wait_js(&active_is(second_last)).await;
+
+    s.exec(&click(first)).await;
+    s.wait_js(&active_is(first)).await;
+    s.wait_js(ONLY_ACTIVE_GROUP_OPEN).await;
+
+    s.close().await;
+}
+
+/// Leaving a dirty guarded form asks first; a clean one and one being
+/// submitted do not.
+#[tokio::test]
+async fn unsaved_guard_blocks_leaving_a_dirty_form() {
+    const LEAVE_BLOCKED: &str = "const e = new Event('beforeunload', { cancelable: true });\
+         window.dispatchEvent(e); return e.defaultPrevented;";
+    let s = E2eSession::start().await;
+    s.goto("/pings/new").await;
+    s.wait_for("form[data-unsaved-guard]").await;
+    assert_eq!(s.eval(LEAVE_BLOCKED).await, false, "clean form");
+
+    s.fill("#ping-name", "squad").await;
+    assert_eq!(s.eval(LEAVE_BLOCKED).await, true, "dirty form");
+
+    // A synthetic `submit` reaches the guard's listener without navigating.
+    s.exec(
+        "document.querySelector('form[data-unsaved-guard]')\
+         .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));",
+    )
+    .await;
+    assert_eq!(s.eval(LEAVE_BLOCKED).await, false, "submitting");
+
+    s.close().await;
+}
+
+/// The schedule message counter follows typing and flags the cap.
+#[tokio::test]
+async fn schedule_message_char_counter_is_live() {
+    let s = E2eSession::start().await;
+    s.goto("/schedules?new=true").await;
+    assert_eq!(s.wait_text("[data-char-count-for]").await, "0 / 500");
+
+    s.fill("textarea[name=\"message\"]", "hello").await;
+    assert_eq!(s.wait_text("[data-char-count-for]").await, "5 / 500");
+
+    s.exec(
+        "const ta = document.querySelector('textarea[name=\"message\"]');\
+         ta.value = 'x'.repeat(500); ta.dispatchEvent(new Event('input'));",
+    )
+    .await;
+    s.wait_js(
+        "const c = document.querySelector('[data-char-count-for]');\
+         return c.textContent === '500 / 500' && c.classList.contains('over');",
+    )
+    .await;
+
+    s.close().await;
+}
+
+/// Picking a segment in a segmented radio group moves the highlight to it.
+#[tokio::test]
+async fn segmented_selector_highlights_the_checked_segment() {
+    let s = E2eSession::start_as_owner().await;
+    s.goto("/ai-profiles?new=true").await;
+    s.wait_for("form.profile-form").await;
+    // Reasoning effort lives in the collapsed Advanced section.
+    s.exec("document.querySelector('form.profile-form details.profile-advanced').open = true;")
+        .await;
+    let second = "fieldset.provider-group:not([hidden]) .segmented .segment:nth-child(2)";
+    s.wait_and_click(second).await;
+    s.wait_js(&format!(
+        "const active = [...document.querySelectorAll('fieldset.provider-group:not([hidden]) .segment.is-active')];\
+         return active.length === 1 && active[0] === document.querySelector('{second}')\
+           && active[0].querySelector('input').checked;"
+    ))
+    .await;
+
+    s.close().await;
+}
+
+/// The top-bar timer counts down to 13:37 Berlin time and ticks.
+#[tokio::test]
+async fn berlin_timer_counts_down_and_ticks() {
+    const TIMER: &str = "[...document.querySelectorAll('#berlin-timer .timer-label, #berlin-timer .timer-clock')]\
+         .map((el) => el.textContent).join(' ')";
+    let s = E2eSession::start().await;
+    s.goto("/pings").await;
+    s.wait_for("#berlin-timer").await;
+
+    let first = s.eval(&format!("return {TIMER};")).await;
+    let first = first.as_str().unwrap().to_owned();
+    let (label, clock) = first.rsplit_once(' ').unwrap();
+    assert!(label == "T-MINUS" || label == "1337 ARMED", "{first}");
+    assert!(
+        clock.len() == 8
+            && clock
+                .split(':')
+                .all(|p| p.len() == 2 && p.parse::<u8>().is_ok()),
+        "{first}"
+    );
+    s.wait_js(&format!("return {TIMER} !== '{first}';")).await;
+
+    s.close().await;
+}
+
+/// `[data-pct]` bars get their width from the attribute (clamped to 0–100),
+/// since the CSP forbids inline `style=""`.
+#[tokio::test]
+async fn percent_bars_take_their_width_from_data_pct() {
+    let s = E2eSession::start().await;
+    s.goto("/memory/scratch/new").await;
+    s.wait_and_fill("input[name=\"slug\"]", "notes").await;
+    s.fill("textarea[name=\"body\"]", &"remember the raid ".repeat(20))
+        .await;
+    s.click("form[data-save-shortcut] button[type=\"submit\"]")
+        .await;
+    s.wait_js("return location.pathname !== '/memory/scratch/new';")
+        .await;
+
+    s.goto("/memory/scratch").await;
+    s.wait_for("[data-pct]").await;
+    assert_eq!(
+        s.eval(
+            "return [...document.querySelectorAll('[data-pct]')].every((el) =>\
+               el.style.width === `${Math.min(100, Math.max(0, Number(el.dataset.pct) || 0))}%`);"
+        )
+        .await,
+        true
+    );
+
+    s.close().await;
+}
