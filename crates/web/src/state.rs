@@ -115,6 +115,10 @@ pub struct WebState {
     /// handler write through). Read and mutated by the mod-only `/feedback`
     /// page.
     pub feedback: Arc<twitch_1337_core::feedback::FeedbackHub>,
+    /// Runtime lifecycle; the owner's restart button requests a graceful
+    /// stop through it. A fresh placeholder until [`crate::spawn_web_runtime`]
+    /// (or web-dev) swaps in the supervisor's lifecycle.
+    pub lifecycle: twitch_1337_core::lifecycle::Lifecycle,
 }
 
 /// Web-owned construction inputs for [`WebState::new`]: everything the
@@ -178,6 +182,7 @@ impl WebState {
             recap: core.recap.clone(),
             log_ring: core.log_ring.clone(),
             feedback: core.feedback.clone(),
+            lifecycle: twitch_1337_core::lifecycle::Lifecycle::new(),
         }
     }
     /// Stub-backed dashboard state for tests and the dev-login bin: owns its
@@ -267,6 +272,7 @@ impl WebState {
             recap: None,
             log_ring: Arc::default(),
             feedback,
+            lifecycle: twitch_1337_core::lifecycle::Lifecycle::new(),
         })
     }
 }

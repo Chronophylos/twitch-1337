@@ -101,6 +101,8 @@ async fn main() -> Result<()> {
 
     let listener = bind(bind_addr).await?;
     let lifecycle = Lifecycle::new();
+    // The restart button stops web-dev; nothing restarts it outside Docker.
+    state.lifecycle = lifecycle.clone();
 
     let mut app = build_router(state);
     let livereload = tower_livereload::LiveReloadLayer::new();

@@ -9,6 +9,10 @@
     <h1>Settings</h1>
     <p class="page-sub">Tune how the bot behaves in chat. Most changes apply immediately; rows marked <em>restart required</em> need a bot restart.</p>
   </div>
+  <form method="post" action="/settings/restart" data-confirm="Restart the bot? It drops off chat for a few seconds.">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" class="btn danger">Restart bot</button>
+  </form>
 </div>
 
 {% if let Some(msg) = flash %}<div class="flash">{{ msg }}</div>{% endif %}

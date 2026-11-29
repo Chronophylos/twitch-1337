@@ -87,9 +87,11 @@ pub fn spawn_web_runtime(
     deps: WebDeps,
     lifecycle: Lifecycle,
 ) -> twitch_1337_core::WebRuntimeTasks {
-    let sessions = deps.state.sessions.clone();
-    let settings = deps.state.settings.clone();
-    let app = build_router(deps.state);
+    let mut state = deps.state;
+    state.lifecycle = lifecycle.clone();
+    let sessions = state.sessions.clone();
+    let settings = state.settings.clone();
+    let app = build_router(state);
     let session_persistence = tokio::spawn(persist_sessions(sessions, settings, lifecycle.clone()));
     let server = tokio::spawn(serve_app(listener, app, lifecycle));
     twitch_1337_core::WebRuntimeTasks {
