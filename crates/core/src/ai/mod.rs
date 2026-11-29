@@ -1,6 +1,7 @@
 pub mod bash_tool;
 pub mod chat_context;
 pub mod chat_history;
+pub mod chat_log_tool;
 pub mod command;
 pub mod commands_tool;
 pub mod content;

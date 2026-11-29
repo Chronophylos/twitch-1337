@@ -7,7 +7,7 @@ use askama::Template;
 use axum::extract::{Extension, State};
 use axum::response::Response;
 use tower_cookies::Cookies;
-use twitch_1337_core::settings::ai::{AiEmotes, AiPrefill, AiWeb};
+use twitch_1337_core::settings::ai::{AiChatLogs, AiEmotes, AiWeb};
 use twitch_1337_core::settings::{FieldError, KnobMeta, Settings};
 
 use crate::auth::Role;
@@ -80,7 +80,7 @@ const NAV: &[NavGroup] = &[
         label: "Shared",
         items: &[
             item("ai_history", "History"),
-            item("ai_prefill", "Prefill"),
+            item("ai_chat_logs", "Chat logs"),
             item("ai_memory", "Memory"),
             item("ai_emotes", "Emotes"),
             item("ai_web", "Web"),
@@ -173,8 +173,8 @@ impl ShowTpl {
         effective(self.current.ai.emotes.as_ref())
     }
 
-    fn ai_prefill(&self) -> Effective<AiPrefill> {
-        effective(self.current.ai.prefill.as_ref())
+    fn ai_chat_logs(&self) -> Effective<AiChatLogs> {
+        effective(self.current.ai.chat_logs.as_ref())
     }
 }
 

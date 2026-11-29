@@ -22,11 +22,11 @@ pub struct HistoryPrefillConfig {
     pub threshold: f64,
 }
 
-impl From<&crate::settings::ai::AiPrefill> for HistoryPrefillConfig {
-    fn from(p: &crate::settings::ai::AiPrefill) -> Self {
+impl From<&crate::settings::ai::AiChatLogs> for HistoryPrefillConfig {
+    fn from(p: &crate::settings::ai::AiChatLogs) -> Self {
         Self {
             base_url: p.base_url.clone(),
-            threshold: p.threshold,
+            threshold: p.prefill_threshold,
         }
     }
 }

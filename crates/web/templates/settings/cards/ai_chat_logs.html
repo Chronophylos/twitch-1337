@@ -1,0 +1,35 @@
+{# crates/web/templates/settings/cards/ai_chat_logs.html #}
+{% import "settings/_macros.html" as m %}
+{% let p = self.ai_chat_logs() %}
+
+<section id="sec-ai_chat_logs" class="settings-card{% if current.ai.chat_logs.is_none() %} is-card-off{% endif %}" data-section="ai_chat_logs">
+  <header class="settings-card-head">
+    <div>
+      <h2>AI · Chat logs</h2>
+      <p>Rustlog-compatible chat-log API: backfills chat history on startup and backs the search_chat_archive tool. Enabling or disabling requires a restart.</p>
+    </div>
+    <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
+  </header>
+  {# Sentinel: the card was rendered, so an absent checkbox means "off". #}
+  <input type="hidden" name="ai.chat_logs.__shown" value="1">
+  <div class="settings-rows">
+    <div class="settings-row" data-section="ai_chat_logs">
+      {% call m::row_head("enabled", "Use a Rustlog-compatible API for startup prefill and archive search. Enabling or disabling requires a restart.", "ai.chat_logs.enabled") %}{% endcall %}
+      <div class="row-control-cell">
+        <label class="toggle">
+          <input type="checkbox" id="ai.chat_logs.enabled" name="ai.chat_logs.enabled" data-card-toggle value="1" role="switch"
+                 data-key="ai.chat_logs.enabled"
+                 {% if current.ai.chat_logs.is_some() %}checked{% endif %}>
+          <span class="toggle-thumb" aria-hidden="true"></span>
+        </label>
+      </div>
+      <div class="row-right">{% call m::restart_badge(self.knob("ai.chat_logs.enabled")) %}{% endcall %}</div>
+    </div>
+    {% call m::text_row("ai_chat_logs", self.knob("ai.chat_logs.base_url"),
+       "Rustlog endpoint.",
+       p.cur.base_url, p.def.base_url, p.def.base_url, "ai.chat_logs.enabled") %}{% endcall %}
+    {% call m::range_row("ai_chat_logs", self.knob("ai.chat_logs.prefill_threshold"),
+       "If today's history is below this fraction, also pull yesterday.",
+       p.cur.prefill_threshold, p.def.prefill_threshold, "ai.chat_logs.enabled") %}{% endcall %}
+  </div>
+</section>

@@ -498,13 +498,13 @@ mod tests {
         );
 
         let mut after = before.clone();
-        after.ai.prefill = Some(crate::settings::AiPrefill {
+        after.ai.chat_logs = Some(crate::settings::AiChatLogs {
             base_url: "https://elsewhere.example".into(),
             ..Default::default()
         });
         assert_eq!(
             restart_required(&before, &after),
-            vec!["ai.prefill (enabling requires restart)"]
+            vec!["ai.chat_logs (enabling requires restart)"]
         );
     }
 

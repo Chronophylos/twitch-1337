@@ -172,7 +172,7 @@ async fn commands_page_lists_every_enabled_aurora_tool_once_with_public_copy() {
     let html = body(res).await;
 
     assert_eq!(html.matches("Aurora-Werkzeuge").count(), 1);
-    assert_eq!(html.matches("class=\"tr aurora-tool\"").count(), 10);
+    assert_eq!(html.matches("class=\"tr aurora-tool\"").count(), 12);
     assert!(html.contains("Sie sind keine eigenen Chat-Befehle"));
     for info in expected {
         assert!(html.contains(info.display_name), "missing {info:?}");

@@ -399,7 +399,7 @@ async fn prepare(
     // Shared chat-history buffers: built once here so `!ai`, `!news`,
     // `!haiku`, the dispatcher, and the recap batcher all clone the same
     // buffers out of `Services`. `ChatContext::build` may fetch history
-    // prefill (up to ~20 s when `ai.prefill` is on); overlap it with the
+    // prefill (up to ~20 s when `ai.chat_logs` is on); overlap it with the
     // mouths' Helix I/O instead of serializing both ahead of run_bot.
     let data_dir = get_data_dir();
     let (chat_ctx, (mouths, echo)) = tokio::join!(

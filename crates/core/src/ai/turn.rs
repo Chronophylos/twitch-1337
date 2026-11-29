@@ -66,6 +66,10 @@ const MAX_NETWORK_LOOKUPS_PER_TURN: usize = 3;
 /// keep chat out of the sandbox.
 const MAX_BASH_RUNS_PER_TURN: usize = 3;
 
+/// `search_chat_archive` calls per turn. Each costs a ~1.5 s third-party
+/// request; enough to search, page back and read the day around a hit.
+const MAX_ARCHIVE_LOOKUPS_PER_TURN: usize = 4;
+
 const WEB_BUDGET_EXHAUSTED: &str = "web_budget_exhausted: this turn's web_search/read_url \
      limit is used up; answer with what you already have";
 const SHIPMENT_BUDGET_EXHAUSTED: &str = "shipment_budget_exhausted: this turn's \
@@ -74,6 +78,8 @@ const NETWORK_BUDGET_EXHAUSTED: &str = "network_budget_exhausted: this turn's \
      lookup_network limit is used up; answer with what you already have";
 const BASH_BUDGET_EXHAUSTED: &str = "bash_budget_exhausted: this turn's \
      run_bash limit is used up; answer with what you already have";
+const ARCHIVE_BUDGET_EXHAUSTED: &str = "archive_budget_exhausted: this turn's \
+     search_chat_archive limit is used up; answer with what you already have";
 
 /// Per-turn call quota for one paid or rate-limited tool family.
 struct CallBudget {
@@ -203,6 +209,8 @@ pub struct TurnDeps {
     /// Viewer-Facing Tool availability shared with the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
     pub emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
+    /// `ai.chat_logs` archive client for `search_chat_archive`.
+    pub chat_archive: Option<Arc<crate::ai::chat_log_tool::ChatArchive>>,
     pub recap: Option<Arc<RecapHandle>>,
     /// Interpreter permits shared with `!bash` (`Services::bash_permits`),
     /// taken by Aurora's `run_bash` tool.
@@ -229,6 +237,7 @@ pub struct TurnRunner {
     ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
     command_catalog: crate::ai::commands_tool::CatalogCell,
     emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
+    chat_archive: Option<Arc<crate::ai::chat_log_tool::ChatArchive>>,
     recap: Option<Arc<RecapHandle>>,
     /// Interpreter permits shared with `!bash`.
     bash_permits: Arc<tokio::sync::Semaphore>,
@@ -248,6 +257,8 @@ impl TurnRunner {
             web: deps.web.is_some(),
             emotes: deps.emotes.is_some(),
             emote_stats: deps.emote_tracker.is_some(),
+            chat_history: deps.chat_ctx.is_some(),
+            chat_archive: deps.chat_archive.is_some(),
         });
         Self {
             tool_catalog,
@@ -268,6 +279,7 @@ impl TurnRunner {
             ipinfo: deps.ipinfo,
             command_catalog: deps.command_catalog,
             emote_tracker: deps.emote_tracker,
+            chat_archive: deps.chat_archive,
             recap: deps.recap,
             bash_permits: deps.bash_permits,
             prompt_nonce: inject::fresh_nonce(),
@@ -451,6 +463,9 @@ impl TurnRunner {
         // prompt cache survives across turns. Scratch, recap and recent chat
         // go in the user message: any scratch write or chat line would otherwise
         // invalidate the system-message cache every turn.
+        let self_logins: Vec<String> = std::iter::once(self.bot_username.to_ascii_lowercase())
+            .chain(self.echo.mouth_logins().iter().cloned())
+            .collect();
         let build_opts = inject::BuildOpts {
             inject_byte_budget,
             // Per-process nonce: memory only changes bytes when its
@@ -463,9 +478,7 @@ impl TurnRunner {
             current_agent: agent,
             // Every login the bot speaks under. Only used to rescue `(self)` on
             // prefilled rows, which carry no agent tag.
-            self_logins: std::iter::once(self.bot_username.to_ascii_lowercase())
-                .chain(self.echo.mouth_logins().iter().cloned())
-                .collect(),
+            self_logins: self_logins.clone(),
             speaker_login: input.speaker.login.clone(),
             recap_sheet_logins,
             n: history.n as usize,
@@ -665,6 +678,7 @@ impl TurnRunner {
                     let shipment_budget = CallBudget::new(MAX_SHIPMENT_LOOKUPS_PER_TURN);
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
+                    let archive_budget = CallBudget::new(MAX_ARCHIVE_LOOKUPS_PER_TURN);
                     let prior_rounds = if grok_alias
                         && let Some(w) = &self.web
                         && web_budget.try_consume()
@@ -711,6 +725,12 @@ impl TurnRunner {
                         settings: &self.settings,
                         command_catalog: &self.command_catalog,
                         emote_tracker: self.emote_tracker.as_ref(),
+                        chat_history: cc.map(|c| &c.primary_history),
+                        chat_archive: self.chat_archive.as_deref(),
+                        archive_budget: &archive_budget,
+                        agent,
+                        self_logins: &self_logins,
+                        nonce: &self.prompt_nonce,
                         trace: &trace,
                         cancellation: &input.cancellation,
                     };
@@ -838,6 +858,15 @@ struct V2Executor<'a> {
     settings: &'a SettingsHandle,
     command_catalog: &'a crate::ai::commands_tool::CatalogCell,
     emote_tracker: Option<&'a Arc<crate::emote_tracker::EmoteTrackerHandle>>,
+    chat_history: Option<&'a crate::ai::chat_history::ChatHistory>,
+    chat_archive: Option<&'a crate::ai::chat_log_tool::ChatArchive>,
+    /// `search_chat_archive` quota ([`MAX_ARCHIVE_LOOKUPS_PER_TURN`]).
+    archive_budget: &'a CallBudget,
+    /// The agent speaking this turn, for `(self)` marks in `search_chat`.
+    agent: Agent,
+    self_logins: &'a [String],
+    /// Fence nonce for chat lines in tool results.
+    nonce: &'a str,
     trace: &'a TraceIds,
     cancellation: &'a CommandCancellation,
 }
@@ -895,6 +924,32 @@ impl ToolExecutor for V2Executor<'_> {
         if call.name == crate::ai::emote_stats_tool::EMOTE_STATS_TOOL_NAME {
             return match self.emote_tracker {
                 Some(t) => crate::ai::emote_stats_tool::execute_emote_stats(t.clone(), call).await,
+                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
+            };
+        }
+        if call.name == crate::ai::chat_log_tool::SEARCH_CHAT_TOOL_NAME {
+            return match self.chat_history {
+                Some(h) => {
+                    crate::ai::chat_log_tool::execute_search_chat(
+                        h,
+                        self.agent,
+                        self.self_logins,
+                        self.nonce,
+                        call,
+                    )
+                    .await
+                }
+                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
+            };
+        }
+        if call.name == crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME {
+            return match self.chat_archive {
+                Some(_) if !self.archive_budget.try_consume() => {
+                    ToolResultMessage::for_call(call, ARCHIVE_BUDGET_EXHAUSTED.to_string())
+                }
+                Some(a) => {
+                    crate::ai::chat_log_tool::execute_search_chat_archive(a, self.nonce, call).await
+                }
                 None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
             };
         }
@@ -1261,6 +1316,7 @@ mod turn_tests {
             command_catalog: Default::default(),
             aurora_tools: Default::default(),
             emote_tracker: None,
+            chat_archive: None,
             recap: None,
             bash_permits: crate::commands::bash::shared_permits(&settings),
         });

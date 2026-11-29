@@ -40,6 +40,11 @@ pub enum FenceLabel<'a> {
     Recap {
         channel: &'a str,
     },
+    /// Chat lines returned by `search_chat` (`recent`) or
+    /// `search_chat_archive` (`archive`): viewer-written, tool-result only.
+    ChatLog {
+        source: &'a str,
+    },
 }
 
 /// Body as the model should see it: the `links` frontmatter rendered as a
@@ -74,6 +79,7 @@ pub(super) fn render_label_attrs(label: &FenceLabel<'_>) -> String {
         FenceLabel::Recap { channel } => {
             format!("kind=recap channel={}", sanitize_attr_value(channel))
         }
+        FenceLabel::ChatLog { source } => format!("kind=chatlog source={source}"),
         FenceLabel::User {
             id,
             login,
