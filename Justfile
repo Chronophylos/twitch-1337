@@ -7,8 +7,9 @@ set dotenv-load
 
 # The main checkout's dev-data, so `just dev` and the `dev-web` of every
 # worktree share one data dir (writes are tmp + rename, last writer wins).
-# A set DATA_DIR wins.
-dev_data := env("DATA_DIR", parent_directory(`git rev-parse --path-format=absolute --git-common-dir`) / "dev-data")
+# Override on the command line: `just dev_data=/path dev-web`. An exported
+# DATA_DIR is deliberately ignored: shells set it for other runs.
+dev_data := parent_directory(`git rev-parse --path-format=absolute --git-common-dir`) / "dev-data"
 
 # Default recipe - show available commands
 default:
