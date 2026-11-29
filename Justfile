@@ -5,6 +5,12 @@
 set dotenv-filename := ".deploy.env"
 set dotenv-load
 
+# The main checkout's dev-data, so `just dev` and the `dev-web` of every
+# worktree share one data dir (writes are tmp + rename, last writer wins).
+# Override on the command line: `just dev_data=/path dev-web`. An exported
+# DATA_DIR is deliberately ignored: shells set it for other runs.
+dev_data := parent_directory(`git rev-parse --path-format=absolute --git-common-dir`) / "dev-data"
+
 # Default recipe - show available commands
 default:
   @just --list
@@ -53,21 +59,20 @@ unmount-prod-data:
 # mint a mod session without round-tripping Twitch OAuth. Production builds
 # (Dockerfile) compile without the feature, so the route does not exist.
 dev:
-  DATA_DIR=./dev-data RUST_LOG=info,twitch_1337=debug,twitch_1337_core=debug,twitch_1337_web=debug cargo run -p twitch-1337 --features dev-login
+  DATA_DIR='{{dev_data}}' RUST_LOG=info,twitch_1337=debug,twitch_1337_core=debug,twitch_1337_web=debug cargo run -p twitch-1337 --features dev-login
 
 # Run the dashboard alone (no IRC, no Helix) on a non-conflicting port.
-# Lets a worktree iterate on /pings + /memory views in parallel with the
-# full bot above — both share dev-data via atomic tmp+rename, so writes
-# from either side land cleanly (last-writer-wins, never corrupted).
+# Lets a worktree iterate on dashboard views in parallel with the full bot
+# above, on the same dev-data (see `dev_data`).
 # Default bind 127.0.0.1:8761; override positionally: `just dev-web 127.0.0.1:8762`.
 dev-web bind="127.0.0.1:8761":
-  DATA_DIR=./dev-data BIND_ADDR={{bind}} RUST_LOG=info,twitch_1337_web=debug cargo run -p twitch-1337-web --bin web-dev --features dev-login
+  DATA_DIR='{{dev_data}}' BIND_ADDR={{bind}} RUST_LOG=info,twitch_1337_web=debug cargo run -p twitch-1337-web --bin web-dev --features dev-login
 
 # Rebuild + restart dev-web on Rust/template changes. Requires
 # `cargo install cargo-watch`. Browser auto-refreshes via livereload
 # when the new server comes up.
 dev-web-watch bind="127.0.0.1:8761":
-  DATA_DIR=./dev-data BIND_ADDR={{bind}} RUST_LOG=info,twitch_1337_web=debug \
+  DATA_DIR='{{dev_data}}' BIND_ADDR={{bind}} RUST_LOG=info,twitch_1337_web=debug \
     cargo watch -w crates/web/src -w crates/web/templates -w crates/core/src \
       -x 'run -p twitch-1337-web --bin web-dev --features dev-login'
 
