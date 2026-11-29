@@ -137,13 +137,41 @@ pub const ROSTER: &[&str] = &[
     "Zero",
 ];
 
+/// His named gangs and the rats he sends in packs (Rat Swarm voice lines),
+/// each with the verb that agrees with it.
+pub const CREWS: &[&str] = &[
+    "Die Pantegana Boys bringen",
+    "Die Scarlito Sisters bringen",
+    "Die Pendleton-Familie bringt",
+    "Die Devens Brothers bringen",
+    "Die Jasper-Cousins bringen",
+    "Die McMullen Gang bringt",
+    "Jimmy T und die Silver Bullet Crew bringen",
+    "Bobby Detroit und seine Crew bringen",
+    "Switchblade Mac und seine Crew bringen",
+    "Gumdrops ganzes Polycule bringt",
+    "Hera und ihre Pals bringen",
+    "Kulas und die ganze Familie bringen",
+    "Potato und seine ganze Familie bringen",
+    "Mocha, Cash und Blaine bringen",
+    "Cupcake, Rokko und Sanchez bringen",
+    "Prosecco und Regianno bringen",
+    "Bruce und Carlito bringen",
+    "Dax und Phoebe bringen",
+    "Zero und Polka Dot bringen",
+];
+
 /// One in this many deliveries is Rabies Ronnie's.
 const RONNIE_ODDS: u32 = 50;
+/// Of the rest, one in this many is a crew's.
+const CREW_ODDS: u32 = 10;
 
 /// Who carries one delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Courier {
     Rat(&'static str),
+    /// "I got a whole lotta rats, baby!"
+    Crew(&'static str),
     /// "Rabies Ronnie has a gift for ya: Surprise, it's rabies!"
     Ronnie,
 }
@@ -152,6 +180,11 @@ impl Courier {
     pub fn pick<R: Rng + ?Sized>(rng: &mut R) -> Self {
         if rng.random_ratio(1, RONNIE_ODDS) {
             return Self::Ronnie;
+        }
+        if rng.random_ratio(1, CREW_ODDS) {
+            return CREWS
+                .choose(rng)
+                .map_or(Self::Ronnie, |crew| Self::Crew(crew));
         }
         ROSTER
             .choose(rng)
@@ -163,6 +196,7 @@ impl Courier {
         ROSTER
             .iter()
             .map(|name| Self::Rat(name))
+            .chain(CREWS.iter().map(|crew| Self::Crew(crew)))
             .chain([Self::Ronnie])
     }
 
@@ -178,6 +212,9 @@ impl Courier {
     fn carries(self, text: &str) -> String {
         match self {
             Self::Rat(name) => format!("{name} bringt dir was aus Ratannia: {text}"),
+            Self::Crew(crew) => {
+                format!("Ich hab 'ne ganze Menge Ratten, Baby! {crew} dir: {text}")
+            }
             Self::Ronnie => format!(
                 "Rabies Ronnie hat ein Geschenk für dich. Überraschung, es ist Tollwut! Und: {text}"
             ),
@@ -364,14 +401,14 @@ mod tests {
     }
 
     #[test]
-    fn ronnie_is_rare_and_every_rat_gets_picked() {
+    fn ronnie_is_rare_and_every_courier_gets_picked() {
         use rand::SeedableRng as _;
         let mut rng = rand::rngs::SmallRng::seed_from_u64(1337);
-        let picks: Vec<Courier> = (0..20_000).map(|_| Courier::pick(&mut rng)).collect();
+        let picks: Vec<Courier> = (0..40_000).map(|_| Courier::pick(&mut rng)).collect();
         let ronnie = picks.iter().filter(|&&c| c == Courier::Ronnie).count();
-        assert!((200..600).contains(&ronnie), "Ronnie {ronnie}/20000");
-        for name in ROSTER {
-            assert!(picks.contains(&Courier::Rat(name)), "{name} never picked");
+        assert!((500..1100).contains(&ronnie), "Ronnie {ronnie}/40000");
+        for courier in Courier::all() {
+            assert!(picks.contains(&courier), "{courier:?} never picked");
         }
     }
 }

@@ -77,12 +77,10 @@ mod tests {
         let room = MAX_OUTBOUND_BYTES - chat_frame(&catalog, "bob");
 
         let fits = "a".repeat(room);
-        assert_eq!(
-            chat_line(&catalog, Courier::Ronnie, "bob", &fits)
-                .expect("fits")
-                .len(),
-            MAX_OUTBOUND_BYTES
-        );
+        let widest = Courier::all()
+            .map(|c| chat_line(&catalog, c, "bob", &fits).expect("fits").len())
+            .max();
+        assert_eq!(widest, Some(MAX_OUTBOUND_BYTES));
         assert!(chat_line(&catalog, RAT, "bob", &fits).is_ok());
         assert_eq!(
             chat_line(&catalog, RAT, "bob", &"a".repeat(room + 1)),
@@ -118,10 +116,10 @@ mod tests {
     fn whisper_limit_depends_on_known_recipient() {
         let emotes = RatEmotes::default();
         let catalog = Catalog::new(&emotes);
-        let frame = catalog
-            .whisper_delivery(Courier::Ronnie, "")
-            .chars()
-            .count();
+        let frame = Courier::all()
+            .map(|c| catalog.whisper_delivery(c, "").chars().count())
+            .max()
+            .unwrap();
         let first_room = FIRST_WHISPER_MAX_CHARS - frame;
 
         assert!(whisper_line(&catalog, RAT, &"ä".repeat(first_room), false).is_ok());

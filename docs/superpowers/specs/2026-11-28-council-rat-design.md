@@ -201,9 +201,11 @@ the `reply_emotes` pools. The four emotes are knobs under
 The voice is Deadlock's Rat King. `<rat>` is a courier drawn at random per
 delivery from his Rat Swarm roster (`messages::ROSTER`), never derived from
 the sender. One delivery in 50 is Rabies Ronnie's instead: `Rabies Ronnie hat
-ein Geschenk für dich. Überraschung, es ist Tollwut! Und: <text>`. The length
-check (§ Lengths) measures against the widest courier frame, so whether a
-text fits never depends on the draw.
+ein Geschenk für dich. Überraschung, es ist Tollwut! Und: <text>`. Of the
+rest, one in 10 goes to a gang or pack (`messages::CREWS`): `Ich hab 'ne
+ganze Menge Ratten, Baby! <crew> dir: <text>`, e.g. `Die Pantegana Boys
+bringen dir: …`. The length check (§ Lengths) measures against the widest
+courier frame, so whether a text fits never depends on the draw.
 
 D1 always starts with the `working` emote, so the posted line can never
 begin with `!` or `/` and trigger another bot. R14 deliberately does not
