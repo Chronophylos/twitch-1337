@@ -62,11 +62,11 @@ mod tests {
 
     #[test]
     fn null_vs_object_is_single_entry_not_recursed() {
-        let a = json!({ "ai": { "prefill": null } });
-        let b = json!({ "ai": { "prefill": { "threshold": 0.5, "enabled": true } } });
+        let a = json!({ "ai": { "chat_logs": null } });
+        let b = json!({ "ai": { "chat_logs": { "threshold": 0.5, "enabled": true } } });
         let changes = diff(&a, &b);
         assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].0, "ai.prefill");
+        assert_eq!(changes[0].0, "ai.chat_logs");
         assert_eq!(changes[0].1, json!(null));
         assert_eq!(changes[0].2, json!({ "threshold": 0.5, "enabled": true }));
     }

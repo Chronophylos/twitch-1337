@@ -495,23 +495,27 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
         }
     }
 
-    if let Some(prefill) = &ai.prefill {
-        if reqwest::Url::parse(&prefill.base_url).is_err() {
+    if let Some(chat_logs) = &ai.chat_logs {
+        if reqwest::Url::parse(&chat_logs.base_url).is_err() {
             err(
                 errs,
-                "ai.prefill.base_url",
-                format!("must be a valid URL (got {:?})", prefill.base_url),
+                "ai.chat_logs.base_url",
+                format!("must be a valid URL (got {:?})", chat_logs.base_url),
             );
         }
-        if !(0.0..=1.0).contains(&prefill.threshold) {
+        if !(0.0..=1.0).contains(&chat_logs.prefill_threshold) {
             err(
                 errs,
-                "ai.prefill.threshold",
-                format!("must be 0.0..=1.0 (got {})", prefill.threshold),
+                "ai.chat_logs.prefill_threshold",
+                format!("must be 0.0..=1.0 (got {})", chat_logs.prefill_threshold),
             );
         }
         if ai.history.length == 0 {
-            err(errs, "ai.prefill", "requires ai.history.length > 0".into());
+            err(
+                errs,
+                "ai.chat_logs",
+                "requires ai.history.length > 0".into(),
+            );
         }
     }
     if let Some(web) = &ai.web

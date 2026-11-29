@@ -18,6 +18,10 @@ pub struct AuroraToolAvailability {
     pub web: bool,
     pub emotes: bool,
     pub emote_stats: bool,
+    /// Chat history is on (`ai.history.length > 0`): `search_chat`.
+    pub chat_history: bool,
+    /// `ai.chat_logs` is configured: `search_chat_archive`.
+    pub chat_archive: bool,
 }
 
 impl AuroraToolAvailability {
@@ -28,6 +32,8 @@ impl AuroraToolAvailability {
             web: true,
             emotes: true,
             emote_stats: true,
+            chat_history: true,
+            chat_archive: true,
         }
     }
 }
@@ -85,10 +91,12 @@ pub enum ViewerTool {
     ReadUrl,
     SearchEmotes,
     EmoteStats,
+    SearchChat,
+    SearchChatArchive,
 }
 
 impl ViewerTool {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::DrawTarot,
         Self::PlanFlight,
         Self::SearchPackages,
@@ -99,6 +107,8 @@ impl ViewerTool {
         Self::ReadUrl,
         Self::SearchEmotes,
         Self::EmoteStats,
+        Self::SearchChat,
+        Self::SearchChatArchive,
     ];
 
     /// Stable model identifier, used for registration tests rather than as
@@ -115,6 +125,8 @@ impl ViewerTool {
             Self::ReadUrl => super::content::tools::READ_URL_TOOL_NAME,
             Self::SearchEmotes => super::emote_tool::SEARCH_EMOTES_TOOL_NAME,
             Self::EmoteStats => super::emote_stats_tool::EMOTE_STATS_TOOL_NAME,
+            Self::SearchChat => super::chat_log_tool::SEARCH_CHAT_TOOL_NAME,
+            Self::SearchChatArchive => super::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
         }
     }
 
@@ -171,6 +183,16 @@ impl ViewerTool {
                 "Zeigt Nutzungsranglisten und Set-Änderungen der Channel-Emotes.",
                 "!ai Welche fünf Emotes wurden diese Woche am häufigsten genutzt?",
             ),
+            Self::SearchChat => (
+                "Chat-Suche",
+                "Durchsucht den Chat seit dem letzten Neustart nach Person oder Stichwort.",
+                "!ai Was hat vorhin jemand über den Flugplan gesagt?",
+            ),
+            Self::SearchChatArchive => (
+                "Chat-Archiv",
+                "Durchsucht die Nachrichten einer Person im Archiv oder liest den Chat eines Tages.",
+                "!ai Was hat @alice letztes Jahr über Snus geschrieben?",
+            ),
         };
         ViewerToolInfo {
             display_name,
@@ -187,6 +209,8 @@ impl ViewerTool {
             Self::WebSearch | Self::ReadUrl => availability.web,
             Self::SearchEmotes => availability.emotes,
             Self::EmoteStats => availability.emote_stats,
+            Self::SearchChat => availability.chat_history,
+            Self::SearchChatArchive => availability.chat_archive,
             Self::DrawTarot
             | Self::PlanFlight
             | Self::SearchPackages
@@ -222,6 +246,8 @@ impl ViewerTool {
             Self::ReadUrl => super::content::tools::read_url_tool(),
             Self::SearchEmotes => super::emote_tool::search_emotes_tool(),
             Self::EmoteStats => super::emote_stats_tool::emote_stats_tool(),
+            Self::SearchChat => super::chat_log_tool::search_chat_tool(),
+            Self::SearchChatArchive => super::chat_log_tool::search_chat_archive_tool(),
         }
     }
 }
@@ -264,9 +290,11 @@ mod tests {
             "read_url",
             "search_emotes",
             "emote_stats",
+            "search_chat",
+            "search_chat_archive",
         ];
         assert_eq!(actual, expected);
-        assert_eq!(actual.iter().copied().collect::<BTreeSet<_>>().len(), 10);
+        assert_eq!(actual.iter().copied().collect::<BTreeSet<_>>().len(), 12);
 
         for tool in ViewerTool::ALL {
             let info = tool.metadata();
@@ -320,6 +348,20 @@ mod tests {
                     ..Default::default()
                 },
                 vec!["emote_stats"],
+            ),
+            (
+                AuroraToolAvailability {
+                    chat_history: true,
+                    ..Default::default()
+                },
+                vec!["search_chat"],
+            ),
+            (
+                AuroraToolAvailability {
+                    chat_archive: true,
+                    ..Default::default()
+                },
+                vec!["search_chat_archive"],
             ),
         ];
         for (availability, additions) in cases {

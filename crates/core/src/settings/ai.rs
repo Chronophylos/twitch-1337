@@ -34,8 +34,11 @@ pub struct AiSettings {
     pub history: AiHistory,
     #[knob(nested)]
     pub memory: AiMemory,
+    /// Was `prefill` before the archive tool shared it; the alias reads older
+    /// settings.ron files and the next dashboard save rewrites the key.
+    #[serde(alias = "prefill")]
     #[knob(presence, restart)]
-    pub prefill: Option<AiPrefill>,
+    pub chat_logs: Option<AiChatLogs>,
     #[knob(presence, restart)]
     pub web: Option<AiWeb>,
     #[knob(presence, restart)]
@@ -120,7 +123,7 @@ impl Default for AiSettings {
             media: AiMedia::default(),
             history: AiHistory::default(),
             memory: AiMemory::default(),
-            prefill: None,
+            chat_logs: None,
             web: None,
             emotes: None,
         }
@@ -284,23 +287,27 @@ fn default_grok_persona_name() -> String {
     "Grok".to_string()
 }
 
-/// Prefill config — `threshold` is `f64` compared as bits to allow `Eq`.
+/// Rustlog-compatible chat-log API: startup prefill and the
+/// `search_chat_archive` tool. `prefill_threshold` is `f64` compared as bits
+/// to allow `Eq`.
 #[derive(Debug, Clone, Serialize, Deserialize, Knobs)]
 #[knobs(presence)]
-pub struct AiPrefill {
-    /// Read once when the prefill client is built at startup.
+pub struct AiChatLogs {
+    /// Read once when the prefill and archive clients are built at startup.
     #[knob(restart)]
     pub base_url: String,
-    pub threshold: f64,
+    #[serde(alias = "threshold")]
+    pub prefill_threshold: f64,
 }
 
-impl PartialEq for AiPrefill {
+impl PartialEq for AiChatLogs {
     fn eq(&self, other: &Self) -> bool {
-        self.base_url == other.base_url && self.threshold.to_bits() == other.threshold.to_bits()
+        self.base_url == other.base_url
+            && self.prefill_threshold.to_bits() == other.prefill_threshold.to_bits()
     }
 }
 
-impl Eq for AiPrefill {}
+impl Eq for AiChatLogs {}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Knobs)]
 #[knobs(presence)]
@@ -436,11 +443,11 @@ impl Default for AiEmotesAgent {
     }
 }
 
-impl Default for AiPrefill {
+impl Default for AiChatLogs {
     fn default() -> Self {
         Self {
             base_url: "https://logs.zonian.dev".into(),
-            threshold: 0.5,
+            prefill_threshold: 0.5,
         }
     }
 }
@@ -524,5 +531,16 @@ mod tests {
         let m: AiMemory = ron::from_str(legacy).expect("legacy state_* keys must still parse");
         assert_eq!(m.scratch_bytes, 4);
         assert_eq!(m.max_scratch_files, 6);
+    }
+
+    /// `ai.prefill` became `ai.chat_logs` (and `threshold` became
+    /// `prefill_threshold`). Without the aliases a stored override would
+    /// parse as absent and silently switch prefill off.
+    #[test]
+    fn ai_overrides_read_legacy_prefill_section() {
+        let legacy = r#"(prefill: (enabled: Some(true), threshold: Some(0.3)))"#;
+        let o: AiOverrides = ron::from_str(legacy).expect("legacy prefill key must parse");
+        assert_eq!(o.chat_logs.enabled, Some(true));
+        assert_eq!(o.chat_logs.prefill_threshold, Some(0.3));
     }
 }

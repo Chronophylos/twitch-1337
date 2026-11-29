@@ -482,7 +482,7 @@ async fn post_settings_enabling_prefill_card_flags_restart() {
     // Prefill is disabled by default; rendering the toggle card and ticking
     // the box enables it — that transition requires a restart.
     assert!(
-        state.settings.load().ai.prefill.is_none(),
+        state.settings.load().ai.chat_logs.is_none(),
         "fixture assumes prefill defaults to disabled",
     );
 
@@ -492,21 +492,21 @@ async fn post_settings_enabling_prefill_card_flags_restart() {
             &state,
             &defaults,
             &[
-                ("ai.prefill.__shown", "1"),
-                ("ai.prefill.enabled", "1"),
-                ("ai.prefill.base_url", "https://logs.zonian.dev"),
-                ("ai.prefill.threshold", "0.5"),
+                ("ai.chat_logs.__shown", "1"),
+                ("ai.chat_logs.enabled", "1"),
+                ("ai.chat_logs.base_url", "https://logs.zonian.dev"),
+                ("ai.chat_logs.prefill_threshold", "0.5"),
             ],
         )
         .await;
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     let flash = read_flash(&res).expect("save must emit a flash cookie");
     assert!(
-        flash.contains("ai.prefill (enabling requires restart)"),
+        flash.contains("ai.chat_logs (enabling requires restart)"),
         "enabling prefill must mention the section in the restart hint; got {flash:?}",
     );
     assert!(
-        state.settings.load().ai.prefill.is_some(),
+        state.settings.load().ai.chat_logs.is_some(),
         "prefill must be enabled after apply",
     );
 }
@@ -564,22 +564,22 @@ async fn post_settings_card_invisible_leaves_toggle_alone() {
             &state,
             &defaults,
             &[
-                ("ai.prefill.__shown", "1"),
-                ("ai.prefill.enabled", "1"),
-                ("ai.prefill.base_url", "https://logs.zonian.dev"),
-                ("ai.prefill.threshold", "0.5"),
+                ("ai.chat_logs.__shown", "1"),
+                ("ai.chat_logs.enabled", "1"),
+                ("ai.chat_logs.base_url", "https://logs.zonian.dev"),
+                ("ai.chat_logs.prefill_threshold", "0.5"),
             ],
         )
         .await;
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(state.settings.load().ai.prefill.is_some());
+    assert!(state.settings.load().ai.chat_logs.is_some());
 
     // Now save again without rendering the card at all — prefill must stay on.
     let res = owner.save(&state, &defaults, &[]).await;
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert!(
-        state.settings.load().ai.prefill.is_some(),
-        "a save without the ai.prefill.__shown sentinel must NOT clear an enabled card",
+        state.settings.load().ai.chat_logs.is_some(),
+        "a save without the ai.chat_logs.__shown sentinel must NOT clear an enabled card",
     );
 }
 
