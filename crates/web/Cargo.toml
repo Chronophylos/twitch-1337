@@ -48,7 +48,7 @@ sha2 = { version = "0.11", optional = true }
 # Mounts `/_dev/login` on the public router for local development. NEVER
 # compile this into a production binary — anyone reaching the bind addr
 # can mint a moderator session without OAuth. Pulls in core's test-only API
-# (`SettingsHandle::store`) for the in-memory `/commands` fixture in `dev`.
+# (`SettingsHandle::store`, `FeedbackHub::insert_for_tests`) for `fixtures`.
 dev-login = ["dep:tower-livereload", "dep:notify-debouncer-mini", "dep:base64", "dep:sha2", "twitch-1337-core/testing"]
 
 # Compile-gate for the browser e2e test target (crates/web/tests/e2e.rs):

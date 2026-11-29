@@ -21,6 +21,8 @@ pub mod config;
 #[cfg(feature = "dev-login")]
 pub mod dev;
 pub mod error;
+#[cfg(any(feature = "testing", feature = "dev-login"))]
+pub mod fixtures;
 pub mod flash;
 pub mod helix;
 pub mod nav;
