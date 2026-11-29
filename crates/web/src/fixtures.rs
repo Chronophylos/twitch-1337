@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use jiff::civil::date;
+use tokio::sync::mpsc;
 use twitch_1337_core::ai::viewer_tools::AuroraToolAvailability;
-use twitch_1337_core::aviation::tracker::TrackedFlightView;
+use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
 use twitch_1337_core::commands::leaderboard::PersonalBest;
 use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
 use twitch_1337_core::emote_tracker::{
@@ -199,6 +200,16 @@ pub fn tracked_flights() -> Vec<TrackedFlightView> {
             last_seen_secs_ago: Some(240),
         },
     ]
+}
+
+/// Answers every `TrackerCommand::Snapshot` with [`tracked_flights`] until
+/// the sender (`WebState::tracker_tx`) is dropped.
+pub async fn answer_flight_snapshots(mut rx: mpsc::Receiver<TrackerCommand>) {
+    while let Some(cmd) = rx.recv().await {
+        if let TrackerCommand::Snapshot { reply } = cmd {
+            reply.send(tracked_flights()).ok();
+        }
+    }
 }
 
 /// Two emotes on the set, a bootstrap event, usage (one flagged), and a
