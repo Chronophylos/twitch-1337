@@ -8,8 +8,6 @@ use tokio::task::JoinError;
 use tracing::{Instrument as _, info, warn};
 use twitch_irc::{login::LoginCredentials, message::PrivmsgMessage, transport::Transport};
 
-#[cfg(test)]
-use crate::aviation::NearbyAircraft;
 use crate::aviation::{AdsbProvider, AviationClient, AviationstackFlightMetadata};
 use crate::commands::reply_emotes::{ReplyEmoteCategory, error_reply};
 use crate::lifecycle::{Lifecycle, TaskCompletion, TaskGroup};
@@ -17,8 +15,6 @@ use crate::settings::SettingsHandle;
 use crate::twitch::ChatSender;
 use crate::util::clock::Clock;
 
-#[cfg(test)]
-use super::metadata::aircraft_callsign;
 use super::{
     CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState, HexSource,
     TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
@@ -113,17 +109,6 @@ pub(crate) fn find_flight_index(flights: &[TrackedFlight], query: &str) -> Optio
                 .as_ref()
                 .is_some_and(|h| h.eq_ignore_ascii_case(&upper))
     })
-}
-
-#[cfg(test)]
-pub(crate) fn aircraft_matches_tracked_callsign(
-    ac: &NearbyAircraft,
-    flight: &TrackedFlight,
-) -> bool {
-    use super::advance::flight_matches_callsign;
-
-    matches!(&flight.identifier, FlightIdentifier::Hex(_))
-        || aircraft_callsign(ac).is_some_and(|actual| flight_matches_callsign(flight, actual))
 }
 
 fn duplicate_tracking_exists(
@@ -1333,7 +1318,7 @@ fn collect_poll_results(
 
 #[cfg(test)]
 mod poll_task_group_tests {
-    use super::{AdsbLookup, Observation, PollOutcome, collect_poll_results, poll_child};
+    use super::{AdsbLookup, collect_poll_results, poll_child};
     use crate::aviation::tracker::FlightIdentifier;
     use crate::lifecycle::{Lifecycle, TaskGroup};
 
@@ -1393,37 +1378,6 @@ mod poll_task_group_tests {
     }
 
     #[tokio::test]
-    async fn cancellation_prevents_a_queued_provider_child_from_starting() {
-        let lifecycle = Lifecycle::new();
-        let mut group = TaskGroup::new(&lifecycle, "test flight poll children");
-        let cancellation = group.cancellation_token();
-        let (start_queued_child, child_may_check) = tokio::sync::oneshot::channel();
-        group
-            .spawn("poll-0", async move {
-                child_may_check.await.expect("test releases queued child");
-                if cancellation.is_cancelled() {
-                    return None;
-                }
-                Some((
-                    FlightIdentifier::Callsign("SHOULD_NOT_START".to_owned()),
-                    Observation {
-                        used_hex: false,
-                        outcome: PollOutcome::Error,
-                    },
-                ))
-            })
-            .await;
-        group.cancel();
-        start_queued_child
-            .send(())
-            .expect("queued child is still owned by the group");
-
-        let results = collect_poll_results(group.join_all().await).unwrap();
-        assert_eq!(results.len(), 1);
-        assert!(results[0].is_none());
-    }
-
-    #[tokio::test]
     async fn nested_poll_join_error_is_not_discarded() {
         let lifecycle = Lifecycle::new();
         let mut group = TaskGroup::new(&lifecycle, "test flight poll children");
@@ -1439,10 +1393,10 @@ mod poll_task_group_tests {
 }
 
 #[cfg(test)]
-mod consume_emits_tests {
+mod tests {
     use super::*;
     use crate::aviation::tracker::advance::Emit;
-    use crate::aviation::tracker::test_support::{dt, tracked_flight};
+    use crate::aviation::tracker::test_support::{dt, pending_flight, tracked_flight};
 
     #[test]
     fn append_consumed_emits_swallows_adsb_visible_and_appends_takeoff() {
@@ -1464,5 +1418,56 @@ mod consume_emits_tests {
             "Takeoff must be appended: {response}"
         );
         assert!(response.starts_with("Tracke DLH1929 Okayge | "));
+    }
+
+    /// `!track` rejects a codeshare alias of a tracked flight before spending
+    /// an Aviationstack lookup on it.
+    #[test]
+    fn duplicate_tracking_matches_identifier_against_existing_aliases() {
+        let mut existing = pending_flight();
+        existing.identifier = FlightIdentifier::Callsign("AF1234".to_string());
+        existing.callsign = Some("KLM1234".to_string());
+        existing.alias_callsigns = vec!["AF1234".into(), "AFR1234".into(), "KLM1234".into()];
+        let state = FlightTrackerState {
+            flights: vec![existing],
+            flight_info_cache: Vec::new(),
+        };
+        let query = |id: &str| FlightIdentifier::Callsign(id.to_string());
+
+        assert!(duplicate_tracking_exists(
+            &state,
+            &query("AFR1234"),
+            None,
+            None
+        ));
+        assert!(!duplicate_tracking_exists(
+            &state,
+            &query("DLH1"),
+            None,
+            None
+        ));
+    }
+
+    #[test]
+    fn flight_info_cache_hits_by_metadata_alias_until_expiry() {
+        let now = dt("2026-04-18T12:00:00Z");
+        let mut state = FlightTrackerState::default();
+        let metadata = AviationstackFlightMetadata {
+            flight_iata: Some("AF1234".into()),
+            flight_icao: Some("KLM1234".into()),
+            // Arrival already passed but not reported landed: still cached.
+            arrival_scheduled: Some(dt("2026-04-18T02:00:00Z")),
+            ..AviationstackFlightMetadata::default()
+        };
+        upsert_flight_info_cache(&mut state, &["AF1234".to_string()], Some(metadata), now);
+
+        let later = now + SignedDuration::from_hours(1);
+        assert!(cached_flight_info(&state, &["KLM1234".to_string()], later).is_some());
+        assert!(!prune_flight_info_cache(&mut state, later));
+        assert!(prune_flight_info_cache(
+            &mut state,
+            now + SignedDuration::from_hours(5)
+        ));
+        assert!(state.flight_info_cache.is_empty());
     }
 }

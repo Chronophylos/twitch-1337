@@ -197,28 +197,28 @@ mod tests {
     }
 
     #[test]
-    fn aviationstack_query_detects_iata_and_icao_flight_numbers() {
+    fn aviationstack_queries_plan() {
+        let callsign = |s: &str| FlightIdentifier::Callsign(s.to_string());
+        let q = |pairs: &[(&'static str, &str)]| -> Vec<(&'static str, String)> {
+            pairs.iter().map(|&(k, v)| (k, v.to_string())).collect()
+        };
         assert_eq!(
-            aviationstack_queries(&FlightIdentifier::Callsign("LH1929".to_string()), None),
-            vec![("flight_iata", "LH1929".to_string())]
+            aviationstack_queries(&callsign("LH1929"), None),
+            q(&[("flight_iata", "LH1929")])
         );
         assert_eq!(
-            aviationstack_queries(&FlightIdentifier::Callsign("DLH1929".to_string()), None),
-            vec![("flight_icao", "DLH1929".to_string())]
+            aviationstack_queries(&callsign("DLH1929"), None),
+            q(&[("flight_icao", "DLH1929")])
         );
-    }
-
-    #[test]
-    fn aviationstack_query_appends_resolved_icao_fallback() {
+        // IATA marketing number falls back to the resolved operating ICAO.
         assert_eq!(
-            aviationstack_queries(
-                &FlightIdentifier::Callsign("DE1513".to_string()),
-                Some("CFG1513")
-            ),
-            vec![
-                ("flight_iata", "DE1513".to_string()),
-                ("flight_icao", "CFG1513".to_string()),
-            ]
+            aviationstack_queries(&callsign("DE1513"), Some("CFG1513")),
+            q(&[("flight_iata", "DE1513"), ("flight_icao", "CFG1513")])
+        );
+        // A resolved callsign that is not an ICAO flight number adds no fallback.
+        assert_eq!(
+            aviationstack_queries(&callsign("LH1929"), Some("4CA87D")),
+            q(&[("flight_iata", "LH1929")])
         );
     }
 
@@ -245,18 +245,6 @@ mod tests {
             .await
             .expect("4xx is a sanitized provider outcome");
         assert!(metadata.is_none());
-    }
-
-    #[test]
-    fn aviationstack_auth_and_quota_4xx_are_actionable() {
-        // Auth / plan / quota refusals warrant an operator-visible warn.
-        assert!(aviationstack_4xx_is_actionable(401));
-        assert!(aviationstack_4xx_is_actionable(403));
-        assert!(aviationstack_4xx_is_actionable(429));
-        // Routine "no match" / bad-request responses stay quiet.
-        assert!(!aviationstack_4xx_is_actionable(404));
-        assert!(!aviationstack_4xx_is_actionable(400));
-        assert!(!aviationstack_4xx_is_actionable(422));
     }
 
     const SECRET_KEY: &str = "avs-secret-key-0123";

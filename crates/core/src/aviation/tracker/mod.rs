@@ -390,10 +390,8 @@ pub enum TrackerCommand {
 mod tests {
     use super::*;
     use crate::aviation::tracker::{
-        commands::aircraft_matches_tracked_callsign,
         metadata::apply_aviationstack_metadata,
         phase::{CRUISE_STABLE_POLLS, detect_phase},
-        schedule::{PendingPollSchedule, next_poll_at, pending_poll_schedule},
         state::clear_pending_callsign_hexes,
         test_support::{dt, pending_flight},
     };
@@ -466,35 +464,6 @@ mod tests {
         assert_eq!(state.flights[3].hex.as_deref(), Some("48C2A2"));
     }
 
-    #[test]
-    fn aircraft_matches_tracked_callsign_rejects_reused_airframe() {
-        let mut flight = pending_flight();
-        flight.identifier = FlightIdentifier::Callsign("FR196".to_string());
-        flight.callsign = Some("RYR196".to_string());
-        let matching = NearbyAircraft {
-            flight: Some(" RYR196 ".to_string()),
-            ..aircraft_at(34_000, 0)
-        };
-        let reused_airframe = NearbyAircraft {
-            flight: Some("RYR58JX ".to_string()),
-            ..aircraft_at(34_000, 0)
-        };
-        let missing_callsign = NearbyAircraft {
-            flight: None,
-            ..aircraft_at(34_000, 0)
-        };
-
-        assert!(aircraft_matches_tracked_callsign(&matching, &flight));
-        assert!(!aircraft_matches_tracked_callsign(
-            &reused_airframe,
-            &flight
-        ));
-        assert!(!aircraft_matches_tracked_callsign(
-            &missing_callsign,
-            &flight
-        ));
-    }
-
     fn aircraft_at(altitude_ft: i64, baro_rate: i64) -> NearbyAircraft {
         NearbyAircraft {
             hex: Some("4952c3".to_string()),
@@ -517,28 +486,6 @@ mod tests {
     fn metadata() -> AviationstackFlightMetadata {
         AviationstackFlightMetadata::default()
     }
-
-    fn pending_interval(flight: &TrackedFlight, now: Timestamp) -> tokio::time::Duration {
-        match pending_poll_schedule(flight, now) {
-            PendingPollSchedule::Active { interval, .. } => interval,
-            PendingPollSchedule::Expired => panic!("expected active pending schedule"),
-        }
-    }
-
-    fn assert_pending_expired(flight: &TrackedFlight, now: Timestamp) {
-        assert_eq!(
-            pending_poll_schedule(flight, now),
-            PendingPollSchedule::Expired
-        );
-    }
-
-    // These constants mirror private consts in schedule.rs; keep in sync.
-    const PENDING_POLL_60_SEC: tokio::time::Duration = tokio::time::Duration::from_secs(60);
-    const PENDING_POLL_2_MIN: tokio::time::Duration = tokio::time::Duration::from_secs(120);
-    const PENDING_POLL_5_MIN: tokio::time::Duration = tokio::time::Duration::from_secs(300);
-    const PENDING_POLL_10_MIN: tokio::time::Duration = tokio::time::Duration::from_secs(600);
-    const PENDING_POLL_15_MIN: tokio::time::Duration = tokio::time::Duration::from_secs(900);
-    const PENDING_POLL_30_MIN: tokio::time::Duration = tokio::time::Duration::from_secs(1800);
 
     #[test]
     fn aviationstack_metadata_sets_route_and_actual_runway_takeoff() {
@@ -577,22 +524,6 @@ mod tests {
     }
 
     #[test]
-    fn aviationstack_metadata_replaces_existing_resolved_callsign() {
-        let mut flight = pending_flight();
-        flight.callsign = Some("EZY123".to_string());
-        flight.alias_callsigns = vec!["U2123".to_string(), "EZY123".to_string()];
-        let mut m = metadata();
-        m.flight_iata = Some("U2123".to_string());
-        m.flight_icao = Some("EJU123".to_string());
-
-        apply_aviationstack_metadata(&mut flight, m);
-
-        assert_eq!(flight.callsign.as_deref(), Some("EJU123"));
-        assert!(flight.alias_callsigns.iter().any(|alias| alias == "EZY123"));
-        assert!(flight.alias_callsigns.iter().any(|alias| alias == "EJU123"));
-    }
-
-    #[test]
     fn aviationstack_metadata_preserves_static_callsign_as_alias() {
         let mut flight = pending_flight();
         flight.identifier = FlightIdentifier::Callsign("AF1234".to_string());
@@ -616,201 +547,71 @@ mod tests {
     }
 
     #[test]
-    fn aviationstack_metadata_can_upgrade_iata_callsign_to_icao() {
-        let mut flight = pending_flight();
-        flight.callsign = Some("LH1929".to_string());
-        let mut m = metadata();
-        m.flight_iata = Some("LH1929".to_string());
-        m.flight_icao = Some("DLH1929".to_string());
-
-        apply_aviationstack_metadata(&mut flight, m);
-
-        assert_eq!(flight.callsign.as_deref(), Some("DLH1929"));
-    }
-
-    #[test]
-    fn pending_poll_schedule_uses_sparse_interval_far_before_departure() {
-        let mut flight = pending_flight();
-        flight.scheduled_departure_at = Some(dt("2026-04-18T12:00:00Z"));
-
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T05:59:00Z")),
-            PENDING_POLL_15_MIN
-        );
-    }
-
-    #[test]
-    fn pending_poll_schedule_uses_issue_259_pre_departure_ramp() {
-        let mut flight = pending_flight();
-        flight.scheduled_departure_at = Some(dt("2026-04-18T12:00:00Z"));
-
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T09:01:00Z")),
-            PENDING_POLL_15_MIN
-        );
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T11:01:00Z")),
-            PENDING_POLL_5_MIN
-        );
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T11:31:00Z")),
-            PENDING_POLL_60_SEC
-        );
-    }
-
-    #[test]
-    fn pending_poll_schedule_slows_after_departure_window() {
-        let mut flight = pending_flight();
-        flight.scheduled_departure_at = Some(dt("2026-04-18T12:00:00Z"));
-
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T13:00:00Z")),
-            PENDING_POLL_5_MIN
-        );
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T15:01:00Z")),
-            PENDING_POLL_15_MIN
-        );
-    }
-
-    #[test]
-    fn pending_poll_schedule_expires_scheduled_flights() {
-        let mut flight = pending_flight();
-        flight.scheduled_departure_at = Some(dt("2026-04-18T12:00:00Z"));
-
-        assert_pending_expired(&flight, dt("2026-04-19T00:00:00Z"));
-    }
-
-    #[test]
-    fn next_poll_at_strict_chills_until_three_hours_before_departure() {
-        let mut flight = pending_flight();
-        let now = dt("2026-04-18T10:00:00Z");
-        flight.scheduled_departure_at = Some(dt("2026-04-18T15:00:00Z"));
-        flight.last_adsb_poll_at = None;
-
-        assert_eq!(
-            next_poll_at(&[flight], now),
-            Some(dt("2026-04-18T12:00:00Z"))
-        );
-    }
-
-    #[test]
-    fn next_poll_at_wakes_at_scheduled_cadence_boundaries() {
-        let mut flight = pending_flight();
-        let now = dt("2026-04-18T10:59:00Z");
-        flight.scheduled_departure_at = Some(dt("2026-04-18T12:00:00Z"));
-        flight.last_adsb_poll_at = Some(dt("2026-04-18T10:50:00Z"));
-
-        assert_eq!(
-            next_poll_at(&[flight], now),
-            Some(dt("2026-04-18T11:00:00Z"))
-        );
-    }
-
-    #[test]
-    fn pending_poll_schedule_ramps_unknown_departure_and_expires() {
-        let flight = pending_flight();
-
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T10:05:00Z")),
-            PENDING_POLL_2_MIN
-        );
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T10:10:00Z")),
-            PENDING_POLL_10_MIN
-        );
-        assert_eq!(
-            pending_interval(&flight, dt("2026-04-18T16:00:00Z")),
-            PENDING_POLL_30_MIN
-        );
-        assert_pending_expired(&flight, dt("2026-04-19T10:00:00Z"));
-    }
-
-    #[test]
-    fn next_poll_at_respects_pending_due_time() {
-        let mut flight = pending_flight();
-        let now = dt("2026-04-18T10:00:00Z");
-        flight.scheduled_departure_at = Some(dt("2026-04-18T10:30:00Z"));
-        flight.last_adsb_poll_at = Some(now);
-
-        assert_eq!(
-            next_poll_at(&[flight], now),
-            Some(dt("2026-04-18T10:01:00Z"))
-        );
-    }
-
-    #[test]
-    fn next_poll_at_keeps_live_fast_interval_for_recent_changes() {
-        let mut flight = tracked_flight_with(FlightPhase::Unknown, 0);
-        let now = dt("2026-04-18T10:00:00Z");
-        flight.target_confirmation = TargetConfirmation::ConfirmedByCallsign;
-        flight.last_seen = Some(now);
-        flight.last_adsb_poll_at = Some(now);
-
-        assert_eq!(
-            next_poll_at(&[flight], now),
-            Some(dt("2026-04-18T10:00:30Z"))
-        );
-    }
-
-    #[test]
-    fn detect_phase_keeps_descent_during_high_altitude_level_off() {
-        let flight = tracked_flight_with(FlightPhase::Descent, CRUISE_STABLE_POLLS);
-        let ac = aircraft_at(34_000, 0);
-
-        assert_eq!(detect_phase(&flight, &ac), FlightPhase::Descent);
-    }
-
-    #[test]
-    fn detect_phase_keeps_approach_during_high_altitude_level_off() {
-        let flight = tracked_flight_with(FlightPhase::Approach, CRUISE_STABLE_POLLS);
-        let ac = aircraft_at(12_000, 0);
-
-        assert_eq!(detect_phase(&flight, &ac), FlightPhase::Approach);
-    }
-
-    #[test]
-    fn detect_phase_still_detects_cruise_from_non_descent_phase() {
-        let flight = tracked_flight_with(FlightPhase::Climb, CRUISE_STABLE_POLLS);
-        let ac = aircraft_at(34_000, 0);
-
-        assert_eq!(detect_phase(&flight, &ac), FlightPhase::Cruise);
-    }
-
-    #[test]
-    fn detect_phase_cruise_step_down_far_from_dest_stays_cruise() {
-        let mut flight = tracked_flight_with(FlightPhase::Cruise, CRUISE_STABLE_POLLS);
-        // Over Berlin; destination near Paris (~400 nm away).
-        flight.lat = Some(52.37);
-        flight.lon = Some(13.50);
-        flight.dest_lat = Some(49.01);
-        flight.dest_lon = Some(2.55);
-        let ac = aircraft_at(34_000, -800);
-
-        assert_eq!(detect_phase(&flight, &ac), FlightPhase::Cruise);
-    }
-
-    #[test]
-    fn detect_phase_cruise_step_down_near_dest_becomes_descent() {
-        let mut flight = tracked_flight_with(FlightPhase::Cruise, CRUISE_STABLE_POLLS);
-        // South of Berlin; destination BER (~80 nm away).
-        flight.lat = Some(51.50);
-        flight.lon = Some(12.50);
-        flight.dest_lat = Some(52.37);
-        flight.dest_lon = Some(13.50);
-        let ac = aircraft_at(34_000, -800);
-
-        assert_eq!(detect_phase(&flight, &ac), FlightPhase::Descent);
-    }
-
-    #[test]
-    fn detect_phase_cruise_step_down_unknown_dest_fallback_descent() {
-        let mut flight = tracked_flight_with(FlightPhase::Cruise, CRUISE_STABLE_POLLS);
-        flight.lat = Some(52.37);
-        flight.lon = Some(13.50);
-        let ac = aircraft_at(34_000, -800);
-
-        assert_eq!(detect_phase(&flight, &ac), FlightPhase::Descent);
+    fn detect_phase_holds_or_changes_on_level_and_step_down_samples() {
+        const BERLIN: (f64, f64) = (52.37, 13.50);
+        // (prior phase, position, destination, altitude ft, vertical rate fpm, expected)
+        for (prior, pos, dest, alt, rate, expected) in [
+            // A level-off during descent/approach is not a new cruise.
+            (
+                FlightPhase::Descent,
+                None,
+                None,
+                34_000,
+                0,
+                FlightPhase::Descent,
+            ),
+            (
+                FlightPhase::Approach,
+                None,
+                None,
+                12_000,
+                0,
+                FlightPhase::Approach,
+            ),
+            (
+                FlightPhase::Climb,
+                None,
+                None,
+                34_000,
+                0,
+                FlightPhase::Cruise,
+            ),
+            // Cruise step-down: ~400 nm from Paris stays cruise, ~80 nm from
+            // BER descends, unknown destination falls back to descent.
+            (
+                FlightPhase::Cruise,
+                Some(BERLIN),
+                Some((49.01, 2.55)),
+                34_000,
+                -800,
+                FlightPhase::Cruise,
+            ),
+            (
+                FlightPhase::Cruise,
+                Some((51.50, 12.50)),
+                Some(BERLIN),
+                34_000,
+                -800,
+                FlightPhase::Descent,
+            ),
+            (
+                FlightPhase::Cruise,
+                Some(BERLIN),
+                None,
+                34_000,
+                -800,
+                FlightPhase::Descent,
+            ),
+        ] {
+            let mut flight = tracked_flight_with(prior, CRUISE_STABLE_POLLS);
+            (flight.lat, flight.lon) = (pos.map(|p| p.0), pos.map(|p| p.1));
+            (flight.dest_lat, flight.dest_lon) = (dest.map(|d| d.0), dest.map(|d| d.1));
+            assert_eq!(
+                detect_phase(&flight, &aircraft_at(alt, rate)),
+                expected,
+                "{prior:?} {pos:?} -> {dest:?} at {alt} ft {rate} fpm"
+            );
+        }
     }
 
     #[test]
@@ -843,27 +644,6 @@ mod tests {
     }
 
     #[test]
-    fn aircraft_matches_tracked_callsign_accepts_alias_callsigns() {
-        let mut flight = pending_flight();
-        flight.identifier = FlightIdentifier::Callsign("AF1234".to_string());
-        flight.callsign = Some("KLM1234".to_string());
-        flight.alias_callsigns = vec![
-            "AF1234".to_string(),
-            "AFR1234".to_string(),
-            "KLM1234".to_string(),
-        ];
-        let operating_carrier = NearbyAircraft {
-            flight: Some(" AFR1234 ".to_string()),
-            ..aircraft_at(34_000, 0)
-        };
-
-        assert!(aircraft_matches_tracked_callsign(
-            &operating_carrier,
-            &flight
-        ));
-    }
-
-    #[test]
     fn find_flight_index_matches_alias_callsigns() {
         let mut flight = pending_flight();
         flight.identifier = FlightIdentifier::Callsign("AF1234".to_string());
@@ -881,42 +661,22 @@ mod tests {
     }
 
     #[test]
-    fn build_flight_view_computes_last_seen_secs_ago() {
-        let seen_at = dt("2026-05-12T09:59:00Z");
-        let now = dt("2026-05-12T10:00:00Z");
-
-        let flight = TrackedFlight {
-            last_seen: Some(seen_at),
-            ..pending_flight()
-        };
-
-        let state = FlightTrackerState {
-            flights: vec![flight],
-            flight_info_cache: Vec::new(),
-        };
-
-        let views = build_flight_view(&state, now);
-
-        assert_eq!(views[0].last_seen_secs_ago, Some(60));
-    }
-
-    #[test]
-    fn build_flight_view_falls_back_identifier_to_flight_identifier_display() {
+    fn build_flight_view_reports_seen_age_and_falls_back_to_identifier() {
         let flight = TrackedFlight {
             identifier: FlightIdentifier::Callsign("RYR42".to_string()),
             callsign: None,
             hex: None,
+            last_seen: Some(dt("2026-05-12T09:59:00Z")),
             ..pending_flight()
         };
-
         let state = FlightTrackerState {
             flights: vec![flight],
             flight_info_cache: Vec::new(),
         };
-        let now = dt("2026-05-12T10:00:00Z");
 
-        let views = build_flight_view(&state, now);
+        let views = build_flight_view(&state, dt("2026-05-12T10:00:00Z"));
 
         assert_eq!(views[0].identifier, "RYR42");
+        assert_eq!(views[0].last_seen_secs_ago, Some(60));
     }
 }

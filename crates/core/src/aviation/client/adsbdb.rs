@@ -147,18 +147,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolve_callsign_translates_iata() {
+    async fn resolve_callsign_translates_iata_and_passes_through_the_rest() {
         let client = aviation_client();
-        assert_eq!(client.resolve_callsign("TP247").await, "TAP247");
-        assert_eq!(client.resolve_callsign("LH5765").await, "DLH5765");
+        for (input, expected) in [
+            ("TP247", "TAP247"),
+            ("LH5765", "DLH5765"),
+            ("TAP247", "TAP247"),
+            ("DLH5765", "DLH5765"),
+            ("4CA87D", "4CA87D"),
+        ] {
+            assert_eq!(client.resolve_callsign(input).await, expected);
+        }
     }
 
     #[tokio::test]
-    async fn resolve_callsign_passes_through_non_iata() {
-        let client = aviation_client();
-        assert_eq!(client.resolve_callsign("TAP247").await, "TAP247");
-        assert_eq!(client.resolve_callsign("DLH5765").await, "DLH5765");
-        assert_eq!(client.resolve_callsign("4CA87D").await, "4CA87D");
+    async fn resolve_callsign_falls_back_to_adsbdb_airline_api() {
+        crate::install_crypto_provider();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/airline/ZZ"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "response": [{ "icao": "ZZA" }]
+            })))
+            .mount(&server)
+            .await;
+        let client = AviationClient::new_with_adsb_aggregators(
+            Vec::new(),
+            server.uri(),
+            "http://nominatim.test".to_string(),
+            reqwest::Client::new(),
+        );
+
+        // ZZ is not in airlines.csv, so only the API can resolve it.
+        assert_eq!(client.resolve_callsign("ZZ123").await, "ZZA123");
     }
 
     #[tokio::test]

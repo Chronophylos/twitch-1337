@@ -247,29 +247,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn is_iata_flight_number_valid() {
-        assert!(is_iata_flight_number("TP247"));
-        assert!(is_iata_flight_number("LH5765"));
-        assert!(is_iata_flight_number("BA12"));
-        assert!(is_iata_flight_number("AA1"));
-        assert!(is_iata_flight_number("EI1234"));
+    fn flight_number_patterns() {
+        for s in ["TP247", "LH5765", "BA12", "AA1", "EI1234"] {
+            assert!(is_iata_flight_number(s), "{s}");
+        }
+        for s in ["TAP247", "DLH5765", "", "TP", "12345", "ABCDEF", "TP12345"] {
+            assert!(!is_iata_flight_number(s), "{s}");
+        }
+        for s in ["DLH1", "TAP247", "DLH5765", "BAW1234"] {
+            assert!(is_icao_flight_number(s), "{s}");
+        }
+        for s in ["", "DL", "DLH", "LH5765", "dlh123", "DLH12345", "4CA87D"] {
+            assert!(!is_icao_flight_number(s), "{s}");
+        }
     }
 
     #[test]
-    fn is_iata_flight_number_rejects_icao() {
-        assert!(!is_iata_flight_number("TAP247"));
-        assert!(!is_iata_flight_number("DLH5765"));
-        assert!(!is_iata_flight_number("BAW12"));
-    }
-
-    #[test]
-    fn is_iata_flight_number_rejects_invalid() {
-        assert!(!is_iata_flight_number(""));
-        assert!(!is_iata_flight_number("T"));
-        assert!(!is_iata_flight_number("TP"));
-        assert!(!is_iata_flight_number("12345"));
-        assert!(!is_iata_flight_number("ABCDEF"));
-        assert!(!is_iata_flight_number("TP12345")); // too many digits
+    fn nearest_airport_prefers_close_iata_field_else_plain_nearest() {
+        // Egelsbach (EDFE, no IATA) is within 10 nm of Frankfurt.
+        assert_eq!(nearest_airport(49.9608, 8.6436).unwrap().code, "FRA");
+        // Bautzen (EDAB, no IATA) has no IATA field within 10 nm.
+        assert_eq!(nearest_airport(51.19361, 14.519722).unwrap().code, "EDAB");
     }
 
     #[test]

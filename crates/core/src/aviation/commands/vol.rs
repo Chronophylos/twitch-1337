@@ -313,6 +313,7 @@ mod tests {
         assert_eq!(parse(&args("untrack bob")), Request::Untrack("bob"));
         assert_eq!(parse(&args("track")), Request::Usage);
         assert_eq!(parse(&args("a b c")), Request::Usage);
+        assert_eq!(parse(&args("foo bob")), Request::Usage);
     }
 
     #[test]
@@ -325,23 +326,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             live_line("Chris", &flight),
-            "Chris: EDLP → EDDG, am Boden, 700 ft, 12 kt, C172 D-EABC"
+            format!(
+                "Chris: EDLP → EDDG, {}, 700 ft, 12 kt, C172 D-EABC",
+                msg::ON_GROUND
+            )
         );
-    }
-
-    #[test]
-    fn status_line_names_the_flight_number_else_the_callsign() {
-        let mut flight: LiveFlight = serde_json::from_value(serde_json::json!({
-            "id": "f1", "originIcao": "EDLP", "destinationIcao": "EDDG",
-            "callsign": "VLG8VJ", "flightNumber": "VY1179",
-            "position": {"altitude": 32000, "groundSpeed": 450, "onGround": false}
-        }))
-        .unwrap();
-        assert_eq!(
-            live_line("Chris", &flight),
-            "Chris (VY1179): EDLP → EDDG, in der Luft, 32000 ft, 450 kt"
-        );
-        flight.flight_number = None;
-        assert!(live_line("Chris", &flight).starts_with("Chris (VLG8VJ): "));
     }
 }

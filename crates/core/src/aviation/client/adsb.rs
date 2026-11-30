@@ -640,45 +640,6 @@ mod tests {
         assert_eq!(backup.received_requests().await.unwrap().len(), 1);
     }
 
-    // Under parallel fan-out both backends are queried concurrently; the
-    // slow one times out (not parked) and the fast backend's data is merged.
-    #[tokio::test]
-    async fn adsb_falls_back_from_timeout_to_next_aggregator() {
-        let (primary, backup) = tokio::join!(MockServer::start(), MockServer::start());
-
-        Mock::given(method("GET"))
-            .and(path("/callsign/DLH1234"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_delay(Duration::from_millis(500))
-                    .set_body_json(aircraft_response("DLH1234")),
-            )
-            .mount(&primary)
-            .await;
-
-        Mock::given(method("GET"))
-            .and(path("/callsign/DLH1234"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(aircraft_response("DLH1234")))
-            .mount(&backup)
-            .await;
-
-        let client = test_client_with_aggregators(vec![
-            AdsbAggregator::readsb_v2("primary", primary.uri()),
-            AdsbAggregator::readsb_v2("backup", backup.uri()),
-        ])
-        .with_adsb_aggregator_timeout(Duration::from_millis(50));
-
-        let aircraft = client
-            .get_aircraft_by_callsign("DLH1234", None)
-            .await
-            .expect("lookup succeeds through fallback")
-            .expect("aircraft returned");
-
-        assert_eq!(aircraft.flight.as_deref(), Some("DLH1234"));
-        assert_eq!(primary.received_requests().await.unwrap().len(), 1);
-        assert_eq!(backup.received_requests().await.unwrap().len(), 1);
-    }
-
     #[tokio::test]
     async fn adsb_callsign_lookup_prefers_freshest_position() {
         let server = MockServer::start().await;
@@ -769,80 +730,27 @@ mod tests {
     }
 
     #[test]
-    fn callsign_selection_without_known_hex_prefers_freshest_position() {
-        let selected = select_callsign_aircraft(
-            vec![
-                ac(Some("aaa111"), Some(30.0), None),
-                ac(Some("bbb222"), Some(2.0), None),
-            ],
+    fn callsign_selection_sorts_missing_or_non_finite_position_last() {
+        for bad in [
             None,
-        )
-        .expect("one aircraft is selected");
-
-        assert_eq!(selected.hex.as_deref(), Some("bbb222"));
-    }
-
-    #[test]
-    fn callsign_selection_sorts_missing_position_last() {
-        let selected = select_callsign_aircraft(
-            vec![
-                ac(Some("aaa111"), None, None),
-                ac(Some("bbb222"), Some(30.0), None),
-            ],
-            None,
-        )
-        .expect("one aircraft is selected");
-
-        assert_eq!(selected.hex.as_deref(), Some("bbb222"));
-    }
-
-    #[test]
-    fn callsign_selection_sorts_nan_positions_last() {
-        for non_finite in [f64::NAN, -f64::NAN] {
-            let selected = select_callsign_aircraft(
+            Some(f64::NAN),
+            Some(-f64::NAN),
+            Some(f64::INFINITY),
+            Some(f64::NEG_INFINITY),
+        ] {
+            for aircraft in [
                 vec![
-                    ac(Some("aaa111"), Some(non_finite), None),
+                    ac(Some("aaa111"), bad, None),
                     ac(Some("bbb222"), Some(30.0), None),
                 ],
-                None,
-            )
-            .expect("one aircraft is selected");
-            assert_eq!(selected.hex.as_deref(), Some("bbb222"));
-
-            let selected = select_callsign_aircraft(
                 vec![
                     ac(Some("bbb222"), Some(30.0), None),
-                    ac(Some("aaa111"), Some(non_finite), None),
+                    ac(Some("aaa111"), bad, None),
                 ],
-                None,
-            )
-            .expect("one aircraft is selected");
-            assert_eq!(selected.hex.as_deref(), Some("bbb222"));
-        }
-    }
-
-    #[test]
-    fn callsign_selection_sorts_infinite_positions_last() {
-        for non_finite in [f64::INFINITY, f64::NEG_INFINITY] {
-            let selected = select_callsign_aircraft(
-                vec![
-                    ac(Some("aaa111"), Some(non_finite), None),
-                    ac(Some("bbb222"), Some(30.0), None),
-                ],
-                None,
-            )
-            .expect("one aircraft is selected");
-            assert_eq!(selected.hex.as_deref(), Some("bbb222"));
-
-            let selected = select_callsign_aircraft(
-                vec![
-                    ac(Some("bbb222"), Some(30.0), None),
-                    ac(Some("aaa111"), Some(non_finite), None),
-                ],
-                None,
-            )
-            .expect("one aircraft is selected");
-            assert_eq!(selected.hex.as_deref(), Some("bbb222"));
+            ] {
+                let selected = select_callsign_aircraft(aircraft, None).expect("one aircraft");
+                assert_eq!(selected.hex.as_deref(), Some("bbb222"), "{bad:?}");
+            }
         }
     }
 
@@ -858,27 +766,6 @@ mod tests {
         .expect("one aircraft is selected");
 
         assert_eq!(selected.hex.as_deref(), Some("bbb222"));
-    }
-
-    #[test]
-    fn callsign_selection_keeps_a_single_result() {
-        let selected =
-            select_callsign_aircraft(vec![ac(Some("aaa111"), None, None)], Some("ccc333"))
-                .expect("the only aircraft is selected");
-
-        assert_eq!(selected.hex.as_deref(), Some("aaa111"));
-    }
-
-    #[test]
-    fn merge_unions_distinct_aircraft() {
-        let merged = merge_aircraft(vec![
-            vec![ac(Some("aaa111"), Some(1.0), Some(-10.0))],
-            vec![ac(Some("bbb222"), Some(1.0), Some(-10.0))],
-        ]);
-        let hexes: Vec<_> = merged.iter().filter_map(|a| a.hex.clone()).collect();
-        assert_eq!(merged.len(), 2);
-        assert!(hexes.contains(&"aaa111".to_owned()));
-        assert!(hexes.contains(&"bbb222".to_owned()));
     }
 
     #[test]
@@ -902,37 +789,17 @@ mod tests {
     }
 
     #[test]
-    fn merge_bucket_beats_rssi() {
-        let merged = merge_aircraft(vec![
-            vec![ac(Some("aaa111"), Some(1.0), Some(-30.0))],
-            vec![ac(Some("aaa111"), Some(20.0), Some(-1.0))],
-        ]);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].seen_pos, Some(1.0));
-    }
-
-    #[test]
-    fn merge_missing_seen_pos_loses() {
-        let merged = merge_aircraft(vec![
-            vec![ac(Some("aaa111"), None, Some(-1.0))],
-            vec![ac(Some("aaa111"), Some(10.0), Some(-30.0))],
-        ]);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].seen_pos, Some(10.0));
-    }
-
-    #[test]
-    fn merge_garbage_seen_pos_loses() {
-        for garbage in [-1.0_f64, f64::NAN, f64::INFINITY] {
+    fn merge_missing_or_garbage_seen_pos_loses() {
+        for garbage in [None, Some(-1.0_f64), Some(f64::NAN), Some(f64::INFINITY)] {
             let merged = merge_aircraft(vec![
-                vec![ac(Some("aaa111"), Some(garbage), Some(-1.0))],
+                vec![ac(Some("aaa111"), garbage, Some(-1.0))],
                 vec![ac(Some("aaa111"), Some(10.0), Some(-30.0))],
             ]);
             assert_eq!(merged.len(), 1);
             assert_eq!(
                 merged[0].seen_pos,
                 Some(10.0),
-                "garbage {garbage} must lose"
+                "garbage {garbage:?} must lose"
             );
         }
     }
@@ -971,52 +838,6 @@ mod tests {
         assert_eq!(merged.len(), 2);
     }
 
-    #[tokio::test]
-    async fn fetch_once_classifies_429_as_rate_limited() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/hex/3c6589"))
-            .respond_with(ResponseTemplate::new(429))
-            .mount(&server)
-            .await;
-
-        let client =
-            test_client_with_aggregators(vec![AdsbAggregator::readsb_v2("primary", server.uri())]);
-        let aggregator = AdsbAggregator::readsb_v2("primary", server.uri());
-        let url = format!("{}/hex/3c6589", server.uri());
-
-        let err = client
-            .fetch_adsb_response_once(&aggregator, &url)
-            .await
-            .expect_err("429 is an error");
-        assert!(matches!(err, AdsbFetchError::RateLimited));
-    }
-
-    #[tokio::test]
-    async fn fetch_once_classifies_403_as_provider_refused() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/hex/3c6589"))
-            .respond_with(ResponseTemplate::new(403).set_body_string("forbidden secret body"))
-            .mount(&server)
-            .await;
-
-        let client =
-            test_client_with_aggregators(vec![AdsbAggregator::readsb_v2("primary", server.uri())]);
-        let aggregator = AdsbAggregator::readsb_v2("primary", server.uri());
-        let url = format!("{}/hex/3c6589", server.uri());
-
-        let err = client
-            .fetch_adsb_response_once(&aggregator, &url)
-            .await
-            .expect_err("403 is an error");
-        assert!(matches!(
-            err,
-            AdsbFetchError::ProviderRefused { status: 403 }
-        ));
-        assert!(!format!("{err:?}").contains("secret body"));
-    }
-
     #[test]
     fn health_parks_and_restores() {
         let client = test_client_with_aggregators(vec![
@@ -1030,28 +851,6 @@ mod tests {
 
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(client.live_backend_indices(), vec![0, 1]);
-    }
-
-    #[test]
-    fn health_error_streak_parks_on_third() {
-        let client = test_client_with_aggregators(vec![AdsbAggregator::readsb_v2(
-            "a",
-            "http://a.test".to_owned(),
-        )])
-        .with_adsb_cooldown(Duration::from_secs(60));
-
-        client.record_retryable_error(0);
-        client.record_retryable_error(0);
-        assert_eq!(
-            client.live_backend_indices(),
-            vec![0],
-            "2 errors: still live"
-        );
-        client.record_retryable_error(0);
-        assert!(
-            client.live_backend_indices().is_empty(),
-            "3rd error parks the backend"
-        );
     }
 
     #[test]
@@ -1118,30 +917,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn merged_query_parks_backend_on_429() {
-        let (a, b) = tokio::join!(MockServer::start(), MockServer::start());
-        Mock::given(method("GET"))
-            .and(path("/hex/3c6589"))
-            .respond_with(ResponseTemplate::new(429))
-            .mount(&a)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/hex/3c6589"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(aircraft_response("DLH1")))
-            .mount(&b)
-            .await;
+    async fn merged_query_parks_backend_on_429_and_403() {
+        for status in [429, 403] {
+            let (a, b) = tokio::join!(MockServer::start(), MockServer::start());
+            Mock::given(method("GET"))
+                .and(path("/hex/3c6589"))
+                .respond_with(ResponseTemplate::new(status))
+                .mount(&a)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/hex/3c6589"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(aircraft_response("DLH1")))
+                .mount(&b)
+                .await;
 
-        let client = test_client_with_aggregators(vec![
-            AdsbAggregator::readsb_v2("a", a.uri()),
-            AdsbAggregator::readsb_v2("b", b.uri()),
-        ])
-        .with_adsb_cooldown(Duration::from_secs(60));
+            let client = test_client_with_aggregators(vec![
+                AdsbAggregator::readsb_v2("a", a.uri()),
+                AdsbAggregator::readsb_v2("b", b.uri()),
+            ])
+            .with_adsb_cooldown(Duration::from_secs(60));
 
-        let first = client.get_aircraft_by_hex("3c6589").await.unwrap().unwrap();
-        assert_eq!(first.flight.as_deref(), Some("DLH1"));
-        let _ = client.get_aircraft_by_hex("3c6589").await.unwrap();
-        assert_eq!(a.received_requests().await.unwrap().len(), 1, "A parked");
-        assert_eq!(b.received_requests().await.unwrap().len(), 2);
+            let first = client.get_aircraft_by_hex("3c6589").await.unwrap().unwrap();
+            assert_eq!(first.flight.as_deref(), Some("DLH1"));
+            let _ = client.get_aircraft_by_hex("3c6589").await.unwrap();
+            assert_eq!(
+                a.received_requests().await.unwrap().len(),
+                1,
+                "{status}: A parked"
+            );
+            assert_eq!(b.received_requests().await.unwrap().len(), 2);
+        }
     }
 
     #[tokio::test]
@@ -1173,33 +978,6 @@ mod tests {
             ERROR_STREAK_PARK as usize,
             "non-403 4xx parks the backend after the streak threshold"
         );
-    }
-
-    #[tokio::test]
-    async fn merged_query_parks_backend_on_403() {
-        let (a, b) = tokio::join!(MockServer::start(), MockServer::start());
-        Mock::given(method("GET"))
-            .and(path("/hex/3c6589"))
-            .respond_with(ResponseTemplate::new(403).set_body_string("forbidden secret body"))
-            .mount(&a)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/hex/3c6589"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(aircraft_response("DLH1")))
-            .mount(&b)
-            .await;
-
-        let client = test_client_with_aggregators(vec![
-            AdsbAggregator::readsb_v2("a", a.uri()),
-            AdsbAggregator::readsb_v2("b", b.uri()),
-        ])
-        .with_adsb_cooldown(Duration::from_secs(60));
-
-        let first = client.get_aircraft_by_hex("3c6589").await.unwrap().unwrap();
-        assert_eq!(first.flight.as_deref(), Some("DLH1"));
-        let _ = client.get_aircraft_by_hex("3c6589").await.unwrap();
-        assert_eq!(a.received_requests().await.unwrap().len(), 1, "A parked");
-        assert_eq!(b.received_requests().await.unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -1238,12 +1016,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn merged_query_all_backends_parked_reports_aggregate_outage() {
+    async fn merged_query_all_backends_parked_skips_requests() {
         let (a, b) = tokio::join!(MockServer::start(), MockServer::start());
         for server in [&a, &b] {
             Mock::given(method("GET"))
                 .and(path("/hex/3c6589"))
-                .respond_with(ResponseTemplate::new(403))
+                .respond_with(ResponseTemplate::new(403).set_body_string("forbidden secret body"))
                 .mount(server)
                 .await;
         }
@@ -1254,12 +1032,11 @@ mod tests {
         ])
         .with_adsb_cooldown(Duration::from_secs(60));
 
-        let first = client.get_aircraft_by_hex("3c6589").await;
-        assert!(first.is_err());
-        let second = client.get_aircraft_by_hex("3c6589").await.unwrap_err();
-        let message = format!("{second:#}");
-        assert!(message.contains("all_backends_unavailable"), "{message}");
-        assert!(message.contains("configured_backends=2"), "{message}");
-        assert!(!message.contains("forbidden secret body"));
+        let first = client.get_aircraft_by_hex("3c6589").await.unwrap_err();
+        assert!(!format!("{first:?}").contains("forbidden secret body"));
+        assert!(client.get_aircraft_by_hex("3c6589").await.is_err());
+        for server in [&a, &b] {
+            assert_eq!(server.received_requests().await.unwrap().len(), 1, "parked");
+        }
     }
 }

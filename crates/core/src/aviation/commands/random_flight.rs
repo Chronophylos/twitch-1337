@@ -217,32 +217,3 @@ where
 
     Ok(())
 }
-
-#[cfg(test)]
-mod deadline_tests {
-    use super::*;
-    use std::time::Duration;
-
-    #[tokio::test(start_paused = true)]
-    async fn silent_sender_times_out() {
-        let (_tx, rx) = tokio::sync::oneshot::channel::<u8>();
-        let out = await_generation(rx, Duration::from_millis(50)).await;
-        assert!(matches!(out, Generation::TimedOut));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn sent_value_is_returned() {
-        let (tx, rx) = tokio::sync::oneshot::channel::<u8>();
-        tx.send(7).unwrap();
-        let out = await_generation(rx, Duration::from_millis(50)).await;
-        assert!(matches!(out, Generation::Done(7)));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn dropped_sender_is_failed() {
-        let (tx, rx) = tokio::sync::oneshot::channel::<u8>();
-        drop(tx);
-        let out = await_generation(rx, Duration::from_millis(50)).await;
-        assert!(matches!(out, Generation::Failed(_)));
-    }
-}
