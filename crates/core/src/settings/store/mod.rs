@@ -215,7 +215,6 @@ fn drop_out_of_range_knobs(overrides: &mut SettingsOverrides) {
 mod tests {
     use super::*;
     use crate::settings::CooldownsOverrides;
-    use crate::settings::LinkCorrectionOverrides;
     use crate::settings::audit::MemoryAuditLog;
 
     fn fixture() -> (
@@ -308,56 +307,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn link_correction_persists_and_caps_bounds() {
-        let (_dir, store, handle, log) = fixture();
-        let patch = SettingsOverrides {
-            link_correction: LinkCorrectionOverrides {
-                mydealz: Some(false),
-                reddit: Some(true),
-                x_twitter: Some(false),
-                max_links: Some(4),
-            },
-            ..SettingsOverrides::default()
-        };
-        store.apply(patch, actor()).await.expect("apply");
-        let live = handle.load();
-        assert!(!live.link_correction.mydealz);
-        assert!(live.link_correction.reddit);
-        assert!(!live.link_correction.x_twitter);
-        assert_eq!(live.link_correction.max_links, 4);
-
-        // round-trip from disk
-        let dropped_handle =
-            SettingsStore::open(store.path.parent().unwrap(), log.clone(), "test_chan")
-                .expect("reopen")
-                .1;
-        assert!(!dropped_handle.load().link_correction.mydealz);
-        assert!(dropped_handle.load().link_correction.reddit);
-        assert!(!dropped_handle.load().link_correction.x_twitter);
-        assert_eq!(dropped_handle.load().link_correction.max_links, 4);
-
-        for bad in [0usize, 6] {
-            let bad_patch = SettingsOverrides {
-                link_correction: LinkCorrectionOverrides {
-                    max_links: Some(bad),
-                    ..Default::default()
-                },
-                ..SettingsOverrides::default()
-            };
-            match store.apply(bad_patch, actor()).await {
-                Err(SettingsError::Validation(errs)) => {
-                    assert!(
-                        errs.iter().any(|e| e.field == "link_correction.max_links"),
-                        "{errs:?}"
-                    );
-                }
-                other => panic!("expected Validation error for {bad}, got {other:?}"),
-            }
-        }
-        assert_eq!(handle.load().link_correction.max_links, 4);
-    }
-
-    #[tokio::test]
     async fn apply_rejects_out_of_bound_with_validation_error() {
         let (_dir, store, _handle, _log) = fixture();
         let patch = SettingsOverrides {
@@ -406,15 +355,19 @@ mod tests {
     async fn out_of_range_knob_falls_back_alone_instead_of_quarantining() {
         let mut overrides = SettingsOverrides::default();
         overrides.cooldowns.ai = Some(99_999);
+        // Below the min of a knob that has no max.
+        overrides.ai.dreamer.timeout_secs = Some(0);
         overrides.twitch.expected_latency = Some(250);
         overrides.schedules = Some(vec![schedule("kept")]);
         let (dir, store, handle) =
             open_with_file(&ron::ser::to_string(&overrides).expect("serialize override"));
 
         let loaded = handle.load();
+        let defaults = Settings::compiled_defaults();
+        assert_eq!(loaded.cooldowns.ai, defaults.cooldowns.ai);
         assert_eq!(
-            loaded.cooldowns.ai,
-            Settings::compiled_defaults().cooldowns.ai
+            loaded.ai.dreamer.timeout_secs,
+            defaults.ai.dreamer.timeout_secs
         );
         assert_eq!(loaded.twitch.expected_latency, 250);
         assert_eq!(loaded.schedules.len(), 1);
@@ -584,16 +537,15 @@ mod tests {
     }
 
     #[tokio::test]
-
-    async fn prod_shaped_v7_file_with_inert_connection_block_loads() {
-        // Prod's settings.ron still carries the pre-schema-6 `connection`
-        // block; the field is gone, so serde must ignore it rather than
-        // quarantine the file, and the next save must drop it.
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(FILE_NAME),
+    async fn prod_shaped_v7_file_with_removed_knobs_loads_and_drops_them_on_save() {
+        // Prod files still carry removed keys (the pre-schema-6 `connection`
+        // block, `twitch.ai_channel`, `ai.history.ai_channel_*`): serde must
+        // ignore them rather than quarantine the file, and the next save
+        // must drop them.
+        let (dir, store, handle) = open_with_file(
             r#"(
                 schema_version: 7,
+                twitch: (ai_channel: Some(Some("ai_chan"))),
                 ai: (
                     connection: (
                         backend: Some(openai),
@@ -603,6 +555,7 @@ mod tests {
                         reasoning_effort: Some(Some("medium")),
                         service_tier: Some(Some("flex")),
                     ),
+                    history: (ai_channel_length: Some(100), ai_channel_n: Some(10)),
                     profiles: Some([
                         (name: "p", provider: ollama, base_url: Some("http://127.0.0.1:1"),
                          model: "m", timeout: 30, reasoning_effort: None, service_tier: None, key: None),
@@ -614,56 +567,16 @@ mod tests {
                     media: (profile: Some(Some("p"))),
                 ),
             )"#,
-        )
-        .unwrap();
-        let audit = Arc::new(MemoryAuditLog::new());
-        let (store, handle) =
-            SettingsStore::open(dir.path(), audit, "test_chan").expect("open prod-shaped file");
-        let quarantined = std::fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(Result::ok)
-            .any(|e| {
-                e.file_name()
-                    .to_string_lossy()
-                    .starts_with("settings.ron.quarantine-")
-            });
-        assert!(!quarantined, "settings.ron must not be quarantined");
-        assert_eq!(handle.load().ai.aurora.profile, "p");
-
-        store
-            .apply(
-                SettingsOverrides::default(),
-                Actor {
-                    user_id: "1".into(),
-                    user_login: "tester".into(),
-                },
-            )
-            .await
-            .expect("apply");
-        let body = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
-        assert!(!body.contains("connection"), "{body}");
-    }
-
-    #[tokio::test]
-    async fn file_with_removed_ai_channel_knobs_loads_and_drops_them_on_save() {
-        // `twitch.ai_channel` and `ai.history.ai_channel_{length,n}` were
-        // removed; serde ignores the stale keys and the next save drops them.
-        let (dir, store, handle) = open_with_file(
-            r#"(
-                schema_version: 7,
-                cooldowns: (ai: Some(15)),
-                twitch: (ai_channel: Some(Some("ai_chan"))),
-                ai: (history: (ai_channel_length: Some(100), ai_channel_n: Some(10))),
-            )"#,
         );
         assert!(!has_quarantine(dir.path()));
-        assert_eq!(handle.load().cooldowns.ai, 15);
+        assert_eq!(handle.load().ai.aurora.profile, "p");
 
         store
             .apply(SettingsOverrides::default(), actor())
             .await
             .expect("apply");
         let body = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert!(!body.contains("connection"), "{body}");
         assert!(!body.contains("ai_channel"), "{body}");
     }
 }

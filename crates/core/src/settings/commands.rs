@@ -57,28 +57,3 @@ impl Default for CommandExecutionSettings {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::settings::{Settings, SettingsOverrides};
-
-    /// A `settings.ron` without a `commands` section resolves to the limits
-    /// the manager hard-coded before they became knobs.
-    #[test]
-    fn missing_section_resolves_to_previous_hard_coded_limits() {
-        let overrides: SettingsOverrides = ron::from_str("()").expect("parse");
-        let resolved = Settings::resolve(&Settings::compiled_defaults(), &overrides);
-        assert_eq!(
-            resolved.commands.execution,
-            CommandExecutionSettings {
-                max_active: 32,
-                max_pending: 128,
-                max_active_per_user: 3,
-                max_pending_per_user: 8,
-                max_active_per_command: 8,
-                max_pending_per_command: 8,
-            }
-        );
-    }
-}

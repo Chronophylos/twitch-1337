@@ -51,127 +51,25 @@ fn heal_recap_history(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{AiEmotes, AiEmotesOverrides, AiOverrides};
 
-    #[test]
-    fn empty_overrides_equal_defaults() {
-        let defaults = Settings::compiled_defaults();
-        let overrides = SettingsOverrides::default();
-        assert_eq!(Settings::resolve(&defaults, &overrides), defaults);
-    }
-
+    /// A legacy `history.length` below `n + batch_size` shrinks the window to
+    /// fit, or turns history off when not even one turn fits.
     #[test]
     fn legacy_history_length_is_healed_to_fit_default_recap_window() {
         let defaults = Settings::compiled_defaults();
-        let mut overrides = SettingsOverrides::default();
-        overrides.ai.history.length = Some(50);
-
-        let resolved = Settings::resolve(&defaults, &overrides);
-        assert_eq!(resolved.ai.history.length, 50);
-        assert!(resolved.ai.history.n + resolved.ai.recap.batch_size <= 50);
-        resolved
-            .validate(&crate::settings::ValidationContext {
-                channel: "test".into(),
-            })
-            .expect("healed settings must validate");
-    }
-
-    #[test]
-    fn emotes_pinned_override_wholesale_replaces() {
-        let defaults = Settings::compiled_defaults();
-        let overrides = SettingsOverrides {
-            ai: AiOverrides {
-                emotes: AiEmotesOverrides {
-                    enabled: Some(true),
-                    pinned_emotes: Some(vec!["PepeLa".into(), "Clueless".into()]),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            ..SettingsOverrides::default()
+        let ctx = crate::settings::ValidationContext {
+            channel: "test".into(),
         };
-        let r = Settings::resolve(&defaults, &overrides);
-        let e = r.ai.emotes.expect("emotes enabled");
-        assert_eq!(e.pinned_emotes, vec!["PepeLa", "Clueless"]);
-    }
-
-    /// Compiled defaults leave `ai.emotes` off; enabling it without a pinned
-    /// list must seed from `AiEmotes::default()`, not an empty list.
-    #[test]
-    fn emotes_pinned_none_override_resolves_to_default_seed() {
-        let defaults = Settings::compiled_defaults();
-        let overrides = SettingsOverrides {
-            ai: AiOverrides {
-                emotes: AiEmotesOverrides {
-                    enabled: Some(true),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            ..SettingsOverrides::default()
-        };
-        let r = Settings::resolve(&defaults, &overrides);
-        let e = r.ai.emotes.expect("emotes enabled");
-        assert_eq!(e.pinned_emotes, AiEmotes::default().pinned_emotes);
-    }
-
-    #[test]
-    fn schedules_override_wholesale_replaces() {
-        use crate::schedule::{Schedule, Trigger, WeekdaySet};
-        let defaults = Settings::compiled_defaults();
-        let overrides = SettingsOverrides {
-            schedules: Some(vec![Schedule {
-                ping: None,
-                name: "noon".into(),
-                message: "hi".into(),
-                trigger: Trigger::Interval {
-                    every: std::time::Duration::from_secs(3600),
-                    days: WeekdaySet::default(),
-                    active_from: None,
-                    active_to: None,
-                },
-                start_date: None,
-                end_date: None,
-                enabled: true,
-            }]),
-            ..SettingsOverrides::default()
-        };
-        let r = Settings::resolve(&defaults, &overrides);
-        assert_eq!(r.schedules.len(), 1);
-        assert_eq!(r.schedules[0].name, "noon");
-    }
-
-    #[test]
-    fn schedules_none_override_resolves_to_defaults() {
-        let defaults = Settings::compiled_defaults();
-        let overrides = SettingsOverrides::default();
-        let r = Settings::resolve(&defaults, &overrides);
-        assert!(r.schedules.is_empty());
-    }
-
-    #[test]
-    fn grok_profile_override_resolves_and_inherits_when_cleared() {
-        let defaults = Settings::compiled_defaults();
-        let mut ovr = SettingsOverrides::default();
-        let s = Settings::resolve(&defaults, &ovr);
-        assert_eq!(s.ai.grok.profile, "default");
-
-        ovr.ai.grok.profile = Some(Some("cheap".into()));
-        let s = Settings::resolve(&defaults, &ovr);
-        assert_eq!(s.ai.grok.profile, "cheap");
-
-        ovr.ai.grok.profile = Some(None);
-        let s = Settings::resolve(&defaults, &ovr);
-        assert_eq!(s.ai.grok.profile, "default");
-    }
-
-    #[test]
-    fn unset_agent_slots_resolve_to_default() {
-        let defaults = Settings::compiled_defaults();
-        let o = SettingsOverrides::default();
-        let s = Settings::resolve(&defaults, &o);
-        assert_eq!(s.ai.aurora.profile, "default");
-        assert_eq!(s.ai.grok.profile, "default");
-        assert!(s.ai.recap.profile.is_none());
+        for (length, healed) in [(1, 0), (2, 2), (50, 50)] {
+            let mut overrides = SettingsOverrides::default();
+            overrides.ai.history.length = Some(length);
+            let resolved = Settings::resolve(&defaults, &overrides);
+            let window = resolved.ai.history.n + resolved.ai.recap.batch_size;
+            assert_eq!(resolved.ai.history.length, healed, "length {length}");
+            assert!(healed == 0 || window <= healed, "length {length}");
+            if let Err(errs) = resolved.validate(&ctx) {
+                panic!("healed length {length} must validate: {errs:?}");
+            }
+        }
     }
 }

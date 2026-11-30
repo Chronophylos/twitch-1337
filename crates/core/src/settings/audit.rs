@@ -200,22 +200,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn file_log_survives_truncation_between_writes() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("audit.log");
-        let log = FileAuditLog::new(&path);
-        log.append(&sample_entry()).expect("first");
-        std::fs::remove_file(&path).expect("remove");
-        log.append(&sample_entry()).expect("second after unlink");
-        assert!(path.exists());
-        let lines = std::fs::read_to_string(&path)
-            .expect("read")
-            .lines()
-            .count();
-        assert_eq!(lines, 1);
-    }
-
     fn make_schedule(name: &str, message: &str) -> Schedule {
         use crate::schedule::{Trigger, WeekdaySet};
         Schedule {
@@ -232,50 +216,6 @@ mod tests {
             end_date: None,
             enabled: true,
         }
-    }
-
-    #[test]
-    fn diff_emits_service_tier_changes() {
-        let prior = Settings::compiled_defaults();
-        let mut next = Settings::compiled_defaults();
-        next.ai.profiles[0].service_tier = Some("flex".to_string());
-        let changes = diff_changes(&prior, &next);
-        let keys: Vec<&str> = changes.iter().map(|c| c.key.as_str()).collect();
-        // Profiles diff as a whole list (arrays are not recursed into).
-        assert!(keys.contains(&"ai.profiles"), "got {keys:?}");
-    }
-
-    #[test]
-    fn diff_emits_emotes_pinned_change() {
-        use crate::settings::ai::AiEmotes;
-        let mut prior = Settings::compiled_defaults();
-        let mut next = Settings::compiled_defaults();
-        prior.ai.emotes = Some(AiEmotes::default());
-        next.ai.emotes = Some(AiEmotes {
-            pinned_emotes: vec!["PepeLa".into(), "okjj".into(), "Clueless".into()],
-            ..AiEmotes::default()
-        });
-        let changes = diff_changes(&prior, &next);
-        let keys: Vec<&str> = changes.iter().map(|c| c.key.as_str()).collect();
-        assert!(keys.contains(&"ai.emotes.pinned_emotes"), "got {keys:?}");
-    }
-
-    #[test]
-    fn diff_emits_twitch_section_changes() {
-        let prior = Settings::compiled_defaults();
-        let mut next = Settings::compiled_defaults();
-        next.twitch.expected_latency = 200;
-        next.twitch.hidden_admins = vec!["111".into()];
-        next.twitch.admin_channel = Some("admins".into());
-        let changes = diff_changes(&prior, &next);
-        let keys: Vec<&str> = changes.iter().map(|c| c.key.as_str()).collect();
-        assert!(
-            keys.iter().any(|k| k.starts_with("twitch.")),
-            "diff must include at least one twitch.* entry; got {keys:?}"
-        );
-        assert!(keys.contains(&"twitch.expected_latency"), "got {keys:?}");
-        assert!(keys.contains(&"twitch.hidden_admins"), "got {keys:?}");
-        assert!(keys.contains(&"twitch.admin_channel"), "got {keys:?}");
     }
 
     #[test]

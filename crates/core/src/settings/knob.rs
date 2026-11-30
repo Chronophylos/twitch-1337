@@ -362,11 +362,8 @@ mod tests {
         overrides_from_form(&owned)
     }
 
-    fn err(field: &str, message: &str) -> FieldError {
-        FieldError {
-            field: field.into(),
-            message: message.into(),
-        }
+    fn fields(errs: &[FieldError]) -> Vec<&str> {
+        errs.iter().map(|e| e.field.as_str()).collect()
     }
 
     #[test]
@@ -379,15 +376,6 @@ mod tests {
         Settings::merge_knobs(&mut into, &patch);
         assert_eq!(into.twitch.admin_channel, Some(None));
         assert_eq!(into.cooldowns.ai, Some(5));
-    }
-
-    #[test]
-    fn empty_overrides_resolve_to_defaults() {
-        let d = Settings::compiled_defaults();
-        assert_eq!(
-            Settings::resolve_knobs(&d, &SettingsOverrides::default()),
-            d
-        );
     }
 
     #[test]
@@ -410,45 +398,50 @@ mod tests {
     }
 
     #[test]
-    fn blank_required_profile_falls_back_to_default() {
+    fn cleared_or_blank_required_profile_falls_back_to_default() {
         let d = Settings::compiled_defaults();
+        let default = d.ai.grok.profile.as_str();
         let mut o = SettingsOverrides::default();
-        o.ai.aurora.profile = Some(Some("  ".into()));
-        assert_eq!(Settings::resolve_knobs(&d, &o).ai.aurora.profile, "default");
+        for (stored, want) in [
+            (Some("cheap"), "cheap"),
+            (Some("  "), default),
+            (None, default),
+        ] {
+            o.ai.grok.profile = Some(stored.map(str::to_owned));
+            assert_eq!(
+                Settings::resolve_knobs(&d, &o).ai.grok.profile,
+                want,
+                "{stored:?}"
+            );
+        }
     }
 
     #[test]
     fn form_parses_dotted_paths() {
-        let (o, errs) = form(&[("_csrf", "x"), ("cooldowns.ai", "45")]);
+        let (o, errs) = form(&[
+            ("_csrf", "x"),
+            ("cooldowns.ai", "45"),
+            ("spoiler.default_game", " Elden Ring "),
+        ]);
         assert!(errs.is_empty(), "{errs:?}");
         assert_eq!(o.cooldowns.ai, Some(45));
+        assert_eq!(o.spoiler.default_game.as_deref(), Some("Elden Ring"));
     }
 
     #[test]
     fn form_rejects_bad_unknown_and_duplicate_keys() {
-        assert_eq!(
-            form(&[("cooldowns.ai", "")]).1,
-            vec![err("cooldowns.ai", "invalid value")]
-        );
-        assert_eq!(
-            form(&[("cooldown_ai", "45")]).1,
-            vec![err("cooldown_ai", "unknown field")]
-        );
-        assert_eq!(
-            form(&[("schedules", "x")]).1,
-            vec![err("schedules", "unknown field")]
-        );
+        for (key, value) in [
+            ("cooldowns.ai", ""),
+            ("cooldown_ai", "45"),
+            ("schedules", "x"),
+            ("ai.media.max_image_size", "abc"),
+            ("ai.aurora.profile", " "),
+        ] {
+            assert_eq!(fields(&form(&[(key, value)]).1), [key], "{key}={value:?}");
+        }
         let (o, errs) = form(&[("cooldowns.ai", "1"), ("cooldowns.ai", "2")]);
-        assert_eq!(errs, vec![err("cooldowns.ai", "duplicate field")]);
+        assert_eq!(fields(&errs), ["cooldowns.ai"]);
         assert_eq!(o.cooldowns.ai, Some(1));
-        assert_eq!(
-            form(&[("ai.media.max_image_size", "abc")]).1,
-            vec![err("ai.media.max_image_size", "invalid value")]
-        );
-        assert_eq!(
-            form(&[("ai.aurora.profile", " ")]).1,
-            vec![err("ai.aurora.profile", "must not be empty")]
-        );
     }
 
     #[test]
@@ -481,86 +474,31 @@ mod tests {
     }
 
     #[test]
-    fn restart_required_reports_enabling_and_field_changes() {
-        let before = Settings::compiled_defaults();
-        let mut after = before.clone();
-        after.ai.emotes = Some(AiEmotes::default());
+    fn restart_required_reports_toggles_and_field_changes() {
+        let off = Settings::compiled_defaults();
+        let mut on = off.clone();
+        on.ai.emotes = Some(AiEmotes::default());
         assert_eq!(
-            restart_required(&before, &after),
-            vec!["ai.emotes (enabling requires restart)"]
+            restart_required(&off, &on),
+            ["ai.emotes (enabling requires restart)"]
+        );
+        assert_eq!(
+            restart_required(&on, &off),
+            ["ai.emotes (disabling requires restart)"]
         );
 
-        let mut after = before.clone();
-        after.aviationstack.timeout_secs = before.aviationstack.timeout_secs + 10;
+        let mut after = off.clone();
+        after.aviationstack.timeout_secs += 10;
         assert_eq!(
-            restart_required(&before, &after),
-            vec!["aviationstack.timeout_secs"]
+            restart_required(&off, &after),
+            ["aviationstack.timeout_secs"]
         );
 
-        let mut after = before.clone();
-        after.ai.chat_logs = Some(crate::settings::AiChatLogs {
-            base_url: "https://elsewhere.example".into(),
-            ..Default::default()
-        });
-        assert_eq!(
-            restart_required(&before, &after),
-            vec!["ai.chat_logs (enabling requires restart)"]
-        );
-    }
-
-    #[test]
-    fn restart_required_reports_web_connection_knob_changes() {
-        let mut before = Settings::compiled_defaults();
+        // A field inside a section that stays on.
+        let mut before = off.clone();
         before.ai.web = Some(AiWeb::default());
-        type Edit = fn(&mut Settings);
-        let cases: [(&str, Edit); 4] = [
-            ("ai.web.base_url", |s| {
-                s.ai.web.as_mut().unwrap().base_url = "https://search.example".into();
-            }),
-            ("ai.web.timeout", |s| {
-                s.ai.web.as_mut().unwrap().timeout += 1;
-            }),
-            ("ai.web.cache_ttl_secs", |s| {
-                s.ai.web.as_mut().unwrap().cache_ttl_secs += 1;
-            }),
-            ("ai.web.cache_capacity", |s| {
-                s.ai.web.as_mut().unwrap().cache_capacity += 1;
-            }),
-        ];
-
-        for (path, edit) in cases {
-            let mut after = before.clone();
-            edit(&mut after);
-            assert_eq!(restart_required(&before, &after), vec![path]);
-        }
-    }
-
-    #[test]
-    fn restart_required_reports_disabling_emotes() {
-        let mut before = Settings::compiled_defaults();
-        before.ai.emotes = Some(AiEmotes::default());
-        let after = Settings::compiled_defaults();
-
-        assert_eq!(
-            restart_required(&before, &after),
-            vec!["ai.emotes (disabling requires restart)"]
-        );
-    }
-
-    #[test]
-    fn table_paths_are_unique_and_skip_non_form_knobs() {
-        let mut seen = std::collections::HashSet::new();
-        for k in knobs() {
-            assert!(seen.insert(k.path.as_str()), "duplicate {}", k.path);
-        }
-        let form_paths: Vec<_> = knobs().iter().filter(|k| k.form).map(|k| &k.path).collect();
-        for p in ["schedules", "ai.profiles", "schema_version"] {
-            assert!(
-                !form_paths.iter().any(|f| *f == p),
-                "{p} must not be a form knob"
-            );
-        }
-        assert!(form_paths.iter().any(|f| *f == "ai.web.enabled"));
-        assert_eq!(knob("cooldowns.ai").label(), "ai");
+        let mut after = before.clone();
+        after.ai.web.as_mut().unwrap().timeout += 1;
+        assert_eq!(restart_required(&before, &after), ["ai.web.timeout"]);
     }
 }

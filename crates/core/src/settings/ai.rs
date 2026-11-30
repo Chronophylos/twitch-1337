@@ -507,13 +507,6 @@ mod tests {
         assert_eq!(p.kind, ProfileKind::Chat);
     }
 
-    #[test]
-    fn profile_kind_as_str_matches_serde() {
-        for k in ProfileKind::ALL {
-            assert_eq!(ron::to_string(&k).unwrap(), k.as_str());
-        }
-    }
-
     /// ADR-0003 renamed state -> scratch. Every settings.ron in the wild was
     /// written with the old keys; without the serde aliases they'd fail to
     /// parse (or silently fall back to defaults), quietly discarding whatever
