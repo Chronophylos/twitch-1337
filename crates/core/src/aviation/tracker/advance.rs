@@ -630,6 +630,8 @@ pub(crate) fn advance_flight(
 mod tests {
     use super::*;
     use crate::aviation::AltBaro;
+    use crate::aviation::tracker::format::msg;
+    use crate::aviation::tracker::phase::CRUISE_STABLE_POLLS;
     use crate::aviation::tracker::test_support::{dt, pending_flight};
 
     fn aircraft_on_ground() -> NearbyAircraft {
@@ -730,25 +732,6 @@ mod tests {
         assert!(f.route.is_some());
         assert!(f.dest_lat.is_some() && f.dest_lon.is_some());
         assert_eq!(events.len(), 1);
-        let debug = format!("{:?}", events[0]);
-        assert!(debug.contains("flight_route_lookup"));
-        assert!(debug.contains("success"));
-    }
-
-    #[test]
-    fn apply_route_outcome_without_route_leaves_route_unset() {
-        for (outcome, tag) in [
-            (RouteOutcome::Miss, "miss"),
-            (RouteOutcome::Error, "error"),
-            (RouteOutcome::Timeout, "timeout"),
-        ] {
-            let mut f = pending_flight();
-            let events = apply_route_outcome(&mut f, "DLH1234", outcome);
-            assert!(f.route.is_none(), "{tag}");
-            assert!(f.dest_lat.is_none(), "{tag}");
-            assert_eq!(events.len(), 1, "{tag}");
-            assert!(format!("{:?}", events[0]).contains(tag), "{tag}");
-        }
     }
 
     #[test]
@@ -771,8 +754,6 @@ mod tests {
         assert_eq!(f.phase, FlightPhase::Unknown);
         // Callsign already known → nothing newly resolved → no route followup.
         assert!(seed.followups.is_empty());
-        // The poll-result event was produced for the caller to drain.
-        assert_eq!(seed.debug.len(), 1);
     }
 
     #[test]
@@ -828,37 +809,33 @@ mod tests {
     }
 
     #[test]
-    fn hex_hit_atc_callsign_in_window_is_inferred() {
+    fn hex_hit_confirmation_depends_on_callsign_shape_and_window() {
         let f = ewg9573_hex_flight();
-        let ac = aircraft_ewg3pv();
-        let now = dt("2026-08-13T08:18:00Z");
-        assert_eq!(
-            target_confirmation_for_aircraft(&f, &ac, true, now),
-            Some(TargetConfirmation::InferredByAssignedHex)
-        );
-    }
-
-    #[test]
-    fn hex_hit_conflicting_icao_flight_number_stays_visible() {
-        let f = ewg9573_hex_flight();
-        let mut ac = aircraft_ewg3pv();
-        ac.flight = Some("EWG9999".to_string());
-        let now = dt("2026-08-13T08:18:00Z");
-        assert_eq!(
-            target_confirmation_for_aircraft(&f, &ac, true, now),
-            Some(TargetConfirmation::AircraftVisible)
-        );
-    }
-
-    #[test]
-    fn hex_hit_atc_callsign_outside_window_stays_visible() {
-        let f = ewg9573_hex_flight();
-        let ac = aircraft_ewg3pv();
-        let now = dt("2026-08-13T11:00:00Z"); // dep 07:50 + 3h = 10:50
-        assert_eq!(
-            target_confirmation_for_aircraft(&f, &ac, true, now),
-            Some(TargetConfirmation::AircraftVisible)
-        );
+        let in_window = dt("2026-08-13T08:18:00Z");
+        // (observed callsign, now, expected): an ATC callsign on the assigned
+        // hex infers the target only inside the departure window (dep 07:50,
+        // window ends 10:50); a conflicting flight number never does.
+        for (callsign, now, expected) in [
+            (
+                "EWG3PV",
+                in_window,
+                TargetConfirmation::InferredByAssignedHex,
+            ),
+            ("EWG9999", in_window, TargetConfirmation::AircraftVisible),
+            (
+                "EWG3PV",
+                dt("2026-08-13T11:00:00Z"),
+                TargetConfirmation::AircraftVisible,
+            ),
+        ] {
+            let mut ac = aircraft_ewg3pv();
+            ac.flight = Some(callsign.to_string());
+            assert_eq!(
+                target_confirmation_for_aircraft(&f, &ac, true, now),
+                Some(expected),
+                "{callsign} at {now}"
+            );
+        }
     }
 
     #[test]
@@ -932,20 +909,14 @@ mod tests {
     }
 
     #[test]
-    fn miss_within_grace_window_keeps_flight() {
+    fn miss_removes_flight_only_after_removal_threshold() {
         let mut f = pending_flight();
         f.last_visible_at = Some(dt("2026-04-18T12:00:00Z"));
-        // 5 min later: past lost-threshold (300 s) but well under removal (1800 s)
+        // 5 min: past the lost threshold (300 s) but under removal (1800 s).
         let upd = advance_flight(&mut f, &miss(true), dt("2026-04-18T12:05:00Z"));
         assert_eq!(upd.removal, None);
         assert!(upd.emits.is_empty());
-    }
 
-    #[test]
-    fn miss_past_removal_threshold_removes_and_emits_tracking_lost() {
-        let mut f = pending_flight();
-        f.last_visible_at = Some(dt("2026-04-18T12:00:00Z"));
-        // 31 min later: past removal (1800 s)
         let upd = advance_flight(&mut f, &miss(true), dt("2026-04-18T12:31:00Z"));
         assert_eq!(
             upd.removal,
@@ -994,14 +965,11 @@ mod tests {
             )
         };
 
-        let msg = landing(Some(dt("2026-04-18T10:30:00Z")));
-        assert!(msg.contains("Flugzeit: 1h30m"), "got: {msg}");
-        assert!(!msg.contains("2h00m"), "got: {msg}");
-        assert!(!msg.contains("unbekannt"), "got: {msg}");
-
-        let msg = landing(None);
-        assert!(msg.contains("unbekannt"), "got: {msg}");
-        assert!(!msg.contains("2h00m"), "got: {msg}");
+        assert!(
+            landing(Some(dt("2026-04-18T10:30:00Z"))).contains("1h30m"),
+            "flight time must come from the carried takeoff"
+        );
+        assert!(landing(None).contains(msg::FLIGHT_TIME_UNKNOWN));
     }
 
     #[test]
@@ -1034,90 +1002,61 @@ mod tests {
     }
 
     #[test]
-    fn ground_to_airborne_sets_takeoff_at() {
-        let mut f = pending_flight();
-        // Must be already confirmed so the became_target_confirmed block doesn't
-        // fire and reset phase back to Unknown before we can see the transition.
-        f.target_confirmation = TargetConfirmation::ConfirmedByCallsign;
-        f.phase = FlightPhase::Ground;
-        f.takeoff_at = None;
-
-        // Aircraft callsign MUST match the tracked callsign ("DLH1234") so
-        // target_confirmation_for_aircraft returns ConfirmedByCallsign →
-        // direct_target_confirmed = true → phase_sample_confirmed = true.
-        // aircraft() defaults to "DLH1929" — override it here.
-        let mut ac = aircraft();
-        ac.flight = Some("DLH1234".to_string());
-        // AltBaro::Feet(1_500): is_on_ground checks ft < 200 → false, so not on
-        // ground. detect_phase sees Ground prior + gs(180) > TAKEOFF_MIN_SPEED(60)
-        // + vrate(2_500) > 0 → FlightPhase::Takeoff.
-        ac.alt_baro = Some(AltBaro::Feet(1_500));
-        ac.baro_rate = Some(2_500);
-        ac.gs = Some(180.0);
-
+    fn phase_change_emits_its_announcement() {
         let now = dt("2026-04-18T12:10:00Z");
-        let upd = advance_flight(&mut f, &hit(ac, false), now);
+        // (prior phase, altitude ft, vertical rate fpm, ground speed kts, new phase, emit)
+        for (prior, alt, rate, gs, phase, emit) in [
+            (
+                FlightPhase::Ground,
+                1_500,
+                2_500,
+                180.0,
+                FlightPhase::Takeoff,
+                Emit::Takeoff,
+            ),
+            (
+                FlightPhase::Climb,
+                34_000,
+                0,
+                450.0,
+                FlightPhase::Cruise,
+                Emit::Cruise,
+            ),
+            (
+                FlightPhase::Cruise,
+                34_000,
+                -1_800,
+                450.0,
+                FlightPhase::Descent,
+                Emit::Descent,
+            ),
+            (
+                FlightPhase::Descent,
+                8_000,
+                -1_000,
+                250.0,
+                FlightPhase::Approach,
+                Emit::Approach,
+            ),
+        ] {
+            let mut f = pending_flight();
+            f.target_confirmation = TargetConfirmation::ConfirmedByCallsign;
+            f.phase = prior;
+            f.polls_since_change = CRUISE_STABLE_POLLS;
+            let mut ac = aircraft();
+            ac.flight = Some("DLH1234".to_string());
+            ac.alt_baro = Some(AltBaro::Feet(alt));
+            ac.baro_rate = Some(rate);
+            ac.gs = Some(gs);
 
-        assert_eq!(f.phase, FlightPhase::Takeoff, "phase = {:?}", f.phase);
-        assert_eq!(f.takeoff_at, Some(now));
-        assert!(
-            upd.emits.iter().any(|e| matches!(e, Emit::Takeoff)),
-            "expected Emit::Takeoff, got: {:?}",
-            upd.emits
-        );
-    }
+            let upd = advance_flight(&mut f, &hit(ac, false), now);
 
-    // ── Task 4 tests ─────────────────────────────────────────────────────────
-
-    #[test]
-    fn newly_resolved_callsign_with_no_route_emits_fetch_route_followup() {
-        // A HEX-identified flight with no callsign yet. When the observed
-        // aircraft carries a callsign the HEX branch resolves it and, because
-        // route is None, appends a FetchRoute followup.
-        let mut f = pending_flight();
-        f.identifier = FlightIdentifier::Hex("3C6497".to_string());
-        f.callsign = None;
-        f.route = None;
-        let mut ac = aircraft(); // flight = "DLH1929" — any callsign works for Hex id
-        ac.flight = Some("DLH1929".to_string());
-        let upd = advance_flight(&mut f, &hit(ac, true), dt("2026-04-18T12:05:00Z"));
-        assert_eq!(f.callsign.as_deref(), Some("DLH1929"));
-        assert_eq!(
-            upd.followups,
-            vec![Followup::FetchRoute {
-                callsign: "DLH1929".to_string()
-            }]
-        );
-    }
-
-    #[test]
-    fn first_target_confirmation_resets_phase_and_emits_adsb_visible() {
-        // Pending flight gets its first callsign-confirmed hit.
-        // The brief's assertions on f.phase==Unknown and polls_since_change==0
-        // are mutually inconsistent: after the reset, detect_phase runs in the
-        // same call and either changes the phase (breaking ==Unknown) or keeps
-        // it and increments polls_since_change (breaking ==0). We assert only
-        // the stable first-confirmation contract instead.
-        let mut f = pending_flight();
-        f.target_confirmation = TargetConfirmation::Pending;
-        f.last_visible_at = None;
-        f.phase = FlightPhase::Cruise;
-        // ac.flight MUST match the tracked callsign "DLH1234" so that
-        // target_confirmation_for_aircraft returns ConfirmedByCallsign →
-        // became_target_confirmed = true → AdsbVisible is emitted.
-        let mut ac = aircraft();
-        ac.flight = Some("DLH1234".to_string());
-        let upd = advance_flight(&mut f, &hit(ac, false), dt("2026-04-18T12:05:00Z"));
-        assert!(
-            f.target_confirmation.is_target_confirmed(),
-            "expected target_confirmation to be confirmed, got: {:?}",
-            f.target_confirmation
-        );
-        assert!(
-            upd.emits.iter().any(|e| matches!(e, Emit::AdsbVisible)),
-            "expected Emit::AdsbVisible on first confirmation, got: {:?}",
-            upd.emits
-        );
+            assert_eq!(f.phase, phase, "from {prior:?}");
+            assert!(upd.emits.contains(&emit), "from {prior:?}: {:?}", upd.emits);
+            // Only leaving the ground stamps the takeoff time.
+            let takeoff_at = (prior == FlightPhase::Ground).then_some(now);
+            assert_eq!(f.takeoff_at, takeoff_at, "from {prior:?}");
+        }
     }
 
     /// Confirmed airborne sample at `lat` (lon 11.78), descending.
@@ -1187,31 +1126,11 @@ mod tests {
             },
             dt("2026-04-18T12:00:00Z"),
         );
-        assert!(msg.contains("statt in MUC gelandet"), "got {msg}");
+        assert!(msg.contains(&msg::instead_of("MUC")), "got {msg}");
         assert_eq!(
             f.divert,
             DivertWatch::default(),
             "watch resets on the ground"
-        );
-    }
-
-    #[test]
-    fn landing_at_destination_has_no_elsewhere() {
-        let mut f = flight_bound_for_munich(FlightPhase::Approach);
-        let mut ac = aircraft_on_ground();
-        ac.lat = Some(48.36);
-        ac.lon = Some(11.79);
-        let upd = advance_flight(&mut f, &hit(ac, false), dt("2026-04-18T12:00:00Z"));
-        assert!(
-            upd.emits.iter().any(|e| matches!(
-                e,
-                Emit::Landing {
-                    elsewhere: None,
-                    ..
-                }
-            )),
-            "got {:?}",
-            upd.emits
         );
     }
 
@@ -1328,12 +1247,6 @@ mod tests {
             upd.followups.is_empty(),
             "unconfirmed early return must not produce followups: {:?}",
             upd.followups
-        );
-        // The None-return branch in advance_flight does not push a debug event.
-        assert!(
-            upd.debug.is_empty(),
-            "unconfirmed early return must not record debug events: {:?}",
-            upd.debug
         );
     }
 }

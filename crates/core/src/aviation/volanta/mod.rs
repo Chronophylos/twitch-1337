@@ -741,7 +741,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/api/v1/Profiles/Nobody"))
             .respond_with(ResponseTemplate::new(404))
-            .expect(1)
+            .expect(2)
             .mount(&server)
             .await;
 
@@ -761,11 +761,18 @@ mod tests {
         let flying = hub.flying(&cfg.pilots).await.unwrap();
         assert_eq!(flying.len(), 1);
         assert_eq!(flying[0].0, "EChris");
+        assert!(
+            hub.any_live().await,
+            "a flying pilot sets the active cadence"
+        );
 
-        // An unknown name is not looked up again within the hour.
-        poller.last_poll = None;
+        // An unknown name is not looked up again within the hour, but is
+        // once the hour is up.
         poller
             .poll(&client, &hub, &cfg, at(30), &Lifecycle::new())
+            .await;
+        poller
+            .poll(&client, &hub, &cfg, at(60), &Lifecycle::new())
             .await;
     }
 
@@ -809,10 +816,12 @@ mod tests {
             .poll(&client, &hub, &cfg, at(2), &Lifecycle::new())
             .await
             .unwrap();
-        assert_eq!(
-            lines,
-            vec!["✈️ EChris (VY1179) ist abgehoben EDLP → EDDG".to_owned()]
-        );
+        let takeoff = state::Event::Takeoff {
+            pilot: "EChris (VY1179)".into(),
+            origin: Some("EDLP".into()),
+            destination: Some("EDDG".into()),
+        };
+        assert_eq!(lines, vec![state::render(&takeoff)]);
 
         // Touchdown, slowed to taxi speed over two polls: rated from the
         // flight's landing event and announced right away.
@@ -829,13 +838,15 @@ mod tests {
             .poll(&client, &hub, &cfg, at(61), &Lifecycle::new())
             .await
             .unwrap();
-        assert_eq!(
-            lines,
-            vec![
-                "🛬 EChris (VY1179) ist gelandet in EDDG: ✨ Sanft (98 fpm, 1.08 G, \
-                 3 kt Seitenwind, Pitch 2.7°, Roll -0.3°)"
-                    .to_owned()
-            ]
+        let [landed] = &lines[..] else {
+            panic!("one landing line: {lines:?}");
+        };
+        assert!(
+            landed.starts_with(&state::msg::landed(
+                "EChris (VY1179)",
+                state::msg::at("EDDG")
+            )) && landed.contains(rating::Grade::Smooth.label()),
+            "{landed}"
         );
 
         // Completion only adds the arrival.
@@ -845,10 +856,15 @@ mod tests {
             .poll(&client, &hub, &cfg, at(70), &Lifecycle::new())
             .await
             .unwrap();
-        assert_eq!(
-            lines,
-            vec!["🅿️ EChris (VY1179) ist angekommen in EDDG (60 NM, Blockzeit 1:05 h)".to_owned()]
-        );
+        let arrived = state::Event::Arrived {
+            pilot: "EChris (VY1179)".into(),
+            airport: Some("EDDG".into()),
+            arrival: state::Arrival {
+                distance_nm: Some(60),
+                block: Some(SignedDuration::from_mins(65)),
+            },
+        };
+        assert_eq!(lines, vec![state::render(&arrived)]);
         assert_eq!(
             hub.untrack("echris", "viewer", false).await,
             UntrackOutcome::NotTracked
@@ -936,6 +952,10 @@ mod tests {
         Poller::new(fixed(at(0)))
             .poll(&client, &hub, &cfg, at(0), &Lifecycle::new())
             .await;
+        assert!(
+            !hub.any_live().await,
+            "nobody flying keeps the idle cadence"
+        );
 
         assert_eq!(
             hub.track("pilot", "alice", at(0)).await,
@@ -958,5 +978,63 @@ mod tests {
             hub.track("ghost", "alice", at(0)).await,
             TrackOutcome::Unresolved
         );
+    }
+
+    /// Polling follows `volanta.enabled`, applied live: on, the feed is
+    /// fetched; off, the snapshot is dropped so `!vol` never serves stale
+    /// positions.
+    #[tokio::test]
+    async fn handler_polls_only_while_enabled() {
+        let (server, client, _dir, hub) = setup().await;
+        feed(
+            &server,
+            json!([flight_json("f1", "id-chris", "EChris", false)]),
+        )
+        .await;
+        let hub = Arc::new(hub);
+        let mut settings = crate::settings::Settings::compiled_defaults();
+        settings.volanta = cfg(&["EChris"]);
+        let changes = Arc::new(tokio::sync::Notify::new());
+        let handle = SettingsHandle::with_changes(settings.clone(), changes.clone());
+        // Never sends: nothing is tracked, so no connection is made.
+        let (_incoming, irc) = twitch_irc::TwitchIRCClient::<
+            twitch_irc::SecureTCPTransport,
+            twitch_irc::login::StaticLoginCredentials,
+        >::new(twitch_irc::ClientConfig::default());
+        let lifecycle = Lifecycle::new();
+        let task = tokio::spawn(run_volanta_handler(
+            crate::twitch::ChatSender::new(Arc::new(irc)),
+            "chan".into(),
+            handle.clone(),
+            hub.clone(),
+            client,
+            fixed(at(0)),
+            lifecycle.clone(),
+        ));
+        // Wake the loop (as a settings save does) until `!vol` has data or not.
+        let until_snapshot = |want: bool| {
+            let (hub, changes) = (hub.clone(), changes.clone());
+            async move {
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    while hub.flying(&["EChris".into()]).await.is_some() != want {
+                        changes.notify_waiters();
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await
+                .is_ok()
+            }
+        };
+
+        assert!(until_snapshot(true).await, "enabled: the feed is polled");
+        settings.volanta.enabled = false;
+        handle.store(Arc::new(settings));
+        assert!(until_snapshot(false).await, "disabled: snapshot dropped");
+
+        lifecycle.request_graceful_stop();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

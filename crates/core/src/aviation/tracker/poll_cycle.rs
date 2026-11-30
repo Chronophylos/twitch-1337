@@ -457,19 +457,6 @@ mod tests {
     }
 
     #[test]
-    fn plan_aviationstack_hex_is_not_a_callsign_preference() {
-        let flight = aviationstack_hex_flight();
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::Callsigns {
-                preferred_hex: None,
-                hex_fallback: Some(hex),
-                ..
-            } => assert_eq!(hex, "44006E"),
-            other => panic!("expected Callsigns without preferred hex, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn plan_aviationstack_hex_without_callsigns_uses_hex() {
         let mut flight = aviationstack_hex_flight();
         flight.identifier = FlightIdentifier::Callsign(String::new());

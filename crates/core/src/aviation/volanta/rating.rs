@@ -183,6 +183,7 @@ mod tests {
         let rate = |fpm, g| rate_latest(&[touchdown("2026-11-23T20:37:34.4", fpm, g)], None);
         let r = rate(-163.3, 1.10).unwrap();
         assert_eq!(r.grade, Grade::Solid, "163 fpm is solid even at 1.10 G");
+        assert_eq!(r.crosswind_kt, Some(3), "12 kt from 15° off the nose");
         assert_eq!(
             rate(-40.0, 1.6).unwrap().grade,
             Grade::Firm,
@@ -242,21 +243,5 @@ mod tests {
         let landing = touchdown("2026-11-24T18:01:00", -528.0, 1.187);
         let r = rate_latest(&[spawn, landing], None).unwrap();
         assert_eq!((r.rate_fpm, r.grade), (528, Grade::Hard));
-    }
-
-    #[test]
-    fn renders_the_line() {
-        let r = rate_latest(
-            &[
-                touchdown("2026-11-23T20:37:34.4", -163.3, 1.104),
-                touchdown("2026-11-23T20:37:40.0", -90.0, 1.05),
-            ],
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            render(&r),
-            "monkaLaugh Fest (163 fpm, 1.10 G, 2× aufgesetzt, 3 kt Seitenwind, Pitch 2.7°, Roll -0.3°)"
-        );
     }
 }

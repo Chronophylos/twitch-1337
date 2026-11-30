@@ -205,7 +205,91 @@ pub(crate) fn next_poll_at(flights: &[TrackedFlight], now: Timestamp) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aviation::tracker::test_support::{dt, tracked_flight};
+    use crate::aviation::tracker::test_support::{dt, pending_flight, tracked_flight};
+
+    #[test]
+    fn pending_poll_interval_ramps_around_departure_and_expires() {
+        let sched = Some(dt("2026-04-18T12:00:00Z"));
+        // (scheduled departure, now, expected interval secs; None = expired).
+        // `pending_flight` is tracked at 10:00.
+        for (departure, now, expected) in [
+            (sched, "2026-04-18T05:59:00Z", Some(900)),
+            (sched, "2026-04-18T09:01:00Z", Some(900)),
+            (sched, "2026-04-18T11:01:00Z", Some(300)),
+            (sched, "2026-04-18T11:31:00Z", Some(60)),
+            (sched, "2026-04-18T13:00:00Z", Some(300)),
+            (sched, "2026-04-18T15:01:00Z", Some(900)),
+            (sched, "2026-04-19T00:00:00Z", None),
+            (None, "2026-04-18T10:05:00Z", Some(120)),
+            (None, "2026-04-18T10:10:00Z", Some(600)),
+            (None, "2026-04-18T16:00:00Z", Some(1800)),
+            (None, "2026-04-19T10:00:00Z", None),
+        ] {
+            let flight = TrackedFlight {
+                scheduled_departure_at: departure,
+                ..pending_flight()
+            };
+            let interval = match pending_poll_schedule(&flight, dt(now)) {
+                PendingPollSchedule::Active { interval, .. } => Some(interval.as_secs()),
+                PendingPollSchedule::Expired => None,
+            };
+            assert_eq!(interval, expected, "{departure:?} at {now}");
+        }
+    }
+
+    #[test]
+    fn next_poll_at_follows_schedule_boundaries_and_last_poll() {
+        // (scheduled departure, last ADS-B poll, now, expected wake-up)
+        for (departure, last_poll, now, expected) in [
+            // Far ahead: sleep until 3 h before departure.
+            (
+                "2026-04-18T15:00:00Z",
+                None,
+                "2026-04-18T10:00:00Z",
+                "2026-04-18T12:00:00Z",
+            ),
+            // Wake at the 1 h cadence boundary, not after the 15 min interval.
+            (
+                "2026-04-18T12:00:00Z",
+                Some("2026-04-18T10:50:00Z"),
+                "2026-04-18T10:59:00Z",
+                "2026-04-18T11:00:00Z",
+            ),
+            // Hunt window: 60 s after the last poll.
+            (
+                "2026-04-18T10:30:00Z",
+                Some("2026-04-18T10:00:00Z"),
+                "2026-04-18T10:00:00Z",
+                "2026-04-18T10:01:00Z",
+            ),
+        ] {
+            let flight = TrackedFlight {
+                scheduled_departure_at: Some(dt(departure)),
+                last_adsb_poll_at: last_poll.map(dt),
+                ..pending_flight()
+            };
+            assert_eq!(
+                next_poll_at(&[flight], dt(now)),
+                Some(dt(expected)),
+                "{departure} at {now}"
+            );
+        }
+    }
+
+    #[test]
+    fn next_poll_at_keeps_live_fast_interval_for_recent_changes() {
+        let now = dt("2026-04-18T10:00:00Z");
+        let flight = TrackedFlight {
+            target_confirmation: TargetConfirmation::ConfirmedByCallsign,
+            last_seen: Some(now),
+            last_adsb_poll_at: Some(now),
+            ..pending_flight()
+        };
+        assert_eq!(
+            next_poll_at(&[flight], now),
+            Some(dt("2026-04-18T10:00:30Z"))
+        );
+    }
 
     #[test]
     fn aircraft_visible_without_target_confirmation_uses_live_polling_after_pending_expiry() {

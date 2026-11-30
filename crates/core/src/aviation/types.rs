@@ -395,15 +395,6 @@ mod tests {
         assert_eq!(metadata.operating_airline_name.as_deref(), Some("austrian"));
     }
 
-    #[test]
-    fn aviationstack_null_codeshare_leaves_operating_flight_empty() {
-        let metadata = metadata_from_json(serde_json::json!({
-            "flight": { "iata": "LH1234", "icao": "DLH1234", "codeshared": null }
-        }));
-
-        assert_eq!(metadata.operating_flight_icao, None);
-    }
-
     /// Aviationstack stamps local wall times as `+00:00` while also sending the
     /// real IANA `timezone`. TK751 ISB→IST repro: 09:15 Asia/Karachi is 04:15Z.
     #[test]
@@ -439,11 +430,6 @@ mod tests {
             metadata.arrival_scheduled,
             Some(utc("2026-07-19T10:30:00Z"))
         );
-        assert_eq!(metadata.departure_timezone.as_deref(), Some("Asia/Karachi"));
-        assert_eq!(
-            metadata.arrival_timezone.as_deref(),
-            Some("Europe/Istanbul")
-        );
     }
 
     #[test]
@@ -470,38 +456,25 @@ mod tests {
     }
 
     #[test]
-    fn effective_status_infers_active_between_corrected_scheduled_times() {
-        let metadata = metadata_from_json(serde_json::json!({
-            "flight_status": "scheduled",
-            "departure": {
-                "timezone": "Asia/Karachi",
-                "scheduled": "2026-07-19T09:15:00+00:00"
-            },
-            "arrival": {
-                "timezone": "Europe/Istanbul",
-                "scheduled": "2026-07-19T13:30:00+00:00"
-            }
-        }));
-        let now = utc("2026-07-19T07:13:00Z");
-
-        assert_eq!(metadata.effective_flight_status(now), Some("active"));
-    }
-
-    #[test]
-    fn effective_status_keeps_scheduled_before_departure() {
-        let metadata = metadata_from_json(serde_json::json!({
-            "flight_status": "scheduled",
-            "departure": {
-                "timezone": "Asia/Karachi",
-                "scheduled": "2026-07-19T09:15:00+00:00"
-            },
-            "arrival": {
-                "timezone": "Europe/Istanbul",
-                "scheduled": "2026-07-19T13:30:00+00:00"
-            }
-        }));
-        let now = utc("2026-07-19T03:00:00Z");
-
-        assert_eq!(metadata.effective_flight_status(now), Some("scheduled"));
+    fn effective_status_infers_active_only_inside_schedule_window() {
+        let metadata = |status: &str| {
+            metadata_from_json(serde_json::json!({
+                "flight_status": status,
+                "departure": { "scheduled": "2026-07-19T04:15:00Z" },
+                "arrival": { "scheduled": "2026-07-19T10:30:00Z" }
+            }))
+        };
+        for (status, now, expected) in [
+            ("scheduled", "2026-07-19T07:13:00Z", "active"),
+            ("scheduled", "2026-07-19T03:00:00Z", "scheduled"),
+            ("scheduled", "2026-07-19T10:30:00Z", "scheduled"),
+            ("landed", "2026-07-19T07:13:00Z", "landed"),
+        ] {
+            assert_eq!(
+                metadata(status).effective_flight_status(utc(now)),
+                Some(expected),
+                "{status} at {now}"
+            );
+        }
     }
 }

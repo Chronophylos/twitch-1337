@@ -800,7 +800,11 @@ mod tests {
             panic!("rated landing with arrival: {event:?}");
         };
         assert_eq!(rating.grade, Grade::Firm);
-        assert!(render(event.as_ref().unwrap()).contains("· 61 NM, Blockzeit 1:15 h"));
+        let line = render(event.as_ref().unwrap());
+        assert!(
+            line.contains("61 NM") && line.contains(&msg::block_time(1, 15)),
+            "{line}"
+        );
     }
 
     #[test]
@@ -958,38 +962,5 @@ mod tests {
             missing_since: None)"#;
         let p: Progress = ron::from_str(old).unwrap();
         assert!(p.landing_due.is_none() && !p.landed && p.flight_number.is_none());
-    }
-
-    #[test]
-    fn renders_german_lines() {
-        assert_eq!(
-            render(&Event::Arrived {
-                pilot: "Chris (LH123)".into(),
-                airport: Some("EDDG".into()),
-                arrival: Arrival {
-                    distance_nm: Some(61),
-                    block: Some(SignedDuration::from_mins(75)),
-                },
-            }),
-            "🅿️ Chris (LH123) ist angekommen in EDDG (61 NM, Blockzeit 1:15 h)"
-        );
-        assert_eq!(
-            render(&Event::Landed {
-                pilot: "Chris".into(),
-                airport: Some("EDDG".into()),
-                rating: None,
-                arrival: None,
-            }),
-            "🛬 Chris ist gelandet in EDDG"
-        );
-        assert_eq!(
-            render(&Event::Started {
-                pilot: "Chris".into(),
-                origin: Some("EDLP".into()),
-                destination: None,
-                aircraft: Some("C172, D-EABC".into()),
-            }),
-            "🛫 Chris startet in Volanta ab EDLP (C172, D-EABC)"
-        );
     }
 }

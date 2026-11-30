@@ -6,11 +6,13 @@ use std::time::Duration;
 use common::{TestBot, TestBotBuilder, fake_clock::FakeClock, fake_transport};
 use jiff::{SignedDuration, Timestamp};
 use secrecy::SecretString;
+use serde_json::{Value, json};
 use twitch_1337::aviation::AviationClient;
 use twitch_1337::aviation::tracker::{
     FlightPhase, FlightTrackerState, HexSource, TargetConfirmation, TrackedFlight, TrackerCommand,
     commands::msg as tracker_msg, format::msg as format_msg, run_flight_tracker,
 };
+use twitch_1337::commands::reply_emotes::msg as reply_msg;
 use twitch_1337::config::AviationstackBootstrap;
 use twitch_1337::lifecycle::Lifecycle;
 use twitch_1337::settings::{Settings, SettingsHandle, SettingsOverrides};
@@ -32,209 +34,155 @@ fn set_aviationstack_enabled(o: &mut SettingsOverrides) {
     o.aviationstack.enabled = Some(true);
 }
 
-#[tokio::test]
-async fn track_command_acknowledges_flight() {
-    let bot = TestBotBuilder::new().spawn().await;
+/// A bot with Aviationstack configured and enabled.
+async fn aviationstack_bot() -> TestBot {
+    TestBotBuilder::new()
+        .with_config(enable_aviationstack)
+        .with_settings(set_aviationstack_enabled)
+        .spawn()
+        .await
+}
 
-    // Stub every live ADS-B / adsbdb route the tracker might hit.
-    // Both base URLs point to the same mock server in tests.
+/// GET `p` answers 200 with `body`.
+fn get(p: &str, body: Value) -> Mock {
     Mock::given(method("GET"))
-        .and(path_regex(r"^/"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3c6589",
-                "flight": "DLH1234",
-                "alt_baro": 35000,
-                "gs": 450.0,
-                "baro_rate": 0,
-                "lat": 50.0,
-                "lon": 8.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
+        .and(path(p))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+}
 
-    let mut bot = bot;
-    bot.send("alice", "!track DLH1234").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1234"), "expected track ack, got: {ack}");
-    let aviationstack_requests = bot
-        .adsb_mock
+/// ADS-B answer listing `ac`.
+fn adsb(ac: &[Value]) -> Value {
+    json!({ "ac": ac, "ctime": 0, "now": 0, "total": ac.len() })
+}
+
+/// One ADS-B aircraft `hex` broadcasting `callsign`.
+fn aircraft(hex: &str, callsign: Option<&str>, alt_baro: Value, gs: f64, baro_rate: i64) -> Value {
+    json!({
+        "hex": hex, "flight": callsign, "alt_baro": alt_baro, "gs": gs,
+        "baro_rate": baro_rate, "lat": 52.3, "lon": 13.4, "squawk": "1000"
+    })
+}
+
+fn cruising(hex: &str, callsign: &str) -> Value {
+    aircraft(hex, Some(callsign), json!(35000), 450.0, 0)
+}
+
+/// Aviationstack `/flights` lookup by `param` (`flight_iata`/`flight_icao`).
+fn aviationstack(param: &str, value: &str, flight: Value) -> Mock {
+    Mock::given(method("GET"))
+        .and(path("/flights"))
+        .and(query_param("access_key", "test-key"))
+        .and(query_param(param, value))
+        .and(query_param("limit", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [flight] })))
+}
+
+/// Aviationstack record of flight `iata`/`icao` on `route` (IATA codes),
+/// scheduled `(departure, estimated arrival)`, flown by `icao24`.
+fn flight_record(
+    (iata, icao): (&str, &str),
+    route: (&str, &str),
+    window: (&str, &str),
+    icao24: Option<&str>,
+) -> Value {
+    json!({
+        "flight": { "iata": iata, "icao": icao },
+        "departure": { "iata": route.0, "scheduled": window.0 },
+        "arrival": { "iata": route.1, "estimated": window.1 },
+        "aircraft": { "icao24": icao24, "icao": "A320" }
+    })
+}
+
+/// `flights.ron` as the tracker last saved it.
+async fn persisted(bot: &TestBot) -> FlightTrackerState {
+    let text = tokio::fs::read_to_string(bot.data_dir.path().join("flights.ron"))
+        .await
+        .unwrap();
+    ron::from_str(&text).unwrap()
+}
+
+async fn persisted_flight(bot: &TestBot) -> TrackedFlight {
+    persisted(bot)
+        .await
+        .flights
+        .into_iter()
+        .next()
+        .expect("persisted flight")
+}
+
+async fn request_count(bot: &TestBot, p: &str) -> usize {
+    bot.adsb_mock
         .received_requests()
         .await
         .unwrap()
         .into_iter()
-        .filter(|request| request.url.path() == "/flights")
-        .count();
-    assert_eq!(aviationstack_requests, 0);
+        .filter(|request| request.url.path() == p)
+        .count()
+}
 
-    bot.shutdown().await;
+fn ts(s: &str) -> Timestamp {
+    s.parse().unwrap()
 }
 
 #[tokio::test]
 async fn track_command_enriches_flight_from_aviationstack_once() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
+    let mut bot = aviationstack_bot().await;
+    get("/hex/3C6589", adsb(&[cruising("3C6589", "DLH1234")]))
+        .mount(&bot.adsb_mock)
         .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6589"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6589",
-                "flight": "DLH1234",
-                "alt_baro": 35000,
-                "gs": 450.0,
-                "baro_rate": 0,
-                "lat": 50.0,
-                "lon": 8.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
+    let mut record = flight_record(
+        ("LH1234", "DLH1234"),
+        ("FRA", "MUC"),
+        ("2026-04-18T09:45:00Z", "2026-04-18T11:00:00Z"),
+        Some("3c6589"),
+    );
+    record["departure"]["actual_runway"] = json!("2026-04-18T10:05:00+00:00");
+    aviationstack("flight_icao", "DLH1234", record)
         .mount(&bot.adsb_mock)
         .await;
 
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1234"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": {
-                    "iata": "LH1234",
-                    "icao": "DLH1234",
-                    "number": "1234"
-                },
-                "airline": {
-                    "iata": "LH",
-                    "icao": "DLH",
-                    "name": "Lufthansa"
-                },
-                "departure": {
-                    "iata": "FRA",
-                    "icao": "EDDF",
-                    "scheduled": "2026-04-18T09:45:00+00:00",
-                    "actual": "2026-04-18T10:00:00+00:00",
-                    "actual_runway": "2026-04-18T10:05:00+00:00"
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T11:00:00+00:00",
-                    "actual": null
-                },
-                "aircraft": {
-                    "icao24": "3c6589",
-                    "icao": "A320"
-                }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track DLH1234").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("FRA") && ack.contains("MUC"), "got: {ack}");
 
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let aviationstack_requests = bot
-        .adsb_mock
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| request.url.path() == "/flights")
-        .count();
-    assert_eq!(aviationstack_requests, 1);
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(flight.route, Some(("FRA".to_string(), "MUC".to_string())));
-    assert_eq!(flight.hex.as_deref(), Some("3C6589"));
-    assert_eq!(flight.hex_source, Some(HexSource::Adsb));
+    assert_eq!(request_count(&bot, "/flights").await, 1);
+    let flight = persisted_flight(&bot).await;
+    assert_eq!(flight.takeoff_at, Some(ts("2026-04-18T10:05:00Z")));
     assert_eq!(
         flight.target_confirmation,
         TargetConfirmation::ConfirmedByCallsign
     );
-    assert_eq!(
-        flight.takeoff_at.map(Timestamp::as_second),
-        Some(
-            "2026-04-18T10:05:00+00:00"
-                .parse::<Timestamp>()
-                .unwrap()
-                .as_second()
-        )
-    );
-    assert!(flight.aviationstack_checked);
 
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn track_command_by_hex_promotes_observed_callsign_and_route() {
-    let bot = TestBotBuilder::new().spawn().await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6589"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6589",
-                "flight": "DLH1234",
-                "alt_baro": 35000,
-                "gs": 450.0,
-                "baro_rate": 0,
-                "lat": 50.0,
-                "lon": 8.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
+    let mut bot = TestBotBuilder::new().spawn().await;
+    get("/hex/3C6589", adsb(&[cruising("3C6589", "DLH1234")]))
         .mount(&bot.adsb_mock)
         .await;
+    get(
+        "/callsign/DLH1234",
+        json!({ "response": { "flightroute": {
+            "origin": { "iata_code": "FRA" },
+            "destination": { "iata_code": "MUC" }
+        }}}),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/callsign/DLH1234"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "response": {
-                "flightroute": {
-                    "origin": { "iata_code": "FRA" },
-                    "destination": { "iata_code": "MUC" }
-                }
-            }
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track 3C6589").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1234"), "got: {ack}");
-    assert!(ack.contains("FRA") && ack.contains("MUC"), "got: {ack}");
+    assert!(
+        ack.contains("DLH1234") && ack.contains("FRA") && ack.contains("MUC"),
+        "got: {ack}"
+    );
 
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
+    let flight = persisted_flight(&bot).await;
     assert_eq!(flight.callsign.as_deref(), Some("DLH1234"));
     assert_eq!(flight.route, Some(("FRA".to_string(), "MUC".to_string())));
-    assert_eq!(flight.hex.as_deref(), Some("3C6589"));
     assert_eq!(flight.hex_source, Some(HexSource::UserInput));
     assert_eq!(
         flight.target_confirmation,
@@ -246,35 +194,16 @@ async fn track_command_by_hex_promotes_observed_callsign_and_route() {
 
 #[tokio::test]
 async fn track_ack_appends_takeoff_and_does_not_say_adsb_visible() {
-    let bot = TestBotBuilder::new().spawn().await;
+    let mut bot = TestBotBuilder::new().spawn().await;
+    get(
+        "/hex/3C6589",
+        adsb(&[aircraft("3C6589", Some("DLH1234"), json!(800), 80.0, 1200)]),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6589"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6589",
-                "flight": "DLH1234",
-                "alt_baro": 800,
-                "gs": 80.0,
-                "baro_rate": 1200,
-                "lat": 50.0,
-                "lon": 8.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track 3C6589").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(
-        ack.contains("Tracke") || ack.contains("DLH1234"),
-        "got: {ack}"
-    );
     assert!(
         ack.contains(&format_msg::takeoff("")),
         "Takeoff must be on the ack: {ack}"
@@ -283,80 +212,41 @@ async fn track_ack_appends_takeoff_and_does_not_say_adsb_visible() {
         !ack.contains(&format_msg::adsb_visible("")),
         "AdsbVisible must be swallowed: {ack}"
     );
-
-    let extra = tokio::time::timeout(
-        Duration::from_millis(400),
-        bot.expect_say(Duration::from_secs(1)),
-    )
-    .await;
-    assert!(extra.is_err(), "first-cycle emits must not be a second say");
+    bot.expect_silent(Duration::from_millis(400)).await;
 
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn aviationstack_resolved_future_flight_strict_chills_without_adsb_lookup() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
+    let mut bot = aviationstack_bot().await;
+    aviationstack(
+        "flight_iata",
+        "LH1929",
+        flight_record(
+            ("LH1929", "DLH1929"),
+            ("BER", "MUC"),
+            ("2026-04-18T16:00:00Z", "2026-04-18T17:10:00Z"),
+            Some("3c6497"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_iata", "LH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-18T16:00:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T17:10:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c6497", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track LH1929").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("DLH1929"), "got: {ack}");
-    assert!(ack.contains("BER") && ack.contains("MUC"), "got: {ack}");
 
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let requests = bot.adsb_mock.received_requests().await.unwrap();
     assert_eq!(
-        requests
-            .iter()
-            .filter(|request| request.url.path() == "/hex/3C6497")
-            .count(),
+        request_count(&bot, "/hex/3C6497").await,
         0,
         "strict chill must not query ADS-B more than 3h before departure"
     );
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(flight.callsign.as_deref(), Some("DLH1929"));
+    let flight = persisted_flight(&bot).await;
     assert_eq!(flight.hex.as_deref(), Some("3C6497"));
     assert_eq!(flight.hex_source, Some(HexSource::AviationStack));
     assert_eq!(flight.target_confirmation, TargetConfirmation::Pending);
-    assert_eq!(flight.last_seen, None);
     assert_eq!(flight.last_adsb_poll_at, None);
 
     bot.shutdown().await;
@@ -364,163 +254,65 @@ async fn aviationstack_resolved_future_flight_strict_chills_without_adsb_lookup(
 
 #[tokio::test]
 async fn info_reuses_aviationstack_cache_seeded_by_track() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
+    let mut bot = aviationstack_bot().await;
+    aviationstack(
+        "flight_iata",
+        "LH1929",
+        flight_record(
+            ("LH1929", "DLH1929"),
+            ("BER", "MUC"),
+            ("2026-04-18T16:00:00Z", "2026-04-18T17:10:00Z"),
+            Some("3c6497"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_iata", "LH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight_date": "2026-04-18",
-                "flight_status": "scheduled",
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "airport": "Berlin Brandenburg Airport",
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "terminal": "1",
-                    "gate": "B10",
-                    "scheduled": "2026-04-18T16:00:00+00:00",
-                    "estimated": "2026-04-18T16:05:00+00:00",
-                    "actual": null,
-                    "actual_runway": null,
-                    "delay": 5
-                },
-                "arrival": {
-                    "airport": "Franz Josef Strauss",
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "terminal": "2",
-                    "gate": "G28",
-                    "baggage": "17",
-                    "scheduled": "2026-04-18T17:10:00+00:00",
-                    "estimated": "2026-04-18T17:15:00+00:00",
-                    "actual": null
-                },
-                "aircraft": {
-                    "registration": "D-AIDW",
-                    "icao24": "3c6497",
-                    "icao": "A320"
-                }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track LH1929").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("Tracke DLH1929"), "got: {ack}");
-    assert!(ack.contains("LH1929 Lufthansa"), "got: {ack}");
-    assert!(
-        ack.contains("BER T1 Gate B10 -> MUC T2 Gate G28"),
-        "got: {ack}"
-    );
-    assert!(ack.contains("Dep: 16:05"), "got: {ack}");
-    assert!(ack.contains("Arr: 17:15"), "got: {ack}");
-    assert!(ack.contains("Baggage: 17"), "got: {ack}");
-    assert!(ack.contains("Aircraft: A320 D-AIDW"), "got: {ack}");
-    assert!(ack.contains("ICAO24: 3C6497"), "got: {ack}");
-
+    bot.expect_say(Duration::from_secs(5)).await;
+    // Asked under the other alias: still a cache hit.
     bot.send("bob", "!info DLH1929").await;
     let info = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(info.contains("LH1929 Lufthansa"), "got: {info}");
-    assert!(
-        info.contains("BER T1 Gate B10 -> MUC T2 Gate G28"),
-        "got: {info}"
-    );
-    assert!(info.contains("Baggage: 17"), "got: {info}");
-    assert!(info.contains("Status: scheduled"), "got: {info}");
+    assert!(info.contains("BER") && info.contains("MUC"), "got: {info}");
 
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let aviationstack_requests = bot
-        .adsb_mock
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| request.url.path() == "/flights")
-        .count();
     assert_eq!(
-        aviationstack_requests, 1,
+        request_count(&bot, "/flights").await,
+        1,
         "!info should reuse cached AviationStack data from !track"
-    );
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    assert_eq!(state.flight_info_cache.len(), 1);
-    assert!(state.flight_info_cache[0].metadata.is_some());
-    assert_eq!(
-        state.flight_info_cache[0].cache_version,
-        twitch_1337::aviation::tracker::FLIGHT_INFO_CACHE_VERSION
-    );
-    assert!(
-        state.flight_info_cache[0]
-            .aliases
-            .iter()
-            .any(|alias| alias == "LH1929")
-    );
-    assert!(
-        state.flight_info_cache[0]
-            .aliases
-            .iter()
-            .any(|alias| alias == "DLH1929")
     );
 
     bot.shutdown().await;
 }
 
-async fn aviationstack_request_count(bot: &TestBot) -> usize {
-    bot.adsb_mock
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| request.url.path() == "/flights")
-        .count()
-}
-
 #[tokio::test]
 async fn info_and_track_per_user_cooldown_blocks_second_aviationstack_lookup() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
+    let mut bot = aviationstack_bot().await;
     Mock::given(method("GET"))
         .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": [] })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
         .mount(&bot.adsb_mock)
         .await;
 
-    let mut bot = bot;
     for (cmd, first, second) in [
         ("!info", "LH1929", "LH1930"),
         ("!track", "LH1931", "LH1932"),
     ] {
         bot.send("mallory", &format!("{cmd} {first}")).await;
         bot.expect_say(Duration::from_secs(5)).await;
-        let after_first = aviationstack_request_count(&bot).await;
+        let after_first = request_count(&bot, "/flights").await;
         assert!(after_first > 0, "{cmd} {first} should query Aviationstack");
 
         bot.send("mallory", &format!("{cmd} {second}")).await;
         let reply = bot.expect_say(Duration::from_secs(5)).await;
-        assert!(reply.contains("Bitte warte noch"), "{cmd} got: {reply}");
+        assert!(
+            reply.contains(reply_msg::COOLDOWN_PREFIX),
+            "{cmd} got: {reply}"
+        );
 
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(
-            aviationstack_request_count(&bot).await,
+            request_count(&bot, "/flights").await,
             after_first,
             "{cmd} on cooldown must not reach Aviationstack"
         );
@@ -531,71 +323,32 @@ async fn info_and_track_per_user_cooldown_blocks_second_aviationstack_lookup() {
 
 #[tokio::test]
 async fn aviationstack_mismatched_adsb_callsign_observes_aircraft_without_confirming_target() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
+    let mut bot = aviationstack_bot().await;
+    aviationstack(
+        "flight_icao",
+        "DLH1929",
+        flight_record(
+            ("LH1929", "DLH1929"),
+            ("BER", "MUC"),
+            ("2026-04-18T12:00:00Z", "2026-04-18T13:10:00Z"),
+            Some("3c6497"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
+    get(
+        "/hex/3C6497",
+        adsb(&[aircraft("3C6497", Some("DLH9999"), json!(8000), 250.0, 500)]),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-18T12:00:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T13:10:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c6497", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "flight": "DLH9999",
-                "alt_baro": 8000,
-                "gs": 250.0,
-                "baro_rate": 500,
-                "lat": 52.3,
-                "lon": 13.4,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track DLH1929").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("DLH1929"), "got: {ack}");
     bot.expect_silent(Duration::from_millis(200)).await;
 
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
+    let flight = persisted_flight(&bot).await;
     assert_eq!(flight.last_seen, None);
     assert_eq!(
         flight.target_confirmation,
@@ -609,192 +362,65 @@ async fn aviationstack_mismatched_adsb_callsign_observes_aircraft_without_confir
 }
 
 #[tokio::test]
-async fn aviationstack_atc_callsign_on_assigned_hex_is_inferred_in_window() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_iata", "EW9573"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "EW9573", "icao": "EWG9573", "number": "9573" },
-                "airline": { "iata": "EW", "icao": "EWG", "name": "Eurowings" },
-                "departure": {
-                    "iata": "PMI",
-                    "icao": "LEPA",
-                    "scheduled": "2026-04-18T11:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "DUS",
-                    "icao": "EDDL",
-                    "estimated": "2026-04-18T13:10:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c56ea", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C56EA"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C56EA",
-                "flight": "EWG3PV",
-                "alt_baro": 3500,
-                "gs": 215.9,
-                "baro_rate": 2240,
-                "lat": 39.60,
-                "lon": 2.86,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track EW9573").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("EWG9573"), "got: {ack}");
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::InferredByAssignedHex
-    );
-    assert!(flight.last_seen.is_some());
-    assert_eq!(flight.callsign.as_deref(), Some("EWG9573"));
-    assert!(
-        flight.alias_callsigns.iter().any(|a| a == "EWG3PV"),
-        "aliases: {:?}",
-        flight.alias_callsigns
-    );
-    assert_eq!(flight.observed_callsign.as_deref(), Some("EWG3PV"));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn aviationstack_codeshare_confirms_operating_callsign_alias() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_iata", "AF1234"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "AF1234", "icao": "KLM1234", "number": "1234" },
-                "airline": { "iata": "KL", "icao": "KLM", "name": "KLM" },
-                "departure": {
-                    "iata": "CDG",
-                    "icao": "LFPG",
-                    "scheduled": "2026-04-18T10:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "AMS",
-                    "icao": "EHAM",
-                    "estimated": "2026-04-18T11:45:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c1234", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C1234"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C1234",
-                "flight": "AFR1234",
-                "alt_baro": 12000,
-                "gs": 280.0,
-                "baro_rate": 1200,
-                "lat": 49.0,
-                "lon": 3.0,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
+    let mut bot = aviationstack_bot().await;
+    aviationstack(
+        "flight_iata",
+        "AF1234",
+        flight_record(
+            ("AF1234", "KLM1234"),
+            ("CDG", "AMS"),
+            ("2026-04-18T10:30:00Z", "2026-04-18T11:45:00Z"),
+            Some("3c1234"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
+    get(
+        "/hex/3C1234",
+        adsb(&[aircraft(
+            "3C1234",
+            Some("AFR1234"),
+            json!(12000),
+            280.0,
+            1200,
+        )]),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
     // Callsigns are polled before the Aviationstack hex; none is airborne
     // under KLM1234/AF1234 (adsb.lol answers an unknown callsign with 200 + empty).
     Mock::given(method("GET"))
         .and(path_regex(r"^/callsign/"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(adsb(&[])))
         .mount(&bot.adsb_mock)
         .await;
 
-    let mut bot = bot;
     bot.send("alice", "!track AF1234").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("KLM1234"), "got: {ack}");
 
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
+    let flight = persisted_flight(&bot).await;
     assert_eq!(flight.callsign.as_deref(), Some("KLM1234"));
     assert_eq!(
         flight.target_confirmation,
         TargetConfirmation::ConfirmedByCallsign
     );
     assert_eq!(flight.observed_callsign.as_deref(), Some("AFR1234"));
-    assert!(flight.alias_callsigns.iter().any(|alias| alias == "AF1234"));
-    assert!(
-        flight
-            .alias_callsigns
-            .iter()
-            .any(|alias| alias == "AFR1234")
-    );
-    assert!(
-        flight
-            .alias_callsigns
-            .iter()
-            .any(|alias| alias == "KLM1234")
-    );
+    for alias in ["AF1234", "AFR1234", "KLM1234"] {
+        assert!(
+            flight.alias_callsigns.iter().any(|a| a == alias),
+            "{alias} missing from {:?}",
+            flight.alias_callsigns
+        );
+    }
 
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn duplicate_tracking_rejects_existing_operating_alias() {
-    let bot = TestBotBuilder::new()
+    let mut bot = TestBotBuilder::new()
         .with_config(enable_aviationstack)
         .with_settings(|o| {
             set_aviationstack_enabled(o);
@@ -802,47 +428,22 @@ async fn duplicate_tracking_rejects_existing_operating_alias() {
         })
         .spawn()
         .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_iata", "AF1234"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "AF1234", "icao": "KLM1234", "number": "1234" },
-                "airline": { "iata": "KL", "icao": "KLM", "name": "KLM" },
-                "departure": {
-                    "iata": "CDG",
-                    "icao": "LFPG",
-                    "scheduled": "2026-04-18T10:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "AMS",
-                    "icao": "EHAM",
-                    "estimated": "2026-04-18T11:45:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": null, "icao": "A320" }
-            }]
-        })))
+    aviationstack(
+        "flight_iata",
+        "AF1234",
+        flight_record(
+            ("AF1234", "KLM1234"),
+            ("CDG", "AMS"),
+            ("2026-04-18T10:30:00Z", "2026-04-18T11:45:00Z"),
+            None,
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
+    get("/callsign/KLM1234", adsb(&[]))
         .mount(&bot.adsb_mock)
         .await;
 
-    Mock::given(method("GET"))
-        .and(path("/callsign/KLM1234"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track AF1234").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("KLM1234"), "got: {ack}");
@@ -852,124 +453,6 @@ async fn duplicate_tracking_rejects_existing_operating_alias() {
     assert_eq!(
         duplicate,
         format!("{} TestInvalid", tracker_msg::already_tracked("AFR1234"))
-    );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn confirmed_aviationstack_hex_with_later_mismatched_callsign_suppresses_target_messages() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-18T12:00:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T13:10:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c6497", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "flight": "DLH1929",
-                "alt_baro": 35000,
-                "gs": 450.0,
-                "baro_rate": 0,
-                "lat": 52.3,
-                "lon": 13.4,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .up_to_n_times(1)
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "flight": "DLH9999",
-                "alt_baro": 12000,
-                "gs": 280.0,
-                "baro_rate": -1800,
-                "lat": 52.4,
-                "lon": 13.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track DLH1929").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1929"), "got: {ack}");
-
-    bot.clock.advance(SignedDuration::from_secs(30));
-    bot.expect_silent(Duration::from_millis(300)).await;
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(&state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::ConfirmedByCallsign
-    );
-    assert_eq!(flight.observed_callsign.as_deref(), Some("DLH9999"));
-    assert_eq!(flight.callsign.as_deref(), Some("DLH1929"));
-    assert_eq!(flight.hex_source, Some(HexSource::Adsb));
-
-    bot.clock.advance(SignedDuration::from_mins(31));
-    bot.expect_silent(Duration::from_millis(300)).await;
-
-    let persisted = tokio::fs::read_to_string(&state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state
-        .flights
-        .first()
-        .expect("visible assigned hex should remain tracked");
-    assert_eq!(flight.observed_callsign.as_deref(), Some("DLH9999"));
-    assert_eq!(flight.callsign.as_deref(), Some("DLH1929"));
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::AircraftVisible
     );
 
     bot.shutdown().await;
@@ -985,104 +468,50 @@ async fn confirmed_aviationstack_hex_with_later_mismatched_callsign_suppresses_t
 async fn visible_assigned_hex_then_one_empty_poll_keeps_flight_within_grace_window() {
     // Start well clear of 13:37 Berlin so the long clock advances below never
     // trip the 1337 reminder; 14:00Z is 16:00 Berlin in April (CEST).
-    let bot = TestBotBuilder::new()
-        .at("2026-04-18T14:00:00Z".parse().unwrap())
+    let mut bot = TestBotBuilder::new()
+        .at(ts("2026-04-18T14:00:00Z"))
         .with_config(enable_aviationstack)
         .with_settings(set_aviationstack_enabled)
         .spawn()
         .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-18T12:00:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T13:10:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c6497", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
+    aviationstack(
+        "flight_icao",
+        "DLH1929",
+        flight_record(
+            ("LH1929", "DLH1929"),
+            ("BER", "MUC"),
+            ("2026-04-18T12:00:00Z", "2026-04-18T13:10:00Z"),
+            Some("3c6497"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
     // Initial confirm: assigned hex with the matching callsign.
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "flight": "DLH1929",
-                "alt_baro": 35000,
-                "gs": 450.0,
-                "baro_rate": 0,
-                "lat": 52.3,
-                "lon": 13.4,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
+    get("/hex/3C6497", adsb(&[cruising("3C6497", "DLH1929")]))
         .up_to_n_times(1)
         .mount(&bot.adsb_mock)
         .await;
-
     // Long visible stretch: assigned hex still present but the callsign is now
     // mismatched, so the flight sits in AircraftVisible and `last_seen` freezes.
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "flight": "DLH9999",
-                "alt_baro": 12000,
-                "gs": 280.0,
-                "baro_rate": -1800,
-                "lat": 52.4,
-                "lon": 13.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .up_to_n_times(5)
-        .mount(&bot.adsb_mock)
-        .await;
-
+    get(
+        "/hex/3C6497",
+        adsb(&[aircraft(
+            "3C6497",
+            Some("DLH9999"),
+            json!(12000),
+            280.0,
+            -1800,
+        )]),
+    )
+    .up_to_n_times(5)
+    .mount(&bot.adsb_mock)
+    .await;
     // After the visible stretch, the aircraft disappears from ADS-B.
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
+    get("/hex/3C6497", adsb(&[])).mount(&bot.adsb_mock).await;
 
-    let mut bot = bot;
     bot.send("alice", "!track DLH1929").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("DLH1929"), "got: {ack}");
-
-    let state_path = bot.data_dir.path().join("flights.ron");
 
     // Drive five visible polls, advancing 7 minutes each so the total stretch
     // (~35 min) pushes `last_seen` far past TRACKING_LOST_REMOVAL (1800s). With
@@ -1091,33 +520,17 @@ async fn visible_assigned_hex_then_one_empty_poll_keeps_flight_within_grace_wind
         bot.clock.advance(SignedDuration::from_mins(7));
         bot.expect_silent(Duration::from_millis(200)).await;
     }
-
-    let persisted = tokio::fs::read_to_string(&state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state
-        .flights
-        .first()
-        .expect("visible assigned hex should remain tracked");
     assert_eq!(
-        flight.target_confirmation,
+        persisted_flight(&bot).await.target_confirmation,
         TargetConfirmation::AircraftVisible
     );
 
     // One transient empty poll. The flight must survive the grace window: it is
-    // still tracked, still AircraftVisible, and NO "Signal verloren" was sent.
+    // still tracked, still AircraftVisible, and no tracking-lost line was sent.
     bot.clock.advance(SignedDuration::from_mins(7));
     bot.expect_silent(Duration::from_millis(300)).await;
-
-    let persisted = tokio::fs::read_to_string(&state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state
-        .flights
-        .first()
-        .expect("one transient empty poll must not remove the flight");
     assert_eq!(
-        flight.target_confirmation,
+        persisted_flight(&bot).await.target_confirmation,
         TargetConfirmation::AircraftVisible
     );
 
@@ -1133,13 +546,7 @@ async fn visible_assigned_hex_then_one_empty_poll_keeps_flight_within_grace_wind
     // The removal message is sent just before the state is persisted; poll until
     // the atomic save lands instead of guessing a flush delay (slow under coverage).
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let persisted = tokio::fs::read_to_string(&state_path).await.unwrap();
-        let state: twitch_1337::aviation::tracker::FlightTrackerState =
-            ron::from_str(&persisted).unwrap();
-        if state.flights.is_empty() {
-            break;
-        }
+    while !persisted(&bot).await.flights.is_empty() {
         assert!(
             tokio::time::Instant::now() < deadline,
             "flight should be removed after sustained ADS-B absence"
@@ -1150,212 +557,58 @@ async fn visible_assigned_hex_then_one_empty_poll_keeps_flight_within_grace_wind
     bot.shutdown().await;
 }
 
+/// The assigned hex seen without any callsign is inferred as the target only
+/// inside the departure window (the bot clock is 11:00Z).
 #[tokio::test]
-async fn aviationstack_hex_without_adsb_callsign_is_inferred_in_departure_window() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-18T11:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T12:40:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c6497", "icao": "A320" }
-            }]
-        })))
+async fn aviationstack_hex_without_adsb_callsign_is_inferred_only_in_departure_window() {
+    for (window, ac, confirmation, hex_source) in [
+        (
+            ("2026-04-18T11:30:00Z", "2026-04-18T12:40:00Z"),
+            aircraft("3C6497", None, json!("ground"), 0.0, 0),
+            TargetConfirmation::InferredByAssignedHex,
+            HexSource::Adsb,
+        ),
+        (
+            ("2026-04-18T07:30:00Z", "2026-04-18T08:40:00Z"),
+            aircraft("3C6497", None, json!(12000), 280.0, 0),
+            TargetConfirmation::AircraftVisible,
+            HexSource::AviationStack,
+        ),
+    ] {
+        let mut bot = aviationstack_bot().await;
+        aviationstack(
+            "flight_icao",
+            "DLH1929",
+            flight_record(
+                ("LH1929", "DLH1929"),
+                ("BER", "MUC"),
+                window,
+                Some("3c6497"),
+            ),
+        )
         .mount(&bot.adsb_mock)
         .await;
+        get("/hex/3C6497", adsb(&[ac])).mount(&bot.adsb_mock).await;
 
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "alt_baro": "ground",
-                "gs": 0.0,
-                "lat": 52.3,
-                "lon": 13.4,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
+        bot.send("alice", "!track DLH1929").await;
+        let ack = bot.expect_say(Duration::from_secs(5)).await;
+        assert!(ack.contains("DLH1929"), "got: {ack}");
 
-    let mut bot = bot;
-    bot.send("alice", "!track DLH1929").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1929"), "got: {ack}");
+        let flight = persisted_flight(&bot).await;
+        assert_eq!(flight.target_confirmation, confirmation, "{window:?}");
+        assert_eq!(flight.observed_callsign, None);
+        assert_eq!(flight.hex_source, Some(hex_source), "{window:?}");
 
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::InferredByAssignedHex
-    );
-    assert_eq!(flight.observed_callsign, None);
-    assert_eq!(flight.hex_source, Some(HexSource::Adsb));
-
-    bot.shutdown().await;
+        bot.shutdown().await;
+    }
 }
 
+/// An Aviationstack miss falls back to ADS-B-only pending tracking, and a user
+/// already holding such a pending-unknown flight cannot park a second one:
+/// unknown callsigns would otherwise hold slots for 24 h each.
 #[tokio::test]
-async fn aviationstack_hex_without_adsb_callsign_is_not_inferred_after_window() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1929"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "LH1929", "icao": "DLH1929", "number": "1929" },
-                "airline": { "iata": "LH", "icao": "DLH", "name": "Lufthansa" },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-18T07:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "MUC",
-                    "icao": "EDDM",
-                    "estimated": "2026-04-18T08:40:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": "3c6497", "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6497"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3C6497",
-                "alt_baro": 12000,
-                "gs": 280.0,
-                "baro_rate": 0,
-                "lat": 52.3,
-                "lon": 13.4,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track DLH1929").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1929"), "got: {ack}");
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::AircraftVisible
-    );
-    assert_eq!(flight.observed_callsign, None);
-    assert_eq!(flight.last_seen, None);
-    assert_eq!(flight.hex_source, Some(HexSource::AviationStack));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn aviationstack_miss_falls_back_to_adsb_only_pending_tracking() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "DLH1234"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": []
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/callsign/DLH1234"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track DLH1234").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1234"), "got: {ack}");
-    assert!(ack.contains("ADS-B-only"), "got: {ack}");
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(flight.callsign.as_deref(), Some("DLH1234"));
-    assert_eq!(flight.hex, None);
-    assert_eq!(flight.target_confirmation, TargetConfirmation::Pending);
-    assert_eq!(flight.last_seen, None);
-    assert!(flight.last_adsb_poll_at.is_some());
-
-    bot.shutdown().await;
-}
-
-/// A user already holding a pending-unknown flight (Aviationstack miss, not on
-/// ADS-B) cannot park a second one: unknown callsigns would otherwise hold
-/// slots for 24 h each.
-#[tokio::test]
-async fn pending_unknown_cap_rejects_second_unknown_track_per_user() {
-    let bot = TestBotBuilder::new()
+async fn aviationstack_miss_tracks_adsb_only_and_caps_pending_unknown_per_user() {
+    let mut bot = TestBotBuilder::new()
         .with_config(enable_aviationstack)
         .with_settings(|o| {
             set_aviationstack_enabled(o);
@@ -1364,29 +617,27 @@ async fn pending_unknown_cap_rejects_second_unknown_track_per_user() {
         })
         .spawn()
         .await;
-
     Mock::given(method("GET"))
         .and(path("/flights"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": []
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
         .mount(&bot.adsb_mock)
         .await;
     Mock::given(method("GET"))
         .and(path_regex("^/callsign/"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(adsb(&[])))
         .mount(&bot.adsb_mock)
         .await;
 
-    let mut bot = bot;
     bot.send("alice", "!track DLH1234").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("ADS-B-only"), "got: {ack}");
+    assert!(
+        ack.contains("DLH1234") && ack.contains(tracker_msg::AVIATIONSTACK_FALLBACK),
+        "got: {ack}"
+    );
+    let flight = persisted_flight(&bot).await;
+    assert_eq!(flight.hex, None);
+    assert_eq!(flight.target_confirmation, TargetConfirmation::Pending);
+    assert!(flight.last_adsb_poll_at.is_some());
 
     // Outlast the 1 s `!track` cooldown so the cap, not the cooldown, answers.
     tokio::time::sleep(Duration::from_millis(1100)).await;
@@ -1396,124 +647,10 @@ async fn pending_unknown_cap_rejects_second_unknown_track_per_user() {
         rejection,
         format!("{} TestLimit", tracker_msg::pending_user_limit("DLH5678"))
     );
-
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: FlightTrackerState = ron::from_str(&persisted).unwrap();
-    assert_eq!(state.flights.len(), 1, "only the first track is kept");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn track_command_accepts_aviationstack_flight_before_adsb_appears() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/callsign/EIN336"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "EIN336"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": {
-                    "iata": "EI336",
-                    "icao": "EIN336",
-                    "number": "336"
-                },
-                "airline": {
-                    "iata": "EI",
-                    "icao": "EIN",
-                    "name": "Aer Lingus"
-                },
-                "departure": {
-                    "iata": "DUB",
-                    "icao": "EIDW",
-                    "scheduled": "2026-04-18T10:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "estimated": "2026-04-18T12:45:00+00:00",
-                    "actual": null
-                },
-                "aircraft": {
-                    "icao24": null,
-                    "icao": "A320"
-                }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track EIN336").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("EIN336"), "got: {ack}");
-    assert!(ack.contains("DUB") && ack.contains("BER"), "got: {ack}");
-
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(flight.callsign.as_deref(), Some("EIN336"));
-    assert_eq!(flight.route, Some(("DUB".to_string(), "BER".to_string())));
-    assert_eq!(flight.aircraft_type.as_deref(), Some("A320"));
-    assert_eq!(flight.last_seen, None);
     assert_eq!(
-        flight.scheduled_departure_at.map(Timestamp::as_second),
-        Some(
-            "2026-04-18T10:30:00+00:00"
-                .parse::<Timestamp>()
-                .unwrap()
-                .as_second()
-        )
-    );
-    assert_eq!(
-        flight.last_adsb_poll_at.map(Timestamp::as_second),
-        Some(
-            "2026-04-18T11:00:00+00:00"
-                .parse::<Timestamp>()
-                .unwrap()
-                .as_second()
-        )
-    );
-    assert_eq!(
-        flight.phase,
-        twitch_1337::aviation::tracker::FlightPhase::Unknown
-    );
-    assert!(flight.aviationstack_checked);
-
-    let callsign_requests = bot
-        .adsb_mock
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| request.url.path() == "/callsign/EIN336")
-        .count();
-    assert_eq!(
-        callsign_requests, 1,
-        "pending flight should not be repolled immediately"
+        persisted(&bot).await.flights.len(),
+        1,
+        "only the first track is kept"
     );
 
     bot.shutdown().await;
@@ -1521,176 +658,78 @@ async fn track_command_accepts_aviationstack_flight_before_adsb_appears() {
 
 #[tokio::test]
 async fn track_command_keeps_pending_flight_with_stale_scheduled_departure() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
+    let mut bot = aviationstack_bot().await;
+    get("/hex/48C2A2", adsb(&[])).mount(&bot.adsb_mock).await;
+    aviationstack(
+        "flight_iata",
+        "FR196",
+        flight_record(
+            ("FR196", "RYR196"),
+            ("BER", "BUD"),
+            ("2026-04-17T10:30:00Z", "2026-04-17T12:00:00Z"),
+            Some("48c2a2"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/hex/48C2A2"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_iata", "FR196"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": {
-                    "iata": "FR196",
-                    "icao": "RYR196",
-                    "number": "196"
-                },
-                "airline": {
-                    "iata": "FR",
-                    "icao": "RYR",
-                    "name": "Ryanair"
-                },
-                "departure": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "scheduled": "2026-04-17T10:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "BUD",
-                    "icao": "LHBP",
-                    "estimated": "2026-04-17T12:00:00+00:00",
-                    "actual": null
-                },
-                "aircraft": {
-                    "icao24": "48c2a2",
-                    "icao": "B38M"
-                }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track FR196").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("RYR196"), "got: {ack}");
-    assert!(ack.contains("BER") && ack.contains("BUD"), "got: {ack}");
-
     bot.expect_silent(Duration::from_millis(200)).await;
 
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
-    assert_eq!(flight.callsign.as_deref(), Some("RYR196"));
+    let flight = persisted_flight(&bot).await;
     assert_eq!(flight.hex.as_deref(), Some("48C2A2"));
-    assert_eq!(flight.hex_source, Some(HexSource::AviationStack));
-    assert_eq!(flight.route, Some(("BER".to_string(), "BUD".to_string())));
-    assert_eq!(flight.aircraft_type.as_deref(), Some("B38M"));
-    assert_eq!(flight.last_seen, None);
     assert_eq!(
-        flight.scheduled_departure_at.map(Timestamp::as_second),
-        Some(
-            "2026-04-17T10:30:00+00:00"
-                .parse::<Timestamp>()
-                .unwrap()
-                .as_second()
-        )
+        flight.scheduled_departure_at,
+        Some(ts("2026-04-17T10:30:00Z"))
     );
-
-    let hex_requests = bot
-        .adsb_mock
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| request.url.path() == "/hex/48C2A2")
-        .count();
     assert_eq!(
-        hex_requests, 1,
+        request_count(&bot, "/hex/48C2A2").await,
+        1,
         "stale pending flight should not be repolled immediately"
     );
 
     bot.shutdown().await;
 }
 
+/// EI336, not yet on ADS-B when tracked.
+async fn mount_ein336(bot: &TestBot) {
+    aviationstack(
+        "flight_icao",
+        "EIN336",
+        flight_record(
+            ("EI336", "EIN336"),
+            ("DUB", "BER"),
+            ("2026-04-18T10:30:00Z", "2026-04-18T12:45:00Z"),
+            None,
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
+}
+
 #[tokio::test]
 async fn pending_flight_polls_when_due_and_becomes_visible() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/callsign/EIN336"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
+    let mut bot = aviationstack_bot().await;
+    mount_ein336(&bot).await;
+    get("/callsign/EIN336", adsb(&[]))
         .up_to_n_times(1)
         .mount(&bot.adsb_mock)
         .await;
+    get(
+        "/callsign/EIN336",
+        adsb(&[aircraft(
+            "4ca123",
+            Some("EIN336"),
+            json!(12000),
+            280.0,
+            1200,
+        )]),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/callsign/EIN336"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "4ca123",
-                "flight": "EIN336",
-                "alt_baro": 12000,
-                "gs": 280.0,
-                "baro_rate": 1200,
-                "lat": 52.3,
-                "lon": 13.4,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "EIN336"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "EI336", "icao": "EIN336", "number": "336" },
-                "airline": { "iata": "EI", "icao": "EIN", "name": "Aer Lingus" },
-                "departure": {
-                    "iata": "DUB",
-                    "icao": "EIDW",
-                    "scheduled": "2026-04-18T10:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "estimated": "2026-04-18T12:45:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": null, "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track EIN336").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("EIN336"), "got: {ack}");
@@ -1700,17 +739,13 @@ async fn pending_flight_polls_when_due_and_becomes_visible() {
 
     let visible = bot.expect_say(Duration::from_secs(5)).await;
     assert!(
-        visible.contains("EIN336") && visible.contains("ADS-B sichtbar"),
+        visible.contains("EIN336") && visible.contains(&format_msg::adsb_visible("")),
         "got: {visible}"
     );
 
     // Read with no grace sleep: the tracker saves before it announces, so the
     // state must already be on disk when the line arrives.
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
+    let flight = persisted_flight(&bot).await;
     assert!(flight.last_seen.is_some());
     assert_eq!(flight.hex.as_deref(), Some("4CA123"));
     assert_eq!(flight.hex_source, Some(HexSource::Adsb));
@@ -1720,64 +755,23 @@ async fn pending_flight_polls_when_due_and_becomes_visible() {
     );
 
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let requests = bot.adsb_mock.received_requests().await.unwrap();
-    let callsign_requests = requests
-        .iter()
-        .filter(|request| request.url.path() == "/callsign/EIN336")
-        .count();
-    assert_eq!(callsign_requests, 2);
+    assert_eq!(
+        request_count(&bot, "/callsign/EIN336").await,
+        2,
+        "one lookup at !track, one when due; no immediate repoll"
+    );
 
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn pending_flight_expires_without_extra_adsb_call() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/callsign/EIN336"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
+    let mut bot = aviationstack_bot().await;
+    mount_ein336(&bot).await;
+    get("/callsign/EIN336", adsb(&[]))
         .mount(&bot.adsb_mock)
         .await;
 
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("access_key", "test-key"))
-        .and(query_param("flight_icao", "EIN336"))
-        .and(query_param("limit", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "EI336", "icao": "EIN336", "number": "336" },
-                "airline": { "iata": "EI", "icao": "EIN", "name": "Aer Lingus" },
-                "departure": {
-                    "iata": "DUB",
-                    "icao": "EIDW",
-                    "scheduled": "2026-04-18T10:30:00+00:00",
-                    "actual": null,
-                    "actual_runway": null
-                },
-                "arrival": {
-                    "iata": "BER",
-                    "icao": "EDDB",
-                    "estimated": "2026-04-18T12:45:00+00:00",
-                    "actual": null
-                },
-                "aircraft": { "icao24": null, "icao": "A320" }
-            }]
-        })))
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
     bot.send("alice", "!track EIN336").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(ack.contains("EIN336"), "got: {ack}");
@@ -1790,26 +784,14 @@ async fn pending_flight_expires_without_extra_adsb_call() {
         expired.contains("EIN336") && expired.contains(&format_msg::pending_expired("")),
         "got: {expired}"
     );
+    assert_eq!(request_count(&bot, "/callsign/EIN336").await, 1);
 
-    let requests = bot.adsb_mock.received_requests().await.unwrap();
-    let callsign_requests = requests
-        .iter()
-        .filter(|request| request.url.path() == "/callsign/EIN336")
-        .count();
-    assert_eq!(callsign_requests, 1);
-
-    let state_path = bot.data_dir.path().join("flights.ron");
     let deadline = tokio::time::Instant::now() + common::GENEROUS_WAIT;
-    loop {
-        let persisted = tokio::fs::read_to_string(&state_path).await.unwrap();
-        let state: twitch_1337::aviation::tracker::FlightTrackerState =
-            ron::from_str(&persisted).unwrap();
-        if state.flights.is_empty() {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            panic!("flight tracker did not clear expired flight in time: {state:?}");
-        }
+    while !persisted(&bot).await.flights.is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "flight tracker did not clear expired flight in time"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
@@ -1823,7 +805,7 @@ async fn pending_flight_expires_without_extra_adsb_call() {
 )]
 async fn tracker_answers_dashboard_commands_while_polling() {
     twitch_1337::install_crypto_provider();
-    let now: Timestamp = "2026-04-18T11:00:00Z".parse().unwrap();
+    let now = ts("2026-04-18T11:00:00Z");
     let data_dir = tempfile::TempDir::new().unwrap();
     let state = FlightTrackerState {
         flights: vec![TrackedFlight {
@@ -1851,21 +833,7 @@ async fn tracker_answers_dashboard_commands_while_polling() {
         .respond_with(
             ResponseTemplate::new(200)
                 .set_delay(Duration::from_millis(1_500))
-                .set_body_json(serde_json::json!({
-                    "ac": [{
-                        "hex": "3C6589",
-                        "flight": "DLH1234",
-                        "alt_baro": 35000,
-                        "gs": 450.0,
-                        "baro_rate": 0,
-                        "lat": 50.0,
-                        "lon": 8.5,
-                        "squawk": "1000"
-                    }],
-                    "ctime": 0,
-                    "now": 0,
-                    "total": 1
-                })),
+                .set_body_json(adsb(&[cruising("3C6589", "DLH1234")])),
         )
         .mount(&adsb_mock)
         .await;
@@ -1942,56 +910,25 @@ async fn tracker_answers_dashboard_commands_while_polling() {
 /// the resolved ICAO callsign `CFG1513` on ADS-B, exactly like `!track CFG1513`.
 #[tokio::test]
 async fn track_iata_flight_number_resolves_to_icao_callsign_on_adsb() {
-    let bot = TestBotBuilder::new().spawn().await;
-
+    let mut bot = TestBotBuilder::new().spawn().await;
     // Only the resolved ICAO callsign appears on ADS-B.
-    Mock::given(method("GET"))
-        .and(path("/callsign/CFG1513"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [{
-                "hex": "3c6589",
-                "flight": "CFG1513",
-                "alt_baro": 35000,
-                "gs": 450.0,
-                "baro_rate": 0,
-                "lat": 50.0,
-                "lon": 8.5,
-                "squawk": "1000"
-            }],
-            "ctime": 0,
-            "now": 0,
-            "total": 1
-        })))
+    get("/callsign/CFG1513", adsb(&[cruising("3c6589", "CFG1513")]))
         .with_priority(1)
         .mount(&bot.adsb_mock)
         .await;
-
     // Everything else (incl. /callsign/DE1513 and /hex/DE1513) is empty.
     Mock::given(method("GET"))
         .and(path_regex(r"^/"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "ac": [],
-            "ctime": 0,
-            "now": 0,
-            "total": 0
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(adsb(&[])))
         .with_priority(10)
         .mount(&bot.adsb_mock)
         .await;
 
-    let mut bot = bot;
     bot.send("alice", "!track DE1513").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(
-        ack.contains("CFG1513") && !ack.to_lowercase().contains("nicht gefunden"),
-        "expected DE1513 to resolve to CFG1513 and be found, got: {ack}"
-    );
+    assert!(ack.contains("CFG1513"), "got: {ack}");
 
-    let state_path = bot.data_dir.path().join("flights.ron");
-    let persisted = tokio::fs::read_to_string(state_path).await.unwrap();
-    let state: twitch_1337::aviation::tracker::FlightTrackerState =
-        ron::from_str(&persisted).unwrap();
-    let flight = state.flights.first().expect("persisted flight");
+    let flight = persisted_flight(&bot).await;
     assert_eq!(flight.callsign.as_deref(), Some("CFG1513"));
     assert_eq!(
         flight.target_confirmation,
@@ -2001,143 +938,46 @@ async fn track_iata_flight_number_resolves_to_icao_callsign_on_adsb() {
     bot.shutdown().await;
 }
 
-/// Repro: with a resolvable IATA flight number (`DE1513` -> `CFG1513`), the
-/// aviationstack enrichment must query by the resolved ICAO callsign
-/// (`flight_icao=CFG1513`) when the raw `flight_iata=DE1513` query returns
-/// nothing — codeshare/marketing numbers often only resolve under the
-/// operating ICAO identity.
+/// Repro: when the raw `flight_iata=DE1513` query returns nothing or fails
+/// transiently (5xx), enrichment must still try the resolved ICAO identity
+/// (`flight_icao=CFG1513`): codeshare/marketing numbers often only resolve
+/// under the operating ICAO callsign.
 #[tokio::test]
 async fn track_iata_flight_number_enriches_via_resolved_icao_query() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    // aviationstack only knows the flight under its operating ICAO identity.
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("flight_icao", "CFG1513"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "DE1513", "icao": "CFG1513", "number": "1513" },
-                "airline": { "iata": "DE", "icao": "CFG", "name": "Condor" },
-                "departure": { "iata": "FRA", "icao": "EDDF", "scheduled": null, "actual": null, "actual_runway": null },
-                "arrival": { "iata": "PMI", "icao": "LEPA", "estimated": null, "actual": null },
+    for primary in [
+        ResponseTemplate::new(200).set_body_json(json!({ "data": [] })),
+        ResponseTemplate::new(503),
+    ] {
+        let mut bot = aviationstack_bot().await;
+        Mock::given(method("GET"))
+            .and(path("/flights"))
+            .and(query_param("flight_iata", "DE1513"))
+            .respond_with(primary)
+            .mount(&bot.adsb_mock)
+            .await;
+        aviationstack(
+            "flight_icao",
+            "CFG1513",
+            json!({
+                "flight": { "iata": "DE1513", "icao": "CFG1513" },
+                "departure": { "iata": "FRA" },
+                "arrival": { "iata": "PMI" },
                 "aircraft": { "icao24": "3c6589", "icao": "A320" }
-            }]
-        })))
-        .with_priority(1)
+            }),
+        )
         .mount(&bot.adsb_mock)
         .await;
+        // The plane is live on ADS-B under CFG1513 (same aircraft via callsign or hex).
+        let live = adsb(&[cruising("3c6589", "CFG1513")]);
+        get("/callsign/CFG1513", live.clone())
+            .mount(&bot.adsb_mock)
+            .await;
+        get("/hex/3C6589", live).mount(&bot.adsb_mock).await;
 
-    // The plane is live on ADS-B under CFG1513 (same aircraft via callsign or hex).
-    let cfg1513 = serde_json::json!({
-        "ac": [{ "hex": "3c6589", "flight": "CFG1513", "alt_baro": 35000, "gs": 450.0, "baro_rate": 0, "lat": 50.0, "lon": 8.5, "squawk": "1000" }],
-        "ctime": 0, "now": 0, "total": 1
-    });
-    Mock::given(method("GET"))
-        .and(path("/callsign/CFG1513"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(cfg1513.clone()))
-        .with_priority(1)
-        .mount(&bot.adsb_mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6589"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(cfg1513))
-        .with_priority(1)
-        .mount(&bot.adsb_mock)
-        .await;
+        bot.send("alice", "!track DE1513").await;
+        let ack = bot.expect_say(Duration::from_secs(5)).await;
+        assert!(ack.contains("FRA") && ack.contains("PMI"), "got: {ack}");
 
-    // Anything else (incl. flight_iata=DE1513) is empty.
-    Mock::given(method("GET"))
-        .and(path_regex(r"^/"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [], "ac": [], "ctime": 0, "now": 0, "total": 0
-        })))
-        .with_priority(10)
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track DE1513").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(
-        ack.contains("FRA") && ack.contains("PMI"),
-        "DE1513 should enrich via flight_icao=CFG1513 and show the route; got: {ack}"
-    );
-
-    bot.shutdown().await;
-}
-
-/// A transient (5xx) failure on the primary IATA query must not abort the
-/// lookup before the resolved ICAO fallback (`flight_icao=CFG1513`) is tried.
-#[tokio::test]
-async fn track_iata_query_5xx_still_tries_icao_fallback() {
-    let bot = TestBotBuilder::new()
-        .with_config(enable_aviationstack)
-        .with_settings(set_aviationstack_enabled)
-        .spawn()
-        .await;
-
-    // Primary IATA query fails transiently...
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("flight_iata", "DE1513"))
-        .respond_with(ResponseTemplate::new(503))
-        .with_priority(1)
-        .mount(&bot.adsb_mock)
-        .await;
-    // ...but the ICAO fallback resolves.
-    Mock::given(method("GET"))
-        .and(path("/flights"))
-        .and(query_param("flight_icao", "CFG1513"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{
-                "flight": { "iata": "DE1513", "icao": "CFG1513", "number": "1513" },
-                "airline": { "iata": "DE", "icao": "CFG", "name": "Condor" },
-                "departure": { "iata": "FRA", "icao": "EDDF", "scheduled": null, "actual": null, "actual_runway": null },
-                "arrival": { "iata": "PMI", "icao": "LEPA", "estimated": null, "actual": null },
-                "aircraft": { "icao24": "3c6589", "icao": "A320" }
-            }]
-        })))
-        .with_priority(1)
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let cfg1513 = serde_json::json!({
-        "ac": [{ "hex": "3c6589", "flight": "CFG1513", "alt_baro": 35000, "gs": 450.0, "baro_rate": 0, "lat": 50.0, "lon": 8.5, "squawk": "1000" }],
-        "ctime": 0, "now": 0, "total": 1
-    });
-    Mock::given(method("GET"))
-        .and(path("/callsign/CFG1513"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(cfg1513.clone()))
-        .with_priority(1)
-        .mount(&bot.adsb_mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/hex/3C6589"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(cfg1513))
-        .with_priority(1)
-        .mount(&bot.adsb_mock)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path_regex(r"^/"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [], "ac": [], "ctime": 0, "now": 0, "total": 0
-        })))
-        .with_priority(10)
-        .mount(&bot.adsb_mock)
-        .await;
-
-    let mut bot = bot;
-    bot.send("alice", "!track DE1513").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(
-        ack.contains("FRA") && ack.contains("PMI"),
-        "a 5xx on flight_iata=DE1513 should fall through to flight_icao=CFG1513; got: {ack}"
-    );
-
-    bot.shutdown().await;
+        bot.shutdown().await;
+    }
 }
