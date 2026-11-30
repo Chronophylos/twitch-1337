@@ -24,7 +24,7 @@ These bias toward caution over speed; for trivial tasks, use judgment.
 - Every changed line should trace directly to the request.
 
 **Goal-driven execution.** Define success criteria and loop until verified.
-- Turn tasks into checks: "fix the bug" → write a test that reproduces it, then make it pass; "refactor X" → tests pass before and after.
+- Turn tasks into checks: "fix the bug" → write a test that reproduces it, then make it pass; "refactor X" or a feature change → existing tests pass before and after (see Testing for when to add one).
 - For multi-step tasks, state a brief plan with a verification per step (`1. [step] → verify: [check]`).
 
 ## Project
@@ -164,6 +164,7 @@ New chat command: implement `Command` and register it in `commands.rs`.
 
 ## Testing
 
+- Add a test only for a bug fix (reproduce first) or an edge case no existing test covers. It must fail on a plausible user-visible regression; never pin defaults, wording, HTML substrings, serde/derive output, or wiring. Extend an existing table-driven test before writing a new fn.
 - Bot integration: `TestBotBuilder` in `crates/core/tests/common/test_bot.rs`. Core itests are grouped into `[[test]]` targets (`ai`, `aviation`, `tracker`, `irc`; `autotests = false`): add a file under `crates/core/tests/<group>/` and `mod` it from that group's `main.rs`.
 - External HTTP: `wiremock`.
 - Web: route tests in `crates/web/tests/{auth,routes}/`, helpers in `tests/helpers/mod.rs`.
