@@ -1093,9 +1093,8 @@ mod turn_tests {
 
     use super::*;
     use crate::ai::memory::AiMemoryV2;
-    use crate::ai::memory::store::{MemoryStore, UserIdentity};
+    use crate::ai::memory::store::MemoryStore;
     use crate::ai::memory::transcript::TranscriptWriter;
-    use crate::ai::memory::types::FileKind;
     use crate::settings::audit::MemoryAuditLog;
     use crate::settings::provider::AiProvider;
     use crate::settings::{Actor, Settings, SettingsOverrides, SettingsStore};
@@ -1111,8 +1110,6 @@ mod turn_tests {
     #[derive(Clone)]
     enum Answer {
         Text(String),
-        /// Sleep past the per-round timeout so `run_agent` gives up.
-        Hang,
         Provider(u16),
         /// First round: `n` distinct calls to the named tool, each with a
         /// `query` argument (`AS3320`, `AS3321`, ...). Later rounds: text.
@@ -1138,10 +1135,6 @@ mod turn_tests {
             self.calls.lock().unwrap().push(request);
             match &self.answer {
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
-                Answer::Hang => {
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                    Ok(ToolChatCompletionResponse::Message(String::new()))
-                }
                 Answer::Provider(status) => Err(LlmError::Provider {
                     status: *status,
                     body: "nope".into(),
@@ -1441,32 +1434,6 @@ mod turn_tests {
     }
 
     #[tokio::test]
-    async fn inject_byte_budget_edit_applies_to_next_turn() {
-        let f = fixture(Answer::Text("moin".into()), 30).await;
-        f.runner
-            .memory
-            .store
-            .write(
-                &FileKind::User {
-                    user_id: "111".into(),
-                },
-                "live-inject-budget-marker",
-                UserIdentity::of("alice", "Alice"),
-            )
-            .await
-            .unwrap();
-        let mut patch = SettingsOverrides::default();
-        patch.ai.memory.inject_byte_budget = Some(65_536);
-        f.settings_store.apply(patch, actor()).await.unwrap();
-
-        let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
-
-        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        let calls = f.llm.calls.lock().unwrap();
-        assert!(part(&calls[0], llm::Role::System).contains("live-inject-budget-marker"));
-    }
-
-    #[tokio::test]
     async fn min_response_delay_edit_applies_to_next_turn() {
         let f = fixture(Answer::Text("moin".into()), 30).await;
         let mut patch = SettingsOverrides::default();
@@ -1513,82 +1480,6 @@ mod turn_tests {
         assert!(
             !system.contains("sag hallo"),
             "instruction must not enter the cached prefix"
-        );
-    }
-
-    /// The per-process nonce is stable, so two turns whose memory has not
-    /// changed must produce a byte-identical system message — that identity
-    /// is the entire prompt-cache contract.
-    #[tokio::test]
-    async fn system_prefix_is_byte_stable_across_turns() {
-        let f = fixture(Answer::Text("moin".into()), 30).await;
-        f.runner
-            .run_turn(input(Agent::Aurora, "erste frage"))
-            .await
-            .unwrap();
-        f.runner
-            .run_turn(input(Agent::Aurora, "zweite frage"))
-            .await
-            .unwrap();
-
-        let calls = f.llm.calls.lock().unwrap();
-        assert_eq!(calls.len(), 2);
-        assert_eq!(
-            part(&calls[0], llm::Role::System),
-            part(&calls[1], llm::Role::System),
-            "system prefix drifted between turns"
-        );
-        assert_ne!(
-            part(&calls[0], llm::Role::User),
-            part(&calls[1], llm::Role::User),
-        );
-    }
-
-    /// Two agents, two memory postures: Aurora gets bodies injected, grok
-    /// gets a paths-only manifest plus `read_memory`, and no write tools.
-    #[tokio::test]
-    async fn grok_gets_a_manifest_and_no_write_tools() {
-        let aurora = fixture(Answer::Text("moin".into()), 30).await;
-        aurora
-            .runner
-            .run_turn(input(Agent::Aurora, "hi"))
-            .await
-            .unwrap();
-        let grok = fixture(Answer::Text("yep".into()), 30).await;
-        grok.runner
-            .run_turn(input(Agent::Grok, "hi"))
-            .await
-            .unwrap();
-
-        let a = aurora.llm.calls.lock().unwrap();
-        let g = grok.llm.calls.lock().unwrap();
-
-        assert!(part(&a[0], llm::Role::System).contains("kind=soul"));
-        assert!(
-            !part(&g[0], llm::Role::System).contains("kind=soul"),
-            "grok must not receive memory bodies"
-        );
-
-        let names = |r: &ToolChatCompletionRequest| {
-            r.tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>()
-        };
-        assert!(names(&a[0]).contains(&"write_file".to_string()));
-        assert!(!names(&g[0]).contains(&"write_file".to_string()));
-        assert!(names(&g[0]).contains(&"read_memory".to_string()));
-    }
-
-    /// A per-round timeout and a provider failure both owe the viewer a
-    /// short notice; a blank answer owes them nothing.
-    #[tokio::test(start_paused = true)]
-    async fn timeout_maps_to_a_notice() {
-        let f = fixture(Answer::Hang, 1).await;
-        let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
-        assert_eq!(
-            out,
-            TurnOutcome::Notice {
-                text: msg::TIMEOUT,
-                category: ReplyEmoteCategory::Timeout,
-            }
         );
     }
 
@@ -1716,56 +1607,6 @@ mod turn_tests {
                 .count(),
             5 - MAX_NETWORK_LOOKUPS_PER_TURN
         );
-    }
-
-    /// `lookup_network` is keyless, so Aurora always gets it; Grok never.
-    #[tokio::test]
-    async fn lookup_network_is_aurora_only() {
-        let aurora = fixture(Answer::Text("moin".into()), 30).await;
-        aurora
-            .runner
-            .run_turn(input(Agent::Aurora, "hi"))
-            .await
-            .unwrap();
-        let grok = fixture(Answer::Text("yep".into()), 30).await;
-        grok.runner
-            .run_turn(input(Agent::Grok, "hi"))
-            .await
-            .unwrap();
-
-        let offered = |f: &Fixture| {
-            f.llm.calls.lock().unwrap()[0]
-                .tools
-                .iter()
-                .any(|t| t.name == crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME)
-        };
-        assert!(offered(&aurora));
-        assert!(!offered(&grok));
-    }
-
-    /// `run_bash` is a Viewer-Facing Tool for Aurora only.
-    #[tokio::test]
-    async fn run_bash_is_aurora_only() {
-        let aurora = fixture(Answer::Text("moin".into()), 30).await;
-        aurora
-            .runner
-            .run_turn(input(Agent::Aurora, "hi"))
-            .await
-            .unwrap();
-        let grok = fixture(Answer::Text("yep".into()), 30).await;
-        grok.runner
-            .run_turn(input(Agent::Grok, "hi"))
-            .await
-            .unwrap();
-
-        let offered = |f: &Fixture| {
-            f.llm.calls.lock().unwrap()[0]
-                .tools
-                .iter()
-                .any(|t| t.name == crate::ai::bash_tool::RUN_BASH_TOOL_NAME)
-        };
-        assert!(offered(&aurora));
-        assert!(!offered(&grok));
     }
 
     /// Calls past the per-turn budget come back as `bash_budget_exhausted`

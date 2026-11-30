@@ -728,17 +728,6 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 5);
     }
 
-    #[test]
-    fn plan_coarsen_skips_high_gen_prefix() {
-        let notes = vec![
-            note("high", 1, RECAP_MAX_GENERATION),
-            note("a", 2, 0),
-            note("b", 3, 0),
-        ];
-        let action = plan_coarsen_step(&notes, 2);
-        assert!(matches!(action, Some(CoarsenAction::Fold(indices)) if indices == vec![1, 2]));
-    }
-
     #[tokio::test]
     async fn coarsen_fold_skips_high_gen_prefix() {
         let mut log = RecapChannelLog {

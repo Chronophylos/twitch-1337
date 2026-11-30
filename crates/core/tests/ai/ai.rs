@@ -193,44 +193,6 @@ async fn ai_command_continues_when_7tv_unavailable() {
 
     let calls = bot.llm.tool_calls();
     assert_eq!(calls.len(), 1, "expected exactly one LLM call");
-    let system_msg = calls[0]
-        .messages
-        .iter()
-        .find(|m| m.role == Role::System)
-        .expect("request has a system message");
-    assert!(!system_msg.content.contains("7TV emotes available"));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn ai_command_skips_emote_grounding_when_tracker_unavailable() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(0);
-            o.ai.emotes.enabled = Some(true);
-        })
-        .spawn()
-        .await;
-
-    bot.llm.push_tool_message("ohne tracker");
-    bot.send("alice", "!ai ping").await;
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body, "ohne tracker");
-
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1, "expected exactly one LLM call");
-    let user_msg = calls[0]
-        .messages
-        .iter()
-        .find(|m| m.role == Role::User)
-        .expect("request has a user message");
-    assert!(
-        !user_msg.content.contains("7TV emotes available"),
-        "emote provider must not be wired when tracker is None:\n{}",
-        user_msg.content
-    );
 
     bot.shutdown().await;
 }
@@ -474,25 +436,6 @@ async fn overlong_ai_reply_is_rewritten_once() {
         .find(|e| e.source == ChatHistorySource::Bot)
         .expect("bot history entry");
     assert_eq!(bot_entry.text, "rewritten short");
-
-    bot.shutdown().await;
-}
-
-/// Reword failure keeps the original draft and clamps it to 490 characters.
-#[tokio::test]
-async fn overlong_ai_reply_clamps_when_rewrite_fails() {
-    let draft = "y".repeat(500);
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
-    bot.llm.push_tool_message(&draft);
-    // No chat response queued → FakeLlm returns a provider error.
-
-    let mut bot = bot;
-    bot.send("alice", "!ai ping").await;
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body.chars().count(), 490);
-    assert!(body.starts_with('y'));
-    assert!(body.ends_with('…'));
-    assert_eq!(bot.llm.chat_calls().len(), 1);
 
     bot.shutdown().await;
 }

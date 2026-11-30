@@ -441,48 +441,6 @@ mod tests {
         assert_eq!(cardinal_bearing("nowhere"), None);
     }
 
-    #[test]
-    fn tool_schema_lists_every_known_aircraft() {
-        let def = plan_flight_tool();
-        let listed = def.parameters["properties"]["aircraft"]["description"]
-            .as_str()
-            .expect("aircraft description");
-        for ac in twitch_1337_data::flight::aircraft() {
-            assert!(
-                listed.contains(ac.icao_type),
-                "{} missing from the tool schema: {listed}",
-                ac.icao_type
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn unknown_target_errors() {
-        let v = run(json!({"aircraft": "B738", "duration": "1h", "towards": "nowhere"})).await;
-        assert_eq!(v["error"], "unknown_target");
-    }
-
-    #[tokio::test]
-    async fn target_equal_to_departure_errors() {
-        let v = run(json!({
-            "aircraft": "B738", "duration": "1h", "departure": "EDDF", "towards": "EDDF"
-        }))
-        .await;
-        assert_eq!(v["error"], "target_is_departure");
-    }
-
-    #[tokio::test]
-    async fn unknown_departure_errors() {
-        let v = run(json!({"aircraft": "B738", "duration": "1h", "departure": "ZZZZ"})).await;
-        assert_eq!(v["error"], "unknown_departure");
-    }
-
-    #[tokio::test]
-    async fn unknown_aircraft_errors() {
-        let v = run(json!({"aircraft": "XXXX", "duration": "1h"})).await;
-        assert_eq!(v["error"], "unknown_aircraft");
-    }
-
     #[tokio::test]
     async fn fixed_route_ignores_duration_and_links_simbrief() {
         let v = run(json!({"aircraft": "B738", "departure": "EDDF", "arrival": "EGLL"})).await;
@@ -507,7 +465,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fixed_route_errors() {
+    async fn bad_requests_name_the_problem() {
         for (args, want) in [
             (
                 json!({"aircraft": "B738", "departure": "EDDF", "arrival": "YSSY"}),
@@ -526,6 +484,27 @@ mod tests {
                 "target_is_departure",
             ),
             (json!({"arrival": "EGLL"}), "arrival_needs_departure"),
+            (
+                json!({"aircraft": "B738", "duration": "1h", "towards": "nowhere"}),
+                "unknown_target",
+            ),
+            (
+                json!({"aircraft": "B738", "duration": "1h", "departure": "EDDF", "towards": "EDDF"}),
+                "target_is_departure",
+            ),
+            (
+                json!({"aircraft": "B738", "duration": "1h", "departure": "ZZZZ"}),
+                "unknown_departure",
+            ),
+            (
+                json!({"aircraft": "XXXX", "duration": "1h"}),
+                "unknown_aircraft",
+            ),
+            (json!({"aircraft": "B738"}), "invalid_duration"),
+            (
+                json!({"aircraft": "B738", "duration": "soon"}),
+                "invalid_duration",
+            ),
         ] {
             let v = run(args.clone()).await;
             assert_eq!(v["error"], want, "args: {args}, got: {v}");
@@ -553,17 +532,5 @@ mod tests {
         );
         let v = run(json!({"departure": "EDDF", "arrival": short.icao})).await;
         assert_eq!(v["error"], "no_aircraft_fits", "got: {v}");
-    }
-
-    #[tokio::test]
-    async fn missing_duration_on_random_route_errors() {
-        let v = run(json!({"aircraft": "B738"})).await;
-        assert_eq!(v["error"], "invalid_duration");
-    }
-
-    #[tokio::test]
-    async fn invalid_duration_errors() {
-        let v = run(json!({"aircraft": "B738", "duration": "soon"})).await;
-        assert_eq!(v["error"], "invalid_duration");
     }
 }

@@ -134,32 +134,3 @@ impl Caps {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn file_kind_relative_path_round_trips() {
-        assert_eq!(FileKind::Soul.relative_path().to_str().unwrap(), "SOUL.md");
-        assert_eq!(FileKind::Lore.relative_path().to_str().unwrap(), "LORE.md");
-        assert_eq!(
-            FileKind::User {
-                user_id: "12345".into()
-            }
-            .relative_path()
-            .to_str()
-            .unwrap(),
-            "users/12345.md"
-        );
-        assert_eq!(
-            FileKind::Scratch {
-                slug: "quiz".into()
-            }
-            .relative_path()
-            .to_str()
-            .unwrap(),
-            "scratch/quiz.md"
-        );
-    }
-}

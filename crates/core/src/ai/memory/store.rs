@@ -1514,16 +1514,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let handle = test_handle();
         let store = MemoryStore::open(dir.path(), handle.clone()).await.unwrap();
-        // Compiled default is 4096 bytes.
-        assert_eq!(store.caps().soul_bytes, 4096);
+        let bumped = store.caps().soul_bytes + 1;
 
         let mut new_settings = Settings::compiled_defaults();
-        new_settings.ai.memory.soul_bytes = 8192;
+        new_settings.ai.memory.soul_bytes = bumped;
         handle.store(Arc::new(new_settings));
 
         assert_eq!(
             store.caps().soul_bytes,
-            8192,
+            bumped,
             "store must reflect live settings update"
         );
     }

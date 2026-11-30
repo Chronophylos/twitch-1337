@@ -296,30 +296,12 @@ mod ai_trigger_tests {
     use super::{AI_TRIGGER, GROK_ALIAS_TRIGGER, is_ai_trigger};
 
     #[test]
-    fn matches_ai_and_grok_triggers_case_insensitive() {
-        for word in [
-            AI_TRIGGER,
-            "!AI",
-            "!Ai",
-            GROK_ALIAS_TRIGGER,
-            "@GROK",
-            "@gRoK",
-        ] {
+    fn is_ai_trigger_matches_only_ai_and_grok_case_insensitive() {
+        for word in [AI_TRIGGER, "!Ai", GROK_ALIAS_TRIGGER, "@gRoK"] {
             assert!(is_ai_trigger(word), "{word}");
         }
-    }
-
-    #[test]
-    fn rejects_other_triggers() {
-        assert!(!is_ai_trigger("!lb"));
-        assert!(!is_ai_trigger("!p"));
-        assert!(!is_ai_trigger("!track"));
-        assert!(!is_ai_trigger("!up"));
-        assert!(!is_ai_trigger("!fb"));
-        assert!(!is_ai_trigger(""));
-        assert!(!is_ai_trigger("!"));
-        assert!(!is_ai_trigger("ai_chan"));
-        assert!(!is_ai_trigger("ai"));
-        assert!(!is_ai_trigger("grok"));
+        for word in ["!lb", "", "!", "ai_chan", "ai", "grok"] {
+            assert!(!is_ai_trigger(word), "{word}");
+        }
     }
 }

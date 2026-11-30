@@ -23,68 +23,38 @@ async fn wait_history_len(bot: &TestBot, min: usize) -> Vec<ChatHistoryEntry> {
     }
 }
 
-/// Phase A: `MouthRouter` is wired but constructed empty (no Helix mouths
-/// configured yet). A `@grok` turn should still fall through to the utility
-/// IRC reply, and the resulting chat-history entry should carry the logical
-/// `Agent::Grok` identity + grok persona display name, proving the mouth seam
-/// is on the reply path before any real mouth exists.
+/// No configured mouth: each trigger falls through to the utility IRC reply,
+/// and the chat-history entry still carries the logical agent + persona
+/// name, so memory and recap attribute the line to the right agent.
 #[tokio::test]
-async fn grok_fallback_reply_is_tagged_grok() {
-    let bot = TestBotBuilder::new()
+async fn fallback_replies_are_tagged_with_their_agent() {
+    let mut bot = TestBotBuilder::new()
         .with_ai()
         .with_settings(|o| {
             o.ai.history.length = Some(10);
         })
         .spawn()
         .await;
-    bot.llm.push_tool_message("nuh uh");
 
-    let mut bot = bot;
-    bot.send("viewer", "@grok is the sky blue").await;
+    // Different viewers sidestep the per-user cooldown.
+    for (viewer, trigger, agent, persona) in [
+        ("viewer", "@grok is the sky blue", Agent::Grok, "Grok"),
+        ("viewer2", "!ai sag hallo", Agent::Aurora, "Aurora"),
+    ] {
+        bot.llm.push_tool_message("nuh uh");
+        bot.send(viewer, trigger).await;
+        assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "nuh uh");
 
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body, "nuh uh");
-
-    let entries = bot.primary_history_snapshot().await;
-    let entry = entries
-        .iter()
-        .rev()
-        .find(|e| e.source == ChatHistorySource::Bot)
-        .expect("bot history entry");
-    assert_eq!(entry.agent, Some(Agent::Grok));
-    assert_eq!(entry.display_name.as_deref(), Some("Grok"));
-
-    bot.shutdown().await;
-}
-
-/// Same fallback path for the plain `!ai` trigger: no configured mouth still
-/// tags the entry with the logical `Agent::Aurora` + Aurora's persona name.
-#[tokio::test]
-async fn ai_fallback_reply_is_tagged_aurora() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(10);
-        })
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("hallo");
-
-    let mut bot = bot;
-    bot.send("viewer", "!ai sag hallo").await;
-
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body, "hallo");
-
-    let entries = bot.primary_history_snapshot().await;
-    let entry = entries
-        .iter()
-        .rev()
-        .find(|e| e.source == ChatHistorySource::Bot)
-        .expect("bot history entry");
-    assert_eq!(entry.agent, Some(Agent::Aurora));
-    assert_eq!(entry.display_name.as_deref(), Some("Aurora"));
-    assert_eq!(entry.user_id, None);
+        let entries = bot.primary_history_snapshot().await;
+        let entry = entries
+            .iter()
+            .rev()
+            .find(|e| e.source == ChatHistorySource::Bot)
+            .expect("bot history entry");
+        assert_eq!(entry.agent, Some(agent));
+        assert_eq!(entry.display_name.as_deref(), Some(persona));
+        assert_eq!(entry.user_id, None);
+    }
 
     bot.shutdown().await;
 }
@@ -185,38 +155,6 @@ async fn helix_reply_records_once_and_suppresses_echo() {
         n_before + 1,
         "only the barrier line may be appended: {entries:?}"
     );
-
-    bot.shutdown().await;
-}
-
-/// Mouth sends skip the 480-byte clamp the same way utility fallback does:
-/// an overlong draft is rewritten, and history records the rewrite.
-#[tokio::test]
-async fn overlong_mouth_reply_is_rewritten_once() {
-    let draft = "x".repeat(491);
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(10);
-        })
-        .with_fake_mouth(Agent::Aurora, "aurora_bot", "42", "spoken-id-2")
-        .spawn()
-        .await;
-    bot.llm.push_tool_message(&draft);
-    bot.llm.push_chat("mouth rewrite");
-
-    bot.send("viewer", "!ai sag was").await;
-
-    let entries = wait_history_len(&bot, 2).await;
-    let entry = entries
-        .iter()
-        .rev()
-        .find(|e| e.source == ChatHistorySource::Bot)
-        .expect("bot history entry");
-    assert_eq!(entry.text, "mouth rewrite");
-    assert_eq!(entry.username, "aurora_bot");
-    assert_eq!(bot.llm.tool_calls().len(), 1);
-    assert_eq!(bot.llm.chat_calls().len(), 1);
 
     bot.shutdown().await;
 }

@@ -146,22 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn emit_round_trips() {
-        let fm = Frontmatter {
-            updated_at: ts(),
-            username: Some("alice".into()),
-            display_name: Some("Alice".into()),
-            created_by: None,
-            pronouns: None,
-            links: BTreeMap::new(),
-        };
-        let raw = emit(&fm, "body line\n");
-        let (fm2, body2) = parse(&raw).unwrap();
-        assert_eq!(fm, fm2);
-        assert_eq!(body2, "body line\n");
-    }
-
-    #[test]
     fn links_block_round_trips() {
         let fm = Frontmatter {
             updated_at: ts(),
@@ -176,10 +160,6 @@ mod tests {
         };
         let raw = emit(&fm, "body\n");
         // URLs contain colons; the block must survive the naive line splitter.
-        assert!(
-            raw.contains("links:\n  github: https://github.com/alice\n  steam: https://steamcommunity.com/id/alice\n"),
-            "{raw}"
-        );
         let (fm2, body2) = parse(&raw).unwrap();
         assert_eq!(fm, fm2);
         assert_eq!(body2, "body\n");

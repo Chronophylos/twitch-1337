@@ -149,80 +149,51 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn empty_args_require_question_for_default_future() {
-        let msg = execute_draw_tarot(&call(json!({}))).await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["error"], "missing_question");
-        assert_eq!(v["spread"], "future");
+    async fn run(args: serde_json::Value) -> serde_json::Value {
+        serde_json::from_str(&execute_draw_tarot(&call(args)).await.content).unwrap()
     }
 
     #[tokio::test]
-    async fn future_with_question_returns_timeline() {
-        let msg = execute_draw_tarot(&call(json!({
-            "spread": "future",
-            "question": "was kommt beruflich?"
-        })))
-        .await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["spread"], "future");
-        assert_eq!(v["question"], "was kommt beruflich?");
-        assert_eq!(v["positions"].as_array().unwrap().len(), 3);
-        assert_eq!(v["positions"][0]["label"], "Vergangenheit");
-        assert_eq!(v["positions"][1]["label"], "Gegenwart");
-        assert_eq!(v["positions"][2]["label"], "Zukunft");
-        assert_eq!(v["guide"].as_str().unwrap(), guide_for(SpreadKind::Future));
+    async fn spreads_draw_their_own_positions_and_guide() {
+        for (args, spread) in [
+            (
+                json!({"spread": "future", "question": "was kommt?"}),
+                SpreadKind::Future,
+            ),
+            (
+                json!({"spread": "guidance", "question": "jobwechsel?"}),
+                SpreadKind::Guidance,
+            ),
+            (json!({"spread": "single"}), SpreadKind::Single),
+        ] {
+            let v = run(args.clone()).await;
+            assert_eq!(v["spread"], spread.as_str(), "{args}");
+            assert_eq!(v["question"], args["question"], "{args}");
+            let labels: Vec<_> = v["positions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["label"].as_str().unwrap().to_owned())
+                .collect();
+            match spread.three_card_labels() {
+                Some(expected) => assert_eq!(labels, expected, "{args}"),
+                None => assert_eq!(labels.len(), 1, "{args}"),
+            }
+            assert_eq!(v["guide"].as_str().unwrap(), guide_for(spread), "{args}");
+        }
     }
 
     #[tokio::test]
-    async fn guidance_requires_question() {
-        let msg = execute_draw_tarot(&call(json!({"spread": "guidance"}))).await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["error"], "missing_question");
-    }
-
-    #[tokio::test]
-    async fn guidance_with_question_uses_cause_obstacle_advice_labels() {
-        let msg = execute_draw_tarot(&call(json!({
-            "spread": "guidance",
-            "question": "jobwechsel?"
-        })))
-        .await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["spread"], "guidance");
-        assert_eq!(v["positions"][0]["label"], "Ursache");
-        assert_eq!(v["positions"][1]["label"], "Hindernis");
-        assert_eq!(v["positions"][2]["label"], "Rat");
-        assert_eq!(
-            v["guide"].as_str().unwrap(),
-            guide_for(SpreadKind::Guidance)
-        );
-    }
-
-    #[tokio::test]
-    async fn single_spread_returns_one_day_card_without_question() {
-        let msg = execute_draw_tarot(&call(json!({"spread": "single"}))).await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["spread"], "single");
-        assert!(v.get("question").is_none());
-        assert_eq!(v["positions"].as_array().unwrap().len(), 1);
-        assert_eq!(v["positions"][0]["label"], "Day");
-        assert_eq!(v["guide"].as_str().unwrap(), guide_for(SpreadKind::Single));
-    }
-
-    #[tokio::test]
-    async fn unsupported_spread_errors() {
-        let msg = execute_draw_tarot(&call(json!({"spread": "celtic_cross"}))).await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["error"], "unsupported_spread");
-    }
-
-    #[tokio::test]
-    async fn malformed_args_invalid_arguments() {
-        let mut c = call(json!({}));
-        c.arguments = json!({"spread": 123});
-        let msg = execute_draw_tarot(&c).await;
-        let v: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert_eq!(v["error"], "invalid_arguments");
+    async fn bad_requests_are_refused() {
+        for (args, error) in [
+            (json!({}), "missing_question"),
+            (json!({"spread": "guidance"}), "missing_question"),
+            (json!({"spread": "celtic_cross"}), "unsupported_spread"),
+            (json!({"spread": 123}), "invalid_arguments"),
+        ] {
+            let v = run(args.clone()).await;
+            assert_eq!(v["error"], error, "{args}");
+            assert!(v.get("positions").is_none(), "{args}");
+        }
     }
 }
