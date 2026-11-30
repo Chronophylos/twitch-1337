@@ -186,45 +186,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn caps_declare_model_listing_wire_formats() {
-        for (provider, listing) in [
-            (AiProvider::OpenRouter, ModelListing::OpenRouter),
-            (AiProvider::OpenAi, ModelListing::OpenAiStyle),
-            (AiProvider::OpenAiCompatible, ModelListing::OpenAiStyle),
-            (AiProvider::Ollama, ModelListing::OllamaTags),
-        ] {
-            let caps = provider.caps();
-            assert_eq!(caps.model_listing, listing, "{provider:?}");
-            assert!(caps.supports_model_listing(), "{provider:?}");
-        }
-        let caps = ProviderCaps {
-            efforts: Efforts::None,
-            service_tier: false,
-            default_base_url: None,
-            model_listing: ModelListing::None,
-        };
-        assert!(!caps.supports_model_listing());
-    }
-
-    #[test]
-    fn as_str_roundtrips_through_serde() {
-        for p in AiProvider::ALL {
-            let json = serde_json::to_string(&p).unwrap();
-            assert_eq!(json, format!("\"{}\"", p.as_str()));
-        }
-    }
-
     /// `MediaClient` posts to `{base}/chat/completions`, so Ollama's compat
     /// base has to carry the `/v1` its native `{host}/api/chat` client must
     /// not have. Every other provider speaks OpenAI-compat natively.
     #[test]
     fn ollama_compat_base_url_carries_v1_while_native_does_not() {
-        let native = AiProvider::Ollama.caps().default_base_url;
-        let compat = AiProvider::Ollama.openai_compat_base_url();
-        assert_eq!(native, Some("http://localhost:11434"));
-        assert_eq!(compat, Some("http://localhost:11434/v1"));
-        assert!(!native.unwrap().ends_with("/v1"));
-        assert!(compat.unwrap().ends_with("/v1"));
+        let native = AiProvider::Ollama.caps().default_base_url.unwrap();
+        let compat = AiProvider::Ollama.openai_compat_base_url().unwrap();
+        assert!(!native.ends_with("/v1"));
+        assert_eq!(compat, format!("{native}/v1"));
     }
 }

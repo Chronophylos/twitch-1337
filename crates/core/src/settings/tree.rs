@@ -44,52 +44,42 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn identical_values_emit_nothing() {
-        let a = json!({ "cooldowns": { "ai": 30 } });
-        assert!(diff(&a, &a).is_empty());
-    }
-
-    #[test]
-    fn one_changed_leaf_in_nested_object() {
-        let a = json!({ "ai": { "connection": { "timeout": 30 } } });
-        let b = json!({ "ai": { "connection": { "timeout": 60 } } });
-        let changes = diff(&a, &b);
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].0, "ai.connection.timeout");
-        assert_eq!(changes[0].1, json!(30));
-        assert_eq!(changes[0].2, json!(60));
-    }
-
-    #[test]
-    fn null_vs_object_is_single_entry_not_recursed() {
-        let a = json!({ "ai": { "chat_logs": null } });
-        let b = json!({ "ai": { "chat_logs": { "threshold": 0.5, "enabled": true } } });
-        let changes = diff(&a, &b);
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].0, "ai.chat_logs");
-        assert_eq!(changes[0].1, json!(null));
-        assert_eq!(changes[0].2, json!({ "threshold": 0.5, "enabled": true }));
-    }
-
-    #[test]
-    fn array_diff_is_wholesale() {
-        let a = json!({ "schedules": [1, 2, 3] });
-        let b = json!({ "schedules": [1, 2, 4] });
-        let changes = diff(&a, &b);
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].0, "schedules");
-        assert_eq!(changes[0].1, json!([1, 2, 3]));
-        assert_eq!(changes[0].2, json!([1, 2, 4]));
-    }
-
-    #[test]
-    fn key_present_on_only_one_side() {
-        let a = json!({ "cooldowns": { "ai": 30 } });
-        let b = json!({ "cooldowns": { "ai": 30, "news": 60 } });
-        let changes = diff(&a, &b);
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].0, "cooldowns.news");
-        assert_eq!(changes[0].1, json!(null));
-        assert_eq!(changes[0].2, json!(60));
+    fn diff_reports_changed_leaves_by_dotted_path() {
+        let cases = [
+            (
+                json!({ "cooldowns": { "ai": 30 } }),
+                json!({ "cooldowns": { "ai": 30 } }),
+                vec![],
+            ),
+            (
+                json!({ "ai": { "web": { "timeout": 30 } } }),
+                json!({ "ai": { "web": { "timeout": 60 } } }),
+                vec![("ai.web.timeout", json!(30), json!(60))],
+            ),
+            // Null vs object is one entry, not recursed.
+            (
+                json!({ "ai": { "chat_logs": null } }),
+                json!({ "ai": { "chat_logs": { "enabled": true } } }),
+                vec![("ai.chat_logs", json!(null), json!({ "enabled": true }))],
+            ),
+            // Arrays diff wholesale.
+            (
+                json!({ "schedules": [1, 2, 3] }),
+                json!({ "schedules": [1, 2, 4] }),
+                vec![("schedules", json!([1, 2, 3]), json!([1, 2, 4]))],
+            ),
+            (
+                json!({ "cooldowns": { "ai": 30 } }),
+                json!({ "cooldowns": { "ai": 30, "news": 60 } }),
+                vec![("cooldowns.news", json!(null), json!(60))],
+            ),
+        ];
+        for (a, b, want) in cases {
+            let want: Vec<_> = want
+                .into_iter()
+                .map(|(k, old, new)| (k.to_owned(), old, new))
+                .collect();
+            assert_eq!(diff(&a, &b), want, "{a} -> {b}");
+        }
     }
 }

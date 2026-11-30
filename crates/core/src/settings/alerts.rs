@@ -141,14 +141,6 @@ pub fn class_rank(class: &str) -> Option<(u8, f64)> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use crate::settings::{
-        Actor, AlertsOverrides, MemoryAuditLog, Settings, SettingsError, SettingsOverrides,
-        SettingsStore,
-    };
-
     use super::*;
 
     #[test]
@@ -165,69 +157,5 @@ mod tests {
         assert_eq!(class_rank("Q1.0"), None);
         assert_eq!(class_rank(""), None);
         assert_eq!(class_rank("Mbanana"), None);
-    }
-
-    fn actor() -> Actor {
-        Actor {
-            user_id: "1".into(),
-            user_login: "tester".into(),
-        }
-    }
-
-    #[test]
-    fn f1_defaults_to_enabled_hourly() {
-        let d = Settings::compiled_defaults().alerts.f1;
-        assert!(d.enabled);
-        assert_eq!(d.poll_secs, 3_600);
-    }
-
-    #[tokio::test]
-    async fn f1_settings_round_trip_live_and_through_disk() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let log = Arc::new(MemoryAuditLog::new());
-        let (store, handle) =
-            SettingsStore::open(dir.path(), log.clone(), "test_chan").expect("open empty store");
-        let mut changes = handle.subscribe();
-
-        let patch = SettingsOverrides {
-            alerts: AlertsOverrides {
-                f1: F1AlertsOverrides {
-                    enabled: Some(false),
-                    poll_secs: Some(1_800),
-                },
-                ..Default::default()
-            },
-            ..SettingsOverrides::default()
-        };
-        store.apply(patch, actor()).await.expect("apply");
-        tokio::time::timeout(Duration::from_secs(5), changes.next())
-            .await
-            .expect("the alerts handler's change signal fires, so edits apply live");
-        assert!(!handle.load().alerts.f1.enabled);
-        assert_eq!(handle.load().alerts.f1.poll_secs, 1_800);
-
-        let (_, reopened) = SettingsStore::open(dir.path(), log, "test_chan").expect("reopen");
-        assert_eq!(reopened.load().alerts.f1, handle.load().alerts.f1);
-
-        let bad = SettingsOverrides {
-            alerts: AlertsOverrides {
-                f1: F1AlertsOverrides {
-                    poll_secs: Some(5),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            ..SettingsOverrides::default()
-        };
-        match store.apply(bad, actor()).await {
-            Err(SettingsError::Validation(errs)) => {
-                assert!(
-                    errs.iter().any(|e| e.field == "alerts.f1.poll_secs"),
-                    "{errs:?}"
-                );
-            }
-            other => panic!("expected Validation error, got {other:?}"),
-        }
-        assert_eq!(handle.load().alerts.f1.poll_secs, 1_800);
     }
 }

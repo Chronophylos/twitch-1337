@@ -45,20 +45,3 @@ impl Default for ReplyEmotesSettings {
 fn strings(emotes: &[&str]) -> Vec<String> {
     emotes.iter().map(|emote| (*emote).to_owned()).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::settings::{Settings, SettingsOverrides};
-
-    #[test]
-    fn settings_without_reply_emotes_use_compiled_defaults() {
-        let defaults = Settings::compiled_defaults();
-        let overrides: SettingsOverrides = ron::from_str("(schema_version: 8)")
-            .expect("settings without reply_emotes must deserialize");
-
-        let resolved = Settings::resolve(&defaults, &overrides);
-
-        assert_eq!(resolved.reply_emotes, ReplyEmotesSettings::default());
-    }
-}

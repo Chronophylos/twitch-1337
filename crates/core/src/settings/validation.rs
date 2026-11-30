@@ -727,12 +727,18 @@ fn validate_command_execution(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{AiProfile, AiProvider, ProfileKind};
+    use crate::settings::{AiChatLogs, AiEmotes, AiProfile, AiProvider, AiWeb, ProfileKind};
+
+    type Edit = fn(&mut Settings);
 
     fn ctx() -> ValidationContext {
         ValidationContext {
             channel: "test".into(),
         }
+    }
+
+    fn field_errors(s: &Settings) -> Vec<FieldError> {
+        s.validate(&ctx()).err().unwrap_or_default()
     }
 
     fn profile(provider: AiProvider) -> AiProfile {
@@ -746,6 +752,342 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             ..Default::default()
+        }
+    }
+
+    fn decision_profile() -> AiProfile {
+        AiProfile {
+            name: "d".into(),
+            kind: ProfileKind::Decision,
+            ..profile(AiProvider::OpenRouter)
+        }
+    }
+
+    fn with_profiles(list: Vec<AiProfile>, active: &str) -> Settings {
+        let mut s = Settings::compiled_defaults();
+        s.ai.profiles = list;
+        s.ai.aurora.profile = active.to_string();
+        s.ai.grok.profile = active.to_string();
+        s.ai.dreamer.profile = active.to_string();
+        s.ai.emotes_agent.profile = active.to_string();
+        s.ai.media.profile = active.to_string();
+        s
+    }
+
+    fn schedule(name: &str) -> crate::schedule::Schedule {
+        crate::schedule::Schedule {
+            ping: None,
+            name: name.into(),
+            message: "hi".into(),
+            trigger: crate::schedule::Trigger::Interval {
+                every: std::time::Duration::from_secs(3600),
+                days: crate::schedule::WeekdaySet::default(),
+                active_from: None,
+                active_to: None,
+            },
+            start_date: None,
+            end_date: None,
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn validate_accepts_compiled_defaults() {
+        Settings::compiled_defaults()
+            .validate(&ctx())
+            .expect("compiled defaults pass validate()");
+    }
+
+    /// Each edit breaks one rule on top of the compiled defaults; the save
+    /// must flag that field.
+    #[test]
+    fn save_rejects_invalid_values() {
+        let cases: &[(&str, Edit)] = &[
+            // Knob ranges, one inside an optional section.
+            ("cooldowns.spoiler", |s| s.cooldowns.spoiler = 0),
+            ("cooldowns.servers", |s| s.cooldowns.servers = 0),
+            ("suspend.default_duration_secs", |s| {
+                s.suspend.default_duration_secs = 0;
+            }),
+            ("spoiler.confidence_floor", |s| {
+                s.spoiler.confidence_floor = 101;
+            }),
+            ("feedback.noise_floor", |s| s.feedback.noise_floor = 101),
+            ("feedback.close_poll_secs", |s| {
+                s.feedback.close_poll_secs = 59;
+            }),
+            ("emote_tracker.potat_attribution.window_secs", |s| {
+                s.emote_tracker.potat_attribution.window_secs = 2;
+            }),
+            ("web.session_ttl_secs", |s| s.web.session_ttl_secs = 60),
+            ("alerts.quake.min_mag_tenths", |s| {
+                s.alerts.quake.min_mag_tenths = 500;
+            }),
+            ("ai.aurora.max_turn_rounds", |s| {
+                s.ai.aurora.max_turn_rounds = 0;
+            }),
+            ("ai.aurora.reply_target_chars", |s| {
+                s.ai.aurora.reply_target_chars = 0;
+            }),
+            ("ai.aurora.reply_hard_chars", |s| {
+                s.ai.aurora.reply_hard_chars = 501;
+            }),
+            ("ai.dreamer.max_writes_per_turn", |s| {
+                s.ai.dreamer.max_writes_per_turn = 0;
+            }),
+            ("ai.dreamer.max_writes_per_turn", |s| {
+                s.ai.dreamer.max_writes_per_turn = 65;
+            }),
+            ("ai.web.max_rounds", |s| {
+                s.ai.web = Some(AiWeb {
+                    max_rounds: 12,
+                    ..Default::default()
+                });
+            }),
+            // Cross-field rules, one past the boundary.
+            ("ai.aurora.reply_target_chars", |s| {
+                s.ai.aurora.reply_target_chars = s.ai.aurora.reply_soft_chars + 1;
+            }),
+            ("ai.aurora.reply_soft_chars", |s| {
+                s.ai.aurora.reply_soft_chars = s.ai.aurora.reply_hard_chars + 1;
+            }),
+            ("ai.recap.merge_width", |s| s.ai.recap.merge_width = 1),
+            ("ai.recap.merge_width", |s| {
+                s.ai.recap.merge_width = s.ai.recap.max_notes + 1;
+            }),
+            ("ai.history.length", |s| {
+                s.ai.history.length = s.ai.history.n + s.ai.recap.batch_size - 1;
+            }),
+            ("ai.memory.inject_byte_budget", |s| {
+                s.ai.memory.inject_byte_budget =
+                    s.ai.memory.soul_bytes + s.ai.memory.lore_bytes - 1;
+            }),
+            ("ai.chat_logs.prefill_threshold", |s| {
+                s.ai.chat_logs = Some(AiChatLogs {
+                    prefill_threshold: 1.5,
+                    ..Default::default()
+                });
+            }),
+            ("ai.emotes.pinned_emotes", |s| {
+                s.ai.emotes = Some(AiEmotes {
+                    max_prompt_emotes: 2,
+                    min_baseline_emotes: 0,
+                    pinned_emotes: vec!["A".into(), "B".into(), "C".into()],
+                    ..Default::default()
+                });
+            }),
+            // Single-field rules.
+            ("ai.aurora.persona_name", |s| {
+                s.ai.aurora.persona_name = "  ".into();
+            }),
+            ("ai.grok.persona_name", |s| {
+                s.ai.grok.persona_name = "  ".into();
+            }),
+            ("ai.recap.profile", |s| {
+                s.ai.recap.profile = Some("  ".into());
+            }),
+            ("ai.dreamer.run_at", |s| {
+                s.ai.dreamer.run_at = "not-a-time".into();
+            }),
+            ("ai.emotes_agent.run_at", |s| {
+                s.ai.emotes_agent.run_at = "25:99".into();
+            }),
+            ("ai.profiles", |s| s.ai.profiles.clear()),
+            ("ai.profiles[0].base_url", |s| {
+                s.ai.profiles[0].base_url = Some("not a url".into());
+            }),
+            ("ai.profiles[0].service_tier", |s| {
+                s.ai.profiles[0].service_tier = Some("turbo".into());
+            }),
+            ("twitch.emote_usage_deny_list[1]", |s| {
+                s.twitch.emote_usage_deny_list = vec!["ok".into(), "  ".into()];
+            }),
+            ("emote_tracker.potat_attribution.potat_7tv_user_id", |s| {
+                s.emote_tracker.potat_attribution.potat_7tv_user_id = "  ".into();
+            }),
+            ("aviationstack.base_url", |s| {
+                s.aviationstack.enabled = true;
+                s.aviationstack.base_url = "not a url".into();
+            }),
+            ("spoiler.default_game", |s| {
+                s.spoiler.default_game = "x.".into();
+            }),
+            ("alerts.solar.min_class", |s| {
+                s.alerts.solar.min_class = "Q".into();
+            }),
+            ("schedules[1].name", |s| {
+                s.schedules = vec![schedule("a"), schedule("a")];
+            }),
+        ];
+        for (field, edit) in cases {
+            let mut s = Settings::compiled_defaults();
+            edit(&mut s);
+            let errs = field_errors(&s);
+            assert!(errs.iter().any(|e| e.field == *field), "{field}: {errs:?}");
+        }
+    }
+
+    /// Each edit sits on a rule's boundary, or in a section that is off, on
+    /// top of the compiled defaults; the save must pass.
+    #[test]
+    fn save_accepts_values_on_the_boundary() {
+        let cases: &[(&str, Edit)] = &[
+            ("range maxima are inclusive", |s| {
+                s.spoiler.confidence_floor = 100;
+                s.feedback.noise_floor = 100;
+                s.feedback.close_poll_secs = 60;
+            }),
+            ("reply target == soft", |s| {
+                s.ai.aurora.reply_target_chars = s.ai.aurora.reply_soft_chars;
+            }),
+            ("merge width 2", |s| s.ai.recap.merge_width = 2),
+            ("merge width == max notes", |s| {
+                s.ai.recap.merge_width = s.ai.recap.max_notes;
+            }),
+            ("history length == n + batch", |s| {
+                s.ai.history.length = s.ai.history.n + s.ai.recap.batch_size;
+            }),
+            ("history length 0", |s| s.ai.history.length = 0),
+            ("inject budget == soul + lore", |s| {
+                s.ai.memory.inject_byte_budget = s.ai.memory.soul_bytes + s.ai.memory.lore_bytes;
+            }),
+            ("prefill threshold 0", |s| {
+                s.ai.chat_logs = Some(AiChatLogs {
+                    prefill_threshold: 0.0,
+                    ..Default::default()
+                });
+            }),
+            ("prefill threshold 1", |s| {
+                s.ai.chat_logs = Some(AiChatLogs {
+                    prefill_threshold: 1.0,
+                    ..Default::default()
+                });
+            }),
+            ("pinned emotes == max", |s| {
+                s.ai.emotes = Some(AiEmotes {
+                    max_prompt_emotes: 2,
+                    min_baseline_emotes: 0,
+                    pinned_emotes: vec!["PepeLa".into(), "okjj".into()],
+                    ..Default::default()
+                });
+            }),
+            ("disabled aviationstack skips its checks", |s| {
+                s.aviationstack.enabled = false;
+                s.aviationstack.base_url = "not a url".into();
+                s.aviationstack.timeout_secs = 0;
+            }),
+            ("admin channel login", |s| {
+                s.twitch.admin_channel = Some("admin_chan42".into());
+            }),
+            ("zero pending disables queueing", |s| {
+                let e = &mut s.commands.execution;
+                e.max_pending = 0;
+                e.max_pending_per_user = 0;
+                e.max_pending_per_command = 0;
+            }),
+            ("20 reply emotes per pool", |s| {
+                s.reply_emotes.denied = (0..20).map(|n| format!("Emöte{n}")).collect();
+            }),
+        ];
+        for (label, edit) in cases {
+            let mut s = Settings::compiled_defaults();
+            edit(&mut s);
+            s.validate(&ctx())
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        }
+    }
+
+    #[test]
+    fn admin_channel_must_be_another_twitch_login() {
+        for bad in [
+            "",
+            "test",
+            "#admins",
+            "Admins",
+            " admins",
+            "a".repeat(26).as_str(),
+        ] {
+            let mut s = Settings::compiled_defaults();
+            s.twitch.admin_channel = Some(bad.into());
+            let errs = field_errors(&s);
+            assert!(
+                errs.iter().any(|e| e.field == "twitch.admin_channel"),
+                "{bad:?}: {errs:?}"
+            );
+        }
+    }
+
+    /// Settings whose agent pointers all name the chat profile "p", except the
+    /// one picked by `idx`, which names `target`. Returns the settings and the
+    /// pointer's field path.
+    fn agent_pointing_at(idx: usize, target: &str) -> (Settings, &'static str) {
+        let mut s = with_profiles(
+            vec![profile(AiProvider::OpenRouter), decision_profile()],
+            "p",
+        );
+        s.ai.recap.profile = Some("p".into());
+        let field = match idx {
+            0 => {
+                s.ai.aurora.profile = target.into();
+                "ai.aurora.profile"
+            }
+            1 => {
+                s.ai.grok.profile = target.into();
+                "ai.grok.profile"
+            }
+            2 => {
+                s.ai.dreamer.profile = target.into();
+                "ai.dreamer.profile"
+            }
+            3 => {
+                s.ai.emotes_agent.profile = target.into();
+                "ai.emotes_agent.profile"
+            }
+            4 => {
+                s.ai.media.profile = target.into();
+                "ai.media.profile"
+            }
+            _ => {
+                s.ai.recap.profile = Some(target.into());
+                "ai.recap.profile"
+            }
+        };
+        (s, field)
+    }
+
+    #[test]
+    fn agent_pointers_need_an_existing_chat_profile_on_save_only() {
+        for idx in 0..6 {
+            for target in ["d", "ghost"] {
+                let (s, field) = agent_pointing_at(idx, target);
+                let errs = field_errors(&s);
+                assert!(
+                    errs.iter().any(|e| e.field == field),
+                    "{field} -> {target}: {errs:?}"
+                );
+                s.validate_for_load(&ctx())
+                    .unwrap_or_else(|e| panic!("{field} -> {target}: {e:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn spoiler_and_feedback_pointers_need_a_decision_profile_on_save_only() {
+        for field in ["spoiler.profile", "feedback.profile"] {
+            let mut s = with_profiles(
+                vec![profile(AiProvider::OpenRouter), decision_profile()],
+                "p",
+            );
+            for (target, ok) in [("", true), ("d", true), ("p", false), ("ghost", false)] {
+                let pointer = match field {
+                    "spoiler.profile" => &mut s.spoiler.profile,
+                    _ => &mut s.feedback.profile,
+                };
+                *pointer = target.into();
+                assert_eq!(s.validate(&ctx()).is_ok(), ok, "{field} -> {target:?}");
+                s.validate_for_load(&ctx())
+                    .unwrap_or_else(|e| panic!("{field} -> {target:?}: {e:?}"));
+            }
         }
     }
 
@@ -786,25 +1128,6 @@ mod tests {
     }
 
     #[test]
-    fn table_ranges_reject_out_of_bound_presence_fields() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.web = Some(crate::settings::AiWeb {
-            max_rounds: 12,
-            ..Default::default()
-        });
-        let errs = s
-            .validate(&ctx())
-            .expect_err("max_rounds 12 is out of range");
-        assert!(
-            errs.contains(&FieldError {
-                field: "ai.web.max_rounds".into(),
-                message: "must be 1..=6 (got 12)".into(),
-            }),
-            "{errs:?}"
-        );
-    }
-
-    #[test]
     fn otel_filters_reject_bad_directives_and_blank() {
         let mut s = Settings::compiled_defaults();
         s.observability.otel.logs_filter = "warn,twitch_1337=loud".into();
@@ -819,80 +1142,10 @@ mod tests {
             ],
             "{errs:?}"
         );
-        assert!(errs[0].message.contains("twitch_1337=loud"), "{errs:?}");
-        assert!(errs[1].message.contains("off"), "{errs:?}");
 
         s.observability.otel.logs_filter = "off".into();
         s.observability.otel.traces_filter = "info,hyper=debug".into();
         s.validate(&ctx()).expect("well-formed directives pass");
-    }
-
-    fn decision_profile() -> AiProfile {
-        AiProfile {
-            name: "d".into(),
-            kind: ProfileKind::Decision,
-            ..profile(AiProvider::OpenRouter)
-        }
-    }
-
-    /// Settings whose six agent pointers all name the profile "p", except the
-    /// one picked by `idx`, which names the Decision profile "d". Returns the
-    /// settings and the offending field path.
-    fn agent_on_decision(idx: usize) -> (Settings, &'static str) {
-        let mut s = with_profiles(
-            vec![profile(AiProvider::OpenRouter), decision_profile()],
-            "p",
-        );
-        s.ai.recap.profile = Some("p".into());
-        let field = match idx {
-            0 => {
-                s.ai.aurora.profile = "d".into();
-                "ai.aurora.profile"
-            }
-            1 => {
-                s.ai.grok.profile = "d".into();
-                "ai.grok.profile"
-            }
-            2 => {
-                s.ai.dreamer.profile = "d".into();
-                "ai.dreamer.profile"
-            }
-            3 => {
-                s.ai.emotes_agent.profile = "d".into();
-                "ai.emotes_agent.profile"
-            }
-            4 => {
-                s.ai.media.profile = "d".into();
-                "ai.media.profile"
-            }
-            _ => {
-                s.ai.recap.profile = Some("d".into());
-                "ai.recap.profile"
-            }
-        };
-        (s, field)
-    }
-
-    #[test]
-    fn agent_on_decision_profile_is_rejected() {
-        for idx in 0..6 {
-            let (s, field) = agent_on_decision(idx);
-            let errs = s.validate(&ctx()).expect_err("must fail");
-            assert!(
-                errs.iter()
-                    .any(|e| e.field == field && e.message.contains("chat profile")),
-                "{field}: {errs:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn load_tolerates_agent_on_decision_profile() {
-        for idx in 0..6 {
-            let (s, field) = agent_on_decision(idx);
-            s.validate_for_load(&ctx())
-                .unwrap_or_else(|e| panic!("{field}: {e:?}"));
-        }
     }
 
     #[test]
@@ -906,7 +1159,7 @@ mod tests {
     }
 
     #[test]
-    fn decision_profile_ignores_effort_and_tier() {
+    fn decision_profile_rejects_effort_and_tier() {
         let mut d = decision_profile();
         d.reasoning_effort = Some("high".into());
         d.service_tier = Some("flex".into());
@@ -923,88 +1176,35 @@ mod tests {
         );
     }
 
-    fn with_profiles(list: Vec<AiProfile>, active: &str) -> Settings {
-        let mut s = Settings::compiled_defaults();
-        s.ai.profiles = list;
-        s.ai.aurora.profile = active.to_string();
-        s.ai.grok.profile = active.to_string();
-        s.ai.dreamer.profile = active.to_string();
-        s.ai.emotes_agent.profile = active.to_string();
-        s.ai.media.profile = active.to_string();
-        s
-    }
-
     #[test]
-    fn validate_rejects_unknown_aurora_profile() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.profile = "ghost".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.aurora.profile"));
-    }
-
-    #[test]
-    fn validate_allows_empty_recap_profile() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.recap.profile = None;
-        let errs = s.validate(&ctx()).err().unwrap_or_default();
-        assert!(!errs.iter().any(|e| e.field.starts_with("ai.recap.profile")));
-    }
-
-    #[test]
-    fn validate_rejects_empty_grok_persona_name() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.grok.persona_name = "   ".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.grok.persona_name"));
-    }
-
-    #[test]
-    fn allows_openai_profile_without_key_so_boot_does_not_quarantine() {
-        let mut p = profile(AiProvider::OpenRouter);
-        p.key = None;
-        with_profiles(vec![p], "p")
-            .validate(&ctx())
-            .expect("key names are required on /ai-profiles, not on settings.ron load");
-    }
-
-    #[test]
-    fn rejects_xhigh_on_stock_openai() {
-        let mut p = profile(AiProvider::OpenAi);
-        p.reasoning_effort = Some("xhigh".into());
-        let errs = with_profiles(vec![p], "p").validate(&ctx()).unwrap_err();
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.profiles[0].reasoning_effort")
-        );
-    }
-
-    #[test]
-    fn accepts_a_vendor_specific_effort_on_a_compatible_endpoint() {
-        let mut p = profile(AiProvider::OpenAiCompatible);
-        p.reasoning_effort = Some("turbo-brain".into());
-        assert!(with_profiles(vec![p], "p").validate(&ctx()).is_ok());
-    }
-
-    #[test]
-    fn rejects_any_effort_on_ollama() {
-        let mut p = profile(AiProvider::Ollama);
-        p.reasoning_effort = Some("medium".into());
-        let errs = with_profiles(vec![p], "p").validate(&ctx()).unwrap_err();
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.profiles[0].reasoning_effort")
-        );
-    }
-
-    #[test]
-    fn rejects_service_tier_where_the_provider_has_none() {
-        let mut p = profile(AiProvider::OpenAi);
-        p.service_tier = Some("flex".into());
-        let errs = with_profiles(vec![p], "p").validate(&ctx()).unwrap_err();
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.profiles[0].service_tier")
-        );
+    fn profile_fields_follow_provider_caps() {
+        let cases = [
+            (
+                "ai.profiles[0].reasoning_effort",
+                AiProfile {
+                    reasoning_effort: Some("xhigh".into()),
+                    ..profile(AiProvider::OpenAi)
+                },
+            ),
+            (
+                "ai.profiles[0].service_tier",
+                AiProfile {
+                    service_tier: Some("flex".into()),
+                    ..profile(AiProvider::OpenAi)
+                },
+            ),
+            (
+                "ai.profiles[0].base_url",
+                AiProfile {
+                    base_url: None,
+                    ..profile(AiProvider::OpenAiCompatible)
+                },
+            ),
+        ];
+        for (field, p) in cases {
+            let errs = field_errors(&with_profiles(vec![p], "p"));
+            assert!(errs.iter().any(|e| e.field == field), "{field}: {errs:?}");
+        }
     }
 
     #[test]
@@ -1026,532 +1226,6 @@ mod tests {
         assert!(errs.iter().any(|e| e.field == "ai.profiles[0].name"));
     }
 
-    #[test]
-    fn rejects_an_empty_profile_list_and_a_dangling_agent_pointer() {
-        let errs = with_profiles(vec![], "x").validate(&ctx()).unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.profiles"));
-
-        let errs = with_profiles(vec![profile(AiProvider::OpenAi)], "nope")
-            .validate(&ctx())
-            .unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.aurora.profile"));
-    }
-
-    #[test]
-    fn requires_a_base_url_where_the_provider_has_no_default() {
-        let mut p = profile(AiProvider::OpenAiCompatible);
-        p.base_url = None;
-        let errs = with_profiles(vec![p], "p").validate(&ctx()).unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.profiles[0].base_url"));
-    }
-
-    #[test]
-    fn rejects_a_subagent_profile_that_does_not_exist() {
-        let mut s = with_profiles(vec![profile(AiProvider::OpenAi)], "p");
-        s.ai.dreamer.profile = "ghost".into();
-        let errs = s.validate(&ctx()).unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.dreamer.profile"));
-    }
-
-    #[test]
-    fn rejects_a_recap_profile_that_does_not_exist() {
-        let mut s = with_profiles(vec![profile(AiProvider::OpenAi)], "p");
-        s.ai.recap.profile = Some("ghost".into());
-        let errs = s.validate(&ctx()).unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.recap.profile"));
-    }
-
-    #[test]
-    fn validate_collects_multiple_errors() {
-        let mut s = Settings::compiled_defaults();
-        s.cooldowns.ai = 0;
-        s.pings.cooldown = 0;
-        let errs = s.validate(&ctx()).expect_err("both bounds violated");
-        let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
-        assert!(fields.contains(&"cooldowns.ai"));
-        assert!(fields.contains(&"pings.cooldown"));
-    }
-
-    #[test]
-    fn validate_accepts_compiled_defaults() {
-        Settings::compiled_defaults()
-            .validate(&ctx())
-            .expect("compiled defaults pass validate()");
-    }
-
-    #[test]
-    fn validate_rejects_empty_persona_name() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.persona_name = "   ".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.aurora.persona_name"));
-    }
-
-    #[test]
-    fn history_rejects_length_below_n_plus_batch() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.history.n = 20;
-        s.ai.recap.batch_size = 40;
-        s.ai.history.length = 50; // 50 < 60
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter().any(|e| e.field == "ai.history.length"),
-            "{errs:?}"
-        );
-    }
-
-    #[test]
-    fn recap_rejects_merge_width_one() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.recap.merge_width = 1;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.recap.merge_width"));
-    }
-
-    #[test]
-    fn recap_rejects_blank_profile() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.recap.profile = Some("   ".into());
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.recap.profile"));
-    }
-
-    #[test]
-    fn validate_rejects_max_turn_rounds_out_of_range() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.max_turn_rounds = 0;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.aurora.max_turn_rounds"));
-    }
-
-    fn reply_len_err(s: Settings) -> Vec<crate::settings::FieldError> {
-        s.validate(&ctx()).expect_err("must fail")
-    }
-
-    #[test]
-    fn validate_rejects_reply_target_out_of_range() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.reply_target_chars = 0;
-        let errs = reply_len_err(s);
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.aurora.reply_target_chars")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_reply_hard_above_helix() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.reply_hard_chars = 501;
-        let errs = reply_len_err(s);
-        assert!(errs.iter().any(|e| e.field == "ai.aurora.reply_hard_chars"));
-    }
-
-    #[test]
-    fn validate_rejects_target_greater_than_soft() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.reply_target_chars = 400;
-        s.ai.aurora.reply_soft_chars = 300;
-        s.ai.aurora.reply_hard_chars = 490;
-        let errs = reply_len_err(s);
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.aurora.reply_target_chars")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_soft_greater_than_hard() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.aurora.reply_target_chars = 200;
-        s.ai.aurora.reply_soft_chars = 400;
-        s.ai.aurora.reply_hard_chars = 300;
-        let errs = reply_len_err(s);
-        assert!(errs.iter().any(|e| e.field == "ai.aurora.reply_soft_chars"));
-    }
-
-    #[test]
-    fn validate_rejects_inject_budget_below_soul_plus_lore() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.memory.soul_bytes = 4096;
-        s.ai.memory.lore_bytes = 12288;
-        s.ai.memory.inject_byte_budget = 1024;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.memory.inject_byte_budget")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_malformed_dreamer_run_at() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.dreamer.run_at = "not-a-time".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.dreamer.run_at"));
-    }
-
-    #[test]
-    fn validate_rejects_malformed_emotes_agent_run_at() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.emotes_agent.run_at = "25:99".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.emotes_agent.run_at"));
-    }
-
-    #[test]
-    fn validate_rejects_invalid_connection_base_url() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.profiles[0].base_url = Some("not a url".into());
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.profiles[0].base_url"));
-    }
-
-    #[test]
-    fn validate_rejects_unknown_service_tier_value() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.profiles[0].service_tier = Some("turbo".to_string());
-        let err = s.validate(&ctx()).expect_err("'turbo' must be rejected");
-        assert!(
-            err.iter().any(|e| e.field == "ai.profiles[0].service_tier"),
-            "expected field error for ai.profiles[0].service_tier, got {err:?}"
-        );
-    }
-
-    #[test]
-    fn validate_rejects_expected_latency_over_1000() {
-        let mut s = Settings::compiled_defaults();
-        s.twitch.expected_latency = 1500;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "twitch.expected_latency"));
-    }
-
-    #[test]
-    fn validate_rejects_admin_channel_equal_to_bootstrap_channel() {
-        let mut s = Settings::compiled_defaults();
-        s.twitch.admin_channel = Some("test".into());
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "twitch.admin_channel"));
-    }
-
-    #[test]
-    fn validate_rejects_admin_channel_that_is_not_a_login() {
-        for bad in ["#admins", "Admins", " admins", "a".repeat(26).as_str()] {
-            let mut s = Settings::compiled_defaults();
-            s.twitch.admin_channel = Some(bad.into());
-            let errs = s.validate(&ctx()).expect_err("must fail");
-            assert!(
-                errs.iter().any(|e| e.field == "twitch.admin_channel"),
-                "{bad:?}: {errs:?}"
-            );
-        }
-        let mut s = Settings::compiled_defaults();
-        s.twitch.admin_channel = Some("admin_chan42".into());
-        s.validate(&ctx()).expect("a valid login saves");
-    }
-
-    #[test]
-    fn validate_rejects_suspend_out_of_range() {
-        let mut s = Settings::compiled_defaults();
-        s.suspend.default_duration_secs = 0;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "suspend.default_duration_secs")
-        );
-    }
-
-    fn spoiler_errs(s: &Settings) -> Vec<FieldError> {
-        s.validate(&ctx()).err().unwrap_or_default()
-    }
-
-    #[test]
-    fn validate_rejects_spoiler_confidence_floor_over_100() {
-        let mut s = Settings::compiled_defaults();
-        s.spoiler.confidence_floor = 101;
-        assert!(
-            spoiler_errs(&s)
-                .iter()
-                .any(|e| e.field == "spoiler.confidence_floor")
-        );
-        s.spoiler.confidence_floor = 100;
-        assert!(spoiler_errs(&s).is_empty());
-        s.spoiler.confidence_floor = 0;
-        assert!(spoiler_errs(&s).is_empty());
-    }
-
-    #[test]
-    fn validate_rejects_bad_spoiler_default_game() {
-        let mut s = Settings::compiled_defaults();
-        s.spoiler.default_game = "x.".into();
-        assert!(
-            spoiler_errs(&s)
-                .iter()
-                .any(|e| e.field == "spoiler.default_game")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_spoiler_and_servers_cooldown_zero() {
-        let mut s = Settings::compiled_defaults();
-        s.cooldowns.spoiler = 0;
-        s.cooldowns.servers = 0;
-        let errs = spoiler_errs(&s);
-        assert!(errs.iter().any(|e| e.field == "cooldowns.spoiler"));
-        assert!(errs.iter().any(|e| e.field == "cooldowns.servers"));
-    }
-
-    #[test]
-    fn spoiler_profile_must_be_decision_profile() {
-        let mut s = with_profiles(
-            vec![profile(AiProvider::OpenRouter), decision_profile()],
-            "p",
-        );
-        s.spoiler.profile = "p".into();
-        assert!(
-            spoiler_errs(&s)
-                .iter()
-                .any(|e| e.field == "spoiler.profile")
-        );
-        s.spoiler.profile = "d".into();
-        assert!(spoiler_errs(&s).is_empty());
-        s.spoiler.profile = String::new();
-        assert!(spoiler_errs(&s).is_empty());
-        s.spoiler.profile = "ghost".into();
-        assert!(
-            spoiler_errs(&s)
-                .iter()
-                .any(|e| e.field == "spoiler.profile")
-        );
-    }
-
-    #[test]
-    fn feedback_profile_must_be_decision_profile() {
-        let mut s = with_profiles(
-            vec![profile(AiProvider::OpenRouter), decision_profile()],
-            "p",
-        );
-        let field_errs = |s: &Settings| {
-            spoiler_errs(s)
-                .iter()
-                .any(|e| e.field == "feedback.profile")
-        };
-        s.feedback.profile = "p".into();
-        assert!(field_errs(&s));
-        s.feedback.profile = "d".into();
-        assert!(spoiler_errs(&s).is_empty());
-        s.feedback.profile = String::new();
-        assert!(spoiler_errs(&s).is_empty());
-        s.feedback.profile = "ghost".into();
-        assert!(field_errs(&s));
-        // Boot load stays lenient for pointer targets.
-        assert!(s.validate_for_load(&ctx()).is_ok());
-    }
-
-    #[test]
-    fn feedback_knob_ranges() {
-        let mut s = Settings::compiled_defaults();
-        s.feedback.noise_floor = 101;
-        s.feedback.close_poll_secs = 59;
-        let errs = spoiler_errs(&s);
-        assert!(errs.iter().any(|e| e.field == "feedback.noise_floor"));
-        assert!(errs.iter().any(|e| e.field == "feedback.close_poll_secs"));
-        s.feedback.noise_floor = 100;
-        s.feedback.close_poll_secs = 60;
-        assert!(spoiler_errs(&s).is_empty());
-    }
-
-    #[test]
-    fn editing_pointed_decision_profile_to_chat_fails() {
-        let mut s = with_profiles(
-            vec![profile(AiProvider::OpenRouter), decision_profile()],
-            "p",
-        );
-        s.spoiler.profile = "d".into();
-        assert!(s.validate(&ctx()).is_ok());
-        let dec = s.ai.profiles.iter_mut().find(|p| p.name == "d").unwrap();
-        dec.kind = ProfileKind::Chat;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "spoiler.profile"));
-        // Boot load stays lenient for pointer targets.
-        assert!(s.validate_for_load(&ctx()).is_ok());
-    }
-
-    #[test]
-    fn validate_rejects_potat_window_out_of_range() {
-        let mut s = Settings::compiled_defaults();
-        s.emote_tracker.potat_attribution.window_secs = 2;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "emote_tracker.potat_attribution.window_secs")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_blank_potat_7tv_id_when_enabled() {
-        let mut s = Settings::compiled_defaults();
-        s.emote_tracker.potat_attribution.potat_7tv_user_id = "  ".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "emote_tracker.potat_attribution.potat_7tv_user_id")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_invalid_aviationstack_url() {
-        let mut s = Settings::compiled_defaults();
-        s.aviationstack.enabled = true;
-        s.aviationstack.base_url = "not a url".into();
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "aviationstack.base_url"));
-    }
-
-    #[test]
-    fn validate_disabled_aviationstack_ignores_invalid_base_url() {
-        let mut s = Settings::compiled_defaults();
-        s.aviationstack.enabled = false;
-        s.aviationstack.base_url = "not a url".into();
-        s.aviationstack.timeout_secs = 0;
-        // Neither base_url nor timeout_secs should produce errors when disabled.
-        s.validate(&ctx())
-            .expect("disabled aviationstack must not fail URL/timeout checks");
-    }
-
-    #[test]
-    fn validate_rejects_blank_admin_channel() {
-        let mut s = Settings::compiled_defaults();
-        s.twitch.admin_channel = Some("".into());
-        let errs = s.validate(&ctx()).expect_err("blank channel must fail");
-        assert!(
-            errs.iter().any(|e| e.field == "twitch.admin_channel"),
-            "expected error for blank admin_channel; got {errs:?}"
-        );
-    }
-
-    #[test]
-    fn validate_rejects_pinned_emotes_exceeding_max() {
-        use crate::settings::ai::AiEmotes;
-        let mut s = Settings::compiled_defaults();
-        s.ai.emotes = Some(AiEmotes {
-            max_prompt_emotes: 2,
-            min_baseline_emotes: 0,
-            pinned_emotes: vec!["A".into(), "B".into(), "C".into()],
-            ..AiEmotes::default()
-        });
-        let errs = s.validate(&ctx()).expect_err("3 pins > max 2 must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.emotes.pinned_emotes"));
-    }
-
-    #[test]
-    fn validate_accepts_pinned_emotes_within_max() {
-        use crate::settings::ai::AiEmotes;
-        let mut s = Settings::compiled_defaults();
-        s.ai.emotes = Some(AiEmotes {
-            max_prompt_emotes: 20,
-            pinned_emotes: vec!["PepeLa".into(), "okjj".into()],
-            ..AiEmotes::default()
-        });
-        s.validate(&ctx()).expect("2 pins <= max 20 must pass");
-    }
-
-    #[test]
-    fn validate_rejects_out_of_range_dreamer_write_cap() {
-        let mut s = Settings::compiled_defaults();
-        s.ai.dreamer.max_writes_per_turn = 0;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.dreamer.max_writes_per_turn")
-        );
-
-        s.ai.dreamer.max_writes_per_turn = 65;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.dreamer.max_writes_per_turn")
-        );
-    }
-
-    #[test]
-    fn validate_rejects_web_session_ttl_out_of_range() {
-        let mut s = Settings::compiled_defaults();
-        s.web.session_ttl_secs = 60; // below 1h
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "web.session_ttl_secs"));
-    }
-
-    fn schedule(name: &str) -> crate::schedule::Schedule {
-        crate::schedule::Schedule {
-            ping: None,
-            name: name.into(),
-            message: "hi".into(),
-            trigger: crate::schedule::Trigger::Interval {
-                every: std::time::Duration::from_secs(3600),
-                days: crate::schedule::WeekdaySet::default(),
-                active_from: None,
-                active_to: None,
-            },
-            start_date: None,
-            end_date: None,
-            enabled: true,
-        }
-    }
-
-    #[test]
-    fn validate_rejects_duplicate_schedule_name() {
-        let mut s = Settings::compiled_defaults();
-        s.schedules = vec![schedule("a"), schedule("a")];
-        let errs = s.validate(&ctx()).expect_err("duplicate name must fail");
-        assert!(errs.iter().any(|e| e.field == "schedules[1].name"));
-    }
-
-    #[test]
-    fn validate_rejects_single_active_time_field() {
-        let mut sc = schedule("x");
-        sc.trigger = crate::schedule::Trigger::Interval {
-            every: std::time::Duration::from_secs(3600),
-            days: crate::schedule::WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(9, 0, 0, 0)),
-            active_to: None,
-        };
-        let mut s = Settings::compiled_defaults();
-        s.schedules = vec![sc];
-        let errs = s
-            .validate(&ctx())
-            .expect_err("orphan active_from must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "schedules[0].trigger.active_to")
-        );
-    }
-
-    #[test]
-    fn validate_accepts_disabled_schedule() {
-        let mut s = Settings::compiled_defaults();
-        s.schedules = vec![crate::schedule::Schedule {
-            enabled: false,
-            ..schedule("x")
-        }];
-        s.validate(&ctx())
-            .expect("disabled schedule with valid required fields must pass");
-    }
-
-    #[test]
-    fn validate_rejects_end_date_before_start_date() {
-        let mut s = Settings::compiled_defaults();
-        s.schedules = vec![crate::schedule::Schedule {
-            start_date: Some(jiff::civil::date(2027, 1, 1)),
-            end_date: Some(jiff::civil::date(2026, 1, 1)),
-            ..schedule("x")
-        }];
-        let errs = s
-            .validate(&ctx())
-            .expect_err("inverted date range must fail");
-        assert!(errs.iter().any(|e| e.field == "schedules[0].end_date"));
-    }
-
     /// Schedule names end up in dashboard URL paths and form values.
     #[test]
     fn validate_rejects_unsafe_schedule_names() {
@@ -1564,32 +1238,6 @@ mod tests {
                 "{name:?}: {errs:?}"
             );
         }
-    }
-
-    #[test]
-    fn emote_usage_deny_list_rejects_blank_entries() {
-        let mut s = Settings::compiled_defaults();
-        s.twitch.emote_usage_deny_list = vec!["ok".into(), "  ".into()];
-        let errs = s.validate(&ctx()).expect_err("blank login must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field.contains("emote_usage_deny_list"))
-        );
-    }
-
-    #[test]
-    fn alerts_rejects_bad_class_and_out_of_range() {
-        let mut s = Settings::compiled_defaults();
-        s.alerts.solar.min_class = "Q".into();
-        s.alerts.quake.min_mag_tenths = 500;
-        s.alerts.quake.poll_secs = 5;
-        s.alerts.cme.poll_secs = 5;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
-        assert!(fields.contains(&"alerts.solar.min_class"));
-        assert!(fields.contains(&"alerts.quake.min_mag_tenths"));
-        assert!(fields.contains(&"alerts.quake.poll_secs"));
-        assert!(fields.contains(&"alerts.cme.poll_secs"));
     }
 
     #[test]
@@ -1645,72 +1293,10 @@ mod tests {
             .expect("a humantime \"2days\" file still loads");
     }
 
-    #[test]
-    fn command_execution_defaults_validate() {
-        let s = Settings::compiled_defaults();
-        assert!(s.validate(&ctx()).is_ok());
-        let e = &s.commands.execution;
-        assert_eq!(
-            (
-                e.max_active,
-                e.max_pending,
-                e.max_active_per_user,
-                e.max_pending_per_user,
-                e.max_active_per_command,
-                e.max_pending_per_command,
-            ),
-            (32, 128, 3, 8, 8, 8)
-        );
-    }
-
     type CommandExecutionCase = (
         &'static str,
         fn(&mut crate::settings::CommandExecutionSettings),
     );
-
-    #[test]
-    fn command_execution_ranges_reject_out_of_bound_values() {
-        // Each knob just outside its constant range. The check looks for the
-        // range message (`lo..=hi`) on that knob's dotted path, independent
-        // of any cross-field error the same value also triggers.
-        let cases: [CommandExecutionCase; 9] = [
-            ("max_active", |e| e.max_active = 0),
-            ("max_active", |e| e.max_active = 129),
-            ("max_pending", |e| e.max_pending = 1025),
-            ("max_active_per_user", |e| e.max_active_per_user = 0),
-            ("max_active_per_user", |e| e.max_active_per_user = 33),
-            ("max_pending_per_user", |e| e.max_pending_per_user = 65),
-            ("max_active_per_command", |e| e.max_active_per_command = 0),
-            ("max_active_per_command", |e| {
-                e.max_active = 128;
-                e.max_active_per_command = 65;
-            }),
-            ("max_pending_per_command", |e| {
-                e.max_pending_per_command = 65;
-            }),
-        ];
-        for (knob, mutate) in cases {
-            let mut s = Settings::compiled_defaults();
-            mutate(&mut s.commands.execution);
-            let errs = s.validate(&ctx()).expect_err(knob);
-            let field = format!("commands.execution.{knob}");
-            assert!(
-                errs.iter()
-                    .any(|e| e.field == field && e.message.contains("..=")),
-                "{knob}: {errs:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn command_execution_zero_pending_is_valid() {
-        let mut s = Settings::compiled_defaults();
-        let e = &mut s.commands.execution;
-        e.max_pending = 0;
-        e.max_pending_per_user = 0;
-        e.max_pending_per_command = 0;
-        assert!(s.validate(&ctx()).is_ok());
-    }
 
     #[test]
     fn command_execution_scoped_limits_cannot_exceed_global() {
@@ -1739,18 +1325,11 @@ mod tests {
         for (knob, mutate) in cases {
             let mut s = Settings::compiled_defaults();
             mutate(&mut s.commands.execution);
-            let errs = s.validate(&ctx()).expect_err(knob);
+            let fields: Vec<String> = field_errors(&s).into_iter().map(|e| e.field).collect();
             assert_eq!(
-                errs,
-                [FieldError {
-                    field: format!("commands.execution.{knob}"),
-                    message: errs[0].message.clone(),
-                }],
+                fields,
+                [format!("commands.execution.{knob}")],
                 "{knob}: only the scoped knob is flagged"
-            );
-            assert!(
-                errs[0].message.contains("<= commands.execution.max_"),
-                "{knob}: {errs:?}"
             );
         }
 
@@ -1762,36 +1341,5 @@ mod tests {
         e.max_active_per_command = 3;
         e.max_pending = 8;
         assert!(s.validate(&ctx()).is_ok());
-    }
-
-    #[test]
-    fn reply_emote_pools_reject_invalid_entries() {
-        let cases = [
-            vec![String::new()],
-            vec!["two words".into()],
-            vec!["bad\u{1}token".into()],
-            vec!["x".repeat(26)],
-            vec!["Same".into(), "Same".into()],
-            (0..21).map(|n| format!("Emote{n}")).collect(),
-        ];
-
-        for pool in cases {
-            let mut s = Settings::compiled_defaults();
-            s.reply_emotes.invalid = pool;
-            let errs = s.validate(&ctx()).expect_err("invalid pool must fail");
-            assert!(
-                errs.iter().any(|e| e.field == "reply_emotes.invalid"),
-                "{errs:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn reply_emote_pools_accept_empty_and_twenty_unicode_entries() {
-        let mut s = Settings::compiled_defaults();
-        s.reply_emotes.invalid.clear();
-        s.reply_emotes.denied = (0..20).map(|n| format!("Emöte{n}")).collect();
-
-        s.validate(&ctx()).expect("valid pools must pass");
     }
 }

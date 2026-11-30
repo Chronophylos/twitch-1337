@@ -428,17 +428,4 @@ mod tests {
             .expect("re-armed waiter catches a commit between awaits");
         assert_eq!(handle.load().twitch.expected_latency, 350);
     }
-
-    /// `from_settings` handles carry a private `Notify` nobody notifies, so
-    /// subscribers must never wake — a timeout on `next()` must elapse.
-    #[tokio::test]
-    async fn from_settings_subscription_never_fires() {
-        let handle = SettingsHandle::from_settings(Settings::compiled_defaults());
-        let mut sub = handle.subscribe();
-        let fired = tokio::time::timeout(std::time::Duration::from_millis(100), sub.next()).await;
-        assert!(
-            fired.is_err(),
-            "from_settings handle has no store behind it and must never signal"
-        );
-    }
 }

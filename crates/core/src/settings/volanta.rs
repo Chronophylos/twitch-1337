@@ -45,3 +45,20 @@ pub fn is_valid_username(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::is_valid_username;
+
+    #[test]
+    fn username_is_1_to_32_url_safe_ascii_chars() {
+        let longest = "a".repeat(32);
+        let too_long = "a".repeat(33);
+        for ok in ["chrono", "A.b-c_9", longest.as_str()] {
+            assert!(is_valid_username(ok), "{ok:?}");
+        }
+        for bad in ["", too_long.as_str(), "a b", "pilöt", "a/b"] {
+            assert!(!is_valid_username(bad), "{bad:?}");
+        }
+    }
+}
