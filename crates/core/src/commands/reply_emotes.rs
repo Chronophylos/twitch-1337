@@ -90,21 +90,22 @@ mod tests {
     use crate::settings::Settings;
 
     #[test]
-    fn defaults_pick_from_each_category_pool() {
-        let settings = Settings::compiled_defaults();
-        let handle = SettingsHandle::from_settings(settings.clone());
+    fn each_category_picks_from_its_own_pool() {
+        let mut settings = Settings::compiled_defaults();
+        let r = &mut settings.reply_emotes;
+        r.invalid = vec!["Invalid".into()];
+        r.denied = vec!["Denied".into()];
+        r.cooldown = vec!["Cooldown".into()];
+        r.timeout = vec!["Timeout".into()];
+        r.limit = vec!["Limit".into()];
+        r.failure = vec!["Failure".into()];
+        r.unavailable = vec!["Unavailable".into()];
+        let handle = SettingsHandle::from_settings(settings);
 
         for category in ReplyEmoteCategory::ALL {
-            let reply = error_reply(&handle, category, "Fehler");
-            let emote = reply
-                .strip_prefix("Fehler ")
-                .expect("default pool appends an emote");
-            assert!(
-                category
-                    .pool(&settings.reply_emotes)
-                    .iter()
-                    .any(|candidate| candidate == emote),
-                "{reply:?} was not in {category:?}'s default pool"
+            assert_eq!(
+                error_reply(&handle, category, "Fehler"),
+                format!("Fehler {category:?}")
             );
         }
     }

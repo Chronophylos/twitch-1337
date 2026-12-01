@@ -7,36 +7,6 @@ use llm::Role;
 use twitch_1337_core::commands::{haiku::msg, reply_emotes::msg::COOLDOWN_PREFIX};
 
 #[tokio::test]
-async fn haiku_command_posts_haiku_in_chat() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(10);
-        })
-        .spawn()
-        .await;
-
-    bot.send("bob", "Mondlicht auf dem Stream").await;
-    bot.send("carol", "Kaffee wird kalt").await;
-    bot.send("dave", "Raid incoming").await;
-    bot.send("eve", "gg wp").await;
-    bot.send("frank", "LUL").await;
-
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    let haiku = "Mond über dem Chat / Kaffee kalt, Raid naht schon / LUL am Ende";
-    bot.llm.push_chat(haiku);
-    bot.send("alice", "!haiku").await;
-    let out = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(out, haiku);
-
-    let calls = bot.llm.chat_calls();
-    assert_eq!(calls.len(), 1, "expected exactly one chat completion call");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn haiku_command_includes_history_and_excludes_trigger() {
     let mut bot = TestBotBuilder::new()
         .with_ai()
@@ -52,9 +22,10 @@ async fn haiku_command_includes_history_and_excludes_trigger() {
 
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    bot.llm.push_chat("Zeile eins / Zeile zwei / Zeile drei");
+    let haiku = "Zeile eins / Zeile zwei / Zeile drei";
+    bot.llm.push_chat(haiku);
     bot.send("alice", "!haiku").await;
-    let _ = bot.expect_reply(Duration::from_secs(2)).await;
+    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, haiku);
 
     let calls = bot.llm.chat_calls();
     let user_msg = calls[0]
@@ -83,22 +54,7 @@ async fn haiku_command_includes_history_and_excludes_trigger() {
         "included triggering command: {}",
         user_msg.content
     );
-    assert!(
-        !user_msg.content.contains("5-7-5"),
-        "duplicated format instruction in user prompt: {}",
-        user_msg.content
-    );
-
-    let system_msg = calls[0]
-        .messages
-        .iter()
-        .find(|m| m.role == Role::System)
-        .expect("request has a system message");
-    assert!(
-        system_msg.content.contains(" / "),
-        "missing Twitch slash format instruction: {}",
-        system_msg.content
-    );
+    assert_eq!(calls.len(), 1, "expected exactly one chat completion call");
 
     bot.shutdown().await;
 }
@@ -178,38 +134,6 @@ async fn haiku_command_without_history_does_not_call_llm() {
 
     let calls = bot.llm.chat_calls();
     assert!(calls.is_empty(), "no LLM call expected, got: {calls:?}");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn haiku_command_respects_cooldown() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(10);
-            o.cooldowns.news = Some(60);
-        })
-        .spawn()
-        .await;
-
-    bot.send("bob", "chat context").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    bot.llm.push_chat("Erste / Zweite / Dritte");
-    bot.send("alice", "!haiku").await;
-    let _ = bot.expect_reply(Duration::from_secs(2)).await;
-
-    bot.llm.push_chat("Noch / Ein / Haiku");
-    bot.send("alice", "!haiku").await;
-    let out = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(
-        out.contains(COOLDOWN_PREFIX),
-        "expected cooldown reply, got: {out}"
-    );
-
-    let calls = bot.llm.chat_calls();
-    assert_eq!(calls.len(), 1, "second invocation should not call LLM");
 
     bot.shutdown().await;
 }

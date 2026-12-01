@@ -373,11 +373,20 @@ async fn registry_order_aliases_and_enabled_checks_remain_at_ingress() {
 #[tokio::test]
 async fn failed_command_gets_one_fallback_reply_and_cancelled_stays_silent() {
     for policy in [ExecutionClass::Inline, ExecutionClass::Background] {
+        let (started_tx, mut started_rx) = mpsc::unbounded_channel();
         let mut bot = TestBotBuilder::new()
             .with_settings(|o| o.reply_emotes.failure = Some(Vec::new()))
             .with_command_registry(registry([
                 FakeCommand::command("random_flight", "!fl", policy, Action::ending(End::Fail)),
-                FakeCommand::command("leaderboard", "!lb", policy, Action::ending(End::Cancel)),
+                FakeCommand::command(
+                    "leaderboard",
+                    "!lb",
+                    policy,
+                    Action {
+                        started: Some(started_tx),
+                        ..Action::ending(End::Cancel)
+                    },
+                ),
             ]))
             .spawn()
             .await;
@@ -390,6 +399,11 @@ async fn failed_command_gets_one_fallback_reply_and_cancelled_stays_silent() {
         bot.expect_silent(Duration::from_millis(300)).await;
 
         bot.send("alice", "!lb").await;
+        // The command ran, so the silence below is its own, not a dropped dispatch.
+        tokio::time::timeout(common::GENEROUS_WAIT, started_rx.recv())
+            .await
+            .expect("cancelled command start timed out")
+            .expect("cancelled command start sender closed");
         bot.expect_silent(Duration::from_millis(300)).await;
 
         bot.shutdown().await;

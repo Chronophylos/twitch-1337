@@ -105,7 +105,13 @@ async fn cap_and_toggle_apply_live() {
         bot.expect_reply(TIMEOUT).await,
         correction(X_PREFIX, "https://xnotme.com/Carol")
     );
-    bot.expect_silent(SILENCE).await;
+    // The handler runs messages in order: the next correction is Frank's,
+    // not a capped-out Dave.
+    bot.send_privmsg_as("viewer", "8", "x.com/Frank").await;
+    assert_eq!(
+        bot.expect_reply(TIMEOUT).await,
+        correction(X_PREFIX, "https://xnotme.com/Frank")
+    );
 
     bot.settings_store
         .apply(
@@ -135,6 +141,11 @@ async fn mouth_identity_is_silent() {
         .await;
     bot.send_privmsg_as("aurora_bot", "42", "look x.com/Alice")
         .await;
-    bot.expect_silent(SILENCE).await;
+    // The handler runs messages in order: the first correction is the viewer's.
+    bot.send_privmsg_as("viewer", "7", "x.com/Bob").await;
+    assert_eq!(
+        bot.expect_reply(TIMEOUT).await,
+        correction(X_PREFIX, "https://xnotme.com/Bob")
+    );
     bot.shutdown().await;
 }

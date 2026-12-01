@@ -346,29 +346,9 @@ mod tests {
     }
 
     #[test]
-    fn pick_server_exact_beats_substring() {
+    fn pick_server_matches_exact_then_normalized_substring() {
         let f = fleet();
         assert_eq!(one(pick_server(&f, "vintage story")), "Vintage Story");
-    }
-
-    #[test]
-    fn pick_server_ambiguous() {
-        let f = fleet();
-        match pick_server(&f, "vintage") {
-            Pick::Many(m) => assert_eq!(m.len(), 2),
-            other => panic!("expected Many, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pick_server_unknown() {
-        let f = fleet();
-        assert!(matches!(pick_server(&f, "zelda"), Pick::None));
-    }
-
-    #[test]
-    fn pick_server_normalizes() {
-        let f = fleet();
         for q in [
             "gregtech",
             "new horizon",
@@ -381,6 +361,8 @@ mod tests {
                 "query {q}"
             );
         }
+        assert!(matches!(pick_server(&f, "vintage"), Pick::Many(m) if m.len() == 2));
+        assert!(matches!(pick_server(&f, "zelda"), Pick::None));
         assert!(matches!(pick_server(&f, ":"), Pick::None));
     }
 

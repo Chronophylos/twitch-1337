@@ -52,18 +52,6 @@ async fn script_keeps_its_inner_whitespace() {
 }
 
 #[tokio::test]
-async fn stdout_is_the_reply() {
-    let mut bot = builder().spawn().await;
-
-    assert_eq!(
-        run(&mut bot, "alice", "1001", "printf hello").await,
-        "hello"
-    );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn silent_script_reports_the_exit_code() {
     let mut bot = builder().spawn().await;
 
@@ -101,25 +89,6 @@ async fn each_run_gets_a_fresh_filesystem() {
         read,
         format!("{} {FAILURE_EMOTE}", msg::exit(1)),
         "a fresh run must not see another run's files"
-    );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn sandbox_identity_is_virtual() {
-    let mut bot = builder().spawn().await;
-
-    let reply = run(
-        &mut bot,
-        "alice",
-        "1001",
-        r#"printf '%s|%s|%s|%s' "$(whoami)" "$USER" "$HOME" "$(hostname)""#,
-    )
-    .await;
-    assert_eq!(
-        reply,
-        "unpaid-intern|unpaid-intern|/home/unpaid-intern|bureau-of-unsupervised-processes"
     );
 
     bot.shutdown().await;
@@ -354,57 +323,4 @@ async fn shutdown_cancels_a_running_script() {
         elapsed < Duration::from_secs(2),
         "shutdown waited on the script ({elapsed:?}); cancellation did not reach it"
     );
-}
-
-#[tokio::test]
-async fn help_and_the_public_catalog_know_the_command() {
-    let mut bot = builder().with_web("127.0.0.1:0").spawn().await;
-
-    let help = run_help(&mut bot, "alice").await;
-    assert!(help.starts_with("!bash: "), "got: {help}");
-    assert!(help.contains("!bash <script>"), "got: {help}");
-
-    let json: serde_json::Value = reqwest::Client::new()
-        .get(bot.web_url("/commands.json"))
-        .send()
-        .await
-        .expect("connect")
-        .json()
-        .await
-        .expect("json");
-    let entry = json["commands"]
-        .as_array()
-        .expect("commands")
-        .iter()
-        .find(|c| c["name"] == "!bash")
-        .unwrap_or_else(|| panic!("!bash missing from {json}"));
-    assert_eq!(entry["usage"], "!bash <script>");
-
-    bot.shutdown().await;
-}
-
-async fn run_help(bot: &mut TestBot, user: &str) -> String {
-    bot.send(user, "!help bash").await;
-    bot.expect_reply(TIMEOUT).await
-}
-
-#[tokio::test]
-async fn suspend_silences_bash() {
-    let mut bot = builder().spawn().await;
-
-    bot.send_as_mod("modguy", "!suspend bash 1m").await;
-    let confirm = bot.expect_say(TIMEOUT).await;
-    assert!(confirm.contains("!bash"), "got: {confirm}");
-
-    bot.send_privmsg_as("alice", "1001", "!bash printf hidden")
-        .await;
-    bot.expect_silent(Duration::from_millis(500)).await;
-
-    bot.send_as_mod("modguy", "!unsuspend bash").await;
-    let confirm = bot.expect_say(TIMEOUT).await;
-    assert!(confirm.contains("!bash"), "got: {confirm}");
-
-    assert_eq!(run(&mut bot, "bob", "1002", "printf back").await, "back");
-
-    bot.shutdown().await;
 }

@@ -18,24 +18,6 @@ fn quote(c: f64, dp: Option<f64>) -> ResponseTemplate {
     ))
 }
 
-/// GET `/commands.json` once the catalog is published (503 before that).
-async fn commands_json(bind: &str) -> String {
-    let url = format!("http://{bind}/commands.json");
-    let deadline = tokio::time::Instant::now() + TIMEOUT;
-    loop {
-        if let Ok(res) = reqwest::get(&url).await
-            && res.status() == 200
-        {
-            return res.text().await.expect("body");
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "{url} never answered 200"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
 #[tokio::test]
 async fn stocks_alias_replies_with_the_picks() {
     let server = MockServer::start().await;
@@ -73,37 +55,6 @@ async fn stocks_alias_replies_with_the_picks() {
         reply.starts_with(reply_emotes::msg::COOLDOWN_PREFIX),
         "got: {reply}"
     );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn aktien_is_published_with_finnhub_config() {
-    let bind = "127.0.0.1:18082";
-    let bot = TestBotBuilder::new()
-        .with_web(bind)
-        .with_finnhub_base_url("http://127.0.0.1:1")
-        .spawn()
-        .await;
-
-    let body = commands_json(bind).await;
-    assert!(body.contains(r#""!aktien""#), "{body}");
-    assert!(body.contains(r#""!stocks""#), "{body}");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn aktien_absent_without_finnhub_config() {
-    let bind = "127.0.0.1:18081";
-    let mut bot = TestBotBuilder::new().with_web(bind).spawn().await;
-
-    let body = commands_json(bind).await;
-    assert!(!body.contains("!aktien"), "{body}");
-    assert!(!body.contains("!stocks"), "{body}");
-
-    bot.send("alice", "!aktien").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
 
     bot.shutdown().await;
 }

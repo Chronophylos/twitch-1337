@@ -261,24 +261,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn format_haiku_joins_slash_parts() {
-        let out = format_haiku_for_chat("a / b / c").unwrap();
-        assert_eq!(out, "a / b / c");
-    }
-
-    #[test]
-    fn format_haiku_joins_newlines() {
-        let out = format_haiku_for_chat("a\nb\nc").unwrap();
-        assert_eq!(out, "a / b / c");
-    }
-
-    #[test]
-    fn format_haiku_rejects_markdown() {
-        assert!(format_haiku_for_chat("```\na\nb\nc").is_none());
-    }
-
-    #[test]
-    fn format_haiku_rejects_wrong_part_count() {
-        assert!(format_haiku_for_chat("only one line").is_none());
+    fn format_haiku_for_chat_normalizes_or_rejects() {
+        for (raw, want) in [
+            ("a / b / c", Some("a / b / c")),
+            ("a\nb\nc", Some("a / b / c")),
+            ("```\na\nb\nc", None),
+            ("only one line", None),
+        ] {
+            assert_eq!(format_haiku_for_chat(raw).as_deref(), want, "{raw:?}");
+        }
     }
 }

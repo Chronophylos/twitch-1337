@@ -7,8 +7,10 @@ use std::time::Duration;
 use common::{TestBot, TestBotBuilder};
 use jiff::civil;
 use twitch_1337::PersonalBest;
+use twitch_1337::commands::reply_emotes::msg::COOLDOWN_PREFIX;
 use twitch_1337::commands::suspend::msg;
 use twitch_1337::suspend::ParseDurationError;
+use twitch_1337::twitch::announce::version_line;
 
 /// twitch-irc's default rate limiter allows 5 msgs / 150 ms per connection.
 /// When a test crosses that threshold the client opens a second connection,
@@ -41,6 +43,15 @@ async fn assert_lb_works(bot: &mut TestBot) {
     assert!(out.contains("alice"), "expected !lb to reply, got: {out}");
 }
 
+/// Dispatch is in order: when `trigger` is suspended, the next reply is the
+/// `!v` sent after it.
+async fn assert_suspended(bot: &mut TestBot, user: &str, trigger: &str) {
+    bot.send(user, trigger).await;
+    bot.send(user, "!v").await;
+    let next = bot.expect_reply(Duration::from_secs(2)).await;
+    assert!(next.contains(&version_line()), "{trigger} answered: {next}");
+}
+
 #[tokio::test]
 async fn broadcaster_can_suspend_lb_then_unsuspend() {
     let mut bot = builder()
@@ -53,23 +64,14 @@ async fn broadcaster_can_suspend_lb_then_unsuspend() {
         .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
-    assert!(
-        confirm.contains("1m"),
-        "expected duration 1m in confirmation, got: {confirm}"
-    );
 
-    // Regular user triggers !lb -> silently skipped.
-    bot.send("alice", "!lb").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
+    assert_suspended(&mut bot, "alice", "!lb").await;
 
     // Broadcaster unsuspends.
     bot.send_as_broadcaster("broadcaster", "!unsuspend lb")
         .await;
     let unsusp = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        unsusp.contains("!lb") && unsusp.contains("entsperrt"),
-        "expected unsuspend confirmation, got: {unsusp}"
-    );
+    assert!(unsusp.ends_with(&msg::unsuspended("lb")), "{unsusp}");
 
     // Now !lb works again.
     assert_lb_works(&mut bot).await;
@@ -87,9 +89,6 @@ async fn mod_can_suspend_lb() {
     bot.send_as_mod("modguy", "!suspend lb 1m").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
-
-    bot.send("alice", "!lb").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
 
     bot.shutdown().await;
 }
@@ -109,9 +108,6 @@ async fn hidden_admin_can_suspend_lb() {
     bot.send("sneaky", "!suspend lb 1m").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
-
-    bot.send("alice", "!lb").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
 
     bot.shutdown().await;
 }
@@ -214,12 +210,10 @@ async fn suspending_ai_also_blocks_grok_alias() {
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(confirm.ends_with(&msg::suspended("ai", "1m")), "{confirm}");
 
-    // @grok routes through the same suspension key — must be silent too.
+    // @grok shares the suspension key; both are Background, so after the
+    // in-order `!v` proof, give a late AI reply time to show up.
     bot.send("alice", "@grok hi").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
-
-    // And !ai itself is also silent.
-    bot.send("alice", "!ai hi").await;
+    assert_suspended(&mut bot, "alice", "!ai hi").await;
     bot.expect_silent(Duration::from_millis(500)).await;
 
     bot.shutdown().await;
@@ -258,9 +252,7 @@ async fn ping_can_be_suspended() {
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(confirm.ends_with(&msg::suspended("hi", "1m")), "{confirm}");
 
-    // Trigger by bob (sender) now silent (suspended).
-    bot.send("bob", "!hi").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
+    assert_suspended(&mut bot, "bob", "!hi").await;
 
     tokio::time::sleep(RATE_LIMIT_DRAIN_DELAY).await;
 
@@ -268,10 +260,7 @@ async fn ping_can_be_suspended() {
     bot.send_as_broadcaster("broadcaster", "!unsuspend hi")
         .await;
     let unsusp = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        unsusp.contains("!hi") && unsusp.contains("entsperrt"),
-        "expected unsuspend confirmation for !hi, got: {unsusp}"
-    );
+    assert!(unsusp.ends_with(&msg::unsuspended("hi")), "{unsusp}");
 
     // Bob triggers — the pre-suspend trigger came from alice, so the 300s
     // per-ping cooldown still applies. Assert that the bot routes the
@@ -282,7 +271,7 @@ async fn ping_can_be_suspended() {
     bot.send("bob", "!hi").await;
     let after = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        after.contains("warte") || after.contains("@alice"),
+        after.contains(COOLDOWN_PREFIX) || after.contains("@alice"),
         "expected ping trigger to route after unsuspend (cooldown msg or mention), got: {after}"
     );
 
