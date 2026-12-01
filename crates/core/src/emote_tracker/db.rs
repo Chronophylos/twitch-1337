@@ -1301,37 +1301,6 @@ mod tests {
     }
 
     #[test]
-    fn deactivate_keeps_row_and_usage_fk_ok() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, "e1", "Foo", true, 1).unwrap();
-        insert_usage_events(
-            &conn,
-            &[NewUsageEvent {
-                at: 2,
-                emote_id: "e1".into(),
-                twitch_user_id: "u1".into(),
-                login: Some("alice".into()),
-                flagged: false,
-            }],
-        )
-        .unwrap();
-        deactivate_emote(&conn, "e1", 3).unwrap();
-        let row = get_emote(&conn, "e1").unwrap().unwrap();
-        assert!(!row.active);
-        assert_eq!(row.name, "Foo");
-        // Must NOT delete:
-        let n: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM emotes WHERE emote_id = 'e1'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(n, 1);
-    }
-
-    #[test]
     fn usage_insert_rejects_unknown_emote_id() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();

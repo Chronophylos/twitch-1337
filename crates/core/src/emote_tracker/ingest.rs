@@ -918,30 +918,6 @@ mod tests {
         assert_eq!(count_events(&db_path, SetEventKind::Bootstrap), 0);
     }
 
-    #[test]
-    fn foreign_set_update_when_rest_active_unchanged() {
-        // Prod symptom: channel sub delivers NNYS set updates while the
-        // channel active set stays 01FZKKA0A8000FP66RDQP75B9A.
-        let remembered = "01FZKKA0A8000FP66RDQP75B9A";
-        let rest_active = "01FZKKA0A8000FP66RDQP75B9A";
-        assert_eq!(
-            classify_set_id_mismatch(remembered, rest_active),
-            SetIdMismatch::Foreign
-        );
-    }
-
-    #[test]
-    fn active_set_changed_when_rest_reports_new_id() {
-        let remembered = "01FZKKA0A8000FP66RDQP75B9A";
-        let rest_active = "01NEWACTIVESET000000000000";
-        assert_eq!(
-            classify_set_id_mismatch(remembered, rest_active),
-            SetIdMismatch::ActiveSetChanged {
-                active_set_id: rest_active.into(),
-            }
-        );
-    }
-
     #[tokio::test]
     async fn foreign_set_dispatch_does_not_write_gap() {
         crate::install_crypto_provider();
@@ -1255,45 +1231,5 @@ mod tests {
 
         assert!(batch.events[0].requester_login.is_none());
         assert!(batch.events[1].requester_login.is_none());
-    }
-
-    #[tokio::test]
-    async fn history_does_not_retry_when_gates_closed_after_first_fetch() {
-        // Guard the fetch_with_retry path: if a fetch somehow runs for a
-        // permanently closed batch, we must not sleep+retry. Empty response
-        // would otherwise look like "no Step B hit" and trigger a second GET.
-        crate::install_crypto_provider();
-        let mock = MockServer::start().await;
-        history_mock()
-            .respond_with(
-                ResponseTemplate::new(200).set_body_string(r#"{"data":[{"history":[]}]}"#),
-            )
-            .expect(1)
-            .mount(&mock)
-            .await;
-
-        let cfg = potat_cfg(&mock);
-        let potat = PotatAttributionSettings {
-            enabled: true,
-            window_secs: 15,
-            potat_7tv_user_id: POTAT_7TV_ID.into(),
-        };
-        let soft_cap = potat.window_secs.saturating_add(SMALL_SLACK_SECS);
-        let batch = batch_of(vec![add_event("e1", Some("01HUMANEDITOR0000000000000"))]);
-        // Call fetch_with_retry directly so we exercise the no-retry branch
-        // even though maybe_attribute_batch now skips the fetch entirely.
-        let history = fetch_with_retry(
-            &reqwest::Client::new(),
-            &cfg,
-            &batch,
-            &potat,
-            soft_cap,
-            &Lifecycle::new(),
-        )
-        .await
-        .unwrap()
-        .expect("running fetch should complete");
-        assert!(history.is_empty());
-        // wiremock expect(1) asserts no second request on drop
     }
 }

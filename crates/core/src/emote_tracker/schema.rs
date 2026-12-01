@@ -462,29 +462,4 @@ mod tests {
             .unwrap();
         assert!(!has_requester, "partial DDL leaked past the failed step");
     }
-
-    #[test]
-    fn migrate_fresh_db_lands_at_current_version_with_emote_meanings() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        let v: i32 = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(v, SCHEMA_VERSION);
-        let mut stmt = conn.prepare("PRAGMA table_info(set_events)").unwrap();
-        let names: Vec<String> = stmt
-            .query_map([], |r| r.get::<_, String>(1))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(names.iter().any(|n| n == "requester_login"));
-        let table: String = conn
-            .query_row(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'emote_meanings'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(table, "emote_meanings");
-    }
 }

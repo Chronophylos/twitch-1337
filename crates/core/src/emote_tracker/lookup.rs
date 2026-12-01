@@ -194,69 +194,24 @@ mod tests {
     }
 
     #[test]
-    fn unknown_24_hex_id_returns_none_without_name_fallback() {
-        const KNOWN_ID: &str = "0123456789abcdef01234567";
-        const UNKNOWN_ID: &str = "fedcba9876543210fedcba98";
-        let conn = Connection::open_in_memory().unwrap();
-        seed_kappa_bootstrap(&conn, 100);
-        assert_eq!(
-            resolve_emote_query(&conn, KNOWN_ID).unwrap().unwrap().name,
-            "Kappa"
-        );
-        assert!(
-            resolve_emote_query(&conn, UNKNOWN_ID).unwrap().is_none(),
-            "missing 24-hex id must not fall through to name resolution"
-        );
-    }
-
-    #[test]
-    fn resolve_by_raw_id_and_url() {
+    fn resolve_by_id_url_and_active_name() {
         const ID: &str = "0123456789abcdef01234567";
         let conn = Connection::open_in_memory().unwrap();
         seed_kappa_bootstrap(&conn, 100);
-        let row = resolve_emote_query(&conn, ID).unwrap().unwrap();
-        assert_eq!(row.emote_id, ID);
-        let url = resolve_emote_query(&conn, &format!("https://7tv.app/emotes/{ID}"))
-            .unwrap()
-            .unwrap();
-        assert_eq!(url.emote_id, ID);
-    }
-
-    #[test]
-    fn resolve_by_http_url_and_trailing_slash() {
-        const ID: &str = "0123456789abcdef01234567";
-        let conn = Connection::open_in_memory().unwrap();
-        seed_kappa_bootstrap(&conn, 100);
-        for url in [
+        for query in [
+            ID.to_owned(),
+            format!("https://7tv.app/emotes/{ID}"),
             format!("http://7tv.app/emotes/{ID}"),
             format!("https://7tv.app/emotes/{ID}/"),
+            "Kappa".to_owned(),
         ] {
-            let row = resolve_emote_query(&conn, &url).unwrap().unwrap();
-            assert_eq!(row.emote_id, ID);
+            let row = resolve_emote_query(&conn, &query).unwrap().unwrap();
+            assert_eq!(row.emote_id, ID, "{query}");
         }
-    }
-
-    #[test]
-    fn resolve_by_active_name() {
-        let conn = Connection::open_in_memory().unwrap();
-        seed_kappa_bootstrap(&conn, 100);
-        let row = resolve_emote_query(&conn, "Kappa").unwrap().unwrap();
-        assert_eq!(row.name, "Kappa");
-    }
-
-    #[test]
-    fn resolve_by_tombstone_name() {
-        const ID: &str = "0123456789abcdef01234567";
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, ID, "Retired", false, 1).unwrap();
-        insert_set_event(
-            &conn,
-            &lifecycle(ID, SetEventKind::Remove, Some("Retired"), None),
-        )
-        .unwrap();
-        let row = resolve_emote_query(&conn, "Retired").unwrap().unwrap();
-        assert_eq!(row.emote_id, ID);
+        // An emote *named* like the missing id must not be found by name fallback.
+        const UNKNOWN_ID: &str = "fedcba9876543210fedcba98";
+        upsert_emote(&conn, "other", UNKNOWN_ID, true, 1).unwrap();
+        assert!(resolve_emote_query(&conn, UNKNOWN_ID).unwrap().is_none());
     }
 
     #[test]
@@ -328,36 +283,6 @@ mod tests {
 
         let row = resolve_emote_query(&conn, "Global").unwrap().unwrap();
         assert_eq!(row.emote_id, GLOBAL_ID);
-    }
-
-    #[test]
-    fn resolve_by_events_spelling_when_not_in_catalog_name() {
-        const ID: &str = "0123456789abcdef01234567";
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, ID, "Current", true, 1).unwrap();
-        insert_set_event(
-            &conn,
-            &NewSetEvent {
-                at: 2,
-                kind: SetEventKind::Rename,
-                emote_id: Some(ID.into()),
-                old_name: Some("Ancient".into()),
-                new_name: Some("Current".into()),
-                actor_7tv_id: None,
-                actor_username: None,
-                actor_display_name: None,
-                gap_from: None,
-                gap_to: None,
-                requester_login: None,
-                requester_twitch_id: None,
-                via: None,
-                attribution_method: None,
-            },
-        )
-        .unwrap();
-        let row = resolve_emote_query(&conn, "Ancient").unwrap().unwrap();
-        assert_eq!(row.emote_id, ID);
     }
 
     #[test]

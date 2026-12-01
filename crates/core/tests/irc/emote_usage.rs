@@ -42,12 +42,13 @@ async fn ignores_non_main_channel() {
         .with_emote_catalog(&[("e1", "Kappa")])
         .spawn()
         .await;
-    bot.send_privmsg_to("otherchan", "alice", "Kappa").await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let err = bot
-        .wait_usage_events(1, Duration::from_millis(300))
+    // A clanker's row would be flagged; the later main-channel row proves the
+    // in-order writer already handled the other-channel message.
+    bot.send_privmsg_to("otherchan", "supibot", "Kappa").await;
+    bot.send_privmsg_as("alice", "1001", "Kappa").await;
+    bot.wait_usage_events(1, Duration::from_secs(3))
         .await
-        .expect_err("no rows expected");
-    assert!(err.to_string().contains("timed out"));
+        .expect("main-channel row");
+    assert_eq!(bot.usage_flagged_count().unwrap(), 0);
     bot.shutdown().await;
 }
