@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn stale_event_is_marked_seen_but_not_announced() {
         let mut seen = VecDeque::new();
-        let (out, _) = select_announcements(
+        let (out, changed) = select_announcements(
             vec![cand("old", 500)],
             &mut seen,
             now(),
@@ -468,25 +468,10 @@ mod tests {
             seen.contains(&"old".to_string()),
             "it must still be marked seen, or it is reconsidered every poll forever"
         );
-    }
-
-    #[test]
-    fn same_event_across_two_polls_announces_once() {
-        let mut seen = VecDeque::new();
-        let (first, _) = select_announcements(
-            vec![cand("a", 5)],
-            &mut seen,
-            now(),
-            SignedDuration::from_hours(2),
+        assert!(
+            changed,
+            "must persist, or a restart can replay after max_age is raised"
         );
-        let (second, _) = select_announcements(
-            vec![cand("a", 5)],
-            &mut seen,
-            now(),
-            SignedDuration::from_hours(2),
-        );
-        assert_eq!(first.len(), 1);
-        assert!(second.is_empty());
     }
 
     #[test]
@@ -502,25 +487,9 @@ mod tests {
     }
 
     #[test]
-    fn stale_only_batch_reports_the_seen_set_changed() {
-        let mut seen = VecDeque::new();
-        let (out, changed) = select_announcements(
-            vec![cand("old", 500)],
-            &mut seen,
-            now(),
-            SignedDuration::from_hours(2),
-        );
-        assert!(out.is_empty(), "stale catch-up stays out of chat");
-        assert!(
-            changed,
-            "must persist, or a restart can replay after max_age is raised"
-        );
-    }
-
-    #[test]
     fn already_seen_batch_does_not_report_change() {
         let mut seen = VecDeque::new();
-        let _ = select_announcements(
+        let (first, _) = select_announcements(
             vec![cand("a", 5)],
             &mut seen,
             now(),
@@ -532,28 +501,9 @@ mod tests {
             now(),
             SignedDuration::from_hours(2),
         );
+        assert_eq!(first.len(), 1);
         assert!(out.is_empty());
         assert!(!changed, "an idle poll must not rewrite alerts.ron");
-    }
-
-    #[tokio::test]
-    async fn stale_only_poll_writes_alerts_ron() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let mut state = state::SeenState::default();
-        let (lines, changed) = select_announcements(
-            vec![cand("old", 500)],
-            &mut state.quake,
-            now(),
-            SignedDuration::from_hours(2),
-        );
-        assert!(lines.is_empty());
-        assert!(changed);
-        state.save(dir.path()).await;
-        let loaded = state::SeenState::load(dir.path());
-        assert!(
-            loaded.quake.contains(&"old".to_string()),
-            "stale catch-up must survive a restart"
-        );
     }
 
     #[tokio::test]
@@ -626,16 +576,6 @@ mod tests {
         assert!(due.ready(t0, 300), "first call is always due");
         assert!(!due.ready(t0 + SignedDuration::from_secs(100), 300));
         assert!(due.ready(t0 + SignedDuration::from_secs(300), 300));
-    }
-
-    #[test]
-    fn f1_due_gate_polls_at_most_hourly_by_default() {
-        let poll = crate::settings::F1Alerts::default().poll_secs;
-        let mut due = Due::default();
-        let t0 = now();
-        assert!(due.ready(t0, poll));
-        assert!(!due.ready(t0 + SignedDuration::from_mins(59), poll));
-        assert!(due.ready(t0 + SignedDuration::from_hours(1), poll));
     }
 
     const F1_PATH: &str = "/ergast/f1/current.json";

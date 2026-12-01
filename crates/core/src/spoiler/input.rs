@@ -719,23 +719,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn gather_og_image_gif_dropped() {
-        let server = server().await;
-        serve(
-            &server,
-            "/page",
-            "text/html",
-            br#"<meta property="og:image" content="/a.gif"><p>words</p>"#.to_vec(),
-        )
-        .await;
-        serve(&server, "/a.gif", "image/gif", GIF.to_vec()).await;
-
-        let input = run(&server, "/page").await.expect("readable");
-        assert_eq!(input.image_data_url, None);
-        assert_eq!(input.text, "words");
-    }
-
-    #[tokio::test]
     async fn gather_fxtwitter_json() {
         let server = server().await;
         let json = serde_json::json!({

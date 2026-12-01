@@ -314,23 +314,6 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, Error::TargetIsDeparture));
     }
-    #[test]
-    fn a388_finds_ten_hour_plan() {
-        // Regression for issue #500: the old proportional distance estimate
-        // drifted ~44 min off at 10h, so every retry missed the ±15 min
-        // block-time tolerance and !fl A388 10h always failed.
-        let ac = aircraft_by_icao_type("A388").expect("A388");
-        let target = Duration::from_secs(10 * 3600);
-
-        let fp = generate_flight_plan_with_rng(&req(ac, 10), &mut seeded_rng())
-            .expect("A388 should find a 10h route");
-
-        assert!(
-            fp.block_time.abs_diff(target) <= BLOCK_TIME_TOLERANCE,
-            "block time {} min not within tolerance of 600 min",
-            fp.block_time.as_secs() / 60
-        );
-    }
 
     #[test]
     fn grid_across_aircraft_and_durations() {

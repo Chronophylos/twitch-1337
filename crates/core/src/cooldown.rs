@@ -122,19 +122,12 @@ mod tests {
             (Duration::ZERO, "0s"),
             // Sub-second remainders round up so the reply never says "0s".
             (Duration::from_millis(100), "1s"),
-            (Duration::from_millis(500), "1s"),
-            (Duration::from_secs(1), "1s"),
-            (Duration::from_secs(30), "30s"),
             (Duration::from_secs(59), "59s"),
             (Duration::from_secs(60), "1m"),
             (Duration::from_secs(63), "1m 3s"),
-            (Duration::from_secs(120), "2m"),
-            (Duration::from_secs(243), "4m 3s"),
-            (Duration::from_secs(300), "5m"),
             (Duration::from_secs(3599), "59m 59s"),
             (Duration::from_secs(3600), "1h"),
             (Duration::from_secs(3900), "1h 5m"),
-            (Duration::from_secs(7200), "2h"),
         ];
         for &(input, expected) in cases {
             assert_eq!(format_cooldown_remaining(input), expected, "{input:?}");

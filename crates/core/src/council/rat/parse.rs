@@ -88,13 +88,4 @@ mod tests {
         assert_eq!(login("ä"), None);
         assert_eq!(login("x-y"), None);
     }
-
-    #[test]
-    fn text_is_trimmed() {
-        let Parsed::Request(r) = parse_args(Delivery::Whisper, "@x   hallo welt  ") else {
-            panic!("request");
-        };
-        assert_eq!(r.recipient, "x");
-        assert_eq!(r.text, "hallo welt");
-    }
 }

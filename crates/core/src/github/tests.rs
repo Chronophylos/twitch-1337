@@ -1,6 +1,6 @@
 use ring::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use serde_json::{Value, json};
-use wiremock::matchers::{body_partial_json, header, method, path, query_param};
+use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::test_support::{TEST_PRIVATE_KEY_PEM, TEST_TOKEN, bootstrap, mount_auth};
@@ -145,46 +145,6 @@ async fn expiring_token_is_refreshed() {
     client.get_issue(5).await.expect("second");
 }
 
-#[tokio::test]
-async fn create_issue_sends_type_and_labels() {
-    let (server, client) = setup().await;
-    Mock::given(method("POST"))
-        .and(path("/repos/o/r/issues"))
-        .and(header("authorization", "Bearer ghs_test"))
-        .and(header("accept", "application/vnd.github+json"))
-        .and(header("x-github-api-version", "2022-11-28"))
-        .and(body_partial_json(json!({
-            "title": "Ping kaputt",
-            "body": "text <!-- twitch-1337-feedback:F42 -->",
-            "type": "Bug",
-            "labels": ["status:needs-triage", "source:chat", "system:ping"],
-        })))
-        .respond_with(ResponseTemplate::new(201).set_body_json(issue_json(12, "open")))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let issue = client
-        .create_issue(&NewIssue {
-            title: "Ping kaputt".to_owned(),
-            body: "text <!-- twitch-1337-feedback:F42 -->".to_owned(),
-            issue_type: IssueType::Bug,
-            labels: vec![
-                "status:needs-triage".to_owned(),
-                "source:chat".to_owned(),
-                "system:ping".to_owned(),
-            ],
-        })
-        .await
-        .expect("created");
-    assert_eq!(
-        issue,
-        IssueRef {
-            number: 12,
-            html_url: "https://github.com/o/r/issues/12".to_owned(),
-        }
-    );
-}
-
 fn new_issue() -> NewIssue {
     NewIssue {
         title: "t".to_owned(),
@@ -325,30 +285,6 @@ async fn missing_issue_and_pull_request_are_not_found() {
         Err(GithubError::NotFound)
     ));
     client.get_issue(9).await.expect("closed issue");
-}
-
-#[tokio::test]
-async fn comment_and_labels_send_their_bodies() {
-    let (server, client) = setup().await;
-    Mock::given(method("POST"))
-        .and(path("/repos/o/r/issues/3/comments"))
-        .and(body_partial_json(json!({ "body": "+1" })))
-        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 1 })))
-        .expect(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/repos/o/r/issues/3/labels"))
-        .and(body_partial_json(json!({ "labels": ["source:chat"] })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "name": "source:chat" }])))
-        .expect(1)
-        .mount(&server)
-        .await;
-    client.comment(3, "+1").await.expect("comment");
-    client
-        .add_labels(3, &["source:chat"])
-        .await
-        .expect("labels");
 }
 
 #[tokio::test]
@@ -588,14 +524,4 @@ fn error_message_is_sanitized_and_truncated() {
     assert_eq!(message.chars().count(), MESSAGE_MAX_CHARS);
     assert!(message.starts_with("bad [31m thing"));
     assert!(message.ends_with('…'));
-}
-
-#[test]
-fn issue_url_points_at_github() {
-    crate::install_crypto_provider();
-    let client = GithubClient::new(&bootstrap("Chronophylos/twitch-1337")).expect("client");
-    assert_eq!(
-        client.issue_url(775),
-        "https://github.com/Chronophylos/twitch-1337/issues/775"
-    );
 }

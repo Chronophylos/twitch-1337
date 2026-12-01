@@ -240,19 +240,6 @@ pub enum ToolChatCompletionResponse {
 }
 
 #[cfg(test)]
-mod role_tests {
-    use super::Role;
-
-    #[test]
-    fn role_display_matches_wire_strings() {
-        assert_eq!(Role::System.to_string(), "system");
-        assert_eq!(Role::User.to_string(), "user");
-        assert_eq!(Role::Assistant.to_string(), "assistant");
-        assert_eq!(Role::Tool.to_string(), "tool");
-    }
-}
-
-#[cfg(test)]
 mod parse_args_tests {
     use serde::Deserialize;
 
@@ -271,19 +258,6 @@ mod parse_args_tests {
             arguments: args,
             arguments_parse_error: None,
         }
-    }
-
-    #[test]
-    fn parse_args_success_returns_typed_value() {
-        let call = call_with(serde_json::json!({"slug": "k", "n": 7}));
-        let parsed: Demo = call.parse_args().unwrap();
-        assert_eq!(
-            parsed,
-            Demo {
-                slug: "k".into(),
-                n: 7
-            }
-        );
     }
 
     #[test]

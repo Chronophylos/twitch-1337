@@ -320,17 +320,12 @@ mod tests {
     }
 
     #[test]
-    fn short_time_formats_in_berlin_summer_time() {
-        // 11:37 UTC in June is 13:37 CEST (UTC+2) — the 1337 event must
-        // read as 13:37 in the logs.
+    fn short_time_formats_in_berlin_time_across_dst() {
+        // The 1337 event must read as 13:37 in the logs: CEST (UTC+2) in
+        // June, CET (UTC+1) in January.
         let t =
             "2026-06-10T11:37:00Z".parse::<Timestamp>().unwrap() + SignedDuration::from_millis(123);
         assert_eq!(short_time(t), "13:37:00.123");
-    }
-
-    #[test]
-    fn short_time_formats_in_berlin_winter_time() {
-        // 12:37 UTC in January is 13:37 CET (UTC+1).
         let t = "2026-01-15T12:37:00Z".parse::<Timestamp>().unwrap();
         assert_eq!(short_time(t), "13:37:00.000");
     }

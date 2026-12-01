@@ -316,107 +316,61 @@ mod tests {
         );
     }
 
+    /// The generic-429 row guards the unverified inference that DHL passes the
+    /// Apigee fault through rather than rewrapping it: if DHL rewraps, that row
+    /// stays green while the spike/quota rows go red — that is the signal.
     #[tokio::test]
-    async fn not_found_maps_to_not_found() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
-                "status": 404, "title": "No shipments found"
-            })))
-            .mount(&server)
-            .await;
-
-        assert_eq!(
-            test_client(&server).track("12345678").await,
-            Err(DhlError::NotFound)
-        );
-    }
-
-    #[tokio::test]
-    async fn spike_arrest_429_maps_to_spike() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({
-                "fault": {
-                    "faultstring": "Spike arrest violation. Allowed rate : 1ps",
-                    "detail": { "errorcode": "policies.ratelimit.SpikeArrestViolation" }
-                }
-            })))
-            .mount(&server)
-            .await;
-
-        assert_eq!(
-            test_client(&server).track("12345678").await,
-            Err(DhlError::RateLimitedSpike)
-        );
-    }
-
-    #[tokio::test]
-    async fn quota_429_maps_to_daily() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({
-                "fault": {
-                    "faultstring": "Rate limit quota violation. Quota limit exceeded.",
-                    "detail": { "errorcode": "policies.ratelimit.QuotaViolation" }
-                }
-            })))
-            .mount(&server)
-            .await;
-
-        assert_eq!(
-            test_client(&server).track("12345678").await,
-            Err(DhlError::RateLimitedDaily)
-        );
-    }
-
-    /// Guards the unverified inference that DHL passes the Apigee fault
-    /// through rather than rewrapping it. If DHL rewraps, this test stays
-    /// green while the two above go red — that is the signal.
-    #[tokio::test]
-    async fn unrecognised_429_maps_to_generic_rate_limited() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({
-                "status": 429, "title": "Too Many Requests"
-            })))
-            .mount(&server)
-            .await;
-
-        assert_eq!(
-            test_client(&server).track("12345678").await,
-            Err(DhlError::RateLimited)
-        );
-    }
-
-    #[tokio::test]
-    async fn server_error_maps_to_unavailable() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-
-        assert_eq!(
-            test_client(&server).track("12345678").await,
-            Err(DhlError::Unavailable)
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_shipments_array_maps_to_not_found() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "shipments": [] })),
-            )
-            .mount(&server)
-            .await;
-
-        assert_eq!(
-            test_client(&server).track("12345678").await,
-            Err(DhlError::NotFound)
-        );
+    async fn upstream_failures_map_to_typed_errors() {
+        let fault = |faultstring: &str, errorcode: &str| {
+            serde_json::json!({
+                "fault": { "faultstring": faultstring, "detail": { "errorcode": errorcode } }
+            })
+        };
+        for (status, body, expected) in [
+            (
+                404,
+                serde_json::json!({ "status": 404, "title": "No shipments found" }),
+                DhlError::NotFound,
+            ),
+            (
+                200,
+                serde_json::json!({ "shipments": [] }),
+                DhlError::NotFound,
+            ),
+            (
+                429,
+                fault(
+                    "Spike arrest violation. Allowed rate : 1ps",
+                    "policies.ratelimit.SpikeArrestViolation",
+                ),
+                DhlError::RateLimitedSpike,
+            ),
+            (
+                429,
+                fault(
+                    "Rate limit quota violation. Quota limit exceeded.",
+                    "policies.ratelimit.QuotaViolation",
+                ),
+                DhlError::RateLimitedDaily,
+            ),
+            (
+                429,
+                serde_json::json!({ "status": 429, "title": "Too Many Requests" }),
+                DhlError::RateLimited,
+            ),
+            (500, serde_json::Value::Null, DhlError::Unavailable),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(status).set_body_json(body))
+                .mount(&server)
+                .await;
+            assert_eq!(
+                test_client(&server).track("12345678").await,
+                Err(expected),
+                "HTTP {status}"
+            );
+        }
     }
 
     #[tokio::test]

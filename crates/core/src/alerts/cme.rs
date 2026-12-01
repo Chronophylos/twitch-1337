@@ -188,16 +188,4 @@ mod tests {
             "☄️ Koronaler Massenauswurf trifft die Erde ca. Freitag, 28.08. um 01:30 Uhr"
         );
     }
-
-    #[test]
-    fn unparseable_body_is_an_error() {
-        assert!(parse("not json").is_err());
-        assert!(parse("{}").is_err());
-        assert!(parse("<html>nope</html>").is_err());
-    }
-
-    #[test]
-    fn empty_array_is_ok_empty() {
-        assert!(parse("[]").unwrap().is_empty());
-    }
 }

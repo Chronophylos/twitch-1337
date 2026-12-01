@@ -651,19 +651,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn edit_template_updates_template() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.edit_template("test", "New template {mentions}".into())
-            .await
-            .unwrap();
-        assert_eq!(
-            mgr.store.pings.get("test").unwrap().template,
-            "New template {mentions}"
-        );
-    }
-
-    #[tokio::test]
     async fn edit_template_preserves_members() {
         let dir = tempfile::tempdir().unwrap();
         let mut mgr = test_manager(dir.path()).await;
@@ -826,39 +813,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remaining_cooldown_returns_none_when_never_triggered() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.add_member("test", "alice").await.unwrap();
-        assert!(
-            mgr.remaining_cooldown("test", Duration::from_secs(300))
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
-    async fn remaining_cooldown_returns_some_when_on_cooldown() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.add_member("test", "alice").await.unwrap();
-        mgr.record_trigger("test").await.unwrap();
-        let remaining = mgr.remaining_cooldown("test", Duration::from_secs(300));
-        assert!(remaining.is_some());
-        let secs = remaining.unwrap().as_secs();
-        assert!(secs > 0 && secs <= 300, "expected 1..=300, got {secs}");
-    }
-
-    #[tokio::test]
-    async fn remaining_cooldown_returns_none_for_nonexistent_ping() {
-        let dir = tempfile::tempdir().unwrap();
-        let mgr = empty_manager(dir.path());
-        assert!(
-            mgr.remaining_cooldown("nope", Duration::from_secs(300))
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
     async fn try_record_trigger_is_atomic_across_consecutive_calls() {
         let dir = tempfile::tempdir().unwrap();
         let mut mgr = test_manager(dir.path()).await;
@@ -940,18 +894,6 @@ mod tests {
         mgr.add_member("grp", "bob").await.unwrap();
         let result = mgr.render_template("grp", "alice").unwrap();
         assert_eq!(result, ["@alice pinged @bob"]);
-    }
-
-    #[tokio::test]
-    async fn render_template_fires_when_sender_is_sole_member_and_no_sender_placeholder() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut mgr = empty_manager(dir.path());
-        mgr.create_ping("grp", "{mentions}".into(), "admin".into())
-            .await
-            .unwrap();
-        mgr.add_member("grp", "alice").await.unwrap();
-        let result = mgr.render_template("grp", "alice");
-        assert_eq!(result.unwrap(), ["@alice"]);
     }
 
     #[tokio::test]

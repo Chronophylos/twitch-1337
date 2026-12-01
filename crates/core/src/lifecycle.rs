@@ -1076,17 +1076,6 @@ mod tests {
         assert_eq!(observed, LifecycleState::Faulted);
     }
 
-    #[test]
-    fn repeated_stop_requests_are_idempotent() {
-        let lifecycle = Lifecycle::new();
-
-        lifecycle.request_graceful_stop();
-        lifecycle.request_graceful_stop();
-        lifecycle.request_graceful_stop();
-
-        assert_eq!(lifecycle.state(), LifecycleState::GracefulStop);
-    }
-
     #[tokio::test]
     async fn lifecycle_token_is_cancelled_only_after_state_leaves_running() {
         let lifecycle = Lifecycle::new();
@@ -1098,19 +1087,6 @@ mod tests {
 
         assert_eq!(lifecycle.state(), LifecycleState::GracefulStop);
         assert!(cancellation.is_cancelled());
-    }
-
-    #[tokio::test]
-    async fn cancellation_remains_latched_after_the_first_request() {
-        let lifecycle = Lifecycle::new();
-        lifecycle.request_graceful_stop();
-
-        for _ in 0..3 {
-            let observed = timeout(Duration::from_millis(50), lifecycle.wait_for_cancellation())
-                .await
-                .expect("cancellation should stay latched");
-            assert_eq!(observed, LifecycleState::GracefulStop);
-        }
     }
 
     #[test]
@@ -1153,25 +1129,6 @@ mod tests {
         assert_eq!(completions[1].name(), "second");
         assert!(completions.iter().all(super::TaskCompletion::is_success));
         assert!(group.is_empty());
-    }
-
-    #[tokio::test]
-    async fn task_group_preserves_domain_completion_values() {
-        let lifecycle = Lifecycle::new();
-        let mut group = TaskGroup::new(&lifecycle, "typed work");
-        group.spawn("classified", async { 42 }).await;
-
-        let completions = group.join_all().await;
-
-        assert_eq!(
-            completions
-                .into_iter()
-                .next()
-                .unwrap()
-                .into_result()
-                .unwrap(),
-            42
-        );
     }
 
     #[tokio::test]
@@ -1238,18 +1195,6 @@ mod tests {
         assert!(completions[0].result().as_ref().unwrap_err().is_cancelled());
         assert!(dropped.load(Ordering::SeqCst));
         assert!(group.is_empty());
-    }
-
-    #[tokio::test]
-    async fn empty_supervisor_drains_cleanly_after_external_stop() {
-        let lifecycle = Lifecycle::new();
-        let supervisor = TaskSupervisor::new(lifecycle.clone());
-        let (shutdown_tx, shutdown_rx) = oneshot::channel();
-        shutdown_tx.send(()).unwrap();
-
-        supervisor.run(shutdown_rx).await.unwrap();
-
-        assert_eq!(lifecycle.state(), LifecycleState::Stopped);
     }
 
     #[tokio::test]

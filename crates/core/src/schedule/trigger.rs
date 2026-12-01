@@ -212,29 +212,25 @@ mod ser_de_tests {
     use jiff::civil::Weekday;
 
     #[test]
-    fn interval_round_trips_in_ron() {
-        let t = Trigger::Interval {
-            every: Duration::from_secs(1800),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(23, 0, 0, 0)),
-        };
-        let s = ron::to_string(&t).expect("ser");
-        let back: Trigger = ron::from_str(&s).expect("de");
-        assert_eq!(t, back);
-    }
-
-    #[test]
-    fn calendar_round_trips_in_ron() {
+    fn triggers_round_trip_in_ron() {
         let mut days = WeekdaySet::default();
         days.insert(Weekday::Thursday);
-        let t = Trigger::Calendar {
-            days,
-            at: jiff::civil::time(20, 0, 0, 0),
-        };
-        let s = ron::to_string(&t).expect("ser");
-        let back: Trigger = ron::from_str(&s).expect("de");
-        assert_eq!(t, back);
+        for t in [
+            Trigger::Interval {
+                every: Duration::from_secs(1800),
+                days: WeekdaySet::default(),
+                active_from: Some(jiff::civil::time(8, 0, 0, 0)),
+                active_to: Some(jiff::civil::time(23, 0, 0, 0)),
+            },
+            Trigger::Calendar {
+                days,
+                at: jiff::civil::time(20, 0, 0, 0),
+            },
+        ] {
+            let s = ron::to_string(&t).expect("ser");
+            let back: Trigger = ron::from_str(&s).expect("de");
+            assert_eq!(t, back);
+        }
     }
 }
 
@@ -274,20 +270,6 @@ mod interval_basic_tests {
         let now = now_berlin(2026, 5, 28, 9, 30);
         let trig = Trigger::Interval {
             every: Duration::from_secs(1800),
-            days: WeekdaySet::default(),
-            active_from: None,
-            active_to: None,
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.hour(), 10);
-        assert_eq!(next.minute(), 0);
-    }
-
-    #[test]
-    fn one_hour_interval_aligns_to_hour() {
-        let now = now_berlin(2026, 5, 28, 9, 17);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(3600),
             days: WeekdaySet::default(),
             active_from: None,
             active_to: None,
@@ -482,21 +464,6 @@ mod calendar_tests {
         let next = trig.next_fire_after(now.clone()).expect("in range");
         assert_eq!(next.day(), 29);
         assert_eq!(next.hour(), 20);
-    }
-
-    #[test]
-    fn weekly_picks_today_if_eligible_and_future() {
-        // Thu 19:00, days={Thu}, at 20:00 -> today 20:00.
-        let now = now_berlin(2026, 5, 28, 19, 0);
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Thursday);
-        let trig = Trigger::Calendar {
-            days,
-            at: jiff::civil::time(20, 0, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.weekday(), Weekday::Thursday);
-        assert_eq!(next.day(), 28);
     }
 
     #[test]

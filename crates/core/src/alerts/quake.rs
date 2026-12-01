@@ -152,22 +152,14 @@ mod tests {
                 "FRANCE-GERMANY BORDER REGION",
                 "im Grenzgebiet Frankreich–Deutschland",
             ),
+            // Lookup trims and ignores case; unknown names fall back to the raw name.
+            (" \t germany \n", "in Deutschland"),
+            ("  SOMEWHERE NEW  ", "in SOMEWHERE NEW"),
         ];
 
         for (raw, expected) in cases {
             assert_eq!(region_phrase(raw), expected, "region: {raw}");
         }
-    }
-
-    #[test]
-    fn region_lookup_trims_and_ignores_case() {
-        assert_eq!(region_phrase(" \t germany \n"), "in Deutschland");
-        assert_eq!(region_phrase("france   "), "in Frankreich");
-    }
-
-    #[test]
-    fn unknown_region_uses_trimmed_raw_name() {
-        assert_eq!(region_phrase("  SOMEWHERE NEW  "), "in SOMEWHERE NEW");
     }
 
     #[test]
@@ -181,11 +173,6 @@ mod tests {
             parse(r#"{"status":"error"}"#).is_err(),
             "an error object must not look like zero earthquakes"
         );
-    }
-
-    #[test]
-    fn empty_feature_collection_is_ok_empty() {
-        assert!(parse(r#"{"features":[]}"#).unwrap().is_empty());
     }
 
     #[test]

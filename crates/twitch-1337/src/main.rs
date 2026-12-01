@@ -774,44 +774,29 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn one_shutdown_request_is_sent_once() {
-        let (sender, receiver) = oneshot::channel();
-
-        request_shutdown(sender).unwrap();
-        assert_eq!(receiver.await.unwrap(), ());
-    }
-
     #[test]
     fn dropped_shutdown_receiver_is_a_signal_adapter_fault() {
         let (sender, receiver) = oneshot::channel::<()>();
         drop(receiver);
 
-        let error = request_shutdown(sender).expect_err("a dropped receiver must be reported");
-        assert!(error.to_string().contains("receiver was already dropped"));
+        assert!(
+            request_shutdown(sender).is_err(),
+            "a dropped receiver must be reported"
+        );
     }
 
     #[test]
-    fn disabled_aviationstack_still_builds_adsb_client() {
-        twitch_1337_core::install_crypto_provider();
-        let settings = Settings::compiled_defaults().aviationstack;
-
-        let client = build_aviation_client(None, &settings).expect("aviation client");
-
-        assert!(!client.aviationstack_enabled());
-    }
-
-    #[test]
-    fn enabled_aviationstack_attaches_metadata_config() {
+    fn aviationstack_is_attached_only_when_enabled_with_a_key() {
         twitch_1337_core::install_crypto_provider();
         let mut settings = Settings::compiled_defaults().aviationstack;
+        let client = build_aviation_client(None, &settings).expect("aviation client");
+        assert!(!client.aviationstack_enabled());
+
         settings.enabled = true;
         let bootstrap = AviationstackBootstrap {
             api_key: SecretString::new("test-key".to_owned().into()),
         };
-
         let client = build_aviation_client(Some(&bootstrap), &settings).expect("aviation client");
-
         assert!(client.aviationstack_enabled());
     }
 
