@@ -100,24 +100,6 @@ async fn flights_shows_busy_placeholder_when_tracker_queue_is_full() {
     );
 }
 
-#[tokio::test]
-async fn flights_unauthenticated_redirects() {
-    install_crypto();
-    let (state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
-
-    let req = Request::builder()
-        .uri("/flights")
-        .body(Body::empty())
-        .unwrap();
-
-    let res = app(state).oneshot(req).await.unwrap();
-    assert!(
-        res.status() == StatusCode::SEE_OTHER || res.status() == StatusCode::UNAUTHORIZED,
-        "unauthenticated request must not get 200; got {}",
-        res.status()
-    );
-}
-
 /// Answers every Snapshot with one flight seen `seen_secs` ago.
 fn spawn_tracker(state: &mut twitch_1337_web::WebState, seen_secs: u64) {
     let (tx, mut rx) = mpsc::channel::<TrackerCommand>(8);

@@ -815,8 +815,7 @@ fn render_validation(
 
 #[cfg(test)]
 mod try_into_schedule_tests {
-    use super::{ScheduleForm, parse_hhmm, parse_interval, parse_weekdays};
-    use twitch_1337_core::schedule::Trigger;
+    use super::{ScheduleForm, parse_hhmm, parse_interval};
 
     fn base_interval_form() -> ScheduleForm {
         ScheduleForm {
@@ -846,31 +845,19 @@ mod try_into_schedule_tests {
     }
 
     #[test]
-    fn interval_over_a_day_rejected() {
-        let mut form = base_interval_form();
-        form.interval_hours = "24".into();
-        form.interval_minutes = "1".into();
-        let errs = form.try_into_schedule().unwrap_err();
+    fn interval_is_capped_at_one_day() {
+        let day = ScheduleForm {
+            interval_hours: "24".into(),
+            ..base_interval_form()
+        };
+        assert!(day.try_into_schedule().is_ok());
+        let over = ScheduleForm {
+            interval_hours: "24".into(),
+            interval_minutes: "1".into(),
+            ..base_interval_form()
+        };
+        let errs = over.try_into_schedule().unwrap_err();
         assert!(errs.iter().any(|e| e.field == "form.interval"));
-    }
-
-    #[test]
-    fn interval_of_exactly_a_day_accepted() {
-        let mut form = base_interval_form();
-        form.interval_hours = "24".into();
-        assert!(form.try_into_schedule().is_ok());
-    }
-
-    #[test]
-    fn interval_parsed_from_hours_and_minutes() {
-        let mut form = base_interval_form();
-        form.interval_minutes = "30".into();
-        let s = form.try_into_schedule().unwrap();
-        if let Trigger::Interval { every, .. } = s.trigger {
-            assert_eq!(every.as_secs(), 5400);
-        } else {
-            panic!("expected Interval");
-        }
     }
 
     #[test]
@@ -890,68 +877,15 @@ mod try_into_schedule_tests {
     }
 
     #[test]
-    fn interval_zero_passes_through_for_downstream_validation() {
-        // The form parser must NOT clamp; Schedule::validate is responsible
-        // for rejecting intervals below 60s. Blank inputs read as 0 and must
-        // produce a Duration of 0 without any silent correction.
-        let mut form = base_interval_form();
-        form.interval_hours = "".into();
-        let s = form.try_into_schedule().unwrap();
-        if let Trigger::Interval { every, .. } = s.trigger {
-            assert_eq!(
-                every.as_secs(),
-                0,
-                "form parser must not clamp; validate() handles this"
-            );
-        } else {
-            panic!("expected Interval");
+    fn calendar_without_time_or_unknown_kind_rejected() {
+        for (kind, field) in [("calendar", "calendar_at"), ("bogus", "kind")] {
+            let form = ScheduleForm {
+                kind: kind.into(),
+                ..base_interval_form()
+            };
+            let errs = form.try_into_schedule().unwrap_err();
+            assert!(errs.iter().any(|e| e.field.contains(field)), "{kind}");
         }
-    }
-
-    #[test]
-    fn calendar_at_required() {
-        let form = ScheduleForm {
-            ping: String::new(),
-            _csrf: "x".into(),
-            name: "test".into(),
-            message: "hi".into(),
-            kind: "calendar".into(),
-            interval_hours: "".into(),
-            interval_minutes: "".into(),
-            interval_active_from: "".into(),
-            interval_active_to: "".into(),
-            interval_days: vec![],
-            calendar_at: "".into(), // missing
-            calendar_days: vec![],
-            start_date: "".into(),
-            end_date: "".into(),
-            enabled: None,
-        };
-        let errs = form.try_into_schedule().unwrap_err();
-        assert!(errs.iter().any(|e| e.field.contains("calendar_at")));
-    }
-
-    #[test]
-    fn unknown_kind_returns_error() {
-        let form = ScheduleForm {
-            ping: String::new(),
-            _csrf: "x".into(),
-            name: "test".into(),
-            message: "hi".into(),
-            kind: "bogus".into(),
-            interval_hours: "".into(),
-            interval_minutes: "".into(),
-            interval_active_from: "".into(),
-            interval_active_to: "".into(),
-            interval_days: vec![],
-            calendar_at: "".into(),
-            calendar_days: vec![],
-            start_date: "".into(),
-            end_date: "".into(),
-            enabled: None,
-        };
-        let errs = form.try_into_schedule().unwrap_err();
-        assert!(errs.iter().any(|e| e.field.contains("kind")));
     }
 
     #[test]
@@ -968,42 +902,5 @@ mod try_into_schedule_tests {
         assert_eq!(parse_interval(" 2 ", ""), Ok(7200));
         assert_eq!(parse_interval("", ""), Ok(0));
         assert!(parse_interval("-1", "0").is_err());
-    }
-
-    #[test]
-    fn parse_weekdays_helper() {
-        let days = parse_weekdays(&["Mon".to_owned(), "Wed".to_owned()]);
-        use jiff::civil::Weekday;
-        assert!(days.contains(Weekday::Monday));
-        assert!(days.contains(Weekday::Wednesday));
-        assert!(!days.contains(Weekday::Friday));
-    }
-}
-
-#[cfg(test)]
-mod weekday_roundtrip_tests {
-    use jiff::civil::Weekday;
-    use twitch_1337_core::schedule::{parse_weekday, weekday_abbr};
-
-    #[test]
-    fn weekday_string_roundtrip_matches_template() {
-        // `form_state_from_schedule` serialises weekdays via `weekday_abbr`.
-        // The form parser deserialises them via `parse_weekday`.
-        // Both ends must agree on the short-form strings the template renders.
-        let cases = [
-            (Weekday::Monday, "Mon"),
-            (Weekday::Tuesday, "Tue"),
-            (Weekday::Wednesday, "Wed"),
-            (Weekday::Thursday, "Thu"),
-            (Weekday::Friday, "Fri"),
-            (Weekday::Saturday, "Sat"),
-            (Weekday::Sunday, "Sun"),
-        ];
-        for (day, expected) in cases {
-            let s = weekday_abbr(day);
-            assert_eq!(s, expected, "abbr for {day:?} should be short form");
-            let back = parse_weekday(s).expect("must round-trip");
-            assert_eq!(back, day, "parse should recover the same weekday");
-        }
     }
 }

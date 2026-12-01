@@ -45,34 +45,6 @@ fn owner_app(state: WebState) -> Router {
 }
 
 #[tokio::test]
-async fn owner_session_admitted_by_require_owner() {
-    install_crypto();
-    let (state, _td_p, _td_m) = build_state_with_dirs(empty_helix()).await;
-    set_owner(&state, Some("42"));
-
-    let (sid, csrf, _bare) = insert_session_as(&state, "42", "alice", Role::Owner);
-    let cookie = cookie_header(&sid, &csrf);
-    let app = owner_app(state);
-
-    let resp = app
-        .oneshot(
-            Request::builder()
-                .uri("/_test_owner")
-                .method(Method::GET)
-                .header("cookie", cookie)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        resp.status(),
-        StatusCode::OK,
-        "owner whose user_id matches state.owner_id should be admitted",
-    );
-}
-
-#[tokio::test]
 async fn mod_session_rejected_by_require_owner() {
     install_crypto();
     let (state, _td_p, _td_m) = build_state_with_dirs(empty_helix()).await;

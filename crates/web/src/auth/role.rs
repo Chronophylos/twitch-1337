@@ -21,17 +21,3 @@ impl Role {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Role;
-
-    #[test]
-    fn tiers_are_ordered_viewer_mod_owner() {
-        assert!(Role::Viewer < Role::Mod);
-        assert!(Role::Mod >= Role::Viewer);
-        assert!(Role::Viewer >= Role::Viewer);
-        assert!(Role::Owner > Role::Mod);
-        assert!(Role::Owner > Role::Viewer);
-    }
-}

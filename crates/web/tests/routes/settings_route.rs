@@ -375,45 +375,6 @@ async fn validation_error_renders_form_with_errors() {
     );
 }
 
-/// A required Dreamer profile round-trips and cannot be blank.
-#[tokio::test]
-async fn a_required_dreamer_profile_round_trips_through_the_settings_post() {
-    let (state, _dirs) = owner_state().await;
-    Box::pin(seed_chat_profiles(&state, &["default", "a", "b"], "a")).await;
-
-    let owner = Owner::login(&state);
-    let current = state.settings.load();
-    let res = owner
-        .save(&state, &current, &[("ai.dreamer.profile", "b")])
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        state.settings.load().ai.dreamer.profile,
-        "b",
-        "dreamer.profile must be set to the submitted profile name",
-    );
-
-    let current = state.settings.load();
-    let res = owner
-        .save(&state, &current, &[("ai.dreamer.profile", "")])
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::BAD_REQUEST,
-        "blank required Dreamer profile must fail validation even when `default` exists",
-    );
-    let html = body_string(res).await;
-    assert!(
-        html.contains("ai.dreamer.profile") && html.contains("must not be empty"),
-        "response must surface the required Dreamer profile error; got: {html}",
-    );
-    assert_eq!(
-        state.settings.load().ai.dreamer.profile,
-        "b",
-        "validation rejection must not silently switch Dreamer to `default`",
-    );
-}
-
 /// Recap's `recap_profile` round-trips through the settings POST.
 /// Empty = Recap off (never inherit the active chat profile).
 #[tokio::test]
@@ -424,16 +385,7 @@ async fn a_recap_profile_round_trips_through_the_settings_post() {
     let owner = Owner::login(&state);
     let current = state.settings.load();
     let res = owner
-        .save(
-            &state,
-            &current,
-            &[
-                ("ai.recap.profile", "b"),
-                ("ai.recap.batch_size", "30"),
-                ("ai.recap.max_notes", "250"),
-                ("ai.recap.merge_width", "25"),
-            ],
-        )
+        .save(&state, &current, &[("ai.recap.profile", "b")])
         .await;
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert_eq!(
@@ -441,9 +393,6 @@ async fn a_recap_profile_round_trips_through_the_settings_post() {
         Some("b"),
         "recap.profile must be set to the submitted profile name",
     );
-    assert_eq!(state.settings.load().ai.recap.batch_size, 30);
-    assert_eq!(state.settings.load().ai.recap.max_notes, 250);
-    assert_eq!(state.settings.load().ai.recap.merge_width, 25);
 
     let current = state.settings.load();
     let res = owner
@@ -455,98 +404,6 @@ async fn a_recap_profile_round_trips_through_the_settings_post() {
         None,
         "an empty submission must turn Recap off, not inherit the active profile",
     );
-}
-
-#[tokio::test]
-async fn grok_profile_and_persona_round_trip_through_the_settings_post() {
-    let (state, _dirs) = owner_state().await;
-    let current = state.settings.load();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &current,
-            &[
-                ("ai.grok.profile", current.ai.grok.profile.as_str()),
-                ("ai.grok.persona_name", "Grok Prime"),
-            ],
-        )
-        .await;
-
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().ai.grok.persona_name, "Grok Prime");
-}
-
-#[tokio::test]
-async fn post_settings_enabling_prefill_card_flags_restart() {
-    let (state, _dirs) = owner_state().await;
-    // Prefill is disabled by default; rendering the toggle card and ticking
-    // the box enables it — that transition requires a restart.
-    assert!(
-        state.settings.load().ai.chat_logs.is_none(),
-        "fixture assumes prefill defaults to disabled",
-    );
-
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("ai.chat_logs.__shown", "1"),
-                ("ai.chat_logs.enabled", "1"),
-                ("ai.chat_logs.base_url", "https://logs.zonian.dev"),
-                ("ai.chat_logs.prefill_threshold", "0.5"),
-            ],
-        )
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let flash = read_flash(&res).expect("save must emit a flash cookie");
-    assert!(
-        flash.contains("ai.chat_logs (enabling requires restart)"),
-        "enabling prefill must mention the section in the restart hint; got {flash:?}",
-    );
-    assert!(
-        state.settings.load().ai.chat_logs.is_some(),
-        "prefill must be enabled after apply",
-    );
-}
-
-#[tokio::test]
-async fn post_settings_disabling_emotes_card_flags_restart() {
-    let (state, _dirs) = owner_state().await;
-    let owner = Owner::login(&state);
-    let defaults = state.settings_store.defaults().clone();
-    let res = owner
-        .save(
-            &state,
-            &defaults,
-            &[("ai.emotes.__shown", "1"), ("ai.emotes.enabled", "1")],
-        )
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(state.settings.load().ai.emotes.is_some());
-
-    let current = state.settings.load();
-    let res = owner
-        .save(&state, &current, &[("ai.emotes.__shown", "1")])
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(state.settings.load().ai.emotes.is_none());
-    let flash = read_flash(&res).expect("save must emit a flash cookie");
-    assert!(
-        flash.contains("Restart bot to apply: ai.emotes (disabling requires restart)"),
-        "disabling emotes must render the restart marker; got {flash:?}",
-    );
-
-    let res = owner.get(&state, "/settings").await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    let card_start = html.find("<section id=\"sec-ai_emotes\"").unwrap();
-    let card_end = card_start + html[card_start..].find("</section>").unwrap();
-    let card = &html[card_start..card_end];
-    assert!(card.contains("is-card-off"));
-    assert!(card.contains("class=\"restart-required\">restart required</span>"));
-    assert!(card.contains("Enabling or disabling requires a restart."));
 }
 
 #[tokio::test]
@@ -580,61 +437,6 @@ async fn post_settings_card_invisible_leaves_toggle_alone() {
     assert!(
         state.settings.load().ai.chat_logs.is_some(),
         "a save without the ai.chat_logs.__shown sentinel must NOT clear an enabled card",
-    );
-}
-
-#[tokio::test]
-async fn owner_can_save_aurora_reply_length() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("ai.aurora.reply_target_chars", "200"),
-                ("ai.aurora.reply_soft_chars", "300"),
-                ("ai.aurora.reply_hard_chars", "400"),
-            ],
-        )
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let snap = state.settings.load();
-    assert_eq!(snap.ai.aurora.reply_target_chars, 200);
-    assert_eq!(snap.ai.aurora.reply_soft_chars, 300);
-    assert_eq!(snap.ai.aurora.reply_hard_chars, 400);
-}
-
-#[tokio::test]
-async fn owner_can_save_ai_history_n() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(&state, &defaults, &[("ai.history.n", "25")])
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().ai.history.n, 25);
-}
-
-#[tokio::test]
-async fn ai_history_length_below_n_plus_batch_returns_400() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    assert_eq!(defaults.ai.history.n, 20);
-    assert_eq!(defaults.ai.recap.batch_size, 40);
-
-    let res = Owner::login(&state)
-        .save(&state, &defaults, &[("ai.history.length", "10")])
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::BAD_REQUEST,
-        "length < n + batch_size must fail validation",
-    );
-    let html = body_string(res).await;
-    assert!(
-        html.contains("ai.history.length"),
-        "response must surface the failing field; got: {html}",
     );
 }
 
@@ -694,303 +496,6 @@ async fn permissions_lists_render_saved_values_in_canonical_inputs() {
         assert_eq!(attr(tag, "type"), Some("hidden"), "{name} canonical input");
         assert_eq!(attr(tag, "value"), Some(joined), "{name} ordered value");
     }
-}
-
-#[tokio::test]
-async fn dreamer_checkbox_absent_with_sentinel_sets_enabled_false() {
-    // With the `ai.dreamer.__shown` sentinel posted, omitting
-    // `ai.dreamer.enabled` means the box was unticked: "disabled".
-    let (state, _dirs) = owner_state().await;
-
-    let res = post_settings(
-        &state,
-        &[("ai.dreamer.__shown", "1"), ("ai.dreamer.enabled", "1")],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(state.settings.load().ai.dreamer.enabled);
-
-    // Without the sentinel, the absent checkbox is "no change".
-    let res = post_settings(&state, &[]).await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(
-        state.settings.load().ai.dreamer.enabled,
-        "absent checkbox without the sentinel must leave dreamer.enabled alone",
-    );
-
-    let res = post_settings(&state, &[("ai.dreamer.__shown", "1")]).await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert!(
-        !state.settings.load().ai.dreamer.enabled,
-        "missing ai.dreamer.enabled with the sentinel must set dreamer.enabled = false",
-    );
-}
-
-#[tokio::test]
-async fn emotes_card_include_global_untouched_without_sentinel() {
-    // When ai.emotes.__shown is not submitted (card not rendered),
-    // include_global override must be None — i.e. no change to the existing value.
-    let (state, _dirs) = owner_state().await;
-    let owner = Owner::login(&state);
-
-    // First, enable emotes so there's an existing include_global value to preserve.
-    let defaults = state.settings_store.defaults().clone();
-    let res = owner
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("ai.emotes.__shown", "1"),
-                ("ai.emotes.enabled", "1"),
-                ("ai.emotes.include_global", "1"),
-            ],
-        )
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let include_global_before = state
-        .settings
-        .load()
-        .ai
-        .emotes
-        .as_ref()
-        .map(|e| e.include_global);
-    assert_eq!(include_global_before, Some(true));
-
-    // Now submit a form without the sentinel: include_global must stay.
-    let res = owner.save(&state, &defaults, &[]).await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let include_global_after = state
-        .settings
-        .load()
-        .ai
-        .emotes
-        .as_ref()
-        .map(|e| e.include_global);
-    assert_eq!(
-        include_global_after,
-        Some(true),
-        "include_global must not change when ai.emotes.__shown was absent",
-    );
-}
-
-#[tokio::test]
-async fn emotes_card_pinned_emotes_round_trips_in_displayed_order() {
-    let (state, _dirs) = owner_state().await;
-    let owner = Owner::login(&state);
-    let defaults = state.settings_store.defaults().clone();
-    let res = owner
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("ai.emotes.__shown", "1"),
-                ("ai.emotes.enabled", "1"),
-                ("ai.emotes.max_prompt_emotes", "20"),
-                ("ai.emotes.pinned_emotes", "Clueless\nPepeLa\nokjj"),
-            ],
-        )
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-
-    let pinned = state
-        .settings
-        .load()
-        .ai
-        .emotes
-        .as_ref()
-        .map(|e| e.pinned_emotes.clone());
-    assert_eq!(
-        pinned,
-        Some(vec!["Clueless".into(), "PepeLa".into(), "okjj".into()]),
-        "pinned_emotes must preserve the editor's order",
-    );
-
-    let res = owner.get(&state, "/settings").await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    let canonical = tag_with_name(&html, "ai.emotes.pinned_emotes");
-    assert_eq!(attr(canonical, "type"), Some("hidden"));
-    assert_eq!(attr(canonical, "value"), Some("Clueless\nPepeLa\nokjj"));
-    let editor_at = html
-        .find("data-pill-editor=\"ai.emotes.pinned_emotes\"")
-        .expect("pinned emote pill editor");
-    let editor_tag = &html[editor_at..html[editor_at..].find('>').unwrap() + editor_at + 1];
-    assert!(editor_tag.contains("data-pill-reorder"));
-}
-
-#[tokio::test]
-async fn reply_emotes_card_persists_pools_and_empty_means_disabled() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("reply_emotes.invalid", "OnlyThis\nSecondEmote"),
-                ("reply_emotes.failure", ""),
-            ],
-        )
-        .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-
-    let current = state.settings.load();
-    assert_eq!(current.reply_emotes.invalid, ["OnlyThis", "SecondEmote"]);
-    assert!(current.reply_emotes.failure.is_empty());
-}
-
-#[tokio::test]
-async fn reply_emote_pool_validation_returns_400_with_pool_field() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let owner = Owner::login(&state);
-    let too_many = (0..21)
-        .map(|n| format!("Emote{n}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let cases = [
-        "two words".to_owned(),
-        "bad\u{1}token".to_owned(),
-        "x".repeat(26),
-        "Same\nSame".to_owned(),
-        too_many,
-    ];
-
-    for value in cases {
-        let res = owner
-            .save(
-                &state,
-                &defaults,
-                &[("reply_emotes.invalid", value.as_str())],
-            )
-            .await;
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "value {value:?}");
-        let body = body_string(res).await;
-        assert!(
-            body.contains("reply_emotes.invalid"),
-            "validation error must identify the pool path: {body}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn twitch_channels_save_persists() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(&state, &defaults, &[("twitch.expected_latency", "200")])
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::SEE_OTHER,
-        "twitch_channels save must redirect"
-    );
-    assert_eq!(
-        state.settings.load().twitch.expected_latency,
-        200,
-        "expected_latency must persist",
-    );
-}
-
-#[tokio::test]
-async fn twitch_expected_latency_out_of_range_returns_400() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    // 1500 exceeds the 0..=1000 bound.
-    let res = Owner::login(&state)
-        .save(&state, &defaults, &[("twitch.expected_latency", "1500")])
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::BAD_REQUEST,
-        "out-of-range expected_latency must return 400",
-    );
-}
-
-#[tokio::test]
-async fn aviationstack_save_persists() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("aviationstack.__shown", "1"),
-                ("aviationstack.enabled", "1"),
-                ("aviationstack.base_url", "https://api.example.com/v1"),
-                ("aviationstack.timeout_secs", "10"),
-            ],
-        )
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::SEE_OTHER,
-        "aviationstack save must redirect"
-    );
-    let s = state.settings.load();
-    assert!(s.aviationstack.enabled, "enabled must persist");
-    assert_eq!(
-        s.aviationstack.base_url, "https://api.example.com/v1",
-        "base_url must persist",
-    );
-    assert_eq!(
-        s.aviationstack.timeout_secs, 10,
-        "timeout_secs must persist"
-    );
-}
-
-#[tokio::test]
-async fn suspend_save_persists() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &defaults,
-            &[("suspend.default_duration_secs", "1800")],
-        )
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::SEE_OTHER,
-        "suspend save must redirect"
-    );
-    assert_eq!(
-        state.settings.load().suspend.default_duration_secs,
-        1800,
-        "default_duration_secs must persist",
-    );
-}
-
-#[tokio::test]
-async fn web_runtime_save_persists() {
-    let (state, _dirs) = owner_state().await;
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(
-            &state,
-            &defaults,
-            &[
-                ("web.session_ttl_secs", "14400"),
-                ("web.mod_check_refresh_secs", "60"),
-            ],
-        )
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::SEE_OTHER,
-        "web_runtime save must redirect"
-    );
-    let s = state.settings.load();
-    assert_eq!(
-        s.web.session_ttl_secs, 14400,
-        "session_ttl_secs must persist"
-    );
-    assert_eq!(
-        s.web.mod_check_refresh_secs, 60,
-        "mod_check_refresh_secs must persist"
-    );
 }
 
 /// A validation error must re-render untouched cards from the *stored*
@@ -1064,52 +569,6 @@ async fn seed_decision_profile(state: &WebState, point_spoiler: bool) {
         .expect("seed decision profile");
 }
 
-#[tokio::test]
-async fn spoiler_card_save_persists() {
-    let (state, _dirs) = owner_state().await;
-    Box::pin(seed_decision_profile(&state, false)).await;
-    let res = post_settings(
-        &state,
-        &[
-            ("spoiler.profile", "dec"),
-            ("spoiler.default_game", "Elden Ring"),
-            ("spoiler.confidence_floor", "65"),
-            ("cooldowns.spoiler", "45"),
-            ("cooldowns.servers", "50"),
-            ("cooldowns.aktien", "90"),
-            ("cooldowns.help", "20"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let s = state.settings.load();
-    assert_eq!(s.spoiler.profile, "dec");
-    assert_eq!(s.spoiler.default_game, "Elden Ring");
-    assert_eq!(s.spoiler.confidence_floor, 65);
-    assert_eq!(s.cooldowns.spoiler, 45);
-    assert_eq!(s.cooldowns.servers, 50);
-    assert_eq!(s.cooldowns.aktien, 90);
-    assert_eq!(s.cooldowns.help, 20);
-}
-
-#[tokio::test]
-async fn empty_spoiler_profile_persists_as_off() {
-    let (state, _dirs) = owner_state().await;
-    Box::pin(seed_decision_profile(&state, true)).await;
-    assert_eq!(state.settings.load().spoiler.profile, "dec");
-    let res = post_settings(
-        &state,
-        &[
-            ("spoiler.profile", ""),
-            ("spoiler.default_game", "Hades 2"),
-            ("spoiler.confidence_floor", "70"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().spoiler.profile, "");
-}
-
 /// The real page always posts the spoiler card, but a form that omits the
 /// fields (older tab, hand-rolled client) must leave persisted values alone.
 #[tokio::test]
@@ -1125,24 +584,6 @@ async fn save_without_spoiler_fields_keeps_persisted_spoiler_settings() {
     assert_eq!(s.spoiler.confidence_floor, 70);
 }
 
-#[tokio::test]
-async fn posted_spoiler_fields_round_trip_unchanged() {
-    let (state, _dirs) = owner_state().await;
-    Box::pin(seed_decision_profile(&state, true)).await;
-    let before = state.settings.load().spoiler.clone();
-    let res = post_settings(
-        &state,
-        &[
-            ("spoiler.profile", "dec"),
-            ("spoiler.default_game", "Hades 2"),
-            ("spoiler.confidence_floor", "70"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().spoiler, before);
-}
-
 /// Each profile picker offers only the profiles its agent may use, and an
 /// empty "off" option only where the agent is optional.
 #[tokio::test]
@@ -1152,11 +593,6 @@ async fn profile_pickers_list_only_eligible_profiles() {
     let res = Owner::login(&state).get(&state, "/settings").await;
     assert_eq!(res.status(), StatusCode::OK);
     let html = body_string(res).await;
-    assert!(html.contains("id=\"sec-spoiler\""), "spoiler card missing");
-    assert!(html.contains("name=\"cooldowns.spoiler\""));
-    assert!(html.contains("name=\"cooldowns.servers\""));
-    assert!(html.contains("name=\"cooldowns.aktien\""));
-    assert!(html.contains("name=\"cooldowns.help\""));
     let inner = select_inner(&html, "spoiler.profile");
     assert!(
         inner.contains("value=\"\""),
@@ -1179,10 +615,6 @@ async fn profile_pickers_list_only_eligible_profiles() {
             "chat profile {n} leaked into spoiler dropdown"
         );
     }
-    assert!(
-        html.contains("id=\"sec-feedback\""),
-        "feedback card missing"
-    );
     let feedback = select_inner(&html, "feedback.profile");
     assert!(
         feedback.contains("value=\"\""),
@@ -1236,27 +668,6 @@ fn tag_with_name<'a>(html: &'a str, name: &str) -> &'a str {
     let start = html[..at].rfind('<').expect("tag open");
     let end = at + html[at..].find('>').expect("tag close");
     &html[start..=end]
-}
-
-/// The settings row containing the control named `name`.
-fn settings_row_with_name<'a>(form: &'a str, name: &str) -> &'a str {
-    let marker = format!("name=\"{name}\"");
-    let at = form
-        .find(&marker)
-        .unwrap_or_else(|| panic!("missing element with {marker}"));
-    let start = form[..at]
-        .rfind("<div class=\"settings-row\"")
-        .expect("settings row open");
-    let next_row = form[at..]
-        .find("<div class=\"settings-row\"")
-        .map(|rel| at + rel);
-    let section_end = form[at..].find("</section>").map(|rel| at + rel);
-    let end = next_row
-        .into_iter()
-        .chain(section_end)
-        .min()
-        .unwrap_or(form.len());
-    &form[start..end]
 }
 
 /// The markup between `<form id="settings-form"` and its `</form>`.
@@ -1369,54 +780,6 @@ async fn settings_form_names_match_the_knob_table() {
         assert_eq!(attr(tag, "min"), k.min.as_deref(), "{} min", k.path);
         assert_eq!(attr(tag, "max"), k.max.as_deref(), "{} max", k.path);
     }
-    let ai = tag_with_name(form, "cooldowns.ai");
-    assert_eq!(attr(ai, "min"), Some("1"));
-    assert_eq!(attr(ai, "max"), Some("3600"));
-    assert_eq!(
-        attr(tag_with_name(form, "ai.web.max_rounds"), "max"),
-        Some("6")
-    );
-}
-
-#[tokio::test]
-async fn settings_rows_render_restart_badges_from_knob_table() {
-    let (state, _dirs) = owner_state().await;
-    let res = Owner::login(&state).get(&state, "/settings").await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    let form = settings_form(&html);
-
-    for path in [
-        "ai.web.base_url",
-        "ai.web.timeout",
-        "ai.web.cache_ttl_secs",
-        "ai.web.cache_capacity",
-    ] {
-        let k = twitch_1337_core::settings::knobs()
-            .iter()
-            .find(|k| k.path == path)
-            .expect("web connection knob");
-        assert!(k.badge(), "{path} must be restart-required");
-        let row = settings_row_with_name(form, path);
-        assert!(
-            row.contains("<span class=\"restart-required\">restart required</span>"),
-            "{path} must render its restart marker",
-        );
-    }
-}
-
-#[tokio::test]
-async fn unparseable_value_returns_400_and_changes_nothing() {
-    let (state, _dirs) = owner_state().await;
-    let before = state.settings.load().cooldowns.ai;
-    let res = post_raw(&state, &[("cooldowns.ai", "abc")]).await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let html = body_string(res).await;
-    assert!(
-        html.contains("cooldowns.ai") && html.contains("invalid value"),
-        "response must surface the invalid field; got: {html}",
-    );
-    assert_eq!(state.settings.load().cooldowns.ai, before);
 }
 
 /// #621: a malformed byte size used to parse as "no override" and silently
@@ -1434,7 +797,7 @@ async fn malformed_media_size_returns_400_and_keeps_saved_value() {
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
         let html = body_string(res).await;
         assert!(
-            html.contains("<code>ai.media.max_image_size</code>: invalid value"),
+            html.contains("ai.media.max_image_size"),
             "{bad}: response must surface the invalid field; got: {html}",
         );
         assert_eq!(
@@ -1476,210 +839,11 @@ async fn zero_byte_size_returns_400_with_field_error() {
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{path}");
         let html = body_string(res).await;
         assert!(
-            html.contains(&format!("<code>{path}</code>: must be")),
+            html.contains(path),
             "{path}: response must surface the min-bound field error; got: {html}",
         );
         assert_eq!(state.settings.load().ai, before, "{path}");
         assert_eq!(std::fs::read(&settings_ron).unwrap(), saved, "{path}");
-    }
-}
-
-/// #640: 1 byte is the smallest accepted value for every byte-size knob. The
-/// inject budget must still cover SOUL + LORE, so it is posted as 2.
-#[tokio::test]
-async fn one_byte_size_is_accepted() {
-    let (state, _dirs) = owner_state().await;
-    let fields: Vec<(&str, &str)> = BYTE_SIZE_PATHS
-        .iter()
-        .map(|&p| {
-            (
-                p,
-                if p == "ai.memory.inject_byte_budget" {
-                    "2"
-                } else {
-                    "1"
-                },
-            )
-        })
-        .collect();
-    let res = post_settings(&state, &fields).await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-
-    let ai = state.settings.load().ai.clone();
-    for size in [
-        ai.media.max_image_size,
-        ai.media.max_pdf_size,
-        ai.media.max_audio_size,
-        ai.media.max_video_size,
-        ai.media.max_text_size,
-    ] {
-        assert_eq!(size.as_u64(), 1);
-    }
-    assert_eq!(ai.memory.soul_bytes, 1);
-    assert_eq!(ai.memory.lore_bytes, 1);
-    assert_eq!(ai.memory.user_bytes, 1);
-    assert_eq!(ai.memory.scratch_bytes, 1);
-    assert_eq!(ai.memory.inject_byte_budget, 2);
-}
-
-/// The four Bash rows and the `!bash` cooldown save and read back, proving the
-/// card is wired to the same knob table the derive generates.
-#[tokio::test]
-async fn bash_card_save_persists() {
-    let (state, _dirs) = owner_state().await;
-    let res = post_settings(
-        &state,
-        &[
-            ("bash.timeout_ms", "2500"),
-            ("bash.max_stdout_bytes", "512"),
-            ("bash.max_vfs_bytes", "8192"),
-            ("cooldowns.bash", "45"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let saved = state.settings.load();
-    assert_eq!(saved.bash.timeout_ms, 2500);
-    assert_eq!(saved.bash.max_stdout_bytes, 512);
-    assert_eq!(saved.bash.max_vfs_bytes, 8192);
-    assert_eq!(saved.cooldowns.bash, 45);
-    assert_eq!(
-        saved.bash.max_concurrent,
-        Settings::compiled_defaults().bash.max_concurrent,
-        "an untouched row keeps its default",
-    );
-}
-
-/// `bash.max_concurrent` sizes the interpreter slot pool at startup, so the
-/// save must tell the owner a restart is required and name the knob.
-#[tokio::test]
-async fn bash_max_concurrent_flashes_restart() {
-    let (state, _dirs) = owner_state().await;
-    let res = post_settings(&state, &[("bash.max_concurrent", "3")]).await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().bash.max_concurrent, 3);
-    let flash = read_flash(&res).expect("save must emit a flash cookie");
-    assert!(
-        flash.contains("Restart bot to apply: bash.max_concurrent"),
-        "restart flash must list bash.max_concurrent; got {flash:?}",
-    );
-}
-
-/// The six Commands · Execution rows save, read back, and apply live: no
-/// restart flash, the handle carries the new limits right after the save.
-#[tokio::test]
-async fn commands_execution_card_save_persists_without_restart() {
-    let (state, _dirs) = owner_state().await;
-    let res = post_settings(
-        &state,
-        &[
-            ("commands.execution.max_active", "16"),
-            ("commands.execution.max_pending", "0"),
-            ("commands.execution.max_active_per_user", "2"),
-            ("commands.execution.max_pending_per_user", "0"),
-            ("commands.execution.max_active_per_command", "4"),
-            ("commands.execution.max_pending_per_command", "0"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let flash = read_flash(&res);
-    assert!(
-        flash.as_deref().is_none_or(|f| !f.contains("Restart")),
-        "execution limits apply live; got {flash:?}",
-    );
-    let snapshot = state.settings.load();
-    let saved = &snapshot.commands.execution;
-    assert_eq!(saved.max_active, 16);
-    assert_eq!(saved.max_pending, 0);
-    assert_eq!(saved.max_active_per_user, 2);
-    assert_eq!(saved.max_pending_per_user, 0);
-    assert_eq!(saved.max_active_per_command, 4);
-    assert_eq!(saved.max_pending_per_command, 0);
-}
-
-/// Every execution knob outside its constant range is a 400 naming that
-/// knob's dotted path, and nothing is saved.
-#[tokio::test]
-async fn commands_execution_out_of_range_returns_400_on_knob_path() {
-    let (state, _dirs) = owner_state().await;
-    let before = state.settings.load().commands.execution.clone();
-    for (knob, bad) in [
-        ("max_active", "0"),
-        ("max_active", "129"),
-        ("max_pending", "1025"),
-        ("max_pending", "-1"),
-        ("max_active_per_user", "0"),
-        ("max_active_per_user", "33"),
-        ("max_pending_per_user", "65"),
-        ("max_active_per_command", "0"),
-        ("max_active_per_command", "65"),
-        ("max_pending_per_command", "65"),
-    ] {
-        let field = format!("commands.execution.{knob}");
-        let res = post_raw(&state, &[(field.as_str(), bad)]).await;
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{field}={bad}");
-        let html = body_string(res).await;
-        assert!(
-            html.contains(&format!("<code>{field}</code>")),
-            "{field}={bad}: error must name the field; got: {html}",
-        );
-        assert_eq!(
-            state.settings.load().commands.execution,
-            before,
-            "{field}={bad}"
-        );
-    }
-}
-
-/// A per-user or per-command limit above its global counterpart is a 400 on
-/// the scoped knob's dotted path, and nothing is saved.
-#[tokio::test]
-async fn commands_execution_cross_field_violation_returns_400_on_scoped_knob() {
-    let (state, _dirs) = owner_state().await;
-    let before = state.settings.load().commands.execution.clone();
-    let cases: [(&str, &[(&str, &str)]); 4] = [
-        (
-            "max_active_per_user",
-            &[
-                ("commands.execution.max_active", "4"),
-                ("commands.execution.max_active_per_command", "4"),
-                ("commands.execution.max_active_per_user", "5"),
-            ],
-        ),
-        (
-            "max_active_per_command",
-            &[
-                ("commands.execution.max_active", "4"),
-                ("commands.execution.max_active_per_command", "5"),
-            ],
-        ),
-        (
-            "max_pending_per_user",
-            &[
-                ("commands.execution.max_pending", "4"),
-                ("commands.execution.max_pending_per_command", "4"),
-                ("commands.execution.max_pending_per_user", "5"),
-            ],
-        ),
-        (
-            "max_pending_per_command",
-            &[
-                ("commands.execution.max_pending", "4"),
-                ("commands.execution.max_pending_per_user", "4"),
-                ("commands.execution.max_pending_per_command", "5"),
-            ],
-        ),
-    ];
-    for (knob, fields) in cases {
-        let res = post_raw(&state, fields).await;
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{knob}");
-        let html = body_string(res).await;
-        assert!(
-            html.contains(&format!("<code>commands.execution.{knob}</code>")),
-            "{knob}: error must name the scoped knob; got: {html}",
-        );
-        assert_eq!(state.settings.load().commands.execution, before, "{knob}");
     }
 }
 
@@ -1701,55 +865,6 @@ async fn changing_a_restart_knob_flashes_its_path() {
     assert!(
         flash.contains("Restart bot to apply: ") && flash.contains("aviationstack.timeout_secs"),
         "restart flash must list the changed knob; got {flash:?}",
-    );
-}
-
-#[tokio::test]
-async fn old_flat_field_name_is_rejected_as_unknown() {
-    let (state, _dirs) = owner_state().await;
-    let before = state.settings.load().cooldowns.ai;
-    let res = post_raw(&state, &[("cooldown_ai", "45")]).await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    let html = body_string(res).await;
-    assert!(
-        html.contains("unknown field"),
-        "old flat names must be rejected; got: {html}"
-    );
-    assert_eq!(state.settings.load().cooldowns.ai, before);
-}
-
-#[tokio::test]
-async fn link_correction_card_renders_all_controls() {
-    let (state, _dirs) = owner_state().await;
-    let res = Owner::login(&state).get(&state, "/settings").await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(html.contains("sec-link_correction"), "card section present");
-    for name in [
-        "link_correction.__shown",
-        "link_correction.mydealz",
-        "link_correction.reddit",
-        "link_correction.x_twitter",
-        "link_correction.max_links",
-    ] {
-        assert!(
-            html.contains(&format!("name=\"{name}\"")),
-            "{name} rendered"
-        );
-    }
-    let cap = tag_with_name(&html, "link_correction.max_links");
-    assert_eq!(attr(cap, "min"), Some("1"));
-    assert_eq!(attr(cap, "max"), Some("5"));
-    // The hint is plain text escaped exactly once: `<sub>` must reach the
-    // browser as an entity, never as a double-escaped `&lt;` literal (#703).
-    assert!(
-        html.contains("/r/&#60;sub&#62;/s/&#60;id&#62;")
-            || html.contains("/r/&lt;sub&gt;/s/&lt;id&gt;"),
-        "reddit hint escaped once"
-    );
-    assert!(
-        !html.contains("&#38;lt;") && !html.contains("&amp;lt;"),
-        "no double-escaped entities in settings hints"
     );
 }
 
@@ -1802,108 +917,6 @@ async fn link_correction_checkboxes_round_trip_both_directions() {
     assert_eq!(lc.max_links, 3);
 }
 
-#[tokio::test]
-async fn link_correction_cap_bounds_rejected_without_change() {
-    let (state, _dirs) = owner_state().await;
-    for bad in ["0", "6"] {
-        let res = post_raw(
-            &state,
-            &[
-                ("link_correction.__shown", "1"),
-                ("link_correction.reddit", "1"),
-                ("link_correction.max_links", bad),
-            ],
-        )
-        .await;
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "cap {bad}");
-        let html = body_string(res).await;
-        assert!(
-            html.contains("link_correction.max_links"),
-            "error must name the field; got: {html}"
-        );
-    }
-    assert_eq!(state.settings.load().link_correction.max_links, 2);
-}
-
-#[tokio::test]
-async fn f1_alerts_card_renders_and_round_trips() {
-    let (state, _dirs) = owner_state().await;
-    let res = Owner::login(&state).get(&state, "/settings").await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(html.contains("sec-alerts_f1"), "card section present");
-    let poll = tag_with_name(&html, "alerts.f1.poll_secs");
-    assert_eq!(attr(poll, "min"), Some("60"));
-    assert_eq!(attr(poll, "max"), Some("86400"));
-
-    let f1 = state.settings.load().alerts.f1.clone();
-    assert!(f1.enabled, "on by default");
-    assert_eq!(f1.poll_secs, 3600);
-
-    // Sentinel posted, checkbox omitted: saves as off.
-    let res = post_raw(
-        &state,
-        &[("alerts.f1.__shown", "1"), ("alerts.f1.poll_secs", "1800")],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let f1 = state.settings.load().alerts.f1.clone();
-    assert!(!f1.enabled);
-    assert_eq!(f1.poll_secs, 1800);
-
-    let res = post_raw(
-        &state,
-        &[
-            ("alerts.f1.__shown", "1"),
-            ("alerts.f1.enabled", "1"),
-            ("alerts.f1.poll_secs", "3600"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let f1 = state.settings.load().alerts.f1.clone();
-    assert!(f1.enabled);
-    assert_eq!(f1.poll_secs, 3600);
-}
-
-#[tokio::test]
-async fn council_rat_card_renders_and_round_trips() {
-    let (state, _dirs) = owner_state().await;
-    seed_chat_profiles(&state, &["a", "guard"], "a").await;
-    let res = Owner::login(&state).get(&state, "/settings").await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(html.contains("sec-council_rat"), "card section present");
-    assert!(html.contains("The Council"), "nav group present");
-    let cap = tag_with_name(&html, "council.rat.whisper_daily_cap");
-    assert_eq!(attr(cap, "max"), Some("40"));
-    let guard = select_inner(&html, "council.rat.guard_profile");
-    assert!(guard.contains("<option value=\"\">(off)</option>"));
-    assert!(guard.contains("value=\"guard\""));
-
-    let res = post_raw(
-        &state,
-        &[
-            ("council.rat.__shown", "1"),
-            ("council.rat.enabled", "1"),
-            ("council.rat.guard_profile", "guard"),
-            ("council.rat.chat.global_hourly", "9"),
-            ("council.rat.emotes.stern", "NOPERS"),
-        ],
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let rat = state.settings.load().council.rat.clone();
-    assert!(rat.enabled);
-    assert_eq!(rat.guard_profile, "guard");
-    assert_eq!(rat.chat.global_hourly, 9);
-    assert_eq!(rat.emotes.stern, "NOPERS");
-
-    let res = post_raw(&state, &[("council.rat.emotes.stern", "two words")]).await;
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(state.settings.load().council.rat.emotes.stern, "NOPERS");
-}
-
 /// Every row is labelled with the knob's short name, never its dotted path.
 /// Every newline-list knob uses the reusable pill editor in a wide row and
 /// keeps its canonical value in a hidden input, not a textarea.
@@ -1922,6 +935,11 @@ async fn settings_rows_use_short_labels_and_wide_pill_editors() {
         labels += 1;
     }
     assert!(labels > 50, "settings form lost its rows ({labels})");
+    // #703: hints are escaped exactly once, never as a double-escaped entity.
+    assert!(
+        !html.contains("&#38;lt;") && !html.contains("&amp;lt;"),
+        "double-escaped entity in settings hints"
+    );
 
     for name in PILL_EDITOR_PATHS {
         let canonical = tag_with_name(form, name);

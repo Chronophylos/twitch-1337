@@ -268,8 +268,10 @@ mod tests {
             SettingsHandle::from_settings(Settings::compiled_defaults()),
             lifecycle.clone(),
         ));
-        // Let the immediate first tick write the empty table.
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Wait for the immediate first tick to write the empty table.
+        while !path.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
         let (sid, _) = sessions
             .insert(NewSession {
                 user_id: "u1".to_owned(),

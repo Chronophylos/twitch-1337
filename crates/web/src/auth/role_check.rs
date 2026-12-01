@@ -131,41 +131,26 @@ mod tests {
         ids.iter().map(|s| (*s).to_owned()).collect()
     }
 
-    // --- shortcut (pure) ---
-
     #[test]
-    fn shortcut_allows_hidden_admin() {
+    fn shortcut_allows_hidden_admin_and_broadcaster_only() {
+        let hidden = admins(&["u1"]);
         assert_eq!(
-            shortcut("u1", "broadcaster", &admins(&["u1"])),
+            shortcut("u1", "broadcaster", &hidden),
             Some(GateOutcome::Allow)
         );
-    }
-
-    #[test]
-    fn shortcut_allows_broadcaster() {
         assert_eq!(
             shortcut("broadcaster", "broadcaster", &admins(&[])),
             Some(GateOutcome::Allow)
         );
+        assert_eq!(shortcut("u2", "broadcaster", &hidden), None);
     }
 
     #[test]
-    fn shortcut_returns_none_for_ordinary_user() {
-        assert_eq!(shortcut("u2", "broadcaster", &admins(&["u1"])), None);
-    }
-
-    // --- check_in_allowlist (pure) ---
-
-    #[test]
-    fn allowlist_allows_listed_user() {
+    fn allowlist_allows_only_listed_users() {
         assert_eq!(
             check_in_allowlist("u1", &admins(&["u0", "u1"])),
             GateOutcome::Allow
         );
-    }
-
-    #[test]
-    fn allowlist_denies_unlisted_and_empty() {
         assert_eq!(
             check_in_allowlist("u9", &admins(&["u1"])),
             GateOutcome::Deny

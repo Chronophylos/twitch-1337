@@ -913,34 +913,19 @@ mod tests {
     use super::{parse_berlin_since_local, parse_berlin_until_local};
 
     #[test]
-    fn parse_berlin_since_local_valid_returns_start_of_minute_utc_millis() {
+    fn berlin_datetime_local_bounds_cover_the_selected_minute() {
         // 2025-01-04T16:53 Berlin (CET, UTC+1) → 15:53:00Z
+        let start = 1_736_005_980_000;
         assert_eq!(
             parse_berlin_since_local(Some("2025-01-04T16:53")),
-            Ok(Some(1_736_005_980_000))
+            Ok(Some(start))
         );
-    }
-
-    #[test]
-    fn parse_berlin_until_local_includes_end_of_selected_minute() {
-        let start = parse_berlin_since_local(Some("2025-01-04T16:53"))
-            .unwrap()
-            .unwrap();
         assert_eq!(
             parse_berlin_until_local(Some("2025-01-04T16:53")),
             Ok(Some(start + 59_999))
         );
-    }
-
-    #[test]
-    fn parse_berlin_since_local_empty_is_ok_none() {
         assert_eq!(parse_berlin_since_local(None), Ok(None));
         assert_eq!(parse_berlin_since_local(Some("")), Ok(None));
-    }
-
-    #[test]
-    fn parse_berlin_datetime_local_invalid_returns_err() {
-        assert!(parse_berlin_since_local(Some("not-a-datetime")).is_err());
         assert!(parse_berlin_since_local(Some("2025-01-04 16:53")).is_err());
         assert!(parse_berlin_until_local(Some("not-a-datetime")).is_err());
     }
