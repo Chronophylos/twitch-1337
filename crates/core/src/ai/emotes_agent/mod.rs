@@ -255,18 +255,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn global_fetch_failure_does_not_abort_channel_generation() {
+    const DAY_MS: i64 = 86_400_000;
+
+    /// Agent on a fixed clock, every HTTP backend on `server`, with one
+    /// active channel emote `id`. The vision model answers `appearance: neu`;
+    /// `global` is the 7TV global-set response, fetched once per batch.
+    async fn agent(
+        server: &MockServer,
+        dir: &tempfile::TempDir,
+        id: &str,
+        min_usages: u32,
+        global: ResponseTemplate,
+    ) -> (EmotesAgent, Arc<EmoteTrackerHandle>, Timestamp) {
         crate::install_crypto_provider();
-        let server = MockServer::start().await;
-        let dir = tempfile::tempdir().unwrap();
         let tracker = Arc::new(EmoteTrackerHandle::open(&dir.path().join("emotes.db")).unwrap());
-        tracker
-            .upsert_emote("new", "NewEmote", true, 1)
-            .await
-            .unwrap();
+        tracker.upsert_emote(id, "Kappa", true, 1).await.unwrap();
         let mut settings = crate::settings::Settings::compiled_defaults();
         settings.ai.emotes_agent.enabled = true;
+        settings.ai.emotes_agent.min_usages = min_usages;
         settings.ai.emotes = Some(crate::settings::AiEmotes {
             base_url: Some(server.uri()),
             ..Default::default()
@@ -275,9 +281,8 @@ mod tests {
         settings.ai.profiles[0].base_url = Some(format!("{}/v1", server.uri()));
         settings.ai.profiles[0].model = "vision-test".into();
         let settings = SettingsHandle::from_settings(settings);
-        let fixed = Timestamp::from_millisecond(50 * 86_400_000).unwrap();
+        let fixed = Timestamp::from_millisecond(50 * DAY_MS).unwrap();
         let clock: Arc<dyn Clock> = Arc::new(FixedClock(fixed));
-        let lifecycle = Lifecycle::new();
         let mut agent = EmotesAgent::new(
             EmotesAgentHandle::default(),
             Arc::new(LlmRegistry::new(None, settings.clone())),
@@ -290,33 +295,40 @@ mod tests {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("redirect-free CDN client"),
-            lifecycle,
+            Lifecycle::new(),
         );
         agent.generator.cdn_base = format!("{}/emote", server.uri());
 
         Mock::given(method("GET"))
             .and(path("/emote-sets/global"))
-            .respond_with(ResponseTemplate::new(500))
+            .respond_with(global)
             .expect(1)
-            .mount(&server)
+            .mount(server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/emote/new/2x_static.webp"))
+            .and(path(format!("/emote/{id}/2x_static.webp")))
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("content-type", "image/webp")
                     .set_body_bytes(b"webp"),
             )
-            .mount(&server)
+            .mount(server)
             .await;
         Mock::given(method("POST"))
             .and(path("/v1/chat/completions"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "choices": [{"message": {"content": "{\"appearance\":\"neu\",\"meaning\":null,\"usage\":null,\"avoid\":null}"}}]
             })))
-            .expect(1)
-            .mount(&server)
+            .mount(server)
             .await;
+        (agent, tracker, fixed)
+    }
+
+    #[tokio::test]
+    async fn global_fetch_failure_does_not_abort_channel_generation() {
+        let server = MockServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (agent, tracker, _) = agent(&server, &dir, "new", 10, ResponseTemplate::new(500)).await;
 
         assert_eq!(agent.run_nightly_batch().await.unwrap(), 1);
         assert_eq!(
@@ -328,5 +340,43 @@ mod tests {
                 .appearance,
             "neu"
         );
+    }
+
+    /// Chat usage from the last 30 days counts toward the regeneration floor:
+    /// a row generated without context is redone once the emote is used.
+    #[tokio::test]
+    async fn recent_usage_queues_a_contextless_row() {
+        let server = MockServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let global = ResponseTemplate::new(200).set_body_json(json!({"emotes": []}));
+        let (agent, tracker, now) = agent(&server, &dir, "ctx", 1, global).await;
+        tracker
+            .apply_generated_meaning(crate::emote_tracker::GeneratedMeaning {
+                emote_id: "ctx".into(),
+                name: "Kappa".into(),
+                appearance: "alt".into(),
+                meaning: None,
+                usage: None,
+                avoid: None,
+                generated_at: now.as_millisecond() - 10 * DAY_MS,
+                context_lines: 0,
+                usage_count: 0,
+            })
+            .await
+            .unwrap();
+        tracker
+            .insert_usage_events(vec![crate::emote_tracker::NewUsageEvent {
+                at: now.as_millisecond() - 2 * DAY_MS,
+                emote_id: "ctx".into(),
+                twitch_user_id: "42".into(),
+                login: Some("alice".into()),
+                flagged: false,
+            }])
+            .await
+            .unwrap();
+
+        assert_eq!(agent.run_nightly_batch().await.unwrap(), 1);
+        let row = tracker.get_emote_meaning("ctx").await.unwrap().unwrap();
+        assert_eq!(row.appearance, "neu");
     }
 }

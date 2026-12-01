@@ -1104,7 +1104,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn current_mtime_returns_zero_for_missing_files() {
+    async fn missing_files_read_as_empty_with_mtime_zero() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
         let mt = store
@@ -1121,6 +1121,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(mt, 0);
+        // A new sheet or note starts from an empty file, not an error.
+        let mf = store
+            .read_kind(&FileKind::User {
+                user_id: "404".into(),
+            })
+            .await
+            .unwrap();
+        assert!(mf.body.is_empty());
+        assert!(store.read_scratch("missing").await.unwrap().body.is_empty());
     }
 
     #[tokio::test]

@@ -728,6 +728,54 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 5);
     }
 
+    /// A good tick appends a note naming its speakers, saves it, moves the
+    /// watermark Recent chat reads, and clears the failure streak and backoff.
+    #[tokio::test]
+    async fn successful_tick_saves_note_and_resets_failures() {
+        let settings = test_settings("tiny-model");
+        let primary = seeded_primary(&settings).await;
+        let dir = tempfile::tempdir().unwrap();
+        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        handle.inner.lock().await.failures = RECAP_PARK_FAILURES - 1;
+        // Same profile as last tick, so only the success path may reset.
+        let mut last_seen = Some("tiny-model".to_owned());
+        let mut backoff = BatcherBackoff {
+            current: RECAP_BACKOFF_INITIAL * 4,
+            until: Some(Instant::now() + RECAP_BACKOFF_INITIAL * 4),
+        };
+
+        recap_batcher_tick(BatcherTickParams {
+            handle: &handle,
+            settings: &settings,
+            llm: &OkLlm,
+            primary: &primary,
+            self_logins: &[],
+            last_seen_profile: &mut last_seen,
+            backoff: &mut backoff,
+        })
+        .await;
+
+        // n = 2 leaves only v1 outside both agents' windows.
+        let saved = crate::ai::recap::load_recap_file(&crate::ai::recap::recap_path(dir.path()))
+            .await
+            .primary
+            .notes;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].body, "zusammengefasst");
+        let logins: Vec<_> = saved[0]
+            .identities
+            .iter()
+            .map(|i| i.login.as_str())
+            .collect();
+        assert_eq!(logins, ["v1"]);
+        assert_eq!(handle.primary_through_seq().await, saved[0].through_seq);
+        assert_eq!(saved[0].through_seq, 1);
+        assert!(!handle.parked().await);
+        assert_eq!(handle.inner.lock().await.failures, 0);
+        assert_eq!(backoff.current, Duration::ZERO);
+        assert!(backoff.until.is_none());
+    }
+
     #[tokio::test]
     async fn coarsen_fold_skips_high_gen_prefix() {
         let mut log = RecapChannelLog {

@@ -294,5 +294,10 @@ mod tests {
         catalog.test_set_models_url("http://127.0.0.1:1/unreachable".into());
         let name = catalog.display_name(&conn, "google/gemma-3-4b-it").await;
         assert_eq!(name, "Google Gemma 3 4B");
+
+        // The failed refresh starts a backoff; within it the stale names stay.
+        assert!(catalog.in_fetch_backoff());
+        let name = catalog.display_name(&conn, "google/gemma-3-4b-it").await;
+        assert_eq!(name, "Google Gemma 3 4B");
     }
 }

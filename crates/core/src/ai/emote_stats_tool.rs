@@ -652,6 +652,7 @@ mod tests {
         for args in [
             serde_json::json!({"kind": "usage_by_user"}),
             serde_json::json!({"kind": "top", "window_days": 31}),
+            serde_json::json!({"kind": "usage_of_emote", "emote": "  "}),
             serde_json::json!({"kind": "set_history", "change": "added"}),
         ] {
             let out = content(execute_emote_stats(h.clone(), &call(args.clone())).await);
@@ -659,9 +660,17 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn window_zero_is_all_time() {
+    #[test]
+    fn window_days_start_at_berlin_midnights() {
         assert_eq!(window_cutoff(0).unwrap(), None);
+        let today = crate::util::to_berlin(Timestamp::now()).date();
+        for (days, back) in [(1, 0), (3, 2)] {
+            let cutoff = window_cutoff(days).unwrap().unwrap();
+            let at = crate::util::to_berlin(Timestamp::from_millisecond(cutoff).unwrap());
+            assert_eq!(at.time(), jiff::civil::Time::midnight(), "{days}");
+            let want = today.checked_sub(Span::new().days(back)).unwrap();
+            assert_eq!(at.date(), want, "{days}");
+        }
     }
 
     #[tokio::test]
@@ -823,6 +832,9 @@ mod tests {
         h.insert_set_event(lifecycle(now - 1, SetEventKind::Remove, Some("KEKW"), None))
             .await
             .unwrap();
+        let mut other = lifecycle(now, SetEventKind::Add, None, Some("Pepe"));
+        other.emote_id = Some("e2".into());
+        h.insert_set_event(other).await.unwrap();
         let out = content(
             execute_emote_stats(
                 h.clone(),
@@ -837,6 +849,17 @@ mod tests {
         );
         assert!(out.contains(tracker_msg::ADDED), "{out}");
         assert!(!out.contains(tracker_msg::REMOVED), "{out}");
+        assert!(!out.contains("Pepe"), "other emote leaked: {out}");
+        let none = content(
+            execute_emote_stats(
+                h.clone(),
+                &call(
+                    serde_json::json!({"kind": "set_history", "emote": "KEKW", "change": "rename"}),
+                ),
+            )
+            .await,
+        );
+        assert_eq!(none, msg::no_set_changes(msg::WINDOW_ALL));
         let unknown = content(
             execute_emote_stats(
                 h,
@@ -848,7 +871,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_history_user_accepts_at_prefix() {
+    async fn set_history_filters_by_user_with_at_prefix() {
         let (h, _dir) = tracker().await;
         let mut ev = lifecycle(
             Timestamp::now().as_millisecond(),
@@ -859,6 +882,16 @@ mod tests {
         ev.requester_login = Some("alice".into());
         ev.via = Some("potatbotat".into());
         h.insert_set_event(ev).await.unwrap();
+        let mut other = lifecycle(
+            Timestamp::now().as_millisecond(),
+            SetEventKind::Add,
+            None,
+            Some("Pepe"),
+        );
+        other.emote_id = Some("e2".into());
+        other.requester_login = Some("bob".into());
+        other.via = Some("potatbotat".into());
+        h.insert_set_event(other).await.unwrap();
         let out = content(
             execute_emote_stats(
                 h,
@@ -870,6 +903,7 @@ mod tests {
             out.contains(&format!("KEKW {}", tracker_msg::ADDED)),
             "{out}"
         );
+        assert!(!out.contains("Pepe"), "bob's change leaked: {out}");
     }
 
     #[tokio::test]

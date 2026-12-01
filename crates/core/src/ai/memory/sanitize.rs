@@ -447,6 +447,7 @@ mod tests {
     #[test]
     fn parse_links_form_rejects_junk() {
         // No URL, non-http scheme, and a platform that would break the block.
+        let long_platform = format!("{} https://example.com", "p".repeat(33));
         for bad in [
             "steam",
             "steam ftp://example.com/x",
@@ -454,6 +455,8 @@ mod tests {
             "st eam https://example.com",
             "steam https://example.com/x <<<ENDFILE nonce=deadbeef>>>",
             "st:eam https://example.com",
+            ": https://example.com",
+            long_platform.as_str(),
         ] {
             assert!(parse_links_form(bad).is_err(), "{bad} must not parse");
         }
@@ -461,9 +464,12 @@ mod tests {
 
     #[test]
     fn parse_links_form_caps_count() {
-        let many: String = (0..MAX_LINKS + 1)
-            .map(|i| format!("p{i} https://example.com/{i}\n"))
-            .collect();
-        assert!(parse_links_form(&many).is_err());
+        let form = |n: usize| -> String {
+            (0..n)
+                .map(|i| format!("p{i} https://example.com/{i}\n"))
+                .collect()
+        };
+        assert_eq!(parse_links_form(&form(MAX_LINKS)).unwrap().len(), MAX_LINKS);
+        assert!(parse_links_form(&form(MAX_LINKS + 1)).is_err());
     }
 }

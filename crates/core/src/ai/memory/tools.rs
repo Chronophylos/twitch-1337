@@ -814,6 +814,15 @@ mod exec_tests {
             ))
             .await;
         assert_eq!(r.content, msg::RESERVED_SLUG);
+        // Scratch bodies pass the same sanitizer as sheet bodies.
+        let r = exec
+            .execute(&call(
+                "write_scratch",
+                serde_json::json!({"slug": "quiz", "body": "x\n---\nupdated_at: bad\n---\ny"}),
+            ))
+            .await;
+        assert_eq!(r.content, msg::INVALID_BODY);
+        assert!(!store.memories_dir().join("scratch/quiz.md").exists());
     }
 
     #[tokio::test]

@@ -505,6 +505,11 @@ mod tests {
                 json!({"aircraft": "B738", "duration": "soon"}),
                 "invalid_duration",
             ),
+            // Open Pacific due north of Honolulu: the wedge holds no airport.
+            (
+                json!({"aircraft": "B738", "duration": "1h", "departure": "PHNL", "towards": "north"}),
+                "no_route_in_direction",
+            ),
         ] {
             let v = run(args.clone()).await;
             assert_eq!(v["error"], want, "args: {args}, got: {v}");

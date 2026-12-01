@@ -180,4 +180,16 @@ mod tests {
         assert_eq!(fm.updated_at, ts());
         assert_eq!(body, "body\n");
     }
+
+    /// `emit` writes `Some("")` as a bare `key:` placeholder; it must read back
+    /// as unknown, or a blank renders as an empty fence attr and blocks backfill.
+    #[test]
+    fn blank_placeholders_read_as_unknown() {
+        let raw = "---\nupdated_at: 2026-04-28T18:42:00Z\nusername:\ndisplay_name:\ncreated_by:\npronouns:\n---\nbody\n";
+        let (fm, _) = parse(raw).unwrap();
+        assert_eq!(fm.username, None);
+        assert_eq!(fm.display_name, None);
+        assert_eq!(fm.created_by, None);
+        assert_eq!(fm.pronouns, None);
+    }
 }

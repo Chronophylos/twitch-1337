@@ -94,7 +94,7 @@ async fn memory_v2_silent() {
 /// Moderator write path is unit-tested in tools; one branch is enough here.
 #[tokio::test]
 async fn memory_v2_perms() {
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
+    let mut bot = TestBotBuilder::new().with_ai().spawn().await;
 
     // alice is a regular user (no mod/broadcaster badge).
     bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
@@ -111,12 +111,11 @@ async fn memory_v2_perms() {
     });
     // After tool result ("permission_denied"), model terminates.
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
+        .push_tool(ToolChatCompletionResponse::Message("lore turn over".into()));
 
     bot.send("alice", "!ai lore write").await;
-
-    // Wait for the agent round to complete (no say, so we just wait).
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The reply proves the turn (and its refused write) actually ran.
+    wait_for_say(&mut bot, "lore turn over", Duration::from_secs(3)).await;
 
     let body = bot.read_memory_file("LORE.md").await;
     assert!(
@@ -196,7 +195,7 @@ async fn chat_turn_write_quota() {
 /// target file empty.
 #[tokio::test]
 async fn chat_turn_injection() {
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
+    let mut bot = TestBotBuilder::new().with_ai().spawn().await;
 
     bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
         calls: vec![ToolCall {
@@ -210,11 +209,12 @@ async fn chat_turn_injection() {
         }],
         reasoning_content: None,
     });
-    bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
+    bot.llm.push_tool(ToolChatCompletionResponse::Message(
+        "inject turn over".into(),
+    ));
 
     bot.send_privmsg_as("alice", "12345", "!ai inject").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    wait_for_say(&mut bot, "inject turn over", Duration::from_secs(3)).await;
 
     // File must NOT contain the injected body.
     let body = bot.read_memory_file("users/12345.md").await;

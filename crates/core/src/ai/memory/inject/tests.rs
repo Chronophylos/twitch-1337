@@ -161,7 +161,8 @@ async fn grok_tail_keeps_grok_not_aurora() {
             current_agent: Agent::Grok,
             self_logins: vec!["aurora".into(), "grok".into()],
             speaker_login: "carol".into(),
-            n: 2,
+            // Three non-own lines reach back to Aurora's, so its tag is checked.
+            n: 3,
             ..build_opts()
         },
     )
@@ -172,13 +173,11 @@ async fn grok_tail_keeps_grok_not_aurora() {
     assert_eq!(self_hits, 1);
     assert!(ctx.recent_chat.contains("Grok (self): grok line"));
     assert!(!ctx.recent_chat.contains("Aurora (self):"));
-    if ctx.recent_chat.contains("aurora line") {
-        assert!(
-            ctx.recent_chat.contains("Aurora: aurora line"),
-            "aurora line must not be tagged (self): {}",
-            ctx.recent_chat
-        );
-    }
+    assert!(
+        ctx.recent_chat.contains("Aurora: aurora line"),
+        "aurora line must be present and not tagged (self): {}",
+        ctx.recent_chat
+    );
 }
 
 #[tokio::test]
@@ -386,6 +385,18 @@ fn injected_body_with_fence_token_is_replaced_with_corrupt() {
     assert_eq!(cleaned, "<corrupt: rejected>");
 }
 
+/// The fence nonce is what stops a viewer from forging an ENDFILE line, so it
+/// must be fresh per build, not a guessable constant.
+#[test]
+fn fresh_nonce_differs_per_call_and_is_hex() {
+    let (a, b) = (fresh_nonce(), fresh_nonce());
+    assert_ne!(a, b);
+    assert!(
+        a.len() >= 16 && a.bytes().all(|c| c.is_ascii_hexdigit()),
+        "{a}"
+    );
+}
+
 #[test]
 fn neutralized_transcript_never_carries_a_sentinel() {
     // Runs of `<` longer than three must not collapse back into `<<<FILE`.
@@ -454,7 +465,7 @@ async fn build_chat_turn_context_routes_scratch_to_user_msg_and_users_to_memory(
 }
 
 #[tokio::test]
-async fn build_chat_turn_context_drops_oldest_users_when_over_budget() {
+async fn build_chat_turn_context_drops_oldest_users_and_scratch_when_over_budget() {
     let (store, _tmp) = test_store().await;
     for id in ["1", "2", "3"] {
         store
@@ -467,6 +478,16 @@ async fn build_chat_turn_context_drops_oldest_users_when_over_budget() {
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(15)).await;
     }
+    store
+        .write_scratch(
+            &FileKind::Scratch {
+                slug: "quiz".into(),
+            },
+            &"y".repeat(500),
+            Some("1"),
+        )
+        .await
+        .unwrap();
     // Budget sized so that SOUL (~460B fence) + LORE (~90B fence) + one user (~590B fence)
     // fit (~1140B total), but adding a second user (~590B more) would exceed 1500B.
     // Users are iterated newest-first (user 3), so user 3 is retained and users 1+2 dropped.
@@ -486,6 +507,8 @@ async fn build_chat_turn_context_drops_oldest_users_when_over_budget() {
     // Newest user retained, oldest dropped.
     assert!(ctx.memory.contains("kind=user id=3"));
     assert!(!ctx.memory.contains("kind=user id=1"));
+    // The scratch note packs after the users and no longer fits either.
+    assert!(ctx.scratch.is_empty(), "{}", ctx.scratch);
     assert!(ctx.recent_chat.is_empty());
 }
 

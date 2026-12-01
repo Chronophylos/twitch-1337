@@ -486,6 +486,26 @@ mod tests {
         assert_eq!(row.generated_at, None);
     }
 
+    /// The emote id is spliced into the CDN URL path, so anything but a
+    /// plain alphanumeric 7TV id is refused before any request goes out.
+    #[tokio::test]
+    async fn malformed_emote_id_is_refused_without_io() {
+        let server = MockServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (generator, _tracker) = generator(&server, &dir).await;
+        let too_long = "a".repeat(65);
+        for id in [
+            "",
+            "../../admin",
+            "emote1/../x",
+            "emote1?q",
+            too_long.as_str(),
+        ] {
+            assert!(generator.generate(id, "Kappa").await.is_err(), "{id:?}");
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), 0);
+    }
+
     #[test]
     fn validation_rejects_controls_and_long_fields() {
         let base = r#"{"appearance":"ok","meaning":"x","usage":"x","avoid":"x"}"#;

@@ -292,8 +292,8 @@ fn user_facing_mouth_message(err: &SpeakError) -> Option<(ReplyEmoteCategory, &'
 }
 
 #[cfg(test)]
-mod ai_trigger_tests {
-    use super::{AI_TRIGGER, GROK_ALIAS_TRIGGER, is_ai_trigger};
+mod tests {
+    use super::*;
 
     #[test]
     fn is_ai_trigger_matches_only_ai_and_grok_case_insensitive() {
@@ -303,5 +303,28 @@ mod ai_trigger_tests {
         for word in ["!lb", "", "!", "ai_chan", "ai", "grok"] {
             assert!(!is_ai_trigger(word), "{word}");
         }
+    }
+
+    /// A Twitch drop (AutoMod, follower mode) is not a broken mouth account;
+    /// the viewer must hear which one it was. An empty reply stays silent.
+    #[test]
+    fn mouth_failures_tell_drop_from_outage() {
+        let dropped = SpeakError::Dropped {
+            code: None,
+            message: None,
+        };
+        let outage = SpeakError::Api {
+            status: reqwest::StatusCode::FORBIDDEN,
+            body: String::new(),
+        };
+        assert_eq!(user_facing_mouth_message(&SpeakError::Empty), None);
+        assert_eq!(
+            user_facing_mouth_message(&dropped),
+            Some((ReplyEmoteCategory::Failure, msg::REPLY_DROPPED))
+        );
+        assert_eq!(
+            user_facing_mouth_message(&outage),
+            Some((ReplyEmoteCategory::Unavailable, msg::MOUTH_UNAVAILABLE))
+        );
     }
 }

@@ -54,6 +54,8 @@ async fn fallback_replies_are_tagged_with_their_agent() {
         assert_eq!(entry.agent, Some(agent));
         assert_eq!(entry.display_name.as_deref(), Some(persona));
         assert_eq!(entry.user_id, None);
+        // The utility account spoke it (`Configuration::test_default`).
+        assert_eq!(entry.username, "bot");
     }
 
     bot.shutdown().await;

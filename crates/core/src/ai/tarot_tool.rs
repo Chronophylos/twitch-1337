@@ -188,6 +188,10 @@ mod tests {
         for (args, error) in [
             (json!({}), "missing_question"),
             (json!({"spread": "guidance"}), "missing_question"),
+            (
+                json!({"spread": "future", "question": "   "}),
+                "missing_question",
+            ),
             (json!({"spread": "celtic_cross"}), "unsupported_spread"),
             (json!({"spread": 123}), "invalid_arguments"),
         ] {

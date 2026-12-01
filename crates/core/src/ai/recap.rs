@@ -328,6 +328,8 @@ mod tests {
         assert!(el.iter().all(|x| x.username != "a" && x.username != "b"));
         assert_eq!(el.len(), 1);
         assert_eq!(el[0].username, "old");
+        // A line at the watermark was already recapped.
+        assert!(eligible(&buf, 2, 1, &[]).is_empty());
     }
 
     #[test]
@@ -345,7 +347,10 @@ mod tests {
         let mut alice = e(1, "alice", None);
         alice.timestamp = fp.timestamp;
         alice.text = "hi".into();
-        let bob = e(2, "bob", None);
+        // Same second as the recapped line but not it: the timestamp fallback
+        // would take bob's seq and skip a line that was never recapped.
+        let mut bob = e(2, "bob", None);
+        bob.timestamp = fp.timestamp;
         assert_eq!(rebind_through_seq(&log, &[alice, bob]), 1);
     }
 
