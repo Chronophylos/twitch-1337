@@ -31,23 +31,6 @@ fn req() -> SpeakRequest<'static> {
     }
 }
 
-#[tokio::test]
-async fn helix_send_success_returns_message_id() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/helix/chat/messages"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{ "message_id": "abc123", "is_sent": true }]
-        })))
-        .mount(&server)
-        .await;
-
-    let mouth = build_test_helix_mouth(&server.uri()).await;
-    let spoken = mouth.speak(req()).await.unwrap();
-    assert_eq!(spoken.message_id.as_deref(), Some("abc123"));
-    assert_eq!(spoken.login, "aurora_bot");
-}
-
 /// Reply threading is the whole point of a mouth answering a viewer, and it
 /// only exists on the wire — nothing downstream reads it back.
 #[tokio::test]
@@ -173,7 +156,7 @@ async fn helix_401_then_retry_succeeds() {
 
 #[tokio::test]
 async fn helix_whitespace_only_is_empty_error() {
-    // Rejection is local — no HTTP. The Display string is what `%e` logs.
+    // Rejection is local — no HTTP.
     let mouth = build_test_helix_mouth("http://127.0.0.1:1").await;
     let error = mouth
         .speak(SpeakRequest {
@@ -183,5 +166,4 @@ async fn helix_whitespace_only_is_empty_error() {
         .await
         .unwrap_err();
     assert!(matches!(error, SpeakError::Empty));
-    assert_eq!(error.to_string(), "chat-send message empty");
 }

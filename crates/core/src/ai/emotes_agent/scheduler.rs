@@ -218,6 +218,7 @@ mod tests {
             emote("context", "Context"),
             emote("renamed", "NewName"),
             emote("underused", "Underused"),
+            emote("fresh-underused", "FreshUnderused"),
             emote("old", "Old"),
             emote("too-rare", "TooRare"),
         ];
@@ -225,6 +226,7 @@ mod tests {
             meaning("context", "Context", Some(90 * DAY), 0),
             meaning("renamed", "OldName", Some(90 * DAY), 10),
             meaning("underused", "Underused", Some(60 * DAY), 3),
+            meaning("fresh-underused", "FreshUnderused", Some(90 * DAY), 3),
             meaning("old", "Old", Some(50 * DAY), 5),
             meaning("too-rare", "TooRare", Some(50 * DAY), 2),
         ];
@@ -232,6 +234,7 @@ mod tests {
             ("context".into(), 10),
             ("renamed".into(), 10),
             ("underused".into(), 3),
+            ("fresh-underused".into(), 3),
             ("old".into(), 10),
             ("too-rare".into(), 2),
             ("used-global".into(), 10),
@@ -263,6 +266,8 @@ mod tests {
             ]
         );
         assert!(!selected.iter().any(|w| w.emote_id == "too-rare"));
+        // Underused but regenerated 10 days ago: waits for the 30-day cadence.
+        assert!(!selected.iter().any(|w| w.emote_id == "fresh-underused"));
         assert!(!selected.iter().any(|w| w.emote_id == "unused-global"));
 
         let capped = select_batch(&active, &meanings, &counts, &globals, now, 10, 2);

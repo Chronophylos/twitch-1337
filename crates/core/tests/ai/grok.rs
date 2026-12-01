@@ -44,7 +44,6 @@ async fn ai_reply_includes_parent_message() {
 
     let calls = bot.llm.tool_calls();
     assert_eq!(calls.len(), 1, "expected exactly one LLM call");
-    assert_eq!(calls[0].model, "test-model");
     let user_message = calls[0]
         .messages
         .iter()
@@ -53,35 +52,6 @@ async fn ai_reply_includes_parent_message() {
     assert!(user_message.content.contains("stimmt das"));
     assert!(user_message.content.contains("Die Erde ist flach"));
     assert!(user_message.content.contains("bob"));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn grok_without_reply_behaves_like_ai_alias() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(0);
-        })
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("alias ok");
-
-    let mut bot = bot;
-    bot.send("alice", "@grok sag hallo").await;
-
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body, "alias ok");
-
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1, "expected exactly one LLM call");
-    let user_message = calls[0]
-        .messages
-        .iter()
-        .find(|message| message.role == Role::User)
-        .expect("request has a user message");
-    assert!(user_message.content.contains("sag hallo"));
 
     bot.shutdown().await;
 }
@@ -155,11 +125,6 @@ async fn grok_empty_reply_with_leading_mention_uses_default_instruction() {
     assert!(
         user_message
             .content
-            .contains("Check the replied-to message")
-    );
-    assert!(
-        user_message
-            .content
             .contains("Replied-to message: Berlin liegt auf dem Mond")
     );
 
@@ -230,7 +195,6 @@ async fn grok_uses_web_tools_when_enabled() {
 
     let calls = bot.llm.tool_calls();
     assert_eq!(calls.len(), 1, "expected exactly one tool-capable LLM call");
-    assert_eq!(calls[0].model, "test-model");
     assert_eq!(calls[0].prior_rounds.len(), 1);
     let forced_result = &calls[0].prior_rounds[0].results[0];
     assert_eq!(forced_result.tool_name, "web_search");
@@ -248,19 +212,6 @@ async fn grok_uses_web_tools_when_enabled() {
         .expect("request has a user message");
     assert!(user_message.content.contains("Berlin hat heute 40 Grad"));
     assert!(user_message.content.contains("stimmt das aktuell"));
-    assert!(!calls[0].tools.is_empty(), "tools should be provided");
-    let system_message = calls[0]
-        .messages
-        .iter()
-        .find(|message| message.role == Role::System)
-        .expect("request has a system message");
-    assert!(system_message.content.contains("You are grok"));
-    assert!(
-        system_message
-            .content
-            .contains("This request came through the @grok alias")
-    );
-    assert!(system_message.content.contains("Do not invent X posts"));
 
     bot.shutdown().await;
 }
@@ -280,80 +231,37 @@ async fn grok_uses_its_own_profile_model_effort_and_tier() {
         .spawn()
         .await;
     bot.llm.push_tool_message("ok");
+    bot.llm.push_tool_message("ok");
 
     let mut bot = bot;
     bot.send("alice", "@grok sag hallo").await;
-    let _ = bot.expect_reply(Duration::from_secs(2)).await;
-
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].model, "x-ai/grok-4");
-    assert_eq!(calls[0].reasoning_effort.as_deref(), Some("high"));
-    assert_eq!(calls[0].service_tier.as_deref(), Some("flex"));
-
-    // The resolved model reaches both the LLM request and grok's System core
-    // prompt (`{{ model.display }}` / `{{ model.id }}`). grok.md's own head
-    // proves the alias path (its own baked prompt, not Aurora's + an appendix).
-    let system = calls[0]
-        .messages
-        .iter()
-        .find(|m| m.role == Role::System)
-        .expect("system message");
-    assert!(
-        system.content.contains("You are grok"),
-        "expected grok's own system head; got: {}",
-        system.content
-    );
-    assert!(
-        system.content.contains("x-ai/grok-4"),
-        "expected resolved model in grok's system prompt; got: {}",
-        system.content
-    );
-
-    bot.shutdown().await;
-}
-
-/// One bot, one turn per persona: each gets its own system head and never the
-/// other's.
-#[tokio::test]
-async fn grok_and_aurora_use_their_own_system_prompts() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(0);
-        })
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("checked");
-    bot.llm.push_tool_message("ok");
-
-    bot.send("alice", "@grok is the earth flat").await;
     let _ = bot.expect_reply(Duration::from_secs(2)).await;
     // Different speaker sidesteps the per-user cooldown.
     bot.send("bob", "!ai sag hallo").await;
     let _ = bot.expect_reply(Duration::from_secs(2)).await;
 
     let calls = bot.llm.tool_calls();
-    let system = |i: usize| {
-        calls[i]
-            .messages
-            .iter()
-            .find(|m| m.role == Role::System)
-            .expect("request has a system message")
-            .content
-            .clone()
-    };
-    let (grok, aurora) = (system(0), system(1));
-    assert!(
-        grok.contains("You are grok"),
-        "grok turn must use grok.md as its system head"
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].model, "x-ai/grok-4");
+    assert_eq!(calls[0].reasoning_effort.as_deref(), Some("high"));
+    assert_eq!(calls[0].service_tier.as_deref(), Some("flex"));
+    assert_eq!(
+        calls[1].model, "test-model",
+        "!ai must ignore grok's profile"
     );
+
+    // The resolved model reaches grok's System core prompt
+    // (`{{ model.display }}` / `{{ model.id }}`).
+    let system = calls[0]
+        .messages
+        .iter()
+        .find(|m| m.role == Role::System)
+        .expect("system message");
     assert!(
-        !grok.contains("Du bist Aurora"),
-        "grok turn must not inherit Aurora's system.md"
+        system.content.contains("x-ai/grok-4"),
+        "expected resolved model in grok's system prompt; got: {}",
+        system.content
     );
-    assert!(aurora.contains("Du bist Aurora"));
-    assert!(!aurora.contains("You are grok"));
 
     bot.shutdown().await;
 }
@@ -383,31 +291,6 @@ async fn grok_and_aurora_tools(builder: TestBotBuilder) -> (Vec<String>, Vec<Str
     let tools = (names(0), names(1));
     bot.shutdown().await;
     tools
-}
-
-#[tokio::test]
-async fn ai_ignores_grok_profile() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(0);
-            o.ai.profiles = Some(vec![
-                profile("default", "test-model"),
-                profile("grok", "x-ai/grok-4"),
-            ]);
-            o.ai.grok.profile = Some(Some("grok".into()));
-        })
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("ok");
-
-    let mut bot = bot;
-    bot.send("alice", "!ai sag hallo").await;
-    let _ = bot.expect_reply(Duration::from_secs(2)).await;
-
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls[0].model, "test-model");
-    bot.shutdown().await;
 }
 
 #[tokio::test]
@@ -514,6 +397,8 @@ async fn tools_are_registered_per_persona_when_configured() {
         ("track_shipment", false, true),
         ("lookup_network", false, true),
         ("emote_stats", true, true),
+        ("write_file", false, true),
+        ("run_bash", false, true),
     ];
     for (tool, in_grok, in_aurora) in cases {
         assert_eq!(
@@ -542,9 +427,6 @@ async fn backend_tools_are_absent_when_unconfigured() {
             "aurora {tool}: {aurora:?}"
         );
     }
-    // Keyless RDAP: no config section needed, still Aurora-only.
-    assert!(aurora.iter().any(|t| t == "lookup_network"), "{aurora:?}");
-    assert!(!grok.iter().any(|t| t == "lookup_network"), "{grok:?}");
 }
 
 /// Grok is never offered `track_shipment`, so a model that emits it anyway

@@ -1104,7 +1104,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn current_mtime_returns_zero_for_missing_files() {
+    async fn missing_files_read_as_empty_with_mtime_zero() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
         let mt = store
@@ -1121,6 +1121,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(mt, 0);
+        // A new sheet or note starts from an empty file, not an error.
+        let mf = store
+            .read_kind(&FileKind::User {
+                user_id: "404".into(),
+            })
+            .await
+            .unwrap();
+        assert!(mf.body.is_empty());
+        assert!(store.read_scratch("missing").await.unwrap().body.is_empty());
     }
 
     #[tokio::test]
@@ -1514,16 +1523,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let handle = test_handle();
         let store = MemoryStore::open(dir.path(), handle.clone()).await.unwrap();
-        // Compiled default is 4096 bytes.
-        assert_eq!(store.caps().soul_bytes, 4096);
+        let bumped = store.caps().soul_bytes + 1;
 
         let mut new_settings = Settings::compiled_defaults();
-        new_settings.ai.memory.soul_bytes = 8192;
+        new_settings.ai.memory.soul_bytes = bumped;
         handle.store(Arc::new(new_settings));
 
         assert_eq!(
             store.caps().soul_bytes,
-            8192,
+            bumped,
             "store must reflect live settings update"
         );
     }

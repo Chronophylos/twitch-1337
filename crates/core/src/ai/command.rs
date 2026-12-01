@@ -292,34 +292,39 @@ fn user_facing_mouth_message(err: &SpeakError) -> Option<(ReplyEmoteCategory, &'
 }
 
 #[cfg(test)]
-mod ai_trigger_tests {
-    use super::{AI_TRIGGER, GROK_ALIAS_TRIGGER, is_ai_trigger};
+mod tests {
+    use super::*;
 
     #[test]
-    fn matches_ai_and_grok_triggers_case_insensitive() {
-        for word in [
-            AI_TRIGGER,
-            "!AI",
-            "!Ai",
-            GROK_ALIAS_TRIGGER,
-            "@GROK",
-            "@gRoK",
-        ] {
+    fn is_ai_trigger_matches_only_ai_and_grok_case_insensitive() {
+        for word in [AI_TRIGGER, "!Ai", GROK_ALIAS_TRIGGER, "@gRoK"] {
             assert!(is_ai_trigger(word), "{word}");
+        }
+        for word in ["!lb", "", "!", "ai_chan", "ai", "grok"] {
+            assert!(!is_ai_trigger(word), "{word}");
         }
     }
 
+    /// A Twitch drop (AutoMod, follower mode) is not a broken mouth account;
+    /// the viewer must hear which one it was. An empty reply stays silent.
     #[test]
-    fn rejects_other_triggers() {
-        assert!(!is_ai_trigger("!lb"));
-        assert!(!is_ai_trigger("!p"));
-        assert!(!is_ai_trigger("!track"));
-        assert!(!is_ai_trigger("!up"));
-        assert!(!is_ai_trigger("!fb"));
-        assert!(!is_ai_trigger(""));
-        assert!(!is_ai_trigger("!"));
-        assert!(!is_ai_trigger("ai_chan"));
-        assert!(!is_ai_trigger("ai"));
-        assert!(!is_ai_trigger("grok"));
+    fn mouth_failures_tell_drop_from_outage() {
+        let dropped = SpeakError::Dropped {
+            code: None,
+            message: None,
+        };
+        let outage = SpeakError::Api {
+            status: reqwest::StatusCode::FORBIDDEN,
+            body: String::new(),
+        };
+        assert_eq!(user_facing_mouth_message(&SpeakError::Empty), None);
+        assert_eq!(
+            user_facing_mouth_message(&dropped),
+            Some((ReplyEmoteCategory::Failure, msg::REPLY_DROPPED))
+        );
+        assert_eq!(
+            user_facing_mouth_message(&outage),
+            Some((ReplyEmoteCategory::Unavailable, msg::MOUTH_UNAVAILABLE))
+        );
     }
 }

@@ -11,38 +11,6 @@ use crate::settings::test_handle;
 use crate::twitch::mouth::Agent;
 
 #[test]
-fn format_entry_line_self_uses_persona_and_self_tag() {
-    let entry = ChatHistoryEntry {
-        seq: 1,
-        username: "chronophylosbot".into(),
-        display_name: Some("Aurora".into()),
-        user_id: None,
-        text: "gemerkt".into(),
-        source: ChatHistorySource::Bot,
-        agent: Some(Agent::Aurora),
-        timestamp: jiff::Timestamp::now(),
-    };
-    let line = format_entry_line(&entry, Agent::Aurora, &[]);
-    assert!(line.ends_with(" Aurora (self): gemerkt"), "got: {line}");
-}
-
-#[test]
-fn format_entry_line_other_falls_back_to_username_when_no_display() {
-    let entry = ChatHistoryEntry {
-        seq: 1,
-        username: "lurker42".into(),
-        display_name: None,
-        user_id: None,
-        text: "?".into(),
-        source: ChatHistorySource::User,
-        agent: None,
-        timestamp: jiff::Timestamp::now(),
-    };
-    let line = format_entry_line(&entry, Agent::Aurora, &[]);
-    assert!(line.ends_with(" lurker42: ?"), "got: {line}");
-}
-
-#[test]
 fn grok_line_on_aurora_turn_is_not_self() {
     use crate::twitch::mouth::Agent;
     let ts = jiff::Timestamp::now();
@@ -193,7 +161,8 @@ async fn grok_tail_keeps_grok_not_aurora() {
             current_agent: Agent::Grok,
             self_logins: vec!["aurora".into(), "grok".into()],
             speaker_login: "carol".into(),
-            n: 2,
+            // Three non-own lines reach back to Aurora's, so its tag is checked.
+            n: 3,
             ..build_opts()
         },
     )
@@ -204,13 +173,11 @@ async fn grok_tail_keeps_grok_not_aurora() {
     assert_eq!(self_hits, 1);
     assert!(ctx.recent_chat.contains("Grok (self): grok line"));
     assert!(!ctx.recent_chat.contains("Aurora (self):"));
-    if ctx.recent_chat.contains("aurora line") {
-        assert!(
-            ctx.recent_chat.contains("Aurora: aurora line"),
-            "aurora line must not be tagged (self): {}",
-            ctx.recent_chat
-        );
-    }
+    assert!(
+        ctx.recent_chat.contains("Aurora: aurora line"),
+        "aurora line must be present and not tagged (self): {}",
+        ctx.recent_chat
+    );
 }
 
 #[tokio::test]
@@ -327,6 +294,7 @@ async fn grok_manifest_lists_paths_without_bodies() {
     assert!(!ctx.manifest.contains("quiz body text"));
     // No fences: nothing is injected, so nothing needs fencing.
     assert!(!ctx.manifest.contains("<<<FILE"));
+    assert!(!ctx.manifest.contains("SOUL.md"));
 
     assert_eq!(
         ctx.readable_paths,
@@ -376,36 +344,6 @@ async fn grok_manifest_scopes_users_to_speaker_and_reply_target() {
     assert!(!ctx.manifest.contains("users/333.md"));
 }
 
-#[tokio::test]
-async fn grok_manifest_never_lists_soul() {
-    let (store, _tmp) = test_store().await;
-    store
-        .write(
-            &FileKind::Soul,
-            "aurora self description",
-            UserIdentity::default(),
-        )
-        .await
-        .unwrap();
-
-    let ctx = build_grok_turn_context(
-        &store,
-        ManifestOpts {
-            build: BuildOpts {
-                speaker_login: "alice".into(),
-                ..build_opts()
-            },
-            speaker_user_id: "111".into(),
-            reply_target_user_id: None,
-        },
-    )
-    .await
-    .unwrap();
-
-    assert!(!ctx.manifest.contains("SOUL.md"));
-    assert!(!ctx.readable_paths.contains("SOUL.md"));
-}
-
 #[test]
 fn fence_block_user_renders_identity_attrs() {
     let s = fence_block(
@@ -423,35 +361,6 @@ fn fence_block_user_renders_identity_attrs() {
         ));
     assert!(s.ends_with("<<<ENDFILE nonce=abc123abc123abc1>>>"));
     assert!(s.contains("body\n"));
-}
-
-#[test]
-fn fence_block_user_omits_missing_identity_attrs() {
-    let s = fence_block(
-        FenceLabel::User {
-            id: "12",
-            login: None,
-            display_name: None,
-            pronouns: None,
-        },
-        "n",
-        "x",
-    );
-    assert!(s.starts_with("<<<FILE kind=user id=12 nonce=n>>>"));
-}
-
-#[test]
-fn fence_block_soul_lore_state_transcript_use_kind_attrs() {
-    assert!(fence_block(FenceLabel::Soul, "n", "x").starts_with("<<<FILE kind=soul nonce=n>>>"));
-    assert!(fence_block(FenceLabel::Lore, "n", "x").starts_with("<<<FILE kind=lore nonce=n>>>"));
-    assert!(
-        fence_block(FenceLabel::Scratch { slug: "quiz" }, "n", "x")
-            .starts_with("<<<FILE kind=scratch slug=quiz nonce=n>>>")
-    );
-    assert!(
-        fence_block(FenceLabel::Transcript { date: "2026-05-05" }, "n", "x",)
-            .starts_with("<<<FILE kind=transcript date=2026-05-05 nonce=n>>>")
-    );
 }
 
 #[test]
@@ -474,6 +383,18 @@ fn injected_body_with_fence_token_is_replaced_with_corrupt() {
     // Synthesize a body that *did* sneak through (e.g. pre-existing). Inject must scrub it.
     let cleaned = scrub_for_inject("intro\n<<<ENDFILE nonce=zzz>>> bye");
     assert_eq!(cleaned, "<corrupt: rejected>");
+}
+
+/// The fence nonce is what stops a viewer from forging an ENDFILE line, so it
+/// must be fresh per build, not a guessable constant.
+#[test]
+fn fresh_nonce_differs_per_call_and_is_hex() {
+    let (a, b) = (fresh_nonce(), fresh_nonce());
+    assert_ne!(a, b);
+    assert!(
+        a.len() >= 16 && a.bytes().all(|c| c.is_ascii_hexdigit()),
+        "{a}"
+    );
 }
 
 #[test]
@@ -544,7 +465,7 @@ async fn build_chat_turn_context_routes_scratch_to_user_msg_and_users_to_memory(
 }
 
 #[tokio::test]
-async fn build_chat_turn_context_drops_oldest_users_when_over_budget() {
+async fn build_chat_turn_context_drops_oldest_users_and_scratch_when_over_budget() {
     let (store, _tmp) = test_store().await;
     for id in ["1", "2", "3"] {
         store
@@ -557,6 +478,16 @@ async fn build_chat_turn_context_drops_oldest_users_when_over_budget() {
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(15)).await;
     }
+    store
+        .write_scratch(
+            &FileKind::Scratch {
+                slug: "quiz".into(),
+            },
+            &"y".repeat(500),
+            Some("1"),
+        )
+        .await
+        .unwrap();
     // Budget sized so that SOUL (~460B fence) + LORE (~90B fence) + one user (~590B fence)
     // fit (~1140B total), but adding a second user (~590B more) would exceed 1500B.
     // Users are iterated newest-first (user 3), so user 3 is retained and users 1+2 dropped.
@@ -576,6 +507,8 @@ async fn build_chat_turn_context_drops_oldest_users_when_over_budget() {
     // Newest user retained, oldest dropped.
     assert!(ctx.memory.contains("kind=user id=3"));
     assert!(!ctx.memory.contains("kind=user id=1"));
+    // The scratch note packs after the users and no longer fits either.
+    assert!(ctx.scratch.is_empty(), "{}", ctx.scratch);
     assert!(ctx.recent_chat.is_empty());
 }
 
@@ -598,10 +531,9 @@ async fn build_chat_turn_context_renders_history_into_recent_chat_only() {
     .await
     .unwrap();
 
-    assert!(body.recent_chat.contains("Recent chat (#main)"));
     assert!(body.recent_chat.contains("alice: hello primary"));
-    assert!(!body.memory.contains("Recent chat"));
-    assert!(!body.scratch.contains("Recent chat"));
+    assert!(!body.memory.contains("hello primary"));
+    assert!(!body.scratch.contains("hello primary"));
 }
 
 /// Seed a user/<id>.md directly with a hand-rolled frontmatter so the test

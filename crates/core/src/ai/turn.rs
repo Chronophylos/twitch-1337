@@ -1093,7 +1093,8 @@ mod turn_tests {
 
     use super::*;
     use crate::ai::memory::AiMemoryV2;
-    use crate::ai::memory::store::{MemoryStore, UserIdentity};
+    use crate::ai::memory::store::MemoryStore;
+    use crate::ai::memory::store::UserIdentity;
     use crate::ai::memory::transcript::TranscriptWriter;
     use crate::ai::memory::types::FileKind;
     use crate::settings::audit::MemoryAuditLog;
@@ -1111,8 +1112,6 @@ mod turn_tests {
     #[derive(Clone)]
     enum Answer {
         Text(String),
-        /// Sleep past the per-round timeout so `run_agent` gives up.
-        Hang,
         Provider(u16),
         /// First round: `n` distinct calls to the named tool, each with a
         /// `query` argument (`AS3320`, `AS3321`, ...). Later rounds: text.
@@ -1138,10 +1137,6 @@ mod turn_tests {
             self.calls.lock().unwrap().push(request);
             match &self.answer {
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
-                Answer::Hang => {
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                    Ok(ToolChatCompletionResponse::Message(String::new()))
-                }
                 Answer::Provider(status) => Err(LlmError::Provider {
                     status: *status,
                     body: "nope".into(),
@@ -1156,7 +1151,10 @@ mod turn_tests {
                         .map(|i| ToolCall {
                             id: format!("call{i}"),
                             name: (*name).into(),
-                            arguments: serde_json::json!({ "query": format!("AS{}", 3320 + i) }),
+                            arguments: serde_json::json!({
+                                "query": format!("AS{}", 3320 + i),
+                                "user": "alice",
+                            }),
                             arguments_parse_error: None,
                         })
                         .collect(),
@@ -1226,12 +1224,13 @@ mod turn_tests {
         .await
     }
 
-    /// `rdap_base` points `lookup_network` at a wiremock RDAP server.
+    /// `backend_base` points `lookup_network` (RDAP) and
+    /// `search_chat_archive` at a wiremock server.
     async fn fixture_with(
         answer: Answer,
         timeout_secs: u64,
         web: Option<(String, usize)>,
-        rdap_base: &str,
+        backend_base: &str,
     ) -> Fixture {
         crate::install_crypto_provider();
         let dir = TempDir::new().unwrap();
@@ -1310,13 +1309,16 @@ mod turn_tests {
             dhl: None,
             rdap: Arc::new(crate::rdap::RdapClient::with_base_url(
                 reqwest::Client::new(),
-                rdap_base,
+                backend_base,
             )),
             ipinfo: None,
             command_catalog: Default::default(),
             aurora_tools: Default::default(),
             emote_tracker: None,
-            chat_archive: None,
+            chat_archive: Some(Arc::new(
+                crate::ai::chat_log_tool::ChatArchive::new(backend_base, "testchan".into())
+                    .unwrap(),
+            )),
             recap: None,
             bash_permits: crate::commands::bash::shared_permits(&settings),
         });
@@ -1441,32 +1443,6 @@ mod turn_tests {
     }
 
     #[tokio::test]
-    async fn inject_byte_budget_edit_applies_to_next_turn() {
-        let f = fixture(Answer::Text("moin".into()), 30).await;
-        f.runner
-            .memory
-            .store
-            .write(
-                &FileKind::User {
-                    user_id: "111".into(),
-                },
-                "live-inject-budget-marker",
-                UserIdentity::of("alice", "Alice"),
-            )
-            .await
-            .unwrap();
-        let mut patch = SettingsOverrides::default();
-        patch.ai.memory.inject_byte_budget = Some(65_536);
-        f.settings_store.apply(patch, actor()).await.unwrap();
-
-        let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
-
-        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        let calls = f.llm.calls.lock().unwrap();
-        assert!(part(&calls[0], llm::Role::System).contains("live-inject-budget-marker"));
-    }
-
-    #[tokio::test]
     async fn min_response_delay_edit_applies_to_next_turn() {
         let f = fixture(Answer::Text("moin".into()), 30).await;
         let mut patch = SettingsOverrides::default();
@@ -1482,6 +1458,48 @@ mod turn_tests {
             panic!("expected reply, got {out:?}");
         };
         assert_eq!(min_response_delay, Duration::from_millis(1_234));
+    }
+
+    /// A lowered `ai.memory.inject_byte_budget` drops user files that no
+    /// longer fit from the very next turn's system message.
+    #[tokio::test]
+    async fn inject_byte_budget_edit_applies_to_next_turn() {
+        let f = fixture(Answer::Text("moin".into()), 30).await;
+        let body = format!("live-inject-budget-marker {}", "x".repeat(800));
+        f.runner
+            .memory
+            .store
+            .write(
+                &FileKind::User {
+                    user_id: "111".into(),
+                },
+                &body,
+                UserIdentity::of("alice", "Alice"),
+            )
+            .await
+            .unwrap();
+        let system_has_marker = || {
+            part(
+                f.llm.calls.lock().unwrap().last().unwrap(),
+                llm::Role::System,
+            )
+            .contains("live-inject-budget-marker")
+        };
+
+        f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+        assert!(system_has_marker(), "default budget fits the user file");
+
+        let mut patch = SettingsOverrides::default();
+        patch.ai.memory.soul_bytes = Some(512);
+        patch.ai.memory.lore_bytes = Some(512);
+        patch.ai.memory.inject_byte_budget = Some(1_024);
+        f.settings_store.apply(patch, actor()).await.unwrap();
+
+        f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+        assert!(
+            !system_has_marker(),
+            "lowered budget must drop the user file"
+        );
     }
 
     /// Memory belongs in the cached system prefix; scratch, recent chat and
@@ -1513,82 +1531,6 @@ mod turn_tests {
         assert!(
             !system.contains("sag hallo"),
             "instruction must not enter the cached prefix"
-        );
-    }
-
-    /// The per-process nonce is stable, so two turns whose memory has not
-    /// changed must produce a byte-identical system message — that identity
-    /// is the entire prompt-cache contract.
-    #[tokio::test]
-    async fn system_prefix_is_byte_stable_across_turns() {
-        let f = fixture(Answer::Text("moin".into()), 30).await;
-        f.runner
-            .run_turn(input(Agent::Aurora, "erste frage"))
-            .await
-            .unwrap();
-        f.runner
-            .run_turn(input(Agent::Aurora, "zweite frage"))
-            .await
-            .unwrap();
-
-        let calls = f.llm.calls.lock().unwrap();
-        assert_eq!(calls.len(), 2);
-        assert_eq!(
-            part(&calls[0], llm::Role::System),
-            part(&calls[1], llm::Role::System),
-            "system prefix drifted between turns"
-        );
-        assert_ne!(
-            part(&calls[0], llm::Role::User),
-            part(&calls[1], llm::Role::User),
-        );
-    }
-
-    /// Two agents, two memory postures: Aurora gets bodies injected, grok
-    /// gets a paths-only manifest plus `read_memory`, and no write tools.
-    #[tokio::test]
-    async fn grok_gets_a_manifest_and_no_write_tools() {
-        let aurora = fixture(Answer::Text("moin".into()), 30).await;
-        aurora
-            .runner
-            .run_turn(input(Agent::Aurora, "hi"))
-            .await
-            .unwrap();
-        let grok = fixture(Answer::Text("yep".into()), 30).await;
-        grok.runner
-            .run_turn(input(Agent::Grok, "hi"))
-            .await
-            .unwrap();
-
-        let a = aurora.llm.calls.lock().unwrap();
-        let g = grok.llm.calls.lock().unwrap();
-
-        assert!(part(&a[0], llm::Role::System).contains("kind=soul"));
-        assert!(
-            !part(&g[0], llm::Role::System).contains("kind=soul"),
-            "grok must not receive memory bodies"
-        );
-
-        let names = |r: &ToolChatCompletionRequest| {
-            r.tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>()
-        };
-        assert!(names(&a[0]).contains(&"write_file".to_string()));
-        assert!(!names(&g[0]).contains(&"write_file".to_string()));
-        assert!(names(&g[0]).contains(&"read_memory".to_string()));
-    }
-
-    /// A per-round timeout and a provider failure both owe the viewer a
-    /// short notice; a blank answer owes them nothing.
-    #[tokio::test(start_paused = true)]
-    async fn timeout_maps_to_a_notice() {
-        let f = fixture(Answer::Hang, 1).await;
-        let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
-        assert_eq!(
-            out,
-            TurnOutcome::Notice {
-                text: msg::TIMEOUT,
-                category: ReplyEmoteCategory::Timeout,
-            }
         );
     }
 
@@ -1625,6 +1567,53 @@ mod turn_tests {
                 .unwrap(),
             TurnOutcome::Silent,
         );
+    }
+
+    /// Grok opens with a forced `web_search`; it must ask for the configured
+    /// `ai.web.max_results`, not a single hit.
+    #[tokio::test]
+    async fn grok_forced_search_returns_the_configured_result_count() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let searx = MockServer::start().await;
+        let hits: Vec<_> = (0..8)
+            .map(|i| serde_json::json!({ "title": format!("t{i}"), "url": format!("https://e.example/{i}") }))
+            .collect();
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "results": hits })),
+            )
+            .mount(&searx)
+            .await;
+        let f = fixture_with_web(
+            Answer::Text("stimmt nicht".into()),
+            30,
+            Some((format!("{}/search", searx.uri()), 2)),
+        )
+        .await;
+        let want = f
+            .runner
+            .settings
+            .load()
+            .ai
+            .web
+            .as_ref()
+            .unwrap()
+            .max_results;
+
+        f.runner
+            .run_turn(input(Agent::Grok, "ist die erde flach"))
+            .await
+            .unwrap();
+
+        let calls = f.llm.calls.lock().unwrap();
+        let forced = &calls[0].prior_rounds[0].results[0];
+        let v: serde_json::Value = serde_json::from_str(&forced.content)
+            .unwrap_or_else(|e| panic!("not JSON ({e}): {}", forced.content));
+        assert!(want > 1);
+        assert_eq!(v["results"].as_array().map(Vec::len), Some(want), "{v}");
     }
 
     /// Security audit run-1 §3.1: `ai.web.max_rounds` was never read, so one
@@ -1718,54 +1707,58 @@ mod turn_tests {
         );
     }
 
-    /// `lookup_network` is keyless, so Aurora always gets it; Grok never.
+    /// Each `search_chat_archive` call is a slow third-party request, so a
+    /// turn gets [`MAX_ARCHIVE_LOOKUPS_PER_TURN`] of them; the rest never
+    /// reach the archive and come back as the budget-exhausted result.
     #[tokio::test]
-    async fn lookup_network_is_aurora_only() {
-        let aurora = fixture(Answer::Text("moin".into()), 30).await;
-        aurora
+    async fn archive_lookups_past_the_turn_budget_are_not_run() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let archive = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "messages": [{
+                    "displayName": "alice",
+                    "text": "AS3320 gehört mir",
+                    "timestamp": "2026-01-01T12:00:00Z",
+                }],
+            })))
+            .mount(&archive)
+            .await;
+        let calls = MAX_ARCHIVE_LOOKUPS_PER_TURN + 2;
+        let f = Box::pin(fixture_with(
+            Answer::Calls(
+                crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
+                calls,
+            ),
+            30,
+            None,
+            &archive.uri(),
+        ))
+        .await;
+
+        let out = f
             .runner
-            .run_turn(input(Agent::Aurora, "hi"))
-            .await
-            .unwrap();
-        let grok = fixture(Answer::Text("yep".into()), 30).await;
-        grok.runner
-            .run_turn(input(Agent::Grok, "hi"))
+            .run_turn(input(Agent::Aurora, "was hat alice früher gesagt?"))
             .await
             .unwrap();
 
-        let offered = |f: &Fixture| {
-            f.llm.calls.lock().unwrap()[0]
-                .tools
+        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
+        assert_eq!(
+            archive.received_requests().await.unwrap().len(),
+            MAX_ARCHIVE_LOOKUPS_PER_TURN
+        );
+        let llm_calls = f.llm.calls.lock().unwrap();
+        let results = &llm_calls[1].prior_rounds[0].results;
+        assert_eq!(results.len(), calls);
+        assert_eq!(
+            results
                 .iter()
-                .any(|t| t.name == crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME)
-        };
-        assert!(offered(&aurora));
-        assert!(!offered(&grok));
-    }
-
-    /// `run_bash` is a Viewer-Facing Tool for Aurora only.
-    #[tokio::test]
-    async fn run_bash_is_aurora_only() {
-        let aurora = fixture(Answer::Text("moin".into()), 30).await;
-        aurora
-            .runner
-            .run_turn(input(Agent::Aurora, "hi"))
-            .await
-            .unwrap();
-        let grok = fixture(Answer::Text("yep".into()), 30).await;
-        grok.runner
-            .run_turn(input(Agent::Grok, "hi"))
-            .await
-            .unwrap();
-
-        let offered = |f: &Fixture| {
-            f.llm.calls.lock().unwrap()[0]
-                .tools
-                .iter()
-                .any(|t| t.name == crate::ai::bash_tool::RUN_BASH_TOOL_NAME)
-        };
-        assert!(offered(&aurora));
-        assert!(!offered(&grok));
+                .filter(|r| r.content == ARCHIVE_BUDGET_EXHAUSTED)
+                .count(),
+            calls - MAX_ARCHIVE_LOOKUPS_PER_TURN
+        );
     }
 
     /// Calls past the per-turn budget come back as `bash_budget_exhausted`

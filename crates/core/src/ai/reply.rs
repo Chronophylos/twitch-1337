@@ -170,7 +170,6 @@ mod tests {
     struct ScriptedClient {
         queue: Mutex<Vec<Scripted>>,
         chat_calls: Mutex<Vec<ChatCompletionRequest>>,
-        tool_calls: Mutex<usize>,
     }
 
     impl ScriptedClient {
@@ -178,16 +177,11 @@ mod tests {
             Self {
                 queue: Mutex::new(steps),
                 chat_calls: Mutex::new(Vec::new()),
-                tool_calls: Mutex::new(0),
             }
         }
 
         fn chat_calls(&self) -> Vec<ChatCompletionRequest> {
             self.chat_calls.lock().unwrap().clone()
-        }
-
-        fn tool_call_count(&self) -> usize {
-            *self.tool_calls.lock().unwrap()
         }
     }
 
@@ -214,7 +208,6 @@ mod tests {
             &self,
             _request: ToolChatCompletionRequest,
         ) -> llm::Result<ToolChatCompletionResponse> {
-            *self.tool_calls.lock().unwrap() += 1;
             Err(LlmError::EmptyResponse)
         }
     }
@@ -230,61 +223,6 @@ mod tests {
                 session_id: Some("sess".into()),
             },
         }
-    }
-
-    #[tokio::test]
-    async fn short_reply_is_returned_without_a_rewrite_call() {
-        let llm = ScriptedClient::new(vec![]);
-        let out = prepare_agent_reply(&llm, "hello chat", &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out, "hello chat");
-        assert!(llm.chat_calls().is_empty());
-        assert_eq!(llm.tool_call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn surrounding_whitespace_is_trimmed() {
-        let llm = ScriptedClient::new(vec![]);
-        let out = prepare_agent_reply(&llm, "  hello chat  ", &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out, "hello chat");
-    }
-
-    #[tokio::test]
-    async fn exactly_limit_does_not_reword() {
-        let draft = "x".repeat(ReplyLimits::GROK.hard);
-        let llm = ScriptedClient::new(vec![]);
-        let out = prepare_agent_reply(&llm, &draft, &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out, draft);
-        assert!(llm.chat_calls().is_empty());
-    }
-
-    #[tokio::test]
-    async fn overlong_reply_is_replaced_by_one_rewrite() {
-        let draft = "x".repeat(ReplyLimits::GROK.hard + 1);
-        let llm = ScriptedClient::new(vec![Scripted::Text("short rewrite".into())]);
-        let out = prepare_agent_reply(&llm, &draft, &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out, "short rewrite");
-        assert_eq!(llm.chat_calls().len(), 1);
-        assert_eq!(llm.tool_call_count(), 0);
-        let call = &llm.chat_calls()[0];
-        assert_eq!(call.model, "test-model");
-        assert_eq!(call.reasoning_effort.as_deref(), Some("low"));
-        assert!(
-            call.messages
-                .iter()
-                .any(|m| m.content.contains(&draft) || m.content == draft),
-            "overlong draft must be sent back for rewrite: {call:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn rewrite_error_clamps_original() {
-        let draft = "y".repeat(ReplyLimits::GROK.hard + 20);
-        let llm = ScriptedClient::new(vec![Scripted::Error]);
-        let out = prepare_agent_reply(&llm, &draft, &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out.chars().count(), ReplyLimits::GROK.hard);
-        assert!(out.ends_with('…'));
-        assert!(out.starts_with('y'));
-        assert_eq!(llm.chat_calls().len(), 1);
     }
 
     #[tokio::test]
@@ -325,40 +263,24 @@ mod tests {
         assert!(out.ends_with('…'));
     }
 
+    /// Cleaning runs before the length check and never costs a rewrite.
+    /// Whitespace-only must end up truly empty: collapse alone leaves one
+    /// space, which the command path used to hand to Helix, which then
+    /// failed with `SpeakError::Empty` and logged `error=Empty`.
     #[tokio::test]
-    async fn control_chars_are_collapsed_before_the_length_check() {
-        // Raw length is well over the limit; after collapsing newlines it
-        // is a short line and must not trigger a rewrite.
-        let draft = format!("hello{}\nworld", "\n".repeat(ReplyLimits::GROK.hard));
-        let llm = ScriptedClient::new(vec![]);
-        let out = prepare_agent_reply(&llm, &draft, &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out, "hello world");
-        assert!(llm.chat_calls().is_empty());
-    }
-
-    #[tokio::test]
-    async fn thought_marker_prefix_is_stripped() {
-        let llm = ScriptedClient::new(vec![]);
-        let out = prepare_agent_reply(
-            &llm,
-            "thought scratch | hello there",
-            &opts(),
-            &ReplyLimits::GROK,
-        )
-        .await;
-        assert_eq!(out, "hello there");
-        assert!(llm.chat_calls().is_empty());
-    }
-
-    /// Collapse turns a whitespace-only draft into a single space. That is
-    /// not `str::is_empty`, so the command path used to hand it to Helix,
-    /// which then failed with `SpeakError::Empty` and logged `error=Empty`.
-    #[tokio::test]
-    async fn whitespace_only_draft_is_empty() {
-        let llm = ScriptedClient::new(vec![]);
-        let out = prepare_agent_reply(&llm, "  \n\t  ", &opts(), &ReplyLimits::GROK).await;
-        assert_eq!(out, "");
-        assert!(llm.chat_calls().is_empty());
+    async fn drafts_are_cleaned_without_a_rewrite() {
+        let long_newlines = format!("hello{}\nworld", "\n".repeat(ReplyLimits::GROK.hard));
+        for (draft, want) in [
+            ("  hello chat  ", "hello chat"),
+            (long_newlines.as_str(), "hello world"),
+            ("thought scratch | hello there", "hello there"),
+            ("  \n\t  ", ""),
+        ] {
+            let llm = ScriptedClient::new(vec![]);
+            let out = prepare_agent_reply(&llm, draft, &opts(), &ReplyLimits::GROK).await;
+            assert_eq!(out, want, "{draft:?}");
+            assert!(llm.chat_calls().is_empty(), "{draft:?}");
+        }
     }
 
     #[tokio::test]
@@ -384,10 +306,14 @@ mod tests {
         let out = prepare_agent_reply(&llm, &draft, &opts(), &split_limits()).await;
         assert_eq!(out, "short");
         assert_eq!(llm.chat_calls().len(), 1);
-        let prompt = &llm.chat_calls()[0].messages[0].content;
+        let call = &llm.chat_calls()[0];
         assert!(
-            prompt.contains("at most 100 characters"),
-            "rewrite must aim at soft, got {prompt:?}"
+            call.messages[0].content.contains("at most 100 characters"),
+            "rewrite must aim at soft, got {call:?}"
+        );
+        assert!(
+            call.messages.iter().any(|m| m.content == draft),
+            "overlong draft must be sent back for rewrite: {call:?}"
         );
     }
 

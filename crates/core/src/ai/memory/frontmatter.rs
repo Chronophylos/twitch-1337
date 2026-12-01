@@ -146,22 +146,6 @@ mod tests {
     }
 
     #[test]
-    fn emit_round_trips() {
-        let fm = Frontmatter {
-            updated_at: ts(),
-            username: Some("alice".into()),
-            display_name: Some("Alice".into()),
-            created_by: None,
-            pronouns: None,
-            links: BTreeMap::new(),
-        };
-        let raw = emit(&fm, "body line\n");
-        let (fm2, body2) = parse(&raw).unwrap();
-        assert_eq!(fm, fm2);
-        assert_eq!(body2, "body line\n");
-    }
-
-    #[test]
     fn links_block_round_trips() {
         let fm = Frontmatter {
             updated_at: ts(),
@@ -176,10 +160,6 @@ mod tests {
         };
         let raw = emit(&fm, "body\n");
         // URLs contain colons; the block must survive the naive line splitter.
-        assert!(
-            raw.contains("links:\n  github: https://github.com/alice\n  steam: https://steamcommunity.com/id/alice\n"),
-            "{raw}"
-        );
         let (fm2, body2) = parse(&raw).unwrap();
         assert_eq!(fm, fm2);
         assert_eq!(body2, "body\n");
@@ -199,5 +179,17 @@ mod tests {
         let (fm, body) = parse(raw).unwrap();
         assert_eq!(fm.updated_at, ts());
         assert_eq!(body, "body\n");
+    }
+
+    /// `emit` writes `Some("")` as a bare `key:` placeholder; it must read back
+    /// as unknown, or a blank renders as an empty fence attr and blocks backfill.
+    #[test]
+    fn blank_placeholders_read_as_unknown() {
+        let raw = "---\nupdated_at: 2026-04-28T18:42:00Z\nusername:\ndisplay_name:\ncreated_by:\npronouns:\n---\nbody\n";
+        let (fm, _) = parse(raw).unwrap();
+        assert_eq!(fm.username, None);
+        assert_eq!(fm.display_name, None);
+        assert_eq!(fm.created_by, None);
+        assert_eq!(fm.pronouns, None);
     }
 }

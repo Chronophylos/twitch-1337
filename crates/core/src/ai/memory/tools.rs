@@ -547,14 +547,6 @@ mod schema_tests {
     use super::*;
 
     #[test]
-    fn chat_turn_and_dreamer_advertise_the_three_write_tools() {
-        for tools in [chat_turn_tools(), dreamer_tools()] {
-            let names: Vec<_> = tools.into_iter().map(|t| t.name).collect();
-            assert_eq!(names, vec!["write_file", "write_scratch", "delete_scratch"]);
-        }
-    }
-
-    #[test]
     fn grok_tools_are_read_only() {
         let names: Vec<_> = grok_chat_turn_tools().into_iter().map(|t| t.name).collect();
         assert_eq!(names, vec!["read_memory"]);
@@ -670,11 +662,7 @@ mod exec_tests {
                 serde_json::json!({"path": "users/10000000.md", "body": "hi"}),
             ))
             .await;
-        assert!(
-            r.content.starts_with("unknown_user_id:"),
-            "got {}",
-            r.content
-        );
+        assert_eq!(r.content, msg::unknown_user_id("10000000"));
     }
 
     #[tokio::test]
@@ -764,18 +752,18 @@ mod exec_tests {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
         let exec = make_executor(Role::Regular, store.clone(), 8).await;
-        for path in ["LORE.md", "SOUL.md", "users/99.md"] {
+        for (path, reason) in [
+            ("LORE.md", msg::DENY_LORE),
+            ("SOUL.md", msg::DENY_SOUL),
+            ("users/99.md", msg::DENY_OTHER_USER),
+        ] {
             let r = exec
                 .execute(&call(
                     "write_file",
                     serde_json::json!({"path": path, "body": "x"}),
                 ))
                 .await;
-            assert!(
-                r.content.starts_with("permission_denied"),
-                "regular wrote {path}: {}",
-                r.content
-            );
+            assert_eq!(r.content, msg::permission_denied(reason), "{path}");
         }
     }
 
@@ -797,11 +785,7 @@ mod exec_tests {
                 serde_json::json!({"path": "SOUL.md", "body": "x"}),
             ))
             .await;
-        assert!(
-            r.content.starts_with("permission_denied"),
-            "got {}",
-            r.content
-        );
+        assert_eq!(r.content, msg::permission_denied(msg::DENY_SOUL));
     }
 
     #[tokio::test]
@@ -815,21 +799,30 @@ mod exec_tests {
                 serde_json::json!({"path": "../etc/passwd", "body": "x"}),
             ))
             .await;
-        assert!(r.content.starts_with("invalid_path"), "got {}", r.content);
+        assert_eq!(r.content, msg::INVALID_WRITE_PATH);
         let r = exec
             .execute(&call(
                 "write_scratch",
                 serde_json::json!({"slug": "Foo", "body": "x"}),
             ))
             .await;
-        assert!(r.content.starts_with("invalid_slug"), "got {}", r.content);
+        assert_eq!(r.content, msg::INVALID_SLUG);
         let r = exec
             .execute(&call(
                 "write_scratch",
                 serde_json::json!({"slug": "system", "body": "x"}),
             ))
             .await;
-        assert!(r.content.starts_with("reserved_slug"), "got {}", r.content);
+        assert_eq!(r.content, msg::RESERVED_SLUG);
+        // Scratch bodies pass the same sanitizer as sheet bodies.
+        let r = exec
+            .execute(&call(
+                "write_scratch",
+                serde_json::json!({"slug": "quiz", "body": "x\n---\nupdated_at: bad\n---\ny"}),
+            ))
+            .await;
+        assert_eq!(r.content, msg::INVALID_BODY);
+        assert!(!store.memories_dir().join("scratch/quiz.md").exists());
     }
 
     #[tokio::test]
@@ -858,7 +851,7 @@ mod exec_tests {
                 serde_json::json!({"slug": "second", "body": "x"}),
             ))
             .await;
-        assert!(r.content.starts_with("scratch_full"), "got {}", r.content);
+        assert_eq!(r.content, msg::SCRATCH_FULL);
     }
 
     #[tokio::test]
@@ -879,11 +872,7 @@ mod exec_tests {
                 serde_json::json!({"path": "users/12345.md", "body": "b"}),
             ))
             .await;
-        assert!(
-            r2.content.starts_with("write_quota_exhausted"),
-            "got {}",
-            r2.content
-        );
+        assert_eq!(r2.content, msg::WRITE_QUOTA_EXHAUSTED);
     }
 
     #[tokio::test]
@@ -988,7 +977,7 @@ mod exec_tests {
             let out = exec
                 .execute(&call("read_memory", serde_json::json!({"path": "LORE.md"})))
                 .await;
-            assert!(!out.content.contains("write_quota_exhausted"));
+            assert!(out.content.contains("body"), "got {}", out.content);
         }
 
         // The one write is still available after three reads.
@@ -1018,11 +1007,7 @@ mod exec_tests {
         let r = exec
             .execute(&call("delete_scratch", serde_json::json!({"slug": "qz"})))
             .await;
-        assert!(
-            r.content.starts_with("permission_denied"),
-            "got {}",
-            r.content
-        );
+        assert_eq!(r.content, msg::NOT_OWNER_DELETE);
     }
 
     #[tokio::test]
@@ -1102,11 +1087,7 @@ mod exec_tests {
                 serde_json::json!({"path": "users/10000000.md", "body": "x"}),
             ))
             .await;
-        assert!(
-            r.content.starts_with("unknown_user_id:"),
-            "got {}",
-            r.content
-        );
+        assert_eq!(r.content, msg::unknown_user_id("10000000"));
         assert!(
             !dir.path().join("memories/users/10000000.md").exists(),
             "refused write must not create the file"

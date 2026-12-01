@@ -910,4 +910,26 @@ mod tests {
             .expect_err("blocked");
         assert!(matches!(err, FetchError::Blocked { .. }), "{err:?}");
     }
+
+    /// Trusting the SearXNG host must not let it bounce the client to another
+    /// internal address: the redirect policy refuses the hop.
+    #[tokio::test]
+    async fn trusted_host_cannot_redirect_to_an_internal_target() {
+        crate::install_crypto_provider();
+        ssrf_bypass_for_tests(false);
+        let server = MockServer::start().await;
+        Mock::given(wm_method("GET"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("location", "http://127.0.0.2:1/admin"),
+            )
+            .mount(&server)
+            .await;
+        let base = url(&format!("{}/search", server.uri()));
+        let http = build_ssrf_safe_client(TrustedHost::from_url(&base)).expect("client");
+        let err = FetchError::from(http.get(base).send().await.expect_err("hop refused"));
+        assert!(
+            matches!(&err, FetchError::Blocked { target } if target == "127.0.0.2"),
+            "{err:?}"
+        );
+    }
 }

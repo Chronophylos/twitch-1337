@@ -648,7 +648,13 @@ mod tests {
             classify("AS99999999999"),
             Err(Rejection::Invalid(_))
         ));
-        assert_eq!(classify("asus.com"), Ok(Target::Domain("asus.com".into())));
+        // Longest valid name: 253 bytes, 63-byte labels, three of them.
+        let longest = format!("{0}.{0}.{0}.{1}", "a".repeat(63), "b".repeat(61));
+        assert_eq!(longest.len(), 253);
+        for good in ["asus.com", "a.b.example.de", longest.as_str()] {
+            assert_eq!(classify(good), Ok(Target::Domain(good.into())), "{good}");
+        }
+        let too_long = format!("{longest}b");
         assert_eq!(
             classify("München.de"),
             Ok(Target::Domain("xn--mnchen-3ya.de".into()))
@@ -662,6 +668,8 @@ mod tests {
             "0x7f.1",
             "-bad-.de",
             "under_score.de",
+            "de",
+            too_long.as_str(),
         ] {
             assert!(
                 matches!(classify(bad), Err(Rejection::Invalid(_))),

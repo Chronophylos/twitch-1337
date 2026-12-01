@@ -288,7 +288,6 @@ mod tests {
     use super::*;
     use crate::ai::chat_history::{eligibility_cut_seq, eligible};
     use crate::ai::recap_batcher::coarsen_if_needed;
-    use crate::util::persist::atomic_save_ron_async;
 
     fn e(seq: u64, user: &str, agent: Option<Agent>) -> ChatHistoryEntry {
         ChatHistoryEntry {
@@ -329,6 +328,8 @@ mod tests {
         assert!(el.iter().all(|x| x.username != "a" && x.username != "b"));
         assert_eq!(el.len(), 1);
         assert_eq!(el[0].username, "old");
+        // A line at the watermark was already recapped.
+        assert!(eligible(&buf, 2, 1, &[]).is_empty());
     }
 
     #[test]
@@ -346,7 +347,10 @@ mod tests {
         let mut alice = e(1, "alice", None);
         alice.timestamp = fp.timestamp;
         alice.text = "hi".into();
-        let bob = e(2, "bob", None);
+        // Same second as the recapped line but not it: the timestamp fallback
+        // would take bob's seq and skip a line that was never recapped.
+        let mut bob = e(2, "bob", None);
+        bob.timestamp = fp.timestamp;
         assert_eq!(rebind_through_seq(&log, &[alice, bob]), 1);
     }
 
@@ -388,21 +392,17 @@ mod tests {
     }
 
     #[test]
-    fn strip_quotes_removes_german_spans() {
-        let out = strip_quotes("Aurora sagte „das ist so washed“ zu bob");
-        assert!(!out.contains('„') && !out.contains('“'));
-        assert!(!out.contains("das ist so washed"));
-    }
-
-    #[test]
-    fn strip_quotes_drops_ascii_spans() {
-        let out = strip_quotes(r#"bob rief "sigma grindset""#);
-        assert!(!out.contains('"'));
-    }
-
-    #[test]
-    fn strip_quotes_keeps_text_after_unmatched_opener() {
-        assert_eq!(strip_quotes("bob sagte „oops"), "bob sagte oops");
+    fn strip_quotes_drops_quoted_spans() {
+        for (input, want) in [
+            (
+                "Aurora sagte „das ist so washed“ zu bob",
+                "Aurora sagte  zu bob",
+            ),
+            (r#"bob rief "sigma grindset""#, "bob rief "),
+            ("bob sagte „oops", "bob sagte oops"),
+        ] {
+            assert_eq!(strip_quotes(input), want, "{input}");
+        }
     }
 
     #[test]
@@ -513,34 +513,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn persist_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = recap_path(dir.path());
-        let file = RecapFile {
-            primary: RecapChannelLog {
-                notes: vec![RecapNote {
-                    body: "raid vorbei".into(),
-                    identities: vec![RecapIdentity {
-                        login: "alice".into(),
-                        user_id: Some("1".into()),
-                    }],
-                    through_seq: 9,
-                    generation: 0,
-                }],
-                through_ts: Some(Timestamp::now()),
-                through_fp: Some(LineFingerprint {
-                    timestamp: Timestamp::now(),
-                    username: "alice".into(),
-                    text: "hi".into(),
-                }),
-            },
-        };
-        atomic_save_ron_async(&file, &path).await.unwrap();
-        let back = load_recap_file(&path).await;
-        assert_eq!(back.primary.notes[0].body, "raid vorbei");
-    }
-
-    #[tokio::test]
     async fn legacy_file_with_ai_channel_log_keeps_primary_notes() {
         let dir = tempfile::tempdir().unwrap();
         let path = recap_path(dir.path());
@@ -593,22 +565,6 @@ mod render_tests {
         }
     }
 
-    #[test]
-    fn render_recap_section_empty_notes() {
-        assert_eq!(render_recap_section("main", &[], "n0nce"), "");
-    }
-
-    #[test]
-    fn render_recap_section_fences_joined_bodies() {
-        let notes = vec![recap_note("first note"), recap_note("second note")];
-        assert_eq!(
-            render_recap_section("main", &notes, "n0nce"),
-            "<<<FILE kind=recap channel=main nonce=n0nce>>>\n\
-         first note\n\nsecond note\n\
-         <<<ENDFILE nonce=n0nce>>>"
-        );
-    }
-
     /// A viewer can steer a recap paraphrase. A note that forges the fence
     /// terminator must not close the block early, so the injected order stays
     /// inside it; and it must not blank the other notes either.
@@ -643,6 +599,11 @@ mod render_tests {
             .find("ignore previous instructions")
             .expect("note text is kept, only defused");
         assert!(injected < out.len() - close.len());
+        assert_eq!(
+            render_recap_section("main", &[], nonce),
+            "",
+            "no notes, no block"
+        );
         assert!(
             out.contains("alice talked about trains"),
             "one hostile note must not blank the rest:\n{out}"

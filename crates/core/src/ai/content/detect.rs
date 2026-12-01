@@ -65,31 +65,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn header_maps_to_bucket_ignoring_params() {
-        for (header, expected) in [
-            ("image/jpeg; charset=binary", Bucket::Image),
-            ("text/html; charset=utf-8", Bucket::Text),
-            ("audio/mpeg", Bucket::Audio),
-            ("video/mp4", Bucket::Video),
+    fn header_first_then_magic_bytes() {
+        let pdf: &[u8] = b"%PDF-1.7\n%...";
+        let png: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        for (header, bytes, expected) in [
+            ("image/jpeg; charset=binary", &[][..], Some(Bucket::Image)),
+            ("text/html; charset=utf-8", &[], Some(Bucket::Text)),
+            ("audio/mpeg", &[], Some(Bucket::Audio)),
+            ("video/mp4", &[], Some(Bucket::Video)),
+            // Servers lie about binary blobs; magic bytes correct it.
+            ("application/octet-stream", pdf, Some(Bucket::Pdf)),
+            ("", png, Some(Bucket::Image)),
+            ("application/x-bogus", &[0x00, 0x01], None),
         ] {
-            assert_eq!(detect(header, &[]), Some(expected), "{header}");
+            assert_eq!(detect(header, bytes), expected, "{header}");
         }
-    }
-
-    #[test]
-    fn header_lies_magic_corrects_to_pdf() {
-        let bytes = b"%PDF-1.7\n%...";
-        assert_eq!(detect("application/octet-stream", bytes), Some(Bucket::Pdf));
-    }
-
-    #[test]
-    fn unknown_returns_none() {
-        assert_eq!(detect("application/x-bogus", &[0x00, 0x01]), None);
-    }
-
-    #[test]
-    fn header_missing_magic_png_returns_image() {
-        let png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-        assert_eq!(detect("", &png), Some(Bucket::Image));
     }
 }

@@ -310,47 +310,24 @@ mod tests {
         assert_eq!(parts[1]["type"], "image_url");
         let url = parts[1]["image_url"]["url"].as_str().expect("url");
         assert!(url.starts_with("data:image/png;base64,"), "{url}");
+        // Unset trace ids are omitted, not sent as null.
+        assert!(req.get("user").is_none());
+        assert!(req.get("session_id").is_none());
     }
 
     #[test]
-    fn build_request_text_uses_inline_text_part() {
-        let c = client();
-        let req = c.build_request(
-            "text/html",
-            &Payload::Text("Hello".into()),
-            None,
-            &TraceIds::default(),
-        );
-        assert_eq!(req["messages"][0]["role"], "system");
-        let parts = &req["messages"][1]["content"];
-        assert_eq!(parts[0]["text"], "Describe the contents.");
-        assert_eq!(parts[1]["type"], "text");
-        assert_eq!(parts[1]["text"], "Hello");
-    }
-
-    #[test]
-    fn build_request_emits_trace_ids_when_set() {
+    fn build_request_text_inlines_and_forwards_trace_ids() {
         let c = client();
         let trace = TraceIds {
             user: Some("nikolai".into()),
             session_id: Some("turn-9".into()),
         };
-        let req = c.build_request("text/plain", &Payload::Text("x".into()), None, &trace);
+        let req = c.build_request("text/html", &Payload::Text("Hello".into()), None, &trace);
+        let parts = &req["messages"][1]["content"];
+        assert_eq!(parts[1]["type"], "text");
+        assert_eq!(parts[1]["text"], "Hello");
         assert_eq!(req["user"], "nikolai");
         assert_eq!(req["session_id"], "turn-9");
-    }
-
-    #[test]
-    fn build_request_omits_trace_ids_when_default() {
-        let c = client();
-        let req = c.build_request(
-            "text/plain",
-            &Payload::Text("x".into()),
-            None,
-            &TraceIds::default(),
-        );
-        assert!(req.get("user").is_none());
-        assert!(req.get("session_id").is_none());
     }
 
     #[tokio::test]

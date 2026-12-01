@@ -338,6 +338,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn script_exactly_at_the_cap_runs() {
+        let prefix = "printf ran; ";
+        let script = format!("{prefix}{}", "#".repeat(MAX_INPUT_BYTES - prefix.len()));
+        assert_eq!(script.len(), MAX_INPUT_BYTES);
+        let v = run(&settings(|_| {}), &script).await;
+        assert_eq!(v["stdout"], "ran", "{v}");
+    }
+
+    #[tokio::test]
     async fn calls_do_not_share_the_filesystem() {
         let s = settings(|_| {});
         let script = "cat /tmp/state 2>/dev/null; printf leaked > /tmp/state";

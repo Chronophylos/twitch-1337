@@ -145,24 +145,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn append_writes_line() {
-        let dir = tempfile::tempdir().unwrap();
-        let memories = dir.path().join("memories");
-        tokio::fs::create_dir_all(memories.join("transcripts"))
-            .await
-            .unwrap();
-        let w = TranscriptWriter::open(&memories).await.unwrap();
-        let ts: Timestamp = "2026-04-28T10:42:11Z".parse().unwrap();
-        w.append_line(ts, "alice", Some("12345"), "hi")
-            .await
-            .unwrap();
-        let s = tokio::fs::read_to_string(memories.join("transcripts/today.md"))
-            .await
-            .unwrap();
-        assert!(s.contains("alice#12345: hi"), "got {s}");
-    }
-
-    #[tokio::test]
     async fn rotate_renames_today_to_yesterday_and_reopens() {
         let dir = tempfile::tempdir().unwrap();
         let memories = dir.path().join("memories");

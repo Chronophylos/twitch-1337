@@ -914,6 +914,116 @@ not a transcript line
         }
     }
 
+    /// A sheet dropped from the prompt for space must still be listed in the
+    /// roster (else the dreamer invents an id for that login) and must refuse
+    /// a blind `write_file` (it would erase the body the dreamer never saw).
+    /// Scratch notes are glued onto the memory block for the dreamer.
+    #[tokio::test]
+    async fn dreamer_sees_scratch_and_roster_but_cannot_blind_write_a_dropped_sheet() {
+        use std::sync::Mutex;
+
+        use async_trait::async_trait;
+        use llm::{
+            ChatCompletionRequest, LlmClient, LlmError, Role, ToolCall, ToolChatCompletionRequest,
+            ToolChatCompletionResponse,
+        };
+
+        use crate::ai::memory::store::UserIdentity;
+        use crate::settings::{Settings, SettingsHandle};
+
+        /// Records the system prompt, writes the dropped sheet once, then stops.
+        struct BlindWriter(Mutex<Option<String>>);
+        #[async_trait]
+        impl LlmClient for BlindWriter {
+            async fn chat_completion(&self, _req: ChatCompletionRequest) -> llm::Result<String> {
+                Err(LlmError::Provider {
+                    status: 0,
+                    body: "not used".into(),
+                })
+            }
+            async fn chat_completion_with_tools(
+                &self,
+                req: ToolChatCompletionRequest,
+            ) -> llm::Result<ToolChatCompletionResponse> {
+                let mut seen = self.0.lock().unwrap();
+                if seen.is_some() {
+                    return Ok(ToolChatCompletionResponse::Message("done".into()));
+                }
+                *seen = req
+                    .messages
+                    .iter()
+                    .find(|m| m.role == Role::System)
+                    .map(|m| m.content.clone());
+                Ok(ToolChatCompletionResponse::ToolCalls {
+                    calls: vec![ToolCall {
+                        id: "w1".into(),
+                        name: "write_file".into(),
+                        arguments: serde_json::json!({"path": "users/77.md", "body": "only today"}),
+                        arguments_parse_error: None,
+                    }],
+                    reasoning_content: None,
+                })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Settings::compiled_defaults();
+        s.ai.profiles[0].model = "model-v1".into();
+        // SOUL + LORE + the scratch note fit; the 1200-byte sheet does not.
+        s.ai.memory.inject_byte_budget = 1000;
+        let settings = SettingsHandle::from_settings(s);
+        let store = MemoryStore::open(dir.path(), settings.clone())
+            .await
+            .unwrap();
+        store
+            .write(&FileKind::Soul, "soul", UserIdentity::default())
+            .await
+            .unwrap();
+        let sheet = FileKind::User {
+            user_id: "77".into(),
+        };
+        let history = "x".repeat(1200);
+        store
+            .write(&sheet, &history, UserIdentity::of("bob", "Bob"))
+            .await
+            .unwrap();
+        store
+            .write_scratch(
+                &FileKind::Scratch {
+                    slug: "quiz".into(),
+                },
+                "SCRATCH_MARK",
+                Some("77"),
+            )
+            .await
+            .unwrap();
+        let transcript = TranscriptWriter::open(store.memories_dir()).await.unwrap();
+        let client = Arc::new(BlindWriter(Mutex::new(None)));
+        let registry = LlmRegistry::fixed(client.clone() as Arc<dyn LlmClient>, settings.clone());
+
+        run_ritual(
+            &registry,
+            &store,
+            &transcript,
+            &settings,
+            jiff::civil::date(2026, 4, 17),
+        )
+        .await
+        .unwrap();
+
+        let prompt = client.0.lock().unwrap().clone().unwrap();
+        assert!(
+            !prompt.contains(&history),
+            "sheet must be dropped for space"
+        );
+        assert!(prompt.contains("users/77.md"), "roster missing:\n{prompt}");
+        assert!(
+            prompt.contains("SCRATCH_MARK"),
+            "scratch missing:\n{prompt}"
+        );
+        assert_eq!(store.read_kind(&sheet).await.unwrap().body, history);
+    }
+
     /// An empty model makes every request fail with `No models provided`, so
     /// the ritual skips the LLM entirely — but it must still rotate, or
     /// today.md grows forever with no date boundary.

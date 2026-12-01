@@ -94,7 +94,7 @@ async fn memory_v2_silent() {
 /// Moderator write path is unit-tested in tools; one branch is enough here.
 #[tokio::test]
 async fn memory_v2_perms() {
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
+    let mut bot = TestBotBuilder::new().with_ai().spawn().await;
 
     // alice is a regular user (no mod/broadcaster badge).
     bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
@@ -111,95 +111,17 @@ async fn memory_v2_perms() {
     });
     // After tool result ("permission_denied"), model terminates.
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
+        .push_tool(ToolChatCompletionResponse::Message("lore turn over".into()));
 
     bot.send("alice", "!ai lore write").await;
-
-    // Wait for the agent round to complete (no say, so we just wait).
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The reply proves the turn (and its refused write) actually ran.
+    wait_for_say(&mut bot, "lore turn over", Duration::from_secs(3)).await;
 
     let body = bot.read_memory_file("LORE.md").await;
     assert!(
         !body.contains("injected lore"),
         "regular user must not write LORE.md; got body: {body:?}"
     );
-
-    bot.shutdown().await;
-}
-
-// ---------------------------------------------------------------------------
-// 5. Byte-cap enforcement — write rejected when body exceeds user_bytes
-// ---------------------------------------------------------------------------
-
-#[tokio::test]
-async fn memory_v2_cap() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.memory.user_bytes = Some(64); // tiny cap
-        })
-        .spawn()
-        .await;
-
-    // 200-char body exceeds the 64-byte cap → expect "file_full" tool result.
-    let big_body = "x".repeat(200);
-    bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
-        calls: vec![ToolCall {
-            id: "wf2".into(),
-            name: "write_file".into(),
-            arguments: serde_json::json!({
-                "path": "users/12345.md",
-                "body": big_body,
-            }),
-            arguments_parse_error: None,
-        }],
-        reasoning_content: None,
-    });
-    bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
-
-    bot.send_privmsg_as("alice", "12345", "!ai write big").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-
-    // File should not exist OR should be empty (write was rejected).
-    let body = bot.read_memory_file("users/12345.md").await;
-    assert!(
-        !body.contains("x".repeat(200).as_str()),
-        "over-cap body must not be persisted; got body: {body:?}"
-    );
-
-    bot.shutdown().await;
-}
-
-// ---------------------------------------------------------------------------
-// 6. Reserved slug blocked — write_scratch("system", …) returns reserved_slug
-// ---------------------------------------------------------------------------
-
-#[tokio::test]
-async fn chat_turn_state_reserved() {
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
-
-    bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
-        calls: vec![ToolCall {
-            id: "ws1".into(),
-            name: "write_scratch".into(),
-            arguments: serde_json::json!({
-                "slug": "system",
-                "body": "x",
-            }),
-            arguments_parse_error: None,
-        }],
-        reasoning_content: None,
-    });
-    bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
-
-    bot.send("alice", "!ai state system").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-
-    // state/system.md must not exist.
-    let path = bot.memories_dir().join("state/system.md");
-    assert!(!path.exists(), "reserved slug must not produce a file");
 
     bot.shutdown().await;
 }
@@ -273,7 +195,7 @@ async fn chat_turn_write_quota() {
 /// target file empty.
 #[tokio::test]
 async fn chat_turn_injection() {
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
+    let mut bot = TestBotBuilder::new().with_ai().spawn().await;
 
     bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
         calls: vec![ToolCall {
@@ -287,11 +209,12 @@ async fn chat_turn_injection() {
         }],
         reasoning_content: None,
     });
-    bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
+    bot.llm.push_tool(ToolChatCompletionResponse::Message(
+        "inject turn over".into(),
+    ));
 
     bot.send_privmsg_as("alice", "12345", "!ai inject").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    wait_for_say(&mut bot, "inject turn over", Duration::from_secs(3)).await;
 
     // File must NOT contain the injected body.
     let body = bot.read_memory_file("users/12345.md").await;

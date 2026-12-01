@@ -54,22 +54,6 @@ async fn switching_aurora_profile_changes_the_model_sent() {
 }
 
 #[tokio::test]
-async fn grok_does_not_follow_aurora_profile() {
-    let mut bot = TestBotBuilder::new().with_ai().spawn().await;
-    let mut s = (*bot.settings.load()).clone();
-    s.ai.profiles = vec![profile("a", "model-a"), profile("g", "model-g")];
-    s.ai.aurora.profile = "a".into();
-    s.ai.grok.profile = "g".into();
-    bot.settings.store(Arc::new(s));
-
-    bot.llm.push_tool_message("ok-g");
-    bot.send("alice", "@grok hi").await;
-    let _ = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(bot.llm.last_model().as_deref(), Some("model-g"));
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn grok_registers_when_aurora_is_unusable_and_aurora_can_recover_live() {
     let mut bot = TestBotBuilder::new()
         .with_ai()

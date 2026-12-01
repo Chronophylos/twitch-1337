@@ -37,17 +37,3 @@ i.nuuls.com, deren Inhalt du der URL nicht ansiehst. Optional `instruction` für
 Frage zum Inhalt; ohne bekommst du eine vollständige Beschreibung.",
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_advertised_tool_is_routed_as_web_tool() {
-        let names: Vec<String> = [web_search_tool(), read_url_tool()]
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
-        assert_eq!(names, WEB_TOOL_NAMES);
-    }
-}

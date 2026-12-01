@@ -242,4 +242,48 @@ mod tests {
         let rows = prefill_chat_history("somechannel", 10, &config(logs.uri())).await;
         assert!(rows.is_empty());
     }
+
+    /// A thin today tops up from yesterday; the result is chronological and
+    /// keeps only the newest `history_length` lines. Lines are long enough
+    /// that a normal day page is several KiB.
+    #[tokio::test]
+    async fn thin_day_is_topped_up_from_yesterday_and_capped() {
+        crate::install_crypto_provider();
+        let logs = MockServer::start().await;
+        let today = crate::util::to_berlin(Timestamp::now()).date();
+        let day_path = |d: jiff::civil::Date| {
+            format!(
+                "/channel/somechannel/{}/{}/{}",
+                d.year(),
+                d.month(),
+                d.day()
+            )
+        };
+        // rustlog answers newest-first with `reverse=1`.
+        let page = |names: [&str; 3]| {
+            let messages: Vec<_> = names
+                .iter()
+                .map(|n| serde_json::json!({ "displayName": n, "text": "x".repeat(1200) }))
+                .collect();
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "messages": messages }))
+        };
+        Mock::given(method("GET"))
+            .and(path(day_path(today)))
+            .respond_with(page(["t3", "t2", "t1"]))
+            .mount(&logs)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(day_path(today.yesterday().unwrap())))
+            .respond_with(page(["y3", "y2", "y1"]))
+            .mount(&logs)
+            .await;
+
+        let cfg = HistoryPrefillConfig {
+            base_url: logs.uri(),
+            threshold: 1.0,
+        };
+        let rows = prefill_chat_history("somechannel", 4, &cfg).await;
+        let names: Vec<_> = rows.iter().map(|(name, _, _)| name.as_str()).collect();
+        assert_eq!(names, ["y3", "t1", "t2", "t3"]);
+    }
 }

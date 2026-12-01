@@ -59,15 +59,6 @@ async fn spawn(profile: &str, decision: ResponseTemplate, page: ResponseTemplate
     spawn_with(profile, Some("test"), "nace-ai/drex-max", decision, page).await
 }
 
-async fn spawn_with_key(
-    profile: &str,
-    key: &str,
-    decision: ResponseTemplate,
-    page: ResponseTemplate,
-) -> Fixture {
-    spawn_with(profile, Some(key), "nace-ai/drex-max", decision, page).await
-}
-
 async fn spawn_with(
     profile: &str,
     key: Option<&str>,
@@ -169,7 +160,7 @@ async fn explicit_game_argument_is_used() {
         .send("alice", &format!("!spoiler {url} Elden Ring"))
         .await;
     let reply = fx.bot.expect_reply(WAIT).await;
-    assert!(reply.contains("(Elden Ring,"), "{reply}");
+    assert_eq!(reply, verdict_msg::story("Elden Ring", 92));
 
     let bodies = fx.decision_bodies().await;
     assert_eq!(bodies.len(), 1);
@@ -191,7 +182,10 @@ async fn invalid_game_name_is_rejected_without_call() {
 
     // Not charged: a valid call right after goes through.
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
-    assert!(fx.bot.expect_reply(WAIT).await.starts_with("🟥"));
+    assert_eq!(
+        fx.bot.expect_reply(WAIT).await,
+        verdict_msg::story("GTA 6", 92)
+    );
 
     fx.bot.shutdown().await;
 }
@@ -273,21 +267,6 @@ async fn empty_profile_disables_command() {
 }
 
 #[tokio::test]
-async fn missing_key_is_not_configured_without_call_or_cooldown() {
-    let mut fx = spawn_with_key("dec", "nope", ok_decision(), html_page()).await;
-    let url = fx.page_url();
-
-    for _ in 0..2 {
-        fx.bot.send("alice", &format!("!spoiler {url}")).await;
-        let reply = fx.bot.expect_reply(WAIT).await;
-        assert!(!reply.starts_with(COOLDOWN_PREFIX), "{reply}");
-    }
-    assert!(fx.decision_bodies().await.is_empty());
-
-    fx.bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn burst_hits_cooldown_while_first_check_runs() {
     let slow = ok_decision().set_delay(Duration::from_millis(1500));
     let mut fx = spawn("dec", slow, html_page()).await;
@@ -313,8 +292,13 @@ async fn burst_hits_cooldown_while_first_check_runs() {
 }
 
 #[tokio::test]
-async fn profile_without_key_or_model_is_not_configured() {
-    for (key, model) in [(None, "nace-ai/drex-max"), (Some("test"), "")] {
+async fn profile_without_usable_key_or_model_is_not_configured() {
+    // An unknown `[ai.keys]` name is as unusable as no key at all.
+    for (key, model) in [
+        (None, "nace-ai/drex-max"),
+        (Some("nope"), "nace-ai/drex-max"),
+        (Some("test"), ""),
+    ] {
         let mut fx = spawn_with("dec", key, model, ok_decision(), html_page()).await;
         let url = fx.page_url();
 

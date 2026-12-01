@@ -600,6 +600,7 @@ pub async fn execute_emote_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::emote_tracker::format::msg as tracker_msg;
     use crate::emote_tracker::{DB_FILENAME, NewSetEvent, NewUsageEvent, SetEventKind};
 
     fn call(args: serde_json::Value) -> ToolCall {
@@ -646,27 +647,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn usage_by_user_without_user_is_invalid() {
+    async fn bad_arguments_are_invalid_without_a_query() {
         let (h, _dir) = tracker().await;
-        let result =
-            execute_emote_stats(h, &call(serde_json::json!({"kind": "usage_by_user"}))).await;
-        assert!(content(result).contains("invalid_arguments"));
+        for args in [
+            serde_json::json!({"kind": "usage_by_user"}),
+            serde_json::json!({"kind": "top", "window_days": 31}),
+            serde_json::json!({"kind": "usage_of_emote", "emote": "  "}),
+            serde_json::json!({"kind": "set_history", "change": "added"}),
+        ] {
+            let out = content(execute_emote_stats(h.clone(), &call(args.clone())).await);
+            assert!(out.contains("invalid_arguments"), "{args}: {out}");
+        }
     }
 
-    #[tokio::test]
-    async fn window_above_cap_is_invalid() {
-        let (h, _dir) = tracker().await;
-        let result = execute_emote_stats(
-            h,
-            &call(serde_json::json!({"kind": "top", "window_days": 31})),
-        )
-        .await;
-        assert!(content(result).contains("invalid_arguments"));
-    }
-
-    #[tokio::test]
-    async fn window_zero_is_all_time() {
+    #[test]
+    fn window_days_start_at_berlin_midnights() {
         assert_eq!(window_cutoff(0).unwrap(), None);
+        let today = crate::util::to_berlin(Timestamp::now()).date();
+        for (days, back) in [(1, 0), (3, 2)] {
+            let cutoff = window_cutoff(days).unwrap().unwrap();
+            let at = crate::util::to_berlin(Timestamp::from_millisecond(cutoff).unwrap());
+            assert_eq!(at.time(), jiff::civil::Time::midnight(), "{days}");
+            let want = today.checked_sub(Span::new().days(back)).unwrap();
+            assert_eq!(at.date(), want, "{days}");
+        }
     }
 
     #[tokio::test]
@@ -711,7 +715,10 @@ mod tests {
             )
             .await,
         );
-        assert!(out.contains("ALICE: 3 Emote-Nutzungen"), "{out}");
+        assert!(
+            out.contains(&msg::by_user_header("ALICE", 3, msg::WINDOW_ALL)),
+            "{out}"
+        );
     }
 
     #[tokio::test]
@@ -755,12 +762,14 @@ mod tests {
             execute_emote_stats(h, &call(serde_json::json!({"kind": "set_history"}))).await,
         );
         // Same "von" rule as !emote: the chat requester wins over the 7TV editor.
-        assert!(
-            out.contains("KEKW hinzugefügt — von alice via PotatBotat"),
-            "{out}"
+        let added = format!(
+            "KEKW {} — von {}",
+            tracker_msg::ADDED,
+            tracker_msg::via("alice")
         );
+        assert!(out.contains(&added), "{out}");
         assert!(
-            !out.contains("ungefähr"),
+            !out.contains(msg::APPROX_TIME),
             "attributed rows are exact: {out}"
         );
     }
@@ -798,14 +807,19 @@ mod tests {
         let out = content(
             execute_emote_stats(h, &call(serde_json::json!({"kind": "set_history"}))).await,
         );
-        assert!(out.contains("KEKW → KEKL umbenannt"), "{out}");
-        assert!(out.contains("KEKL entfernt"), "{out}");
-        assert!(!out.contains("Tracking-Start"), "bootstrap leaked: {out}");
-        // Snapshot-diff rows: unknown editor, detection-time stamp.
         assert!(
-            out.contains("KEKL entfernt — von unbekannt (Zeitpunkt ungefähr"),
+            out.contains(&format!("KEKW → KEKL {}", tracker_msg::RENAMED)),
             "{out}"
         );
+        assert_eq!(out.lines().count(), 3, "bootstrap leaked: {out}");
+        // Snapshot-diff rows: unknown editor, detection-time stamp.
+        let removed = format!(
+            "KEKL {} — von {} ({})",
+            tracker_msg::REMOVED,
+            tracker_msg::UNKNOWN_ACTOR,
+            msg::APPROX_TIME
+        );
+        assert!(out.contains(&removed), "{out}");
     }
 
     #[tokio::test]
@@ -818,6 +832,9 @@ mod tests {
         h.insert_set_event(lifecycle(now - 1, SetEventKind::Remove, Some("KEKW"), None))
             .await
             .unwrap();
+        let mut other = lifecycle(now, SetEventKind::Add, None, Some("Pepe"));
+        other.emote_id = Some("e2".into());
+        h.insert_set_event(other).await.unwrap();
         let out = content(
             execute_emote_stats(
                 h.clone(),
@@ -830,8 +847,19 @@ mod tests {
             )
             .await,
         );
-        assert!(out.contains("hinzugefügt"), "{out}");
-        assert!(!out.contains("entfernt"), "{out}");
+        assert!(out.contains(tracker_msg::ADDED), "{out}");
+        assert!(!out.contains(tracker_msg::REMOVED), "{out}");
+        assert!(!out.contains("Pepe"), "other emote leaked: {out}");
+        let none = content(
+            execute_emote_stats(
+                h.clone(),
+                &call(
+                    serde_json::json!({"kind": "set_history", "emote": "KEKW", "change": "rename"}),
+                ),
+            )
+            .await,
+        );
+        assert_eq!(none, msg::no_set_changes(msg::WINDOW_ALL));
         let unknown = content(
             execute_emote_stats(
                 h,
@@ -843,7 +871,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_history_user_accepts_at_prefix() {
+    async fn set_history_filters_by_user_with_at_prefix() {
         let (h, _dir) = tracker().await;
         let mut ev = lifecycle(
             Timestamp::now().as_millisecond(),
@@ -854,6 +882,16 @@ mod tests {
         ev.requester_login = Some("alice".into());
         ev.via = Some("potatbotat".into());
         h.insert_set_event(ev).await.unwrap();
+        let mut other = lifecycle(
+            Timestamp::now().as_millisecond(),
+            SetEventKind::Add,
+            None,
+            Some("Pepe"),
+        );
+        other.emote_id = Some("e2".into());
+        other.requester_login = Some("bob".into());
+        other.via = Some("potatbotat".into());
+        h.insert_set_event(other).await.unwrap();
         let out = content(
             execute_emote_stats(
                 h,
@@ -861,40 +899,38 @@ mod tests {
             )
             .await,
         );
-        assert!(out.contains("KEKW hinzugefügt"), "{out}");
-    }
-
-    #[tokio::test]
-    async fn invalid_change_names_allowed_values() {
-        let (h, _dir) = tracker().await;
-        let out = content(
-            execute_emote_stats(
-                h,
-                &call(serde_json::json!({"kind": "set_history", "change": "added"})),
-            )
-            .await,
+        assert!(
+            out.contains(&format!("KEKW {}", tracker_msg::ADDED)),
+            "{out}"
         );
-        assert!(out.contains("invalid_arguments"), "{out}");
-        assert!(out.contains("rename"), "allowed values missing: {out}");
+        assert!(!out.contains("Pepe"), "bob's change leaked: {out}");
     }
 
     #[tokio::test]
-    async fn least_used_in_window_does_not_claim_never() {
+    async fn least_used_says_never_only_for_all_time() {
         let (h, _dir) = tracker().await;
-        let out = content(
+        let all_time = content(
+            execute_emote_stats(h.clone(), &call(serde_json::json!({"kind": "least_used"}))).await,
+        );
+        assert!(
+            all_time.starts_with(&msg::least_used_header(1, msg::WINDOW_ALL)),
+            "{all_time}"
+        );
+        let never = msg::rank_line(1, "Pepe", 0, msg::LAST_NEVER);
+        assert!(all_time.contains(never.trim_end()), "{all_time}");
+
+        let windowed = content(
             execute_emote_stats(
                 h,
                 &call(serde_json::json!({"kind": "least_used", "window_days": 1})),
             )
             .await,
         );
+        let not_in_window = msg::rank_line(1, "Pepe", 0, msg::LAST_NOT_IN_WINDOW);
+        assert!(windowed.contains(not_in_window.trim_end()), "{windowed}");
         assert!(
-            out.contains(&format!("Pepe — 0x, zuletzt {}", msg::LAST_NOT_IN_WINDOW)),
-            "{out}"
-        );
-        assert!(
-            !out.contains(&format!("zuletzt {}", msg::LAST_NEVER)),
-            "{out}"
+            !windowed.contains(&format!("zuletzt {}", msg::LAST_NEVER)),
+            "{windowed}"
         );
     }
 
@@ -906,7 +942,10 @@ mod tests {
             .unwrap();
         h.deactivate_emote("e1", 20).await.unwrap();
         let out = content(execute_emote_stats(h, &call(serde_json::json!({"kind": "top"}))).await);
-        assert!(out.contains("KEKW (entfernt) — 4x"), "{out}");
+        assert!(
+            out.contains(&format!("KEKW{} — 4x", msg::REMOVED_MARKER)),
+            "{out}"
+        );
     }
 
     #[tokio::test]
@@ -935,7 +974,7 @@ mod tests {
             execute_emote_stats(h.clone(), &call(serde_json::json!({"kind": "top"}))).await,
         );
         let global = top.lines().find(|line| line.contains("Global")).unwrap();
-        assert!(!global.contains("(entfernt)"), "{top}");
+        assert!(!global.contains(msg::REMOVED_MARKER), "{top}");
 
         let of_emote = content(
             execute_emote_stats(
@@ -945,19 +984,7 @@ mod tests {
             .await,
         );
         assert!(of_emote.contains("Global"), "{of_emote}");
-        assert!(!of_emote.contains("(entfernt)"), "{of_emote}");
-    }
-
-    #[tokio::test]
-    async fn least_used_lists_never_used_first() {
-        let (h, _dir) = tracker().await;
-        let out =
-            content(execute_emote_stats(h, &call(serde_json::json!({"kind": "least_used"}))).await);
-        assert!(
-            out.starts_with(&msg::least_used_header(1, msg::WINDOW_ALL)),
-            "{out}"
-        );
-        assert!(out.contains("1. Pepe — 0x, zuletzt nie"), "{out}");
+        assert!(!of_emote.contains(msg::REMOVED_MARKER), "{of_emote}");
     }
 
     #[tokio::test]
