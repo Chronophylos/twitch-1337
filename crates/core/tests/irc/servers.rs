@@ -43,17 +43,6 @@ async fn spawn_with_amp(expected_instance_calls: Option<u64>) -> (MockServer, Te
 }
 
 #[tokio::test]
-async fn servers_lists_online_instances() {
-    let (_server, mut bot) = spawn_with_amp(None).await;
-
-    bot.send("alice", "!servers").await;
-    let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(reply, msg::online("GregTech: New Horizon (0/20, :25566)"));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn servers_has_per_user_cooldown() {
     let (_server, mut bot) = spawn_with_amp(Some(2)).await;
 

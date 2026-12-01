@@ -1061,13 +1061,6 @@ impl TestBot {
         self.primary_history_snapshot().await.len()
     }
 
-    /// Flip the shared `irc_connected` flag. Used by web smoke tests since
-    /// the latency monitor only sets the flag after a real PONG round-trip.
-    pub fn set_irc_connected(&self, v: bool) {
-        self.irc_connected
-            .store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-
     pub async fn shutdown(mut self) {
         if let Some(tx) = self.shutdown.take() {
             tx.send(()).ok();
@@ -1410,8 +1403,8 @@ fn flagged_usage_count_sync(path: &std::path::Path) -> EyreResult<usize> {
     Ok(n as usize)
 }
 
-/// Stub `HelixClient` that knows no users. No production routes reach it
-/// because the web smoke test only probes the public `/healthz`.
+/// Stub `HelixClient` that knows no users. Core tests only reach public
+/// pages, which never look a user up.
 struct DenyHelix;
 
 #[async_trait]

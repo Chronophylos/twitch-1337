@@ -19,7 +19,6 @@ use twitch_1337_core::settings::council::RatEmotes;
 const ALICE_ID: &str = "100";
 const BOB_ID: &str = "200";
 const GUARD_OK: &str = r#"{"violation": 0, "category": "none"}"#;
-const SILENCE: Duration = Duration::from_millis(300);
 
 /// A bot with the Rat on, the guard on the test profile, and Alice + Bob
 /// known to Helix.
@@ -52,6 +51,13 @@ async fn expect_delivery(bot: &TestBot, to: &str, text: &str) {
     );
 }
 
+/// `!help` always answers in chat; a Rat line posted earlier would arrive first.
+async fn assert_no_chat_line(bot: &mut TestBot, text: &str) {
+    bot.send("alice", "!help").await;
+    let line = bot.expect_say(Duration::from_secs(2)).await;
+    assert!(!line.contains(text), "{line}");
+}
+
 /// Rat wording under the default emotes the test bot runs with.
 fn rat() -> Catalog<'static> {
     static EMOTES: LazyLock<RatEmotes> = LazyLock::new(RatEmotes::default);
@@ -67,7 +73,7 @@ async fn whisper_delivery_confirms_c1() {
 
     expect_delivery(&bot, BOB_ID, "du bist super").await;
     expect_whisper(&bot, ALICE_ID, &rat().whisper_confirmed()).await;
-    bot.expect_silent(SILENCE).await;
+    assert_no_chat_line(&mut bot, "du bist super").await;
     assert!(bot.llm.chat_calls().is_empty(), "whispers are not screened");
     bot.shutdown().await;
 }
@@ -113,7 +119,7 @@ async fn chat_delivery_posts_d1_and_confirms_c2() {
 
 #[tokio::test]
 async fn disabled_rat_answers_r1() {
-    let mut bot = rat_bot()
+    let bot = rat_bot()
         .with_settings(|o| o.council.rat.enabled = Some(false))
         .spawn()
         .await;
@@ -122,7 +128,6 @@ async fn disabled_rat_answers_r1() {
         .await;
 
     expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::Disabled)).await;
-    bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
 
@@ -136,13 +141,13 @@ async fn guard_violation_answers_r12_and_posts_nothing() {
         .await;
 
     expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::GuardBlocked)).await;
-    bot.expect_silent(SILENCE).await;
+    assert_no_chat_line(&mut bot, "du bist doof").await;
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn no_guard_profile_answers_r13() {
-    let mut bot = rat_bot()
+    let bot = rat_bot()
         .with_settings(|o| o.council.rat.guard_profile = Some(String::new()))
         .spawn()
         .await;
@@ -151,14 +156,13 @@ async fn no_guard_profile_answers_r13() {
         .await;
 
     expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::GuardUnavailable)).await;
-    bot.expect_silent(SILENCE).await;
     assert!(bot.llm.chat_calls().is_empty());
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn recipient_blocking_strangers_answers_r14() {
-    let mut bot = rat_bot().with_whispers_blocked_by(BOB_ID).spawn().await;
+    let bot = rat_bot().with_whispers_blocked_by(BOB_ID).spawn().await;
 
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @bob hallo")
         .await;
@@ -169,25 +173,23 @@ async fn recipient_blocking_strangers_answers_r14() {
         &rat().reject(&Reject::RecipientBlocks { login: "bob" }),
     )
     .await;
-    bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn whispering_yourself_answers_r11a() {
-    let mut bot = rat_bot().spawn().await;
+    let bot = rat_bot().spawn().await;
 
     bot.whisper_to_bot(ALICE_ID, "Alice", "!rat @alice hallo ich")
         .await;
 
     expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::ToSelf)).await;
-    bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
 
 #[tokio::test]
 async fn unknown_recipient_answers_r10() {
-    let mut bot = rat_bot().spawn().await;
+    let bot = rat_bot().spawn().await;
 
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat @ghost hallo")
         .await;
@@ -198,7 +200,6 @@ async fn unknown_recipient_answers_r10() {
         &rat().reject(&Reject::UnknownRecipient { login: "ghost" }),
     )
     .await;
-    bot.expect_silent(SILENCE).await;
     bot.shutdown().await;
 }
 

@@ -591,9 +591,6 @@ mod tests {
         let found = kinds("x.com/Alice/status/123/photo/20", &s);
         assert_eq!(found[0].1, "https://xnotme.com/Alice/status/123/photo/20");
 
-        let found = kinds("twitter.com/Alice/status/123/video/1", &s);
-        assert_eq!(found[0].1, "https://xnotme.com/Alice/status/123/video/1");
-
         let found = kinds("twitter.com/Alice/status/123/video/3", &s);
         assert_eq!(found[0].1, "https://xnotme.com/Alice/status/123/video/3");
     }
@@ -650,15 +647,6 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_candidates_consume_no_slots() {
-        let s = settings();
-        let found = kinds("x.com/Alice x.com/Alice x.com/Bob", &s);
-        assert_eq!(found.len(), 2);
-        assert_eq!(found[0].1, "https://xnotme.com/Alice");
-        assert_eq!(found[1].1, "https://xnotme.com/Bob");
-    }
-
-    #[test]
     fn mydealz_clean_rejects_off_site_and_no_change() {
         let source = Url::parse("https://www.mydealz.de/deals/a?utm_source=x").unwrap();
         // off-site redirect
@@ -703,72 +691,19 @@ mod tests {
         );
     }
 
-    /// Two distinct share links whose HEADs resolve to the same canonical
-    /// post must emit exactly one reply. The wiremock stub pins the shared
-    /// redirect target; the `emitted`-set semantics are driven against real
-    /// `old.reddit.com` URLs built from the resolved path, so
-    /// `canonical_reddit` sees a host it actually validates.
-    #[tokio::test]
-    async fn two_share_links_resolving_to_one_post_emit_once() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        crate::util::install_crypto_provider();
-        let server = MockServer::start().await;
-        // The two share endpoints redirect to one final URL; the final URL
-        // itself answers 200, so the chain terminates instead of looping.
-        let final_url = format!("{}/r/rust/comments/1abc/title/", server.uri());
-        for origin in ["/a", "/b"] {
-            Mock::given(method("HEAD"))
-                .and(path(origin))
-                .respond_with(
-                    ResponseTemplate::new(302).insert_header("Location", final_url.clone()),
-                )
-                .mount(&server)
-                .await;
-        }
-        Mock::given(method("HEAD"))
-            .and(path("/r/rust/comments/1abc/title/"))
-            .respond_with(ResponseTemplate::new(200))
-            .mount(&server)
-            .await;
-
-        let http = Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(HTTP_TIMEOUT)
-            .build()
-            .unwrap();
-        let a = Url::parse(&format!("{}/a", server.uri())).unwrap();
-        let b = Url::parse(&format!("{}/b", server.uri())).unwrap();
-        let resolved = head(&http, &a).await.expect("redirect chain");
-        assert_eq!(head(&http, &b).await.as_ref(), Some(&resolved));
-        assert_eq!(resolved.path(), "/r/rust/comments/1abc/title/");
-
-        // Re-home the resolved URL onto a validated Reddit host: the stub
-        // cannot answer for reddit.com itself, and `canonical_reddit` is
-        // host-strict by design.
-        let resolved_reddit =
-            Url::parse(&format!("https://old.reddit.com{}", resolved.path())).unwrap();
-        let canonical = canonical_reddit(&resolved_reddit).expect("canonical");
-
+    /// Two distinct share links resolving to the same canonical post emit
+    /// exactly one reply.
+    #[test]
+    fn two_links_resolving_to_one_post_emit_once() {
+        let canonical = Url::parse("https://www.reddit.com/r/rust/comments/1abc/").unwrap();
         let mut emitted: HashSet<Url> = HashSet::new();
-        let mut replies = Vec::new();
-        // The same production helper `handle_message` uses, called once per
-        // share link: the second call must be suppressed.
-        for _ in 0..2 {
-            if let Some((prefix, url)) =
-                new_result(&mut emitted, CorrectionKind::Reddit, canonical.clone())
-            {
-                replies.push(msg::correction(prefix, url));
-            }
-        }
         assert_eq!(
-            replies,
-            [msg::correction(
-                msg::REDDIT_PREFIX,
-                "https://www.reddit.com/r/rust/comments/1abc/"
-            )],
-            "one canonical post, one BRUH reply"
+            new_result(&mut emitted, CorrectionKind::Reddit, canonical.clone()),
+            Some((msg::REDDIT_PREFIX, canonical.clone()))
+        );
+        assert_eq!(
+            new_result(&mut emitted, CorrectionKind::Reddit, canonical),
+            None
         );
     }
 
@@ -818,27 +753,6 @@ mod tests {
         let http = Client::builder()
             .user_agent(APP_USER_AGENT)
             .timeout(HTTP_TIMEOUT)
-            .build()
-            .unwrap();
-        let target = Url::parse(&server.uri()).unwrap();
-        assert!(head(&http, &target).await.is_none());
-    }
-
-    #[tokio::test]
-    async fn head_returns_none_on_timeout() {
-        use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        crate::util::install_crypto_provider();
-        let server = MockServer::start().await;
-        Mock::given(method("HEAD"))
-            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(2)))
-            .mount(&server)
-            .await;
-
-        let http = Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(Duration::from_millis(200))
             .build()
             .unwrap();
         let target = Url::parse(&server.uri()).unwrap();

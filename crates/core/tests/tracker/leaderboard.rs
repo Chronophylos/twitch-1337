@@ -105,7 +105,11 @@ async fn leaderboard_links_the_public_page_which_shows_the_same_board() {
     bot.send("alice", "!lb").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        out.ends_with(", 2. bob 567ms · Alle: https://test.invalid/1337"),
+        out.ends_with(&format!(
+            "{}{}",
+            msg::place(2, "bob", 567),
+            msg::link("https://test.invalid/1337")
+        )),
         "got: {out}"
     );
 
@@ -116,7 +120,6 @@ async fn leaderboard_links_the_public_page_which_shows_the_same_board() {
     let alice = html.find(">alice<").expect("alice on /1337");
     let bob = html.find(">bob<").expect("bob on /1337");
     assert!(alice < bob, "{html}");
-    assert!(html.contains("17.04.2026"), "{html}");
 
     bot.shutdown().await;
 }

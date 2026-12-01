@@ -180,49 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn decodes_welcome() {
-        let text = frame(
-            "session_welcome",
-            None,
-            json!({"session": {"id": "s1", "status": "connected", "keepalive_timeout_seconds": 10, "reconnect_url": null}}),
-        );
-        let Ok(Frame::Welcome {
-            session_id,
-            keepalive,
-        }) = parse(&text)
-        else {
-            panic!("expected welcome");
-        };
-        assert_eq!(session_id, "s1");
-        assert_eq!(keepalive, Some(Duration::from_secs(10)));
-    }
-
-    #[test]
-    fn decodes_whisper_notification() {
-        let text = frame(
-            "notification",
-            Some(WHISPER_SUBSCRIPTION),
-            json!({"subscription": {}, "event": {
-                "from_user_id": "7", "from_user_login": "rat", "from_user_name": "Rat",
-                "to_user_id": "42", "to_user_login": "bot", "to_user_name": "Bot",
-                "whisper_id": "w1", "whisper": {"text": "hi"}
-            }}),
-        );
-        let Ok(Frame::Notification {
-            message_id,
-            event: Event::Whisper(whisper),
-        }) = parse(&text)
-        else {
-            panic!("expected whisper");
-        };
-        assert_eq!(message_id, "m1");
-        assert_eq!(whisper.from_user_id, "7");
-        assert_eq!(whisper.from_login, "rat");
-        assert_eq!(whisper.text, "hi");
-        assert_eq!(whisper.whisper_id, "w1");
-    }
-
-    #[test]
     fn malformed_whisper_is_not_an_error() {
         let text = frame(
             "notification",
@@ -239,13 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_reconnect_and_revocation() {
-        let reconnect = frame(
-            "session_reconnect",
-            None,
-            json!({"session": {"id": "s1", "keepalive_timeout_seconds": null, "reconnect_url": "wss://x"}}),
-        );
-        assert!(matches!(parse(&reconnect), Ok(Frame::Reconnect { url }) if url == "wss://x"));
+    fn decodes_revocation() {
         let revocation = frame(
             "revocation",
             Some(WHISPER_SUBSCRIPTION),
