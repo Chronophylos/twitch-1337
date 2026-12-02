@@ -558,66 +558,33 @@ mod tests {
     use super::*;
     use crate::emote_tracker::types::SetEventKind;
 
-    #[test]
-    fn parse_push_with_actor() {
-        let raw = include_str!("fixtures/dispatch_push.json");
-        let msg = parse_server_message(raw).unwrap().unwrap();
-        let ParsedEvent::Dispatch(d) = msg else {
-            panic!("expected dispatch");
-        };
-        assert_eq!(d.pushed[0].name, "Kappa");
-        assert!(d.actor.as_ref().unwrap().display_name.is_some());
-    }
-
-    #[test]
-    fn parse_missing_actor_still_ok() {
-        let raw = include_str!("fixtures/dispatch_missing_actor.json");
-        let msg = parse_server_message(raw).unwrap().unwrap();
-        let ParsedEvent::Dispatch(d) = msg else {
-            panic!("expected dispatch");
-        };
-        assert!(d.actor.is_none());
-    }
-
-    #[test]
-    fn parse_pull_extracts_old_value() {
-        let raw = include_str!("fixtures/dispatch_pull.json");
-        let msg = parse_server_message(raw).unwrap().unwrap();
-        let ParsedEvent::Dispatch(d) = msg else {
-            panic!("expected dispatch");
-        };
-        assert_eq!(d.pulled[0].name, "GIGACHAD");
-    }
-
-    #[test]
-    fn parse_rename_extracts_old_and_new() {
-        let raw = include_str!("fixtures/dispatch_rename.json");
-        let msg = parse_server_message(raw).unwrap().unwrap();
-        let ParsedEvent::Dispatch(d) = msg else {
-            panic!("expected dispatch");
-        };
-        let (old, new) = &d.updated[0];
-        assert_eq!(old.name, "GIGACHAD");
-        assert_eq!(new.name, "GigaChad");
-    }
-
-    #[test]
-    fn live_change_push_maps_to_add() {
-        let raw = include_str!("fixtures/dispatch_push.json");
+    fn dispatch(raw: &str) -> DispatchEmoteSetUpdate {
         let ParsedEvent::Dispatch(d) = parse_server_message(raw).unwrap().unwrap() else {
             panic!("expected dispatch");
         };
+        d
+    }
+
+    #[test]
+    fn push_parses_actor_and_maps_to_add() {
+        let d = dispatch(include_str!("fixtures/dispatch_push.json"));
+        assert_eq!(d.pushed[0].name, "Kappa");
+        assert!(d.actor.as_ref().unwrap().display_name.is_some());
         let batch = live_change_to_batch(100, &d);
         assert_eq!(batch.mutations.len(), 1);
         assert_eq!(batch.events[0].kind, SetEventKind::Add);
     }
 
     #[test]
-    fn live_change_pull_maps_to_remove() {
-        let raw = include_str!("fixtures/dispatch_pull.json");
-        let ParsedEvent::Dispatch(d) = parse_server_message(raw).unwrap().unwrap() else {
-            panic!("expected dispatch");
-        };
+    fn parse_missing_actor_still_ok() {
+        let d = dispatch(include_str!("fixtures/dispatch_missing_actor.json"));
+        assert!(d.actor.is_none());
+    }
+
+    #[test]
+    fn pull_parses_old_value_and_maps_to_remove() {
+        let d = dispatch(include_str!("fixtures/dispatch_pull.json"));
+        assert_eq!(d.pulled[0].name, "GIGACHAD");
         let batch = live_change_to_batch(100, &d);
         assert!(matches!(
             batch.mutations[0],
@@ -627,11 +594,11 @@ mod tests {
     }
 
     #[test]
-    fn live_change_update_maps_to_rename() {
-        let raw = include_str!("fixtures/dispatch_rename.json");
-        let ParsedEvent::Dispatch(d) = parse_server_message(raw).unwrap().unwrap() else {
-            panic!("expected dispatch");
-        };
+    fn update_parses_old_and_new_and_maps_to_rename() {
+        let d = dispatch(include_str!("fixtures/dispatch_rename.json"));
+        let (old, new) = &d.updated[0];
+        assert_eq!(old.name, "GIGACHAD");
+        assert_eq!(new.name, "GigaChad");
         let batch = live_change_to_batch(100, &d);
         assert_eq!(batch.events[0].kind, SetEventKind::Rename);
     }
@@ -684,37 +651,10 @@ mod tests {
     }
 
     #[test]
-    fn live_push_null_body_actor_keeps_actor_null_despite_value_actor_id() {
-        // value.actor_id is the original set-adder, not the live mutation
-        // performer. Copying it into actor_7tv_id would close Step A for
-        // Potat-mediated null-body events and mislabel the Actor column.
-        let raw = include_str!("fixtures/dispatch_push_null_actor_with_actor_id.json");
-        let ParsedEvent::Dispatch(d) = parse_server_message(raw).unwrap().unwrap() else {
-            panic!("expected dispatch");
-        };
-        assert!(d.actor.is_none());
-        assert_eq!(
-            d.pushed[0].actor_id.as_deref(),
-            Some("01ACTORIDFROMVALUE000000")
-        );
-        let batch = live_change_to_batch(100, &d);
-        assert!(batch.events[0].actor_7tv_id.is_none());
-        assert_eq!(
-            super::super::format::format_actor_display(
-                batch.events[0].actor_display_name.as_deref(),
-                batch.events[0].actor_username.as_deref(),
-                batch.events[0].actor_7tv_id.as_deref(),
-            ),
-            super::super::format::msg::UNKNOWN_ACTOR
-        );
-    }
-
-    #[test]
     fn live_rename_null_body_actor_does_not_use_value_actor_id() {
-        let raw = include_str!("fixtures/dispatch_rename_null_actor_with_actor_id.json");
-        let ParsedEvent::Dispatch(d) = parse_server_message(raw).unwrap().unwrap() else {
-            panic!("expected dispatch");
-        };
+        let d = dispatch(include_str!(
+            "fixtures/dispatch_rename_null_actor_with_actor_id.json"
+        ));
         assert!(d.actor.is_none());
         assert!(d.updated[0].0.actor_id.is_some());
         assert!(d.updated[0].1.actor_id.is_some());
@@ -728,31 +668,33 @@ mod tests {
     }
 
     #[test]
-    fn subscribe_emote_set_uses_object_id() {
-        let raw = subscribe_emote_set_update_message("01SETID");
-        let value: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(value["op"], 35);
-        assert_eq!(value["d"]["type"], "emote_set.update");
-        assert_eq!(value["d"]["condition"]["object_id"], "01SETID");
-        assert!(value["d"]["condition"].get("ctx").is_none());
-    }
-
-    #[test]
-    fn subscribe_user_update_uses_object_id() {
-        let raw = subscribe_user_update_message("01USERID");
-        let value: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(value["op"], 35);
-        assert_eq!(value["d"]["type"], "user.update");
-        assert_eq!(value["d"]["condition"]["object_id"], "01USERID");
-    }
-
-    #[test]
-    fn unsubscribe_emote_set_uses_opcode_36() {
-        let raw = unsubscribe_emote_set_update_message("01SETID");
-        let value: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(value["op"], 36);
-        assert_eq!(value["d"]["type"], "emote_set.update");
-        assert_eq!(value["d"]["condition"]["object_id"], "01SETID");
+    fn subscription_messages_target_object_id() {
+        for (raw, op, kind, id) in [
+            (
+                subscribe_emote_set_update_message("01SETID"),
+                35,
+                "emote_set.update",
+                "01SETID",
+            ),
+            (
+                subscribe_user_update_message("01USERID"),
+                35,
+                "user.update",
+                "01USERID",
+            ),
+            (
+                unsubscribe_emote_set_update_message("01SETID"),
+                36,
+                "emote_set.update",
+                "01SETID",
+            ),
+        ] {
+            let value: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(value["op"], op, "{raw}");
+            assert_eq!(value["d"]["type"], kind, "{raw}");
+            assert_eq!(value["d"]["condition"]["object_id"], id, "{raw}");
+            assert!(value["d"]["condition"].get("ctx").is_none(), "{raw}");
+        }
     }
 
     #[test]

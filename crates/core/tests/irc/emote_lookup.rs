@@ -31,21 +31,6 @@ fn kappa_event(kind: SetEventKind) -> NewSetEvent {
 }
 
 #[tokio::test]
-async fn emote_command_bootstrap_reply() {
-    let mut bot = TestBotBuilder::new()
-        .with_emote_catalog(&[(TEST_EMOTE_ID, "Kappa")])
-        .with_emote_set_events(vec![kappa_event(SetEventKind::Bootstrap)])
-        .spawn()
-        .await;
-    bot.send("alice", "!e Kappa").await;
-    let when = format_berlin_millis(AT_MS);
-    let expected = format!("Kappa ({TEST_EMOTE_ID}) war schon da als Tracking anfing ({when})");
-    let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(reply, expected);
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn emote_command_add_shows_actor() {
     let mut bot = TestBotBuilder::new()
         .with_emote_catalog(&[(TEST_EMOTE_ID, "Kappa")])

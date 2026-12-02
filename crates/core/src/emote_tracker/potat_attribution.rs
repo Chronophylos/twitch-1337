@@ -265,35 +265,21 @@ mod tests {
     }
 
     #[test]
-    fn gate_closed_for_known_non_potat_performer() {
-        assert!(!mediation_gate_open(
-            Some("01HUMAN"),
-            POTAT_ID,
-            &history_with_potat_hit("e1"),
-            "e1",
-            17,
-        ));
-    }
-
-    #[test]
-    fn gate_open_for_potat_performer() {
-        assert!(mediation_gate_open(Some(POTAT_ID), POTAT_ID, &[], "e1", 17,));
-    }
-
-    #[test]
-    fn gate_open_for_null_performer_with_history_hit() {
-        assert!(mediation_gate_open(
-            None,
-            POTAT_ID,
-            &history_with_potat_hit("e1"),
-            "e1",
-            17,
-        ));
-    }
-
-    #[test]
-    fn gate_closed_for_null_performer_without_hit() {
-        assert!(!mediation_gate_open(None, POTAT_ID, &[], "e1", 17));
+    fn mediation_gate_by_performer_and_history() {
+        let hit = history_with_potat_hit("e1");
+        for (performer, history, open) in [
+            (Some("01HUMAN"), &hit[..], false),
+            (Some(POTAT_ID), &[][..], true),
+            (None, &hit[..], true),
+            (None, &[][..], false),
+        ] {
+            assert_eq!(
+                mediation_gate_open(performer, POTAT_ID, history, "e1", 17),
+                open,
+                "{performer:?} with {} history rows",
+                history.len()
+            );
+        }
     }
 
     #[test]
@@ -402,13 +388,16 @@ mod tests {
     #[test]
     fn step_b_ignores_bootstrap_and_wrong_action() {
         let history = history_with_potat_hit("e1");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Remove, 17),
-            None
-        );
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Bootstrap, 17),
-            None
-        );
+        for kind in [
+            SetEventKind::Remove,
+            SetEventKind::Rename,
+            SetEventKind::Bootstrap,
+        ] {
+            assert_eq!(
+                resolve_requester_login(&history, "e1", kind, 17),
+                None,
+                "an ADD row must not attribute a {kind:?}"
+            );
+        }
     }
 }

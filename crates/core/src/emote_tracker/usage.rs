@@ -17,34 +17,17 @@ mod tests {
     use super::match_usage_tokens;
 
     #[test]
-    fn exact_match_only_whitespace_tokens() {
-        let mut map = HashMap::new();
-        map.insert("Kappa".into(), "e1".into());
-        map.insert("Pog".into(), "e2".into());
-        let ids = match_usage_tokens("hello Kappa world Pog", &map);
-        assert_eq!(ids, vec!["e1", "e2"]);
-    }
-
-    #[test]
-    fn duplicate_tokens_emit_duplicate_ids() {
-        let mut map = HashMap::new();
-        map.insert("Kappa".into(), "e1".into());
-        let ids = match_usage_tokens("Kappa Kappa", &map);
-        assert_eq!(ids, vec!["e1", "e1"]);
-    }
-
-    #[test]
-    fn no_substring_match() {
-        let mut map = HashMap::new();
-        map.insert("Kappa".into(), "e1".into());
-        assert!(match_usage_tokens("Kappa123", &map).is_empty());
-        assert!(match_usage_tokens("xKappa", &map).is_empty());
-    }
-
-    #[test]
-    fn case_sensitive_name_match() {
-        let mut map = HashMap::new();
-        map.insert("Kappa".into(), "e1".into());
-        assert!(match_usage_tokens("kappa", &map).is_empty());
+    fn matches_whole_case_sensitive_tokens_once_per_occurrence() {
+        let map: HashMap<String, String> = [("Kappa", "e1"), ("Pog", "e2")]
+            .map(|(n, id)| (n.into(), id.into()))
+            .into();
+        for (text, expected) in [
+            ("hello Kappa world Pog", &["e1", "e2"][..]),
+            ("Kappa Kappa", &["e1", "e1"]),
+            ("Kappa123 xKappa", &[]),
+            ("kappa", &[]),
+        ] {
+            assert_eq!(match_usage_tokens(text, &map), expected, "{text}");
+        }
     }
 }

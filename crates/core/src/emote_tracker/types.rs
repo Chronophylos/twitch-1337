@@ -441,3 +441,31 @@ pub struct NewUsageEvent {
     /// `true` when the speaker is a flagged actor (bot / clanker denylist).
     pub flagged: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meaning_field_parses_its_own_form_key() {
+        for field in MeaningField::ALL {
+            assert_eq!(MeaningField::parse(field.as_str()), Some(field));
+        }
+        assert_eq!(MeaningField::parse("curated"), None);
+    }
+
+    #[test]
+    fn blank_value_rejected_only_for_appearance() {
+        for (field, expected) in [
+            (
+                MeaningField::Appearance,
+                Err(MeaningTextError::EmptyAppearance),
+            ),
+            (MeaningField::Meaning, Ok(None)),
+            (MeaningField::Usage, Ok(None)),
+            (MeaningField::Avoid, Ok(None)),
+        ] {
+            assert_eq!(validate_meaning_text(field, "  "), expected, "{field:?}");
+        }
+    }
+}

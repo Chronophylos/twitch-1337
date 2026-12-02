@@ -1054,6 +1054,13 @@ mod tests {
         // Cap truncates the ranking.
         let capped = h.top_usage_events(None, 1).await.unwrap();
         assert_eq!(capped.len(), 1);
+        // Dashboard pagination total: flagged rows excluded, emote filter applied.
+        let count = |emote_id: Option<&str>| UsageEventListFilter {
+            emote_id: emote_id.map(Into::into),
+            ..Default::default()
+        };
+        assert_eq!(h.count_usage_events(count(None)).await.unwrap(), 6);
+        assert_eq!(h.count_usage_events(count(Some("e1"))).await.unwrap(), 5);
     }
 
     #[tokio::test]
