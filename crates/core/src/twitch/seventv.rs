@@ -136,10 +136,6 @@ impl From<&AiEmotes> for EmotesLiveCaps {
 }
 
 /// Read the live-tunable emote knobs while the section is present.
-///
-/// Extracted as a free function so tests can verify live-rebinding without
-/// constructing a full [`SevenTvEmoteProvider`] (which requires a live
-/// `reqwest::Client`).
 fn live_caps_from_handle(settings: &SettingsHandle) -> Option<EmotesLiveCaps> {
     let snap = settings.load();
     snap.ai.emotes.as_ref().map(EmotesLiveCaps::from)

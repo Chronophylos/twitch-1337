@@ -58,7 +58,6 @@ pub fn reconcile_batch(
     current_active: &[EmoteRow],
     desired: &[DesiredEmote],
     gap: Option<(i64, i64)>,
-    actor: Option<&ActorRef>,
 ) -> SetChangeBatch {
     let current: HashMap<&str, &EmoteRow> = current_active
         .iter()
@@ -81,7 +80,7 @@ pub fn reconcile_batch(
                     name: desired_emote.name.clone(),
                     active: true,
                 });
-                let mut event = NewSetEvent {
+                events.push(NewSetEvent {
                     at,
                     kind: SetEventKind::Add,
                     emote_id: Some(desired_emote.emote_id.clone()),
@@ -96,9 +95,7 @@ pub fn reconcile_batch(
                     requester_twitch_id: None,
                     via: None,
                     attribution_method: None,
-                };
-                apply_actor(&mut event, actor);
-                events.push(event);
+                });
             }
             Some(current_row) if current_row.name != desired_emote.name => {
                 mutations.push(CatalogMutation::Upsert {
@@ -106,7 +103,7 @@ pub fn reconcile_batch(
                     name: desired_emote.name.clone(),
                     active: true,
                 });
-                let mut event = NewSetEvent {
+                events.push(NewSetEvent {
                     at,
                     kind: SetEventKind::Rename,
                     emote_id: Some(desired_emote.emote_id.clone()),
@@ -121,9 +118,7 @@ pub fn reconcile_batch(
                     requester_twitch_id: None,
                     via: None,
                     attribution_method: None,
-                };
-                apply_actor(&mut event, actor);
-                events.push(event);
+                });
             }
             Some(_) => {}
         }
@@ -134,7 +129,7 @@ pub fn reconcile_batch(
             mutations.push(CatalogMutation::Deactivate {
                 emote_id: current_row.emote_id.clone(),
             });
-            let mut event = NewSetEvent {
+            events.push(NewSetEvent {
                 at,
                 kind: SetEventKind::Remove,
                 emote_id: Some(current_row.emote_id.clone()),
@@ -149,9 +144,7 @@ pub fn reconcile_batch(
                 requester_twitch_id: None,
                 via: None,
                 attribution_method: None,
-            };
-            apply_actor(&mut event, actor);
-            events.push(event);
+            });
         }
     }
 
@@ -178,14 +171,6 @@ pub fn reconcile_batch(
         updated_at: at,
         mutations,
         events,
-    }
-}
-
-fn apply_actor(event: &mut NewSetEvent, actor: Option<&ActorRef>) {
-    if let Some(actor) = actor {
-        event.actor_7tv_id = actor.id.clone();
-        event.actor_username = actor.username.clone();
-        event.actor_display_name = actor.display_name.clone();
     }
 }
 
@@ -237,7 +222,7 @@ mod tests {
                 actor_id: None,
             },
         ];
-        let batch = reconcile_batch(50, &current, &desired, Some((40, 50)), None);
+        let batch = reconcile_batch(50, &current, &desired, Some((40, 50)));
         assert!(batch.events.iter().any(|e| e.kind == SetEventKind::Rename));
         assert!(batch.events.iter().any(|e| e.kind == SetEventKind::Remove));
         assert!(batch.events.iter().any(|e| e.kind == SetEventKind::Add));

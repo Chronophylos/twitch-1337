@@ -343,10 +343,6 @@ where
             Err(mpsc::error::TrySendError::Closed(_)) => Err(CommandAdmissionError::Closed),
         }
     }
-
-    pub fn is_closed(&self) -> bool {
-        self.sender.is_closed()
-    }
 }
 
 /// Receiving half owned by `CommandExecutionManager`.
