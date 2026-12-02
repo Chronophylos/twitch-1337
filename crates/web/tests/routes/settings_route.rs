@@ -987,3 +987,23 @@ async fn restart_requires_csrf_then_stops_the_lifecycle() {
     assert!(res.headers().contains_key(header::REFRESH));
     assert!(state.lifecycle.is_cancelled(), "owner restart must stop");
 }
+
+#[tokio::test]
+async fn save_requires_csrf() {
+    let (state, _dirs) = owner_state().await;
+    let owner = Owner::login(&state);
+    let before = state.settings.load().cooldowns.ai;
+    let defaults = state.settings_store.defaults().clone();
+    let bogus = save_form_body("bogus", &defaults, &[("cooldowns.ai", "15")]);
+    let missing = bogus.replacen("_csrf=bogus&", "", 1);
+    assert_ne!(missing, bogus, "fixture must start with the _csrf field");
+    for body in [bogus, missing] {
+        let res = owner.post(&state, "/settings", body).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    }
+    assert_eq!(
+        state.settings.load().cooldowns.ai,
+        before,
+        "bad CSRF must not save"
+    );
+}

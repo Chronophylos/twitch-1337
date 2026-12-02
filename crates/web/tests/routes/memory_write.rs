@@ -380,6 +380,40 @@ async fn save_csrf_mismatch_rejected() {
 }
 
 #[tokio::test]
+async fn create_and_delete_csrf_mismatch_rejected() {
+    let (state, sid, csrf, _bare_csrf, _tdp, _tdm) = authed_setup().await;
+    let kept = FileKind::Scratch {
+        slug: "kept".into(),
+    };
+    state
+        .memory_store
+        .write_scratch(&kept, "x", Some("9001"))
+        .await
+        .unwrap();
+    let bad = "00".repeat(32);
+    for (uri, body) in [
+        ("/memory/users/new", format!("_csrf={bad}&user_id=42")),
+        ("/memory/scratch", format!("_csrf={bad}&slug=quiz&body=x")),
+        ("/memory/scratch/kept/delete", format!("_csrf={bad}")),
+    ] {
+        let res = build_router(state.clone())
+            .oneshot(post_form(uri, &sid, &csrf, body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
+    }
+    let slugs: Vec<_> = state
+        .memory_store
+        .list_scratch()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|f| f.kind)
+        .collect();
+    assert_eq!(slugs, vec![kept], "bad CSRF must not create or delete");
+}
+
+#[tokio::test]
 async fn save_state_oversized_renders_editor_with_draft() {
     let (state, sid, csrf, bare_csrf, _tdp, _tdm) = authed_setup().await;
     // Create the state note first so save (POST /memory/scratch/<slug>) is valid.

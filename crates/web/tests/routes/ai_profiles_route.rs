@@ -966,19 +966,35 @@ async fn model_listing_errors_are_short_plain_text_and_do_not_replace_the_input(
 }
 
 #[tokio::test]
-async fn model_listing_route_is_csrf_checked() {
+async fn profile_routes_are_csrf_checked() {
     install_crypto();
     let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    Box::pin(seed_profiles(&state, vec![profile("a"), profile("b")], "a")).await;
+    let before = state.settings.load().ai.profiles.clone();
     let (sid, cc, _) =
         insert_session_as(&state, "123", "owner", twitch_1337_web::auth::Role::Owner);
-    let res = post_models(
-        build_router(state),
-        &sid,
-        &cc,
-        model_listing_form("wrong-csrf", "open_router", "http://127.0.0.1:9", "k", 1),
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    for uri in [
+        "/ai-profiles/add",
+        "/ai-profiles/test",
+        "/ai-profiles/models",
+        "/ai-profiles/b/edit",
+        "/ai-profiles/b/delete",
+    ] {
+        let res = post_form(
+            build_router(state.clone()),
+            &sid,
+            &cc,
+            uri,
+            model_listing_form("wrong-csrf", "open_router", "http://127.0.0.1:9", "k", 1),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
+    }
+    assert_eq!(
+        state.settings.load().ai.profiles,
+        before,
+        "bad CSRF must not change profiles"
+    );
 }
 
 // ─── Inline field errors (#677) ──────────────────────────────────────────────
