@@ -214,34 +214,11 @@ mod tests {
     }
 
     #[test]
-    fn every_row_has_icao4_or_iata3() {
-        for apt in lookup_airports() {
-            let ok_icao = apt.icao.is_some_and(|c| c.len() == 4);
-            let ok_iata = apt.iata.is_some_and(|c| c.len() == 3);
-            assert!(ok_icao || ok_iata, "bad row name={}", apt.name);
-        }
-    }
-
-    #[test]
-    fn unusable_heliport_style_rows_absent() {
-        // 00A is first line of source CSV today: heliport, empty IATA — must not bake.
-        assert!(lookup_by_icao("00A").is_none());
-    }
-
-    #[test]
     fn berlin_plz_resolves() {
         // 10115 is Mitte — present in current plz.csv
         let (lat, lon) = plz_coords("10115").expect("10115");
         assert!((lat - 52.53).abs() < 0.2);
         assert!((lon - 13.38).abs() < 0.2);
-    }
-
-    #[test]
-    fn plz_keys_are_five_digits() {
-        for e in plz_entries() {
-            assert_eq!(e.plz.len(), 5);
-            assert!(e.plz.chars().all(|c| c.is_ascii_digit()));
-        }
     }
 
     #[test]

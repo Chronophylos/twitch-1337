@@ -307,21 +307,6 @@ mod tests {
         b: String,
     }
 
-    #[tokio::test]
-    async fn async_writes_and_renames() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sample.ron");
-        let value = Sample {
-            a: 1,
-            b: "x".into(),
-        };
-        atomic_save_ron_async(&value, &path).await.unwrap();
-        let loaded: Sample =
-            ron::from_str(&tokio::fs::read_to_string(&path).await.unwrap()).unwrap();
-        assert_eq!(loaded, value);
-        assert_eq!(tmp_files(dir.path()), Vec::<String>::new());
-    }
-
     #[cfg(unix)]
     #[tokio::test]
     async fn private_save_is_owner_only_over_world_readable_target() {

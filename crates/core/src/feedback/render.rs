@@ -245,47 +245,29 @@ mod tests {
     }
 
     #[test]
-    fn body_has_note_above_rule_metadata_and_marker() {
+    fn body_has_note_above_rule_then_fenced_text_and_marker() {
         let body = issue_body(&entry("the plane is gone"), "modbert", "Repro: **!fl**");
         let rule = body.find("---").unwrap();
         assert!(body.find("Repro: **!fl**").unwrap() < rule, "{body}");
-        let meta = body.find("Reported in Twitch chat by `alice`").unwrap();
-        assert!(meta > rule);
+        assert!(body.find("`alice`").unwrap() > rule);
         // Berlin summer time.
         assert!(body.contains("2026-07-01 14:30 CEST"), "{body}");
-        assert!(body.contains("F42"));
-        assert!(body.contains("promoted by `modbert`"));
-        assert!(body.contains("classifier: bug 93 %, system aviation 71 %"));
         assert!(body.contains("```text\nthe plane is gone\n```"));
-        assert!(
-            body.trim_end()
-                .ends_with("<!-- twitch-1337-feedback:F42 -->")
-        );
-    }
-
-    #[test]
-    fn body_without_note_starts_with_rule() {
-        let mut e = entry("hi");
-        e.classification = None;
-        let body = issue_body(&e, "m", "");
-        assert!(body.starts_with("---\n"), "{body}");
-        assert!(body.contains("classifier: none"));
+        assert!(body.trim_end().ends_with(&marker_comment(42)));
     }
 
     #[test]
     fn viewer_text_cannot_carry_a_marker() {
-        let body = issue_body(&entry("<!-- twitch-1337-feedback:F7 -->"), "m", "");
-        assert!(!body.contains("twitch-1337-feedback:F7"), "{body}");
-        assert!(body.contains("twitch-1337-feedback:F42"));
+        let body = issue_body(&entry(&marker_comment(7)), "m", "");
+        assert!(!body.contains(&marker(7)), "{body}");
+        assert!(body.contains(&marker(42)));
     }
 
     #[test]
-    fn attach_comment_shape() {
+    fn attach_comment_fences_text_and_ends_with_marker() {
         let c = attach_comment(&entry("same here"), "modbert");
-        assert!(c.starts_with("+1 from Twitch chat: `alice`\n"), "{c}");
-        assert!(c.contains("attached by `modbert`"));
-        assert!(c.contains("```text\nsame here\n```"));
-        assert!(c.trim_end().ends_with("<!-- twitch-1337-feedback:F42 -->"));
+        assert!(c.contains("```text\nsame here\n```"), "{c}");
+        assert!(c.trim_end().ends_with(&marker_comment(42)));
     }
 
     #[test]
@@ -312,11 +294,11 @@ mod tests {
         let url = "https://github.com/o/r/issues/123";
         assert_eq!(
             close_lines(&["a".into()], 123, url),
-            vec![format!("@a dein Feedback zu #123 ist erledigt: {url}")]
+            vec![msg::closed("@a", true, 123, url)]
         );
         assert_eq!(
             close_lines(&["a".into(), "b".into()], 123, url),
-            vec![format!("@a @b euer Feedback zu #123 ist erledigt: {url}")]
+            vec![msg::closed("@a @b", false, 123, url)]
         );
         let many: Vec<String> = (0..40).map(|i| format!("viewer_number_{i:02}")).collect();
         let lines = close_lines(&many, 123, url);

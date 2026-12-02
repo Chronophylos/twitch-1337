@@ -152,60 +152,40 @@ mod tests {
 
     #[test]
     fn parse_duration_accepts_valid_forms() {
-        assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
-        assert_eq!(parse_duration("10m").unwrap(), Duration::from_secs(600));
-        assert_eq!(parse_duration("2h").unwrap(), Duration::from_secs(7200));
-        assert_eq!(parse_duration("1d").unwrap(), Duration::from_secs(86_400));
-        assert_eq!(parse_duration("90").unwrap(), Duration::from_secs(90));
+        for (input, secs) in [
+            ("30s", 30),
+            ("10m", 600),
+            ("2h", 7200),
+            ("1d", 86_400),
+            ("90", 90),
+            ("  30s  ", 30),
+            ("7d", MAX_SUSPEND_DURATION.as_secs()),
+        ] {
+            assert_eq!(
+                parse_duration(input),
+                Ok(Duration::from_secs(secs)),
+                "{input:?}"
+            );
+        }
     }
 
     #[test]
-    fn parse_duration_trims_whitespace() {
-        assert_eq!(parse_duration("  30s  ").unwrap(), Duration::from_secs(30));
-    }
-
-    #[test]
-    fn parse_duration_rejects_empty() {
-        assert_eq!(parse_duration(""), Err(ParseDurationError::Empty));
-        assert_eq!(parse_duration("   "), Err(ParseDurationError::Empty));
-    }
-
-    #[test]
-    fn parse_duration_rejects_non_numeric() {
-        assert_eq!(parse_duration("abc"), Err(ParseDurationError::UnknownUnit));
-        // "-1" ends in a digit so the first-arm fast path treats the whole
-        // string as seconds; the leading '-' then fails the digit-only check.
-        assert_eq!(parse_duration("-1"), Err(ParseDurationError::InvalidNumber));
-    }
-
-    #[test]
-    fn parse_duration_rejects_zero() {
-        assert_eq!(parse_duration("0"), Err(ParseDurationError::Zero));
-        assert_eq!(parse_duration("0s"), Err(ParseDurationError::Zero));
-        assert_eq!(parse_duration("0m"), Err(ParseDurationError::Zero));
-    }
-
-    #[test]
-    fn parse_duration_rejects_above_cap() {
-        assert_eq!(parse_duration("8d"), Err(ParseDurationError::TooLong));
-        assert_eq!(parse_duration("604801"), Err(ParseDurationError::TooLong));
-    }
-
-    #[test]
-    fn parse_duration_accepts_exact_cap() {
-        assert_eq!(parse_duration("7d").unwrap(), MAX_SUSPEND_DURATION);
-    }
-
-    #[test]
-    fn parse_duration_rejects_unknown_unit() {
-        assert_eq!(parse_duration("1w"), Err(ParseDurationError::UnknownUnit));
-        assert_eq!(parse_duration("5y"), Err(ParseDurationError::UnknownUnit));
-    }
-
-    #[test]
-    fn parse_duration_rejects_missing_number() {
-        assert_eq!(parse_duration("s"), Err(ParseDurationError::InvalidNumber));
-        assert_eq!(parse_duration("m"), Err(ParseDurationError::InvalidNumber));
+    fn parse_duration_rejects_invalid_forms() {
+        use ParseDurationError::*;
+        for (input, err) in [
+            ("", Empty),
+            ("   ", Empty),
+            ("abc", UnknownUnit),
+            ("1w", UnknownUnit),
+            ("-1", InvalidNumber),
+            ("s", InvalidNumber),
+            ("0", Zero),
+            ("0m", Zero),
+            ("8d", TooLong),
+            ("604801", TooLong),
+        ] {
+            assert_eq!(parse_duration(input), Err(err), "{input:?}");
+        }
     }
 
     #[tokio::test]
@@ -218,42 +198,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn is_suspended_returns_none_after_expiry() {
-        let mgr = SuspensionManager::new();
-        mgr.suspend("ai", Duration::from_millis(50)).await;
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        assert!(mgr.is_suspended("ai").await.is_none());
-    }
-
-    #[tokio::test]
-    async fn unsuspend_removes_active_entry() {
+    async fn unsuspend_removes_only_an_active_entry() {
         let mgr = SuspensionManager::new();
         mgr.suspend("ai", Duration::from_secs(60)).await;
         assert!(mgr.unsuspend("ai").await);
         assert!(mgr.is_suspended("ai").await.is_none());
-    }
-
-    #[tokio::test]
-    async fn unsuspend_unknown_key_returns_false() {
-        let mgr = SuspensionManager::new();
-        assert!(!mgr.unsuspend("nope").await);
-    }
-
-    #[tokio::test]
-    async fn unsuspend_expired_entry_returns_false() {
-        let mgr = SuspensionManager::new();
-        mgr.suspend("ai", Duration::from_millis(20)).await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!mgr.unsuspend("ai").await);
     }
 
     #[tokio::test]
-    async fn suspend_overwrites_existing_entry() {
+    async fn a_shorter_suspend_overwrites_and_expires() {
         let mgr = SuspensionManager::new();
         mgr.suspend("ai", Duration::from_secs(3600)).await;
         mgr.suspend("ai", Duration::from_millis(30)).await;
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert!(mgr.is_suspended("ai").await.is_none());
+        assert!(!mgr.unsuspend("ai").await, "expired entry is not active");
     }
 
     #[tokio::test]
@@ -263,13 +223,5 @@ mod tests {
         assert!(mgr.is_suspended("ai").await.is_some());
         assert!(mgr.is_suspended("Ai").await.is_some());
         assert!(mgr.unsuspend("aI").await);
-    }
-
-    #[tokio::test]
-    async fn clone_shares_state() {
-        let mgr = SuspensionManager::new();
-        let clone = mgr.clone();
-        mgr.suspend("ai", Duration::from_secs(60)).await;
-        assert!(clone.is_suspended("ai").await.is_some());
     }
 }

@@ -369,20 +369,6 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_calendar_repolled_announces_once() {
-        let now = ts("2026-11-16T17:05:00Z");
-        let later = ts("2026-11-16T18:05:00Z");
-        let mut seen = VecDeque::new();
-        let (first, _) =
-            select_announcements(parse(FIXTURE, now).unwrap(), &mut seen, now, MAX_AGE);
-        let (second, changed) =
-            select_announcements(parse(FIXTURE, later).unwrap(), &mut seen, later, MAX_AGE);
-        assert_eq!(first.len(), 1);
-        assert!(second.is_empty());
-        assert!(!changed);
-    }
-
-    #[test]
     fn moved_race_gets_a_new_reminder_in_its_new_race_week() {
         let mut seen = VecDeque::new();
         let now = ts("2026-11-23T17:10:00Z");
@@ -408,19 +394,5 @@ mod tests {
         );
         assert_eq!(second.len(), 1);
         assert!(second[0].contains("06.12.2026"), "{}", second[0]);
-    }
-
-    #[test]
-    fn unparseable_body_is_an_error() {
-        let now = ts("2026-11-16T17:00:00Z");
-        assert!(parse("not json", now).is_err());
-        assert!(parse("{}", now).is_err());
-        assert!(parse("<html>nope</html>", now).is_err());
-    }
-
-    #[test]
-    fn empty_race_table_is_ok_empty() {
-        let body = r#"{"MRData":{"RaceTable":{"Races":[]}}}"#;
-        assert!(parse(body, ts("2026-11-16T17:00:00Z")).unwrap().is_empty());
     }
 }

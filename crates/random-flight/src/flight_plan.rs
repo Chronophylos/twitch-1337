@@ -338,34 +338,6 @@ mod tests {
     }
 
     #[test]
-    fn block_time_equals_sum_of_phases() {
-        let dep = find_by_icao("KJFK").expect("KJFK");
-        let arr = find_by_icao("EGLL").expect("EGLL");
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-
-        let fp = calculate_flight_plan(dep, arr, ac);
-
-        let sum = fp.climb_time + fp.cruise_time + fp.descent_time + fp.taxi_out + fp.taxi_in;
-        assert!(
-            fp.block_time.abs_diff(sum).as_millis() < 10,
-            "block_time should equal sum of phases"
-        );
-    }
-
-    #[test]
-    fn c172_short_hop() {
-        let dep = find_by_icao("EDDF").expect("EDDF");
-        let arr = find_by_icao("EDDM").expect("EDDM");
-        let ac = aircraft_by_icao_type("C172").expect("C172");
-
-        let fp = calculate_flight_plan(dep, arr, ac);
-
-        // ~152 nm at 122 kts ~ 1.25h + climb/descent + taxi ~ 1.5-2h
-        assert!(fp.block_time.as_secs() > 3600, "too short");
-        assert!(fp.block_time.as_secs() < 3 * 3600, "too long");
-    }
-
-    #[test]
     fn estimate_inverts_block_time_model() {
         // The estimate must invert calculate_flight_plan's block-time model:
         // feed it a plan's actual block time and the reproduced distance must

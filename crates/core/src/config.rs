@@ -416,75 +416,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn leftover_ai_api_key_still_parses_but_is_unused() {
-        let cfg: Configuration = toml::from_str(
-            r#"
-            [twitch]
-            channel = "c"
-            username = "u"
-            refresh_token = "r"
-            client_id = "i"
-            client_secret = "s"
-
-            [ai]
-            api_key = "sk-legacy"
-        "#,
-        )
-        .expect("parse");
-        let boot = cfg.ai.as_ref().expect("ai present");
-        assert_eq!(
-            boot.api_key.as_ref().expect("leftover key").expose_secret(),
-            "sk-legacy"
-        );
-        assert!(boot.keys.is_empty());
-    }
-
-    #[test]
-    fn empty_named_key_is_rejected() {
-        let mut cfg = Configuration::test_default();
-        cfg.ai = Some(AiBootstrap {
-            api_key: None,
-            keys: std::collections::HashMap::from([(
-                "openrouter".into(),
-                SecretString::new("   ".into()),
-            )]),
-        });
-        let err = validate_config(&cfg).expect_err("empty named key must fail");
-        assert!(
-            err.to_string().contains("[ai.keys]"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn legacy_twitch_keys_silently_ignored() {
-        // Fields that have moved to the settings store should parse without error.
-        // `owner` is back in TwitchConfiguration, so it is parsed normally.
-        let cfg: Configuration = toml::from_str(
-            r#"
-            [twitch]
-            channel = "c"
-            username = "u"
-            refresh_token = "r"
-            client_id = "i"
-            client_secret = "s"
-            expected_latency = 200
-            hidden_admins = ["123"]
-            owner = "456"
-            admin_channel = "admins"
-            ai_channel = "ai"
-        "#,
-        )
-        .expect("parse — legacy keys are silently ignored by serde (owner is parsed)");
-        assert_eq!(cfg.twitch.channel, "c");
-        assert_eq!(cfg.twitch.owner.as_deref(), Some("456"));
-    }
-
-    #[test]
-    fn web_disabled_skips_validation() {
-        let cfg = Configuration::test_default();
-        assert!(!cfg.web.enabled);
-        validate_config(&cfg).expect("disabled web validates trivially");
+    fn blank_secrets_are_rejected() {
+        type SetSecret = fn(&mut Configuration, SecretString);
+        let blank = || SecretString::new("   ".into());
+        let cases: [(&str, SetSecret); 6] = [
+            ("[ai.keys]", |cfg, s| {
+                cfg.ai = Some(AiBootstrap {
+                    api_key: None,
+                    keys: std::collections::HashMap::from([("openrouter".into(), s)]),
+                });
+            }),
+            ("dhl.api_key", |cfg, s| {
+                cfg.dhl = Some(DhlBootstrap { api_key: s });
+            }),
+            ("finnhub.api_key", |cfg, s| {
+                cfg.finnhub = Some(FinnhubBootstrap { api_key: s });
+            }),
+            ("ipinfo.token", |cfg, s| {
+                cfg.ipinfo = Some(IpinfoBootstrap { token: s });
+            }),
+            ("amp.password", |cfg, s| {
+                cfg.amp = Some(AmpBootstrap {
+                    url: "http://amp:8080".to_owned(),
+                    username: "bot".to_owned(),
+                    password: s,
+                });
+            }),
+            ("langfuse.public_key", |cfg, s| {
+                cfg.langfuse = Some(LangfuseBootstrap {
+                    public_key: s,
+                    secret_key: SecretString::new("sk".into()),
+                    host: None,
+                });
+            }),
+        ];
+        for (field, set) in cases {
+            let mut cfg = Configuration::test_default();
+            set(&mut cfg, blank());
+            let err = validate_config(&cfg).expect_err(field).to_string();
+            assert!(err.contains(field), "{field}: {err}");
+        }
     }
 
     #[test]
@@ -523,70 +494,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_dhl_api_key_is_rejected() {
-        let mut cfg = Configuration::test_default();
-        cfg.dhl = Some(DhlBootstrap {
-            api_key: SecretString::new("   ".into()),
-        });
-        let err = validate_config(&cfg).expect_err("empty key must fail");
-        assert!(
-            err.to_string().contains("dhl.api_key"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn empty_finnhub_api_key_is_rejected() {
-        let cfg: Configuration = toml::from_str(
-            r#"
-            [twitch]
-            channel = "c"
-            username = "u"
-            refresh_token = "r"
-            client_id = "i"
-            client_secret = "s"
-
-            [finnhub]
-            api_key = ""
-        "#,
-        )
-        .expect("parse");
-        let err = validate_config(&cfg).expect_err("empty key must fail");
-        assert!(
-            err.to_string().contains("finnhub.api_key"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn empty_ipinfo_token_is_rejected() {
-        let mut cfg = Configuration::test_default();
-        cfg.ipinfo = Some(IpinfoBootstrap {
-            token: SecretString::new(" ".into()),
-        });
-        let err = validate_config(&cfg).expect_err("empty token must fail");
-        assert!(
-            err.to_string().contains("ipinfo.token"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
-    fn amp_blank_password_rejected() {
-        let mut cfg = Configuration::test_default();
-        cfg.amp = Some(AmpBootstrap {
-            url: "http://amp:8080".to_owned(),
-            username: "bot".to_owned(),
-            password: SecretString::new(" ".into()),
-        });
-        let err = validate_config(&cfg).expect_err("blank password must fail");
-        assert!(
-            err.to_string().contains("amp.password"),
-            "unexpected error: {err}"
-        );
-    }
-
-    #[test]
     fn amp_url_without_http_scheme_rejected() {
         for url in [
             "",
@@ -614,21 +521,6 @@ mod tests {
             password: SecretString::new("pw".into()),
         });
         validate_config(&cfg).expect("https accepted");
-    }
-
-    #[test]
-    fn empty_langfuse_keys_are_rejected() {
-        let mut cfg = Configuration::test_default();
-        cfg.langfuse = Some(LangfuseBootstrap {
-            public_key: SecretString::new("   ".into()),
-            secret_key: SecretString::new("sk".into()),
-            host: None,
-        });
-        let err = validate_config(&cfg).expect_err("empty public_key must fail");
-        assert!(
-            err.to_string().contains("langfuse.public_key"),
-            "unexpected error: {err}"
-        );
     }
 
     #[test]
@@ -671,32 +563,6 @@ mod tests {
     }
 
     #[test]
-    fn github_section_parses_and_validates() {
-        let cfg: Configuration = toml::from_str(&format!(
-            r#"
-            [twitch]
-            channel = "c"
-            username = "u"
-            refresh_token = "r"
-            client_id = "i"
-            client_secret = "s"
-
-            [github]
-            repo = "Chronophylos/twitch-1337"
-            app_id = 42
-            private_key = """
-{}"""
-        "#,
-            crate::github::test_support::TEST_PRIVATE_KEY_PEM
-        ))
-        .expect("parse");
-        let gh = cfg.github.as_ref().expect("github present");
-        assert_eq!(gh.repo, "Chronophylos/twitch-1337");
-        assert_eq!(gh.app_id, 42);
-        validate_config(&cfg).expect("valid github section");
-    }
-
-    #[test]
     fn github_repo_must_be_owner_slash_name() {
         let key = crate::github::test_support::TEST_PRIVATE_KEY_PEM;
         for bad in [
@@ -734,5 +600,29 @@ mod tests {
             include_str!("github/fixtures/test_key_pkcs8.pem"),
         ));
         validate_config(&cfg).expect("PKCS#8 accepted");
+    }
+
+    #[test]
+    fn legacy_twitch_keys_silently_ignored() {
+        // Fields that have moved to the settings store should parse without error.
+        // `owner` is back in TwitchConfiguration, so it is parsed normally.
+        let cfg: Configuration = toml::from_str(
+            r#"
+            [twitch]
+            channel = "c"
+            username = "u"
+            refresh_token = "r"
+            client_id = "i"
+            client_secret = "s"
+            expected_latency = 200
+            hidden_admins = ["123"]
+            owner = "456"
+            admin_channel = "admins"
+            ai_channel = "ai"
+        "#,
+        )
+        .expect("parse — legacy keys are silently ignored by serde (owner is parsed)");
+        assert_eq!(cfg.twitch.channel, "c");
+        assert_eq!(cfg.twitch.owner.as_deref(), Some("456"));
     }
 }

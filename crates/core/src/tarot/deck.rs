@@ -682,10 +682,6 @@ mod tests {
         assert_eq!((majors, minors), (22, 56));
         let ids: HashSet<_> = DECK.iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), 78);
-    }
-
-    #[test]
-    fn every_card_has_nonempty_meanings_and_name() {
         for c in DECK {
             assert!(!c.id.is_empty(), "empty id");
             assert!(!c.name.is_empty(), "{}", c.id);

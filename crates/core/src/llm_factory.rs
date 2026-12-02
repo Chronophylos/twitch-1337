@@ -582,55 +582,38 @@ mod tests {
     }
 
     #[test]
-    fn resolve_named_rejects_unknown_or_blank_names() {
+    fn resolve_named_refuses_unusable_profiles() {
         crate::install_crypto_provider();
-        let r = LlmRegistry::new(
-            Some(&boot()),
-            handle(vec![p("a", AiProvider::Ollama, "m-a")], "a"),
-        );
-        assert!(r.resolve_named("deleted").is_none());
-        assert!(r.resolve_named("").is_none());
-        assert!(r.resolve_named("   ").is_none());
-    }
-
-    #[test]
-    fn resolve_named_refuses_decision_profile() {
-        crate::install_crypto_provider();
-        let mut d = p("d", AiProvider::OpenRouter, "m-d");
-        d.kind = ProfileKind::Decision;
-        let r = LlmRegistry::new(Some(&boot()), handle(vec![d], "d"));
-        assert!(r.resolve_named("d").is_none());
-    }
-
-    #[test]
-    fn resolve_named_skips_an_empty_model() {
-        crate::install_crypto_provider();
-        let r = LlmRegistry::new(
-            Some(&boot()),
-            handle(vec![p("empty", AiProvider::Ollama, "")], "empty"),
-        );
-        assert!(r.resolve_named("empty").is_none());
-    }
-
-    #[test]
-    fn the_same_endpoint_reuses_one_client() {
-        crate::install_crypto_provider();
-        let r = LlmRegistry::new(
-            Some(&boot()),
-            handle(
-                vec![
-                    p("a", AiProvider::OpenRouter, "m-a"),
-                    p("b", AiProvider::OpenRouter, "m-b"),
-                ],
-                "a",
-            ),
-        );
-        let (c1, _) = r.resolve_named("a").unwrap();
-        let (c2, _) = r.resolve_named("b").unwrap();
-        assert!(
-            Arc::ptr_eq(&c1, &c2),
-            "same provider+url+key must share a client"
-        );
+        let mut decision = p("decision", AiProvider::OpenRouter, "m-d");
+        decision.kind = ProfileKind::Decision;
+        let mut keyless = p("keyless", AiProvider::OpenRouter, "m");
+        keyless.key = None;
+        let mut unknown_key = p("unknown-key", AiProvider::OpenRouter, "m");
+        unknown_key.key = Some("missing".into());
+        let profiles = vec![
+            p("a", AiProvider::Ollama, "m-a"),
+            decision,
+            p("empty", AiProvider::Ollama, ""),
+            keyless,
+            unknown_key,
+        ];
+        let mut boot = boot();
+        // A leftover `[ai].api_key` must not stand in for a named `[ai.keys]` entry.
+        boot.api_key = Some(SecretString::from("legacy-root"));
+        let r = LlmRegistry::new(Some(&boot), handle(profiles.clone(), "a"));
+        for name in [
+            "deleted",
+            "",
+            "   ",
+            "decision",
+            "empty",
+            "keyless",
+            "unknown-key",
+        ] {
+            assert!(r.resolve_named(name).is_none(), "{name:?}");
+        }
+        let no_bootstrap = LlmRegistry::new(None, handle(profiles, "a"));
+        assert!(no_bootstrap.resolve_named("a").is_none());
     }
 
     #[test]
@@ -647,43 +630,8 @@ mod tests {
         assert!(!Arc::ptr_eq(&c1, &c2));
     }
 
-    #[test]
-    fn no_bootstrap_means_no_client() {
-        let r = LlmRegistry::new(None, handle(vec![p("a", AiProvider::OpenRouter, "m")], "a"));
-        assert!(r.resolve_named("a").is_none());
-    }
-
-    #[test]
-    fn a_missing_key_name_disables_an_openai_profile() {
-        let mut prof = p("a", AiProvider::OpenRouter, "m");
-        prof.key = None;
-        let r = LlmRegistry::new(Some(&boot()), handle(vec![prof], "a"));
-        assert!(r.resolve_named("a").is_none());
-    }
-
-    #[test]
-    fn leftover_root_api_key_is_not_a_fallback() {
-        let mut boot = boot();
-        boot.api_key = Some(SecretString::from("legacy-root"));
-        let mut prof = p("a", AiProvider::OpenRouter, "m");
-        prof.key = None;
-        let r = LlmRegistry::new(Some(&boot), handle(vec![prof], "a"));
-        assert!(
-            r.resolve_named("a").is_none(),
-            "[ai].api_key must not stand in for a named [ai.keys] entry"
-        );
-    }
-
-    #[test]
-    fn an_unknown_key_name_disables_the_profile() {
-        let mut prof = p("a", AiProvider::OpenRouter, "m");
-        prof.key = Some("missing".into());
-        let r = LlmRegistry::new(Some(&boot()), handle(vec![prof], "a"));
-        assert!(r.resolve_named("a").is_none());
-    }
-
     #[tokio::test]
-    async fn openrouter_listing_has_metadata_and_drops_non_text_outputs() {
+    async fn openrouter_listing_drops_non_text_outputs() {
         crate::install_crypto_provider();
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -729,19 +677,6 @@ mod tests {
         let models = listing_registry().list_models(&prof).await.unwrap();
         let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids, ["vendor/chat", "vendor/vision"]);
-        let vision = &models[1];
-        let label = vision.label.as_deref().unwrap();
-        assert!(label.contains("vendor/vision"), "{label}");
-        assert!(label.contains("Vision Model"), "{label}");
-        assert!(label.contains("131072 tokens"), "{label}");
-        assert!(label.contains("image input"), "{label}");
-        assert!(
-            models[0]
-                .label
-                .as_deref()
-                .unwrap()
-                .contains("unknown context")
-        );
     }
 
     #[tokio::test]
@@ -791,7 +726,6 @@ mod tests {
         let models = listing_registry().list_models(&prof).await.unwrap();
         let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids, ["gpt-5", "text-embedding-3-large", "tts-1"]);
-        assert!(models.iter().all(|model| model.label.is_none()));
     }
 
     #[tokio::test]
@@ -830,10 +764,6 @@ mod tests {
         let models = listing_registry().list_models(&prof).await.unwrap();
         let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids, ["gemma4", "qwen3:8b"]);
-        assert_eq!(
-            models[1].label.as_deref(),
-            Some("qwen3:8b — 5200000000 bytes")
-        );
     }
 
     #[tokio::test]

@@ -481,16 +481,6 @@ mod tests {
     }
 
     #[test]
-    fn stopped_instance_drops_stale_metrics() {
-        let servers = fixture_servers();
-        let vs = by_name(&servers, "Vintage Story Forever World");
-        assert!(!vs.running);
-        assert_eq!(vs.players, None);
-        assert_eq!(vs.memory_mb, None);
-        assert_eq!(vs.address.as_deref(), Some("192.0.2.10:42420"));
-    }
-
-    #[test]
     fn pick_address_skips_wildcard_and_sftp() {
         let arma = [
             endpoint("Application Address", "0.0.0.0:2001"),

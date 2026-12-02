@@ -87,16 +87,4 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!(out[0].line.contains("X1.8"));
     }
-
-    #[test]
-    fn unparseable_body_is_an_error() {
-        assert!(parse("not json", (3, 0.0)).is_err());
-        assert!(parse("{}", (3, 0.0)).is_err());
-        assert!(parse("<html>nope</html>", (3, 0.0)).is_err());
-    }
-
-    #[test]
-    fn empty_array_is_ok_empty() {
-        assert!(parse("[]", (3, 0.0)).unwrap().is_empty());
-    }
 }

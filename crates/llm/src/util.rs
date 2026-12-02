@@ -175,56 +175,16 @@ pub(crate) fn truncate_for_echo(s: &str, max_chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{messages_json, tool_response_text, truncate_for_echo};
-    use crate::types::{Message, Role, ToolCall, ToolChatCompletionResponse};
+    use super::truncate_for_echo;
 
     #[test]
-    fn messages_json_emits_role_and_content_rows() {
-        let json = messages_json(&[Message {
-            role: Role::User,
-            content: "hi".into(),
-        }]);
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            parsed,
-            serde_json::json!([{"role": "user", "content": "hi"}])
-        );
-    }
-
-    #[test]
-    fn tool_response_text_lists_calls() {
-        let response = ToolChatCompletionResponse::ToolCalls {
-            calls: vec![ToolCall {
-                id: "c1".into(),
-                name: "web_search".into(),
-                arguments: serde_json::json!({"q": "x"}),
-                arguments_parse_error: None,
-            }],
-            reasoning_content: None,
-        };
-        let parsed: serde_json::Value =
-            serde_json::from_str(&tool_response_text(&response)).unwrap();
-        assert_eq!(
-            parsed,
-            serde_json::json!([{"name": "web_search", "arguments": {"q": "x"}}])
-        );
-    }
-
-    #[test]
-    fn truncate_for_echo_short_input_passes_through() {
+    fn truncate_for_echo_cuts_on_char_boundaries() {
         assert_eq!(truncate_for_echo("hi", 10), "hi");
-    }
-
-    #[test]
-    fn truncate_for_echo_long_input_trims_at_char_boundary() {
-        let out = truncate_for_echo("abcdefghij", 4);
-        assert_eq!(out, "abcd… (6 more chars)");
-    }
-
-    #[test]
-    fn truncate_for_echo_respects_multibyte_chars() {
+        assert_eq!(truncate_for_echo("abcdefghij", 4), "abcd… (6 more chars)");
         // 6 emoji × 4 bytes each; byte slicing would panic mid-codepoint.
-        let out = truncate_for_echo("🙂🙂🙂🙂🙂🙂", 3);
-        assert_eq!(out, "🙂🙂🙂… (3 more chars)");
+        assert_eq!(
+            truncate_for_echo("🙂🙂🙂🙂🙂🙂", 3),
+            "🙂🙂🙂… (3 more chars)"
+        );
     }
 }

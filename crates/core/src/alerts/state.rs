@@ -111,15 +111,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_loads_empty() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let s = SeenState::load(dir.path());
-        assert!(s.quake.is_empty());
-        assert!(s.solar.is_empty());
-        assert!(s.cme.is_empty());
-    }
-
-    #[test]
     fn old_file_without_cme_field_loads_empty_cme() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(

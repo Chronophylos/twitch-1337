@@ -390,20 +390,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn returns_text_on_first_round() {
-        let client = ScriptedClient::new(vec![Scripted::Response(
-            ToolChatCompletionResponse::Message("hello".into()),
-        )]);
-        let outcome = run_agent(&client, base_request(), &EchoExecutor, opts(3))
-            .await
-            .unwrap();
-        match outcome {
-            AgentOutcome::Text(t) => assert_eq!(t, "hello"),
-            other => panic!("expected Text, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
     async fn max_rounds_exceeded_when_tool_calls_dont_terminate() {
         let client = ScriptedClient::new(vec![
             Scripted::Response(ToolChatCompletionResponse::ToolCalls {

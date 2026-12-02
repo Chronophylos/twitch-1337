@@ -60,7 +60,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_and_named_spreads_ok() {
+    fn parse_spread_accepts_known_names_only() {
         assert!(matches!(parse_spread(None).unwrap(), SpreadKind::Future));
         assert!(matches!(
             parse_spread(Some("future")).unwrap(),
@@ -78,10 +78,6 @@ mod tests {
             parse_spread(Some("single")).unwrap(),
             SpreadKind::Single
         ));
-    }
-
-    #[test]
-    fn unknown_spread_errors() {
         assert!(parse_spread(Some("celtic_cross")).is_err());
         assert!(parse_spread(Some("")).is_err());
     }

@@ -175,7 +175,7 @@ async fn promote_creates_one_issue_links_and_notices() {
     );
     let text = body["body"].as_str().expect("body");
     assert!(text.starts_with("Repro: `!fl EDDF`\n\n---"), "{text}");
-    assert!(text.contains(&format!("<!-- twitch-1337-feedback:F{id} -->")));
+    assert!(text.contains(&crate::feedback::marker(id)));
 
     // Already linked: a second click creates nothing.
     assert!(matches!(
@@ -421,7 +421,7 @@ async fn attach_comments_labels_links_and_notices() {
     let comment = &requests(&server, "POST", "/repos/o/r/issues/12/comments").await[0];
     let body: Value = serde_json::from_slice(&comment.body).expect("json");
     let text = body["body"].as_str().expect("body");
-    assert!(text.starts_with("+1 from Twitch chat: `bob`"), "{text}");
+    assert!(text.contains("```text\nsame\n```"), "{text}");
     let labels = &requests(&server, "POST", "/repos/o/r/issues/12/labels").await[0];
     let body: Value = serde_json::from_slice(&labels.body).expect("json");
     assert_eq!(body["labels"], json!(["source:chat"]));

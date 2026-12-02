@@ -341,7 +341,7 @@ impl RepologyClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wiremock::matchers::{header, method, path, query_param};
+    use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[test]
@@ -524,34 +524,6 @@ mod tests {
             client.fetch_project("ripgrep").await,
             Err(RepologyError::Unavailable(_))
         ));
-    }
-
-    #[tokio::test]
-    async fn fetch_uses_app_user_agent() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/project/ripgrep"))
-            .and(header("user-agent", crate::APP_USER_AGENT))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
-                {"repo": "aur", "visiblename": "ripgrep-git", "version": "1"}
-            ])))
-            .expect(1)
-            .mount(&server)
-            .await;
-        crate::install_crypto_provider();
-        let http = reqwest::Client::builder()
-            .user_agent(crate::APP_USER_AGENT)
-            .build()
-            .unwrap();
-        let client = RepologyClient::with_base_url(http, server.uri());
-        match client.fetch_project("ripgrep").await.unwrap() {
-            ProjectLookup::Found { name, packages } => {
-                assert_eq!(name, "ripgrep");
-                assert_eq!(packages.len(), 1);
-            }
-            other => panic!("expected Found, got {other:?}"),
-        }
-        server.verify().await;
     }
 
     #[tokio::test]

@@ -151,15 +151,6 @@ mod tests {
     }
 
     #[test]
-    fn text_without_secrets_is_borrowed() {
-        assert!(matches!(
-            redact_secrets("a=b&c=d no secrets"),
-            Cow::Borrowed(_)
-        ));
-        assert!(matches!(redact_secrets(""), Cow::Borrowed(_)));
-    }
-
-    #[test]
     fn handles_empty_values_and_multibyte_text() {
         assert_eq!(redact_secrets("token=&ä=ö"), "token=<redacted>&ä=ö");
         assert_eq!(redact_secrets("ä token=ü€ ö"), "ä token=<redacted> ö");

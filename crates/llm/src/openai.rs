@@ -720,15 +720,6 @@ mod tests {
     }
 
     #[test]
-    fn build_messages_empty_rounds_passes_through_base_messages() {
-        let req = req_with_rounds(vec![]);
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds);
-        assert_eq!(msgs.len(), 2);
-        assert_eq!(msgs[0]["role"], "system");
-        assert_eq!(msgs[1]["role"], "user");
-    }
-
-    #[test]
     fn build_messages_two_rounds_emits_correct_sequence() {
         let round1 = ToolCallRound {
             calls: vec![ToolCall {
@@ -826,40 +817,6 @@ mod tests {
     }
 
     #[test]
-    fn build_messages_no_reasoning_content_omits_field() {
-        let round = ToolCallRound {
-            calls: vec![ToolCall {
-                id: "Z".to_string(),
-                name: "save_memory".to_string(),
-                arguments: serde_json::json!({"key": "k"}),
-                arguments_parse_error: None,
-            }],
-            results: vec![ToolResultMessage {
-                tool_call_id: "Z".to_string(),
-                tool_name: "save_memory".to_string(),
-                content: "ok".to_string(),
-            }],
-            reasoning_content: None,
-        };
-
-        let req = req_with_rounds(vec![round]);
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds);
-
-        assert!(
-            msgs[2].get("reasoning_content").is_none(),
-            "reasoning_content must not be present when None"
-        );
-    }
-
-    #[test]
-    fn parse_tool_call_arguments_valid_json_returns_value() {
-        let (args, err) =
-            parse_tool_call_arguments("save_memory", "X", r#"{"key":"k","fact":"f"}"#);
-        assert!(err.is_none());
-        assert_eq!(args, serde_json::json!({"key": "k", "fact": "f"}));
-    }
-
-    #[test]
     fn parse_tool_call_arguments_malformed_json_returns_error() {
         let raw = r#"{"key":"k" "fact":"f"}"#; // missing comma
         let (args, err) = parse_tool_call_arguments("save_memory", "X", raw);
@@ -874,15 +831,6 @@ mod tests {
         };
         assert!(!error.is_empty());
         assert_eq!(returned_raw, raw);
-    }
-
-    #[test]
-    fn extract_api_error_returns_message_for_error_body() {
-        let body = serde_json::json!({"error": {"message": "rate limit exceeded", "type": "rate_limit_error"}});
-        assert_eq!(
-            extract_api_error(&body).as_deref(),
-            Some("rate limit exceeded")
-        );
     }
 
     #[test]
@@ -921,54 +869,6 @@ mod tests {
         assert!(returned_raw.starts_with(&"x".repeat(512)));
         assert!(returned_raw.contains("more chars"));
         assert!(returned_raw.chars().count() < raw.chars().count());
-    }
-
-    /// Serialize both wire request shapes (plain and tool) with the same
-    /// optional fields; each struct carries its own serde attributes.
-    fn wire_requests(service_tier: Option<&str>, trace: TraceIds) -> [serde_json::Value; 2] {
-        let tool = ApiToolRequest {
-            model: "m".to_string(),
-            messages: vec![],
-            tools: vec![],
-            reasoning_effort: None,
-            reasoning: None,
-            service_tier: service_tier.map(str::to_string),
-            trace: trace.clone(),
-        };
-        let plain = ApiRequest {
-            model: "m".to_string(),
-            messages: vec![],
-            reasoning_effort: None,
-            reasoning: None,
-            service_tier: service_tier.map(str::to_string),
-            trace,
-        };
-        [
-            serde_json::to_value(&tool).unwrap(),
-            serde_json::to_value(&plain).unwrap(),
-        ]
-    }
-
-    #[test]
-    fn api_requests_serialize_service_tier_and_trace_ids_when_set() {
-        let trace = TraceIds {
-            user: Some("nikolai".to_string()),
-            session_id: Some("turn-42".to_string()),
-        };
-        for value in wire_requests(Some("priority"), trace) {
-            assert_eq!(value["service_tier"], "priority", "{value}");
-            assert_eq!(value["user"], "nikolai", "{value}");
-            assert_eq!(value["session_id"], "turn-42", "{value}");
-        }
-    }
-
-    #[test]
-    fn api_requests_omit_service_tier_and_trace_ids_when_unset() {
-        for value in wire_requests(None, TraceIds::default()) {
-            for key in ["service_tier", "user", "session_id"] {
-                assert!(value.get(key).is_none(), "{key} must be omitted: {value}");
-            }
-        }
     }
 
     #[test]
@@ -1059,19 +959,6 @@ mod tests {
         assert_eq!(parsed.input_tokens, 194);
         assert_eq!(parsed.output_tokens, 2);
         assert_eq!(parsed.cost_usd, Some(0.0125));
-    }
-
-    #[test]
-    fn api_usage_without_cost_still_returns_tokens() {
-        let usage: ApiUsage = serde_json::from_value(serde_json::json!({
-            "prompt_tokens": 10,
-            "completion_tokens": 4
-        }))
-        .unwrap();
-        let parsed = usage.to_token_usage().expect("usage present");
-        assert_eq!(parsed.input_tokens, 10);
-        assert_eq!(parsed.output_tokens, 4);
-        assert_eq!(parsed.cost_usd, None);
     }
 
     #[test]

@@ -158,62 +158,36 @@ mod validate_tests {
     }
 
     #[test]
-    fn ok_schedule_validates() {
+    fn validate_flags_the_offending_field() {
+        type Edit = fn(&mut Schedule);
+        fn interval(every: u64, active_from: Option<jiff::civil::Time>) -> Trigger {
+            Trigger::Interval {
+                every: Duration::from_secs(every),
+                days: WeekdaySet::default(),
+                active_from,
+                active_to: None,
+            }
+        }
         assert!(ok().validate("schedules[0]").is_empty());
-    }
-
-    #[test]
-    fn blank_name_rejected() {
-        let mut s = ok();
-        s.name = "  ".into();
-        let errs = s.validate("schedules[0]");
-        assert!(errs.iter().any(|e| e.field == "schedules[0].name"));
-    }
-
-    #[test]
-    fn name_with_slash_rejected() {
-        let mut s = ok();
-        s.name = "a/b".into();
-        let errs = s.validate("schedules[0]");
-        assert!(errs.iter().any(|e| e.field == "schedules[0].name"));
-    }
-
-    #[test]
-    fn interval_below_one_minute_rejected() {
-        let mut s = ok();
-        s.trigger = Trigger::Interval {
-            every: Duration::from_secs(30),
-            days: WeekdaySet::default(),
-            active_from: None,
-            active_to: None,
-        };
-        let errs = s.validate("schedules[0]");
-        assert!(errs.iter().any(|e| e.field == "schedules[0].trigger.every"));
-    }
-
-    #[test]
-    fn orphan_active_from_rejected() {
-        let mut s = ok();
-        s.trigger = Trigger::Interval {
-            every: Duration::from_secs(3600),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: None,
-        };
-        let errs = s.validate("schedules[0]");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "schedules[0].trigger.active_to")
-        );
-    }
-
-    #[test]
-    fn end_before_start_rejected() {
-        let mut s = ok();
-        s.start_date = Some(jiff::civil::date(2026, 6, 1));
-        s.end_date = Some(jiff::civil::date(2026, 5, 1));
-        let errs = s.validate("schedules[0]");
-        assert!(errs.iter().any(|e| e.field == "schedules[0].end_date"));
+        let cases: [(&str, Edit); 4] = [
+            ("schedules[0].name", |s| s.name = "  ".into()),
+            ("schedules[0].trigger.every", |s| {
+                s.trigger = interval(30, None);
+            }),
+            ("schedules[0].trigger.active_to", |s| {
+                s.trigger = interval(3600, Some(jiff::civil::time(8, 0, 0, 0)));
+            }),
+            ("schedules[0].end_date", |s| {
+                s.start_date = Some(jiff::civil::date(2026, 6, 1));
+                s.end_date = Some(jiff::civil::date(2026, 5, 1));
+            }),
+        ];
+        for (field, edit) in cases {
+            let mut s = ok();
+            edit(&mut s);
+            let errs = s.validate("schedules[0]");
+            assert!(errs.iter().any(|e| e.field == field), "{field}: {errs:?}");
+        }
     }
 }
 

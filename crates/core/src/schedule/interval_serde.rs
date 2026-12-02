@@ -64,8 +64,9 @@ mod tests {
     }
 
     #[test]
-    fn writes_compact_friendly() {
-        let out = ron::to_string(&Wrap(Duration::from_secs(86_400))).unwrap();
-        assert_eq!(out, r#"("24h")"#);
+    fn writes_what_it_reads() {
+        let d = Duration::from_secs(90_045);
+        let out = ron::to_string(&Wrap(d)).unwrap();
+        assert_eq!(ron::from_str::<Wrap>(&out).unwrap().0, d);
     }
 }
