@@ -205,6 +205,15 @@ async fn grok_uses_web_tools_when_enabled() {
         "forced web result: {}",
         forced_result.content
     );
+    let forced_query = calls[0].prior_rounds[0].calls[0].arguments["query"]
+        .as_str()
+        .expect("query string");
+    assert!(
+        forced_query.contains("stimmt das aktuell")
+            && forced_query.contains("Berlin hat heute 40 Grad")
+            && !forced_query.contains("reply context"),
+        "forced query: {forced_query}"
+    );
     let user_message = calls[0]
         .messages
         .iter()

@@ -581,8 +581,8 @@ impl TurnRunner {
         };
 
         // The trigger block carries the reply-context prose, and emote scoring
-        // plus grok's forced web search want the same text the model sees. Ask
-        // the preset for it once rather than keeping a second formatter around.
+        // wants the same text the model sees. Ask the preset for it once
+        // rather than keeping a second formatter around.
         let instruction_for_prompt = preset.render_block("trigger", &ctx)?;
 
         // Volatile: the relevant-emotes block for THIS turn. It varies per turn,
@@ -683,7 +683,13 @@ impl TurnRunner {
                         && let Some(w) = &self.web
                         && web_budget.try_consume()
                     {
-                        vec![forced_web_search_round(w, &instruction_for_prompt, &trace).await]
+                        // Raw viewer + parent text: the trigger block's prompt prose
+                        // would otherwise become the search query.
+                        let search_text = match &input.reply_parent {
+                            Some(parent) => format!("{} {}", input.instruction, parent.text),
+                            None => input.instruction.clone(),
+                        };
+                        vec![forced_web_search_round(w, &search_text, &trace).await]
                     } else {
                         Vec::new()
                     };
