@@ -67,6 +67,18 @@ async fn public_ping_is_found_without_members_or_template() {
     bot.shutdown().await;
 }
 
+/// The catalog carries `!suspend`'s moderator permission; clients and
+/// `!help` show it from there.
+#[tokio::test]
+async fn moderator_commands_are_marked() {
+    let mut bot = TestBotBuilder::new().spawn().await;
+
+    let reply = ask(&mut bot, "alice", "!help suspend").await;
+    assert!(reply.contains(msg::MOD_MARKER), "got: {reply}");
+
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn help_has_a_per_user_cooldown_shared_by_its_aliases() {
     let mut bot = TestBotBuilder::new().spawn().await;

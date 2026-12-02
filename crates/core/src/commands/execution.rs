@@ -3074,7 +3074,25 @@ mod tests {
             )
             .unwrap();
         wait_started(&notify).await;
+        // An aborted child is the expected outcome, not a cleanup failure.
+        drop(group.spawn_child(std::future::pending::<()>()).unwrap());
         group.abort_and_join().await.unwrap();
         assert!(group.is_empty());
+
+        // A command that panicked is reported by the join, not swallowed.
+        let command = TestCommand::panicking(
+            "ai",
+            "!ai",
+            Arc::new(AsyncMutex::new(Vec::new())),
+            Arc::new(Notify::new()),
+        );
+        let group = CommandTaskGroup::new();
+        group
+            .spawn_command(
+                command,
+                invocation(test_sender.sender.clone(), "ai", "user", "panic"),
+            )
+            .unwrap();
+        assert_eq!(group.join_all().await, Err(TaskGroupError::CommandPanicked));
     }
 }

@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
 use twitch_1337_core::commands::bash::msg;
+use twitch_1337_core::commands::reply_emotes::msg::COOLDOWN_PREFIX;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -199,6 +200,19 @@ async fn nonempty_stdout_is_not_decorated_even_on_a_nonzero_exit() {
 
     let reply = run(&mut bot, "alice", "1001", "printf out; exit 7").await;
     assert_eq!(reply, "out");
+
+    bot.shutdown().await;
+}
+
+/// A finished run frees the user's slot: the retry meets the cooldown it
+/// was charged, not the "already running" rejection.
+#[tokio::test]
+async fn finished_run_charges_the_cooldown_and_frees_the_slot() {
+    let mut bot = builder().spawn().await;
+
+    assert_eq!(run(&mut bot, "alice", "1001", "printf a").await, "a");
+    let retry = run(&mut bot, "alice", "1001", "printf b").await;
+    assert!(retry.starts_with(COOLDOWN_PREFIX), "got: {retry}");
 
     bot.shutdown().await;
 }

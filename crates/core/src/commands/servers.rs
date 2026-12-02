@@ -504,6 +504,40 @@ mod tests {
             let (reply, charged) = cmd.reply_for("vintage story").await;
             assert!(reply.starts_with(&msg::offline("Vintage Story")), "{reply}");
             assert!(charged);
+            // An offline server answers from the list: no per-instance call.
+            let requests = server.received_requests().await.unwrap_or_default();
+            assert!(
+                !requests
+                    .iter()
+                    .any(|r| r.url.path().starts_with("/API/ADSModule/Servers/")),
+                "offline server fetched details"
+            );
+        }
+
+        #[tokio::test]
+        async fn amp_failures_name_their_cause() {
+            let refused = json(r#"{"success":false}"#);
+            let ok_login = || json(r#"{"success":true,"sessionID":"s1"}"#);
+            let unauthorized = json(r#"{"Title":"Unauthorized Access","Message":"nope"}"#);
+            for (login, instances, want) in [
+                (refused, json(INSTANCES), msg::AMP_AUTH),
+                (ok_login(), unauthorized, msg::AMP_PERMISSION),
+                (ok_login(), ResponseTemplate::new(500), msg::AMP_UNAVAILABLE),
+            ] {
+                let server = MockServer::start().await;
+                Mock::given(method("POST"))
+                    .and(path("/API/Core/Login"))
+                    .respond_with(login)
+                    .mount(&server)
+                    .await;
+                Mock::given(method("POST"))
+                    .and(path("/API/ADSModule/GetInstances"))
+                    .respond_with(instances)
+                    .mount(&server)
+                    .await;
+                let cmd = command(&server, Duration::from_secs(5));
+                assert_eq!(cmd.reply_for("").await, (want.to_owned(), true));
+            }
         }
 
         #[tokio::test]

@@ -262,11 +262,16 @@ mod tests {
 
     #[test]
     fn format_haiku_for_chat_normalizes_or_rejects() {
+        // Boundary of the per-line length cap.
+        let at_cap = format!("{} / b / c", "a".repeat(HAIKU_LINE_MAX_CHARS));
+        let over_cap = format!("{} / b / c", "a".repeat(HAIKU_LINE_MAX_CHARS + 1));
         for (raw, want) in [
             ("a / b / c", Some("a / b / c")),
             ("a\nb\nc", Some("a / b / c")),
             ("```\na\nb\nc", None),
             ("only one line", None),
+            (at_cap.as_str(), Some(at_cap.as_str())),
+            (over_cap.as_str(), None),
         ] {
             assert_eq!(format_haiku_for_chat(raw).as_deref(), want, "{raw:?}");
         }
