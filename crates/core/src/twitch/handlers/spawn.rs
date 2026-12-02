@@ -160,10 +160,12 @@ where
 
     if let Some(memory) = services.ai_memory.clone().filter(|_| ai_configured) {
         let web = if let Some(web_config) = snapshot.ai.web.as_ref() {
-            let search = match ai::content::SearchClient::new(
-                &web_config.base_url,
-                Duration::from_secs(web_config.timeout),
-            ) {
+            let timeout = Duration::from_secs(web_config.timeout);
+            let search = match services.parallel_api_key.clone() {
+                Some(key) => ai::content::SearchClient::parallel(key, timeout),
+                None => ai::content::SearchClient::new(&web_config.base_url, timeout),
+            };
+            let search = match search {
                 Ok(client) => Some(client),
                 Err(error) => {
                     error!(

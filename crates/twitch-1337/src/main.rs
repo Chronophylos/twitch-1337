@@ -473,6 +473,7 @@ async fn prepare(
         ipinfo: ipinfo_client,
         amp: amp_client,
         finnhub: finnhub_client,
+        parallel_api_key: config.parallel.as_ref().map(|p| p.api_key.clone()),
         whisper: Some(whisper),
         whisper_inbox: Some(whisper_inbox),
         user_lookup: Some(user_lookup),

@@ -393,6 +393,7 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             prior_rounds: vec![],
+            required_tool: None,
             trace: Default::default(),
         };
         let err = client
@@ -448,6 +449,7 @@ mod tests {
             tools: vec![],
             reasoning_effort: None,
             service_tier: None,
+            required_tool: None,
             prior_rounds: vec![
                 ToolCallRound {
                     calls: vec![ToolCall {

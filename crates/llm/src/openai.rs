@@ -111,6 +111,8 @@ struct ApiToolRequest {
     reasoning: Option<ApiReasoning>,
     #[serde(skip_serializing_if = "Option::is_none")]
     service_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<serde_json::Value>,
     #[serde(flatten)]
     trace: TraceIds,
 }
@@ -451,6 +453,7 @@ impl OpenAiClient {
             reasoning_effort,
             service_tier,
             prior_rounds,
+            required_tool,
             trace,
         } = request;
         let (reasoning_effort, reasoning) = self.map_reasoning(reasoning_effort);
@@ -475,6 +478,9 @@ impl OpenAiClient {
             reasoning_effort,
             reasoning,
             service_tier,
+            tool_choice: required_tool.map(
+                |name| serde_json::json!({ "type": "function", "function": { "name": name } }),
+            ),
             trace,
         };
 
@@ -645,6 +651,7 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             prior_rounds: rounds,
+            required_tool: None,
             trace: TraceIds::default(),
         }
     }
@@ -944,6 +951,36 @@ mod tests {
         assert_eq!(received.len(), 1);
         let body: serde_json::Value = serde_json::from_slice(&received[0].body).expect("json body");
         assert_eq!(body["service_tier"], "flex");
+    }
+
+    #[tokio::test]
+    async fn required_tool_is_sent_as_named_tool_choice() {
+        ensure_crypto_provider();
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [{ "message": { "role": "assistant", "content": "ok" } }]
+                })),
+            )
+            .mount(&server)
+            .await;
+        let client = OpenAiClient::new(
+            "k",
+            Some(&format!("{}/v1", server.uri())),
+            "ua",
+            false,
+            "open_ai",
+        )
+        .unwrap();
+        let mut req = req_with_rounds(vec![]);
+        req.required_tool = Some("web_search".into());
+        crate::client::LlmClient::chat_completion_with_tools(&client, req)
+            .await
+            .unwrap();
+        let received = server.received_requests().await.expect("recorded requests");
+        let body: serde_json::Value = serde_json::from_slice(&received[0].body).expect("json body");
+        assert_eq!(body["tool_choice"]["function"]["name"], "web_search");
     }
 
     #[test]

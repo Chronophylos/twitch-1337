@@ -108,6 +108,9 @@ pub struct Services {
     /// Finnhub quote client backing `!aktien`. `None` when `[finnhub]` is
     /// absent from config.toml, which leaves the command unregistered.
     pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
+    /// Parallel Search API key. `Some` when `[parallel]` is configured; AI
+    /// `web_search` then queries Parallel instead of SearXNG.
+    pub parallel_api_key: Option<secrecy::SecretString>,
     pub whisper: Option<Arc<dyn WhisperSender>>,
     /// Whispers to the bot (EventSub `user.whisper.message`, ADR-0019),
     /// feeding the Rat. `None` leaves the Rat unspawned.

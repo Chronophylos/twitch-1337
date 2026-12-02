@@ -92,6 +92,13 @@ pub struct FinnhubBootstrap {
     pub api_key: SecretString,
 }
 
+/// Bootstrap-only Parallel Search API key. Presence makes the AI
+/// `web_search` tool query Parallel instead of SearXNG (`ai.web.base_url`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ParallelBootstrap {
+    pub api_key: SecretString,
+}
+
 /// Bootstrap-only GitHub App configuration. Presence lets the `/feedback`
 /// dashboard turn chat feedback into issues and poll for closes. Runtime
 /// knobs live in `settings.ron` under `feedback.*`.
@@ -196,6 +203,8 @@ pub struct Configuration {
     #[serde(default)]
     pub finnhub: Option<FinnhubBootstrap>,
     #[serde(default)]
+    pub parallel: Option<ParallelBootstrap>,
+    #[serde(default)]
     pub github: Option<GithubBootstrap>,
     #[serde(default)]
     pub langfuse: Option<LangfuseBootstrap>,
@@ -228,6 +237,7 @@ impl Configuration {
             ipinfo: None,
             amp: None,
             finnhub: None,
+            parallel: None,
             github: None,
             langfuse: None,
             otel: None,
@@ -328,6 +338,14 @@ pub fn validate_config(config: &Configuration) -> Result<()> {
         bail!("finnhub.api_key cannot be empty when finnhub is configured");
     }
 
+    if config
+        .parallel
+        .as_ref()
+        .is_some_and(|p| p.api_key.expose_secret().trim().is_empty())
+    {
+        bail!("parallel.api_key cannot be empty when parallel is configured");
+    }
+
     if let Some(github) = config.github.as_ref() {
         if !crate::github::is_valid_repo(&github.repo) {
             bail!("github.repo must be \"owner/name\", got {:?}", github.repo);
@@ -419,7 +437,7 @@ mod tests {
     fn blank_secrets_are_rejected() {
         type SetSecret = fn(&mut Configuration, SecretString);
         let blank = || SecretString::new("   ".into());
-        let cases: [(&str, SetSecret); 6] = [
+        let cases: [(&str, SetSecret); 7] = [
             ("[ai.keys]", |cfg, s| {
                 cfg.ai = Some(AiBootstrap {
                     api_key: None,
@@ -431,6 +449,9 @@ mod tests {
             }),
             ("finnhub.api_key", |cfg, s| {
                 cfg.finnhub = Some(FinnhubBootstrap { api_key: s });
+            }),
+            ("parallel.api_key", |cfg, s| {
+                cfg.parallel = Some(ParallelBootstrap { api_key: s });
             }),
             ("ipinfo.token", |cfg, s| {
                 cfg.ipinfo = Some(IpinfoBootstrap { token: s });

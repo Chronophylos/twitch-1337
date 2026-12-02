@@ -119,8 +119,7 @@ impl Preset {
     }
 
     /// Render one block by name. Used for the `trigger` block, whose text also
-    /// feeds emote scoring and grok's forced web search, so the reply-context
-    /// prose has exactly one source.
+    /// feeds emote scoring, so the reply-context prose has exactly one source.
     pub fn render_block(&self, name: &str, ctx: &PromptContext<'_>) -> Result<String> {
         let block = self
             .blocks

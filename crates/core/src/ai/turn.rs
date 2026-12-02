@@ -581,8 +581,8 @@ impl TurnRunner {
         };
 
         // The trigger block carries the reply-context prose, and emote scoring
-        // plus grok's forced web search want the same text the model sees. Ask
-        // the preset for it once rather than keeping a second formatter around.
+        // wants the same text the model sees. Ask the preset for it once
+        // rather than keeping a second formatter around.
         let instruction_for_prompt = preset.render_block("trigger", &ctx)?;
 
         // Volatile: the relevant-emotes block for THIS turn. It varies per turn,
@@ -672,18 +672,30 @@ impl TurnRunner {
                         return TurnOutcome::Silent;
                     }
                     // `ai.web.max_rounds` bounds every web call this turn, Grok's
-                    // forced opening search included.
+                    // opening search included.
                     let web_budget =
                         CallBudget::new(self.web.as_ref().map_or(0, AiWeb::max_rounds));
                     let shipment_budget = CallBudget::new(MAX_SHIPMENT_LOOKUPS_PER_TURN);
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
                     let archive_budget = CallBudget::new(MAX_ARCHIVE_LOOKUPS_PER_TURN);
+                    // Grok always searches first. Where the provider honours
+                    // `tool_choice` the model writes objective and keywords itself;
+                    // Ollama has none, so the bot searches the raw text instead.
+                    let tool_choice =
+                        connection.provider != crate::settings::provider::AiProvider::Ollama;
                     let prior_rounds = if grok_alias
+                        && !tool_choice
                         && let Some(w) = &self.web
                         && web_budget.try_consume()
                     {
-                        vec![forced_web_search_round(w, &instruction_for_prompt, &trace).await]
+                        // Raw viewer + parent text: the trigger block's prompt prose
+                        // would otherwise become the search query.
+                        let search_text = match &input.reply_parent {
+                            Some(parent) => format!("{} {}", input.instruction, parent.text),
+                            None => input.instruction.clone(),
+                        };
+                        vec![forced_web_search_round(w, &search_text, &trace).await]
                     } else {
                         Vec::new()
                     };
@@ -694,6 +706,8 @@ impl TurnRunner {
                         reasoning_effort: reasoning_effort.clone(),
                         service_tier: service_tier.clone(),
                         prior_rounds,
+                        required_tool: (grok_alias && tool_choice && self.web.is_some())
+                            .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
                         trace: trace.clone(),
                     };
                     // Every LLM round may use its full timeout, plus one round's
@@ -979,6 +993,7 @@ async fn forced_web_search_round(web: &AiWeb, query: &str, trace: &TraceIds) -> 
         name: "web_search".to_string(),
         arguments: serde_json::json!({
             "query": query,
+            "objective": query,
             "max_results": web.executor.max_results(),
         }),
         arguments_parse_error: None,
@@ -1569,8 +1584,8 @@ mod turn_tests {
         );
     }
 
-    /// Grok opens with a forced `web_search`; it must ask for the configured
-    /// `ai.web.max_results`, not a single hit.
+    /// On Ollama (no `tool_choice`) Grok opens with a bot-run `web_search`;
+    /// it must ask for the configured `ai.web.max_results`, not a single hit.
     #[tokio::test]
     async fn grok_forced_search_returns_the_configured_result_count() {
         use wiremock::matchers::{method, path};
@@ -1602,6 +1617,11 @@ mod turn_tests {
             .as_ref()
             .unwrap()
             .max_results;
+        let mut o = SettingsOverrides::default();
+        let mut profiles = f.runner.settings.load().ai.profiles.clone();
+        profiles[0].provider = AiProvider::Ollama;
+        o.ai.profiles = Some(profiles);
+        f.settings_store.apply(o, actor()).await.unwrap();
 
         f.runner
             .run_turn(input(Agent::Grok, "ist die erde flach"))

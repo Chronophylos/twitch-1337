@@ -78,6 +78,12 @@ client_secret = "your_client_secret"
 # [finnhub]
 # api_key = "your_finnhub_api_key_here"
 
+# Optional: Parallel Search API (https://platform.parallel.ai) for the AI
+# `web_search` tool. Presence replaces SearXNG (`ai.web.base_url`); web tools
+# are still switched on at /settings → AI · Web tools. Restart to apply.
+# [parallel]
+# api_key = "your_parallel_api_key_here"
+
 # Optional: GitHub App that files reviewed `!fb` feedback as issues. Presence
 # enables Promote/Attach on the dashboard's /feedback page and the poll that
 # announces completed issues in chat; without it the inbox still works.

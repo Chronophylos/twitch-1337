@@ -179,6 +179,18 @@ async fn grok_uses_web_tools_when_enabled() {
         })
         .spawn()
         .await;
+    bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
+        calls: vec![ToolCall {
+            id: "ws1".into(),
+            name: "web_search".into(),
+            arguments: serde_json::json!({
+                "query": "Berlin Temperatur heute",
+                "objective": "Ist es in Berlin heute 40 Grad?",
+            }),
+            arguments_parse_error: None,
+        }],
+        reasoning_content: None,
+    });
     bot.llm.push_tool_message("Web sagt: nope.");
 
     let mut bot = bot;
@@ -194,16 +206,17 @@ async fn grok_uses_web_tools_when_enabled() {
     assert_eq!(body, "Web sagt: nope.");
 
     let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1, "expected exactly one tool-capable LLM call");
-    assert_eq!(calls[0].prior_rounds.len(), 1);
-    let forced_result = &calls[0].prior_rounds[0].results[0];
-    assert_eq!(forced_result.tool_name, "web_search");
+    assert_eq!(calls.len(), 2, "search round, then the answer");
+    // Only the opening call is forced; otherwise the model could never answer.
+    assert_eq!(calls[0].required_tool.as_deref(), Some("web_search"));
+    assert_eq!(calls[1].required_tool, None);
+    let search_result = &calls[1].prior_rounds[0].results[0];
     assert!(
-        forced_result
+        search_result
             .content
             .contains("Berlin hat heute keine 40 Grad"),
-        "forced web result: {}",
-        forced_result.content
+        "web result: {}",
+        search_result.content
     );
     let user_message = calls[0]
         .messages
