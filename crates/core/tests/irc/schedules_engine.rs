@@ -1,78 +1,34 @@
-//! End-to-end integration tests for the scheduler.
-//!
-//! - `settings_save_signals_subscription` proves save → change signal fires
-//!   (via `SettingsHandle::subscribe()`) and the typed `Schedule` round-trips
-//!   through `SettingsStore` without spawning the full bot.
-//! - The rest spawn the full bot via `TestBotBuilder` with a `FakeClock`,
-//!   advance the clock, and assert what reaches the transport.
+//! End-to-end scheduler tests: spawn the full bot with a `FakeClock`, advance
+//! it, and assert what reaches the transport.
 
 use super::common;
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use common::TestBotBuilder;
 use jiff::SignedDuration;
-use twitch_1337_core::schedule::{Schedule, Trigger, WeekdaySet};
-use twitch_1337_core::settings::{Actor, MemoryAuditLog, SettingsOverrides, SettingsStore};
+use twitch_1337_core::schedule::{Schedule, ScheduleRuntime, Trigger, WeekdaySet};
+use twitch_1337_core::settings::{Actor, SettingsOverrides};
 use twitch_1337_core::util::clock::Clock;
 
-// ---------------------------------------------------------------------------
-// Test 1: save → subscription fires within 500ms; schedule round-trips
-// ---------------------------------------------------------------------------
-
-/// Prove that `SettingsStore::apply` wakes `SettingsHandle::subscribe()`
-/// waiters and the new typed schedule is visible in the handle immediately
-/// after apply returns.
-#[tokio::test]
-async fn settings_save_signals_subscription() {
-    let dir = tempfile::tempdir().expect("tmp");
-    let audit = Arc::new(MemoryAuditLog::new());
-    let (store, settings_handle) =
-        SettingsStore::open(dir.path(), audit, "main").expect("open settings");
-    // Subscribe BEFORE we apply, to avoid the lost-wakeup race: the
-    // Subscription arms its waiter at construction.
-    let mut waiter = settings_handle.subscribe();
-
-    store
-        .apply(
-            SettingsOverrides {
-                schedules: Some(vec![Schedule {
-                    ping: None,
-                    name: "morning".into(),
-                    message: "gm everyone!".into(),
-                    trigger: Trigger::Calendar {
-                        days: WeekdaySet::default(),
-                        at: jiff::civil::time(9, 0, 0, 0),
-                    },
-                    start_date: None,
-                    end_date: None,
-                    enabled: true,
-                }]),
-                ..Default::default()
-            },
-            Actor {
-                user_id: "1".into(),
-                user_login: "tester".into(),
-            },
-        )
-        .await
-        .expect("apply");
-
-    tokio::time::timeout(Duration::from_millis(500), waiter.next())
-        .await
-        .expect("subscription must fire within 500ms of apply()");
-
-    let s = settings_handle.load();
-    assert_eq!(s.schedules.len(), 1, "schedule count after apply");
-    assert_eq!(s.schedules[0].name, "morning");
-    assert_eq!(s.schedules[0].message, "gm everyone!");
-    assert!(s.schedules[0].enabled);
+/// Poll the runtime store until `name`'s entry satisfies `done`.
+async fn runtime_when(
+    bot: &common::TestBot,
+    name: &str,
+    done: impl Fn(&ScheduleRuntime) -> bool,
+) -> ScheduleRuntime {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let snap = bot.schedule_runtime.snapshot(bot.clock.now_utc()).await;
+            if let Some(runtime) = snap.get(name).filter(|r| done(r)) {
+                return runtime.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("schedule runtime never reached the expected state")
 }
-
-// ---------------------------------------------------------------------------
-// Test 2: full bot — pre-seeded interval schedule fires after clock advance
-// ---------------------------------------------------------------------------
 
 /// Spawn a full bot with a 1-minute interval schedule already in settings,
 /// advance the fake clock past the first fire point, and assert:
@@ -117,26 +73,15 @@ async fn schedule_fires_after_clock_advance() {
 
     // Advance 2 minutes: moves clock past 11:01, waking the sleeper.
     bot.clock.advance(SignedDuration::from_mins(2));
-
-    // Give the woken task time to call sender.say() and record the fire.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
     let msg = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
         msg.contains("scheduled-hello"),
         "expected 'scheduled-hello' in message, got: {msg:?}"
     );
 
-    // Check the runtime store in-memory (avoids depending on the debounced disk flush).
-    let snap = bot.schedule_runtime.snapshot(bot.clock.now_utc()).await;
-    let runtime = snap
-        .get("hello-world")
-        .expect("runtime entry for 'hello-world' must exist");
-    assert!(
-        runtime.fires_today >= 1,
-        "expected at least 1 fire_today, got {}",
-        runtime.fires_today
-    );
+    // Checked in memory, so the debounced disk flush does not matter.
+    let runtime = runtime_when(&bot, "hello-world", |r| r.last_fired_at.is_some()).await;
+    assert!(runtime.fires_today >= 1, "got {}", runtime.fires_today);
 
     bot.shutdown().await;
 }
@@ -189,7 +134,11 @@ async fn schedule_with_ping_sends_message_then_ping_respecting_cooldown() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     bot.clock.advance(SignedDuration::from_mins(1));
     assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "raid time");
-    bot.expect_silent(Duration::from_millis(300)).await;
+
+    // Inside the cooldown no ping follows: the next line is the next fire.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    bot.clock.advance(SignedDuration::from_mins(1));
+    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "raid time");
 
     bot.shutdown().await;
 }
@@ -249,7 +198,18 @@ async fn disabled_schedule_stops_at_once() {
 
     save_schedules(&bot, vec![every_minute("tick", "tick", false)]).await;
     bot.clock.advance(SignedDuration::from_mins(2));
-    bot.expect_silent(Duration::from_millis(300)).await;
+
+    // A live schedule as a barrier: a "tick" fired above would arrive first.
+    save_schedules(
+        &bot,
+        vec![
+            every_minute("tick", "tick", false),
+            every_minute("tock", "tock", true),
+        ],
+    )
+    .await;
+    bot.clock.advance(SignedDuration::from_mins(1));
+    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "tock");
 
     bot.shutdown().await;
 }
@@ -264,12 +224,13 @@ async fn added_schedule_does_not_fire_for_a_passed_slot() {
     // 11:00:00 passes while there is no schedule.
     bot.clock.advance(SignedDuration::from_secs(40));
     save_schedules(&bot, vec![every_minute("late", "late", true)]).await;
-    bot.expect_silent(Duration::from_millis(300)).await;
 
     // 11:00:30 → 11:01:30 crosses the 11:01 slot.
     bot.clock.advance(SignedDuration::from_mins(1));
     assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "late");
-    bot.expect_silent(Duration::from_millis(300)).await;
+    // A fire for the passed 11:00 slot would have been recorded at 11:00:30.
+    let runtime = runtime_when(&bot, "late", |r| r.last_fired_at == Some(berlin(11, 1, 30))).await;
+    assert_eq!(runtime.fires_today, 1);
 
     bot.shutdown().await;
 }

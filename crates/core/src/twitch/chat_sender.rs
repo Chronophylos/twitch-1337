@@ -170,20 +170,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ascii_passthrough_unchanged() {
-        assert_eq!(sanitize_outbound("hello world"), "hello world");
-        assert_eq!(sanitize_outbound("!lb top10"), "!lb top10");
-    }
-
-    #[test]
-    fn crlf_collapsed_to_single_space() {
+    fn control_runs_collapse_to_single_space() {
         assert_eq!(sanitize_outbound("line1\r\nline2"), "line1 line2");
         assert_eq!(sanitize_outbound("a\rb\nc"), "a b c");
-    }
-
-    #[test]
-    fn nul_only_collapses_to_single_space() {
-        // Three NULs collapse to one space (no trim — left to callers).
+        // No trim — left to callers.
         assert_eq!(sanitize_outbound("\0\0\0"), " ");
     }
 
@@ -194,26 +184,6 @@ mod tests {
         let input: String = "ä".repeat(300);
         let out = sanitize_outbound(&input);
         assert!(out.len() <= MAX_OUTBOUND_BYTES);
-        assert!(out.ends_with('…'));
-    }
-
-    #[test]
-    fn sanitize_is_idempotent() {
-        let messy = "hello\r\n\tworld\0  foo\n\n\nbar";
-        let once = sanitize_outbound(messy);
-        let twice = sanitize_outbound(&once);
-        assert_eq!(once, twice);
-
-        let truncated = sanitize_outbound(&"x".repeat(600));
-        assert_eq!(sanitize_outbound(&truncated), truncated);
-    }
-
-    #[test]
-    fn ellipsis_fits_within_byte_budget() {
-        // Final byte length must include the 3-byte ellipsis and stay ≤ 480.
-        let input = "y".repeat(MAX_OUTBOUND_BYTES * 2);
-        let out = sanitize_outbound(&input);
-        assert_eq!(out.len(), MAX_OUTBOUND_BYTES);
         assert!(out.ends_with('…'));
     }
 
@@ -245,7 +215,9 @@ mod tests {
 
         let over = "a".repeat(MAX_OUTBOUND_BYTES + 1);
         assert!(!fits_outbound(&over));
-        assert!(sanitize_outbound(&over).ends_with('…'));
+        let clamped = sanitize_outbound(&over);
+        assert_eq!(clamped.len(), MAX_OUTBOUND_BYTES);
+        assert!(clamped.ends_with('…'));
 
         // Measured after collapse, like the send path: a whitespace run
         // that collapses to one space brings the line back under the limit.

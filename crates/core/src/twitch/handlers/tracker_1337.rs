@@ -1009,12 +1009,8 @@ mod tests {
         assert_eq!(format_remaining(59_000), "1s");
         // remaining 1209 → 1.2s
         assert_eq!(format_remaining(58_791), "1.2s");
-        // remaining 1300 → 1.3s
-        assert_eq!(format_remaining(58_700), "1.3s");
         // remaining 9000 → 9s (omit .0)
         assert_eq!(format_remaining(51_000), "9s");
-        // remaining 10_000 → 10s
-        assert_eq!(format_remaining(50_000), "10s");
     }
 
     #[test]

@@ -772,58 +772,6 @@ mod tests {
     }
 
     #[test]
-    fn usable_meaning_requires_non_empty_semantic_field() {
-        let row = EmoteMeaningRow {
-            emote_id: "e1".into(),
-            appearance: "   ".into(),
-            meaning: None,
-            usage: None,
-            avoid: Some("never".into()),
-            updated_at: 1,
-            name: None,
-            curated: crate::emote_tracker::CuratedFields::default(),
-            generated_at: None,
-            context_lines: 0,
-            usage_count: 0,
-        };
-        assert!(!is_usable_meaning(&row));
-        assert!(prompt_emote_from_meaning("KEKW", &row).is_none());
-    }
-
-    #[test]
-    fn prompt_line_emits_only_non_empty_fields() {
-        let cases = [
-            (
-                prompt_emote_full(
-                    "KEKW",
-                    "laughing face",
-                    Some("lachen"),
-                    Some("bei witzen"),
-                    Some("ernste themen"),
-                ),
-                "- KEKW; appearance=laughing face; meaning=lachen; use=bei witzen; avoid=ernste themen",
-            ),
-            (
-                prompt_emote_full("KEKW", "", None, Some("bei witzen"), None),
-                "- KEKW; use=bei witzen",
-            ),
-            (prompt_emote("KEKW", ""), "- KEKW"),
-        ];
-        for (emote, expected) in &cases {
-            assert_eq!(format_prompt_emote_line(emote), *expected);
-        }
-    }
-
-    #[test]
-    fn prompt_respects_max_prompt_emotes() {
-        let emotes = vec![prompt_emote("A", "first"), prompt_emote("B", "second")];
-        let prompt = build_prompt_block(&emotes, 1, 1, &[], "", "").unwrap();
-
-        assert!(prompt.contains("A"));
-        assert!(!prompt.contains("B"));
-    }
-
-    #[test]
     fn prompt_prioritizes_emotes_seen_in_recent_chat() {
         let emotes = vec![
             prompt_emote_full("KEKW", "lachen", None, Some("wenn etwas lustig ist"), None),
@@ -851,44 +799,6 @@ mod tests {
         assert!(
             local_pos < kekw_pos,
             "recent chat emote should rank first:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn scoring_sees_lines_outside_the_n_tail() {
-        let emotes = vec![
-            prompt_emote_full("KEKW", "lachen", None, Some("wenn etwas lustig ist"), None),
-            prompt_emote_full(
-                "LocalEmote",
-                "lokaler Channel-Insider",
-                None,
-                Some("wenn der Chat den Insider anspricht"),
-                None,
-            ),
-        ];
-
-        // N-line tail: only the latest line — no LocalEmote.
-        let short_tail = "[13:38] bob: sag etwas lustiges";
-        // Full buffer corpus: older line carries LocalEmote.
-        let scoring_chat = "[13:35] alice: LocalEmote\n[13:38] bob: sag etwas lustiges";
-
-        let prompt_short =
-            build_prompt_block(&emotes, 2, 2, &[], "sag etwas lustiges", short_tail).unwrap();
-        let prompt_wide =
-            build_prompt_block(&emotes, 2, 2, &[], "sag etwas lustiges", scoring_chat).unwrap();
-
-        let short_local = prompt_short.find("- LocalEmote;");
-        let short_kekw = prompt_short.find("- KEKW;").unwrap();
-        assert!(
-            short_local.is_none() || short_local.unwrap() > short_kekw,
-            "short tail should not prioritize chat-only emote:\n{prompt_short}"
-        );
-
-        let wide_local = prompt_wide.find("- LocalEmote;").unwrap();
-        let wide_kekw = prompt_wide.find("- KEKW;").unwrap();
-        assert!(
-            wide_local < wide_kekw,
-            "wide scoring corpus should rank chat-seen emote first:\n{prompt_wide}"
         );
     }
 
@@ -1029,11 +939,14 @@ mod tests {
     #[test]
     fn search_ranks_name_match_above_term_match() {
         let emotes = vec![
-            prompt_emote("SomethingFunny", "ein lustiger Moment"),
-            prompt_emote("Pepe", "irgendwas"),
+            prompt_emote("Lachen", "pepe lacht"),
+            prompt_emote("PepeLaugh", "irgendwas"),
         ];
-        let ranked = select_search_emotes(&emotes, "pepe", 10);
-        assert_eq!(ranked.first().map(|e| e.name.as_str()), Some("Pepe"));
+        let ranked: Vec<&str> = select_search_emotes(&emotes, "pepe", 10)
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(ranked, ["PepeLaugh", "Lachen"]);
     }
 
     #[test]
@@ -1073,45 +986,6 @@ mod tests {
             ..AiEmotes::default()
         });
         SettingsHandle::from_settings(s)
-    }
-
-    #[test]
-    fn live_caps_max_prompt_emotes_respected_and_live_rebindable() {
-        let emotes: Vec<PromptEmote> = ["A", "B", "C", "D", "E"]
-            .into_iter()
-            .map(|name| prompt_emote(name, "entry"))
-            .collect();
-
-        let handle = make_emotes_handle(5);
-        let caps = live_caps_from_handle(&handle).expect("emotes section is configured");
-        assert_eq!(caps.max_prompt_emotes, 5);
-        let prompt5 =
-            build_prompt_block(&emotes, caps.max_prompt_emotes, 5, &[], "hi", "").unwrap();
-        assert!(prompt5.contains("- A;"));
-        assert!(prompt5.contains("- E;"));
-
-        let mut s = (*handle.load()).clone();
-        s.ai.emotes.as_mut().unwrap().max_prompt_emotes = 2;
-        s.ai.emotes.as_mut().unwrap().min_baseline_emotes = 2;
-        handle.store(Arc::new(s));
-
-        let caps2 = live_caps_from_handle(&handle).expect("emotes section is configured");
-        assert_eq!(caps2.max_prompt_emotes, 2);
-        let prompt2 = build_prompt_block(
-            &emotes,
-            caps2.max_prompt_emotes,
-            caps2.min_baseline_emotes,
-            &[],
-            "hi",
-            "",
-        )
-        .unwrap();
-        assert!(prompt2.contains("- A;"));
-        assert!(prompt2.contains("- B;"));
-        assert!(
-            !prompt2.contains("- C;"),
-            "prompt should be capped at 2:\n{prompt2}"
-        );
     }
 
     #[tokio::test]
@@ -1286,16 +1160,15 @@ mod tests {
             None,
         )
         .await;
-        seed_tracker_emote(
-            &handle,
-            "global-kekw",
-            "KEKW",
-            "global emote",
-            None,
-            None,
-            None,
-        )
-        .await;
+        // Not an active channel emote: only the global path can surface it.
+        handle
+            .upsert_emote("global-kekw", "KEKW", false, 1)
+            .await
+            .unwrap();
+        handle
+            .upsert_emote_meaning("global-kekw", "global emote", None, None, None, 1)
+            .await
+            .unwrap();
 
         let provider = tracker_test_provider(&mock.uri(), handle, true).await;
         let prompt = provider

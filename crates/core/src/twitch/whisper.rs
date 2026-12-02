@@ -454,4 +454,18 @@ mod tests {
         let sender = sender(dir.path()).await;
         assert!(sender.known_recipients.lock().await.is_empty());
     }
+
+    /// Known recipients get the long whisper limit, also after a restart.
+    #[tokio::test]
+    async fn remembered_recipient_is_known_after_restart() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = sender(dir.path()).await;
+        assert!(!first.knows_recipient("7").await);
+        first.remember_recipient("7").await;
+        assert!(first.knows_recipient("7").await);
+
+        let restarted = sender(dir.path()).await;
+        assert!(restarted.knows_recipient("7").await);
+        assert!(!restarted.knows_recipient("8").await);
+    }
 }

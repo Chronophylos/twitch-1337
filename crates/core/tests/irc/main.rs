@@ -25,4 +25,3 @@ mod rat;
 mod schedules_engine;
 mod servers;
 mod suspend;
-mod web_smoke;

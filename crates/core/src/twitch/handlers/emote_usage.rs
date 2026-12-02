@@ -381,6 +381,13 @@ mod tests {
                 active: true,
                 updated_at: 0,
             },
+            // Removed from the set: never counted, even with the lowest id.
+            EmoteRow {
+                emote_id: "0".into(),
+                name: "Same".into(),
+                active: false,
+                updated_at: 0,
+            },
         ];
         let map = active_name_index(&rows);
         assert_eq!(map.get("Same").unwrap(), "a");

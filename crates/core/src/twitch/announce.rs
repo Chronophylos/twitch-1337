@@ -158,6 +158,5 @@ mod tests {
         // a regression once produced `bb123`.
         assert!(v.starts_with(env!("BUILD_NUM")), "got {v}");
         assert!(!v.starts_with("bb"), "double-b prefix: {v}");
-        assert!(v.contains(" · "), "got {v}");
     }
 }

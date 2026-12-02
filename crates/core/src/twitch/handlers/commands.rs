@@ -481,67 +481,27 @@ where
 mod tests {
     use super::*;
 
-    /// Convenience: parse and return `(trigger, args)`, panicking on `None`.
-    fn parse(text: &str) -> (String, Vec<String>) {
-        let inv = command_invocation(text).expect("expected an invocation");
-        (
-            inv.trigger.to_owned(),
-            inv.args.iter().map(|s| (*s).to_owned()).collect(),
-        )
-    }
-
     #[test]
-    fn empty_and_blank_yield_no_invocation() {
-        assert!(command_invocation("").is_none());
+    fn command_invocation_cases() {
         assert!(command_invocation("   \t ").is_none());
-    }
 
-    #[test]
-    fn plain_command_splits_trigger_and_args() {
-        let (trigger, args) = parse("!fl LH123 EDDF");
-        assert_eq!(trigger, "!fl");
-        assert_eq!(args, ["LH123", "EDDF"]);
-    }
-
-    #[test]
-    fn grok_alias_at_message_start() {
-        let (trigger, args) = parse(&format!("{GROK_ALIAS_TRIGGER} hello world"));
-        assert_eq!(trigger, GROK_ALIAS_TRIGGER);
-        assert_eq!(args, ["hello", "world"]);
-    }
-
-    #[test]
-    fn grok_alias_after_leading_mentions() {
-        let (trigger, args) = parse(&format!("@someone @other {GROK_ALIAS_TRIGGER} hi"));
-        assert_eq!(trigger, GROK_ALIAS_TRIGGER);
-        assert_eq!(args, ["hi"]);
-    }
-
-    #[test]
-    fn grok_alias_is_case_insensitive() {
-        let upper = GROK_ALIAS_TRIGGER.to_uppercase();
-        let (trigger, args) = parse(&format!("{upper} yo"));
-        // The original (upper-cased) word is returned verbatim as the trigger.
-        assert_eq!(trigger, upper);
-        assert_eq!(args, ["yo"]);
-    }
-
-    #[test]
-    fn non_mention_before_grok_disables_alias() {
-        // A non-mention word before the grok token means the grok-alias branch
-        // must not fire; the first word becomes the trigger instead.
-        let (trigger, args) = parse(&format!("hey {GROK_ALIAS_TRIGGER} hi"));
-        assert_eq!(trigger, "hey");
-        assert_eq!(args, [GROK_ALIAS_TRIGGER, "hi"]);
-    }
-
-    #[test]
-    fn builtin_command_is_not_shadowed_by_trailing_grok() {
-        // `!v @grok` must dispatch to `!v`, not the grok alias, since the
-        // leading `!v` is not a twitch mention.
-        let (trigger, args) = parse(&format!("!v {GROK_ALIAS_TRIGGER}"));
-        assert_eq!(trigger, "!v");
-        assert_eq!(args, [GROK_ALIAS_TRIGGER]);
+        let grok = GROK_ALIAS_TRIGGER;
+        let upper = grok.to_uppercase();
+        // (message, trigger, args)
+        let cases: &[(String, &str, &[&str])] = &[
+            ("!fl LH123 EDDF".into(), "!fl", &["LH123", "EDDF"]),
+            (format!("{grok} hello world"), grok, &["hello", "world"]),
+            (format!("@someone @other {grok} hi"), grok, &["hi"]),
+            // Case-insensitive; the typed word is returned verbatim.
+            (format!("{upper} yo"), &upper, &["yo"]),
+            // A non-mention before the alias disables it: `!v @grok` stays `!v`.
+            (format!("!v {grok} hi"), "!v", &[grok, "hi"]),
+        ];
+        for (text, trigger, args) in cases {
+            let inv = command_invocation(text).expect(text);
+            assert_eq!(inv.trigger, *trigger, "{text}");
+            assert_eq!(inv.args, *args, "{text}");
+        }
     }
 
     #[test]
@@ -677,10 +637,11 @@ mod trace_tests {
         }
     }
 
-    /// Stands in for `!ai`: its work opens a span the way a Turn does.
+    /// Stands in for `!ai`: its work opens a span the way a Turn does, and
+    /// reports its args on `ran`.
     struct TurnCommand {
         policy: ExecutionClass,
-        ran: mpsc::UnboundedSender<()>,
+        ran: mpsc::UnboundedSender<String>,
     }
 
     #[async_trait]
@@ -709,9 +670,9 @@ mod trace_tests {
             "test"
         }
 
-        async fn execute(&self, _ctx: CommandContext<TestTransport, TestLogin>) -> Result<()> {
+        async fn execute(&self, ctx: CommandContext<TestTransport, TestLogin>) -> Result<()> {
             let _turn = tracing::info_span!("turn");
-            self.ran.send(()).ok();
+            self.ran.send(ctx.args.join(" ")).ok();
             Ok(())
         }
     }
@@ -746,8 +707,12 @@ mod trace_tests {
     }
 
     fn privmsg(text: &str) -> ServerMessage {
+        privmsg_in("test", "", text)
+    }
+
+    fn privmsg_in(channel: &str, badges: &str, text: &str) -> ServerMessage {
         let raw = format!(
-            "@badge-info=;badges=;color=;display-name=alice;emotes=;flags=;id=msg-1;mod=0;room-id=1;subscriber=0;tmi-sent-ts=1700000000000;user-id=42;user-type= :alice!alice@alice.tmi.twitch.tv PRIVMSG #test :{text}"
+            "@badge-info=;badges={badges};color=;display-name=alice;emotes=;flags=;id=msg-1;mod=0;room-id=1;subscriber=0;tmi-sent-ts=1700000000000;user-id=42;user-type= :alice!alice@alice.tmi.twitch.tv PRIVMSG #{channel} :{text}"
         );
         ServerMessage::try_from(IRCMessage::parse(&raw).unwrap()).unwrap()
     }
@@ -775,7 +740,7 @@ mod trace_tests {
 
     fn registry(
         policy: ExecutionClass,
-        ran: mpsc::UnboundedSender<()>,
+        ran: mpsc::UnboundedSender<String>,
     ) -> Arc<CommandRegistry<TestTransport, TestLogin>> {
         let commands: [Arc<dyn Command<TestTransport, TestLogin>>; 2] =
             [Arc::new(TurnCommand { policy, ran }), Arc::new(CatchAll)];
@@ -873,5 +838,62 @@ mod trace_tests {
 
         let shape: Vec<_> = tree.spans().iter().map(|s| (s.name, s.parent)).collect();
         assert_eq!(shape, [("irc.message", None)]);
+    }
+
+    /// In the admin channel only the broadcaster runs commands and nothing
+    /// enters the chat history; main-channel chat is recorded with identity.
+    #[tokio::test]
+    async fn admin_channel_is_broadcaster_only_and_never_recorded() {
+        let (ran_tx, mut ran_rx) = mpsc::unbounded_channel();
+        let registry = registry(ExecutionClass::Inline, ran_tx);
+        let (admission, _receiver) = command_admission_channel();
+        let history: ChatHistory = Arc::new(tokio::sync::Mutex::new(
+            crate::ChatHistoryBuffer::new(crate::settings::test_handle()),
+        ));
+        let (tx, rx) = broadcast::channel(8);
+        for (channel, badges, text) in [
+            ("admin", "", "!ai viewer"),
+            ("admin", "broadcaster/1", "!ai owner"),
+            ("test", "", "hallo"),
+        ] {
+            tx.send(Inbound::new(
+                privmsg_in(channel, badges, text),
+                Arc::new(EchoGuard::disabled()),
+            ))
+            .unwrap();
+        }
+        drop(tx);
+
+        // Closed after the queued messages: returns once all are handled.
+        run_command_dispatcher(
+            rx,
+            Some("admin".to_owned()),
+            Some(history.clone()),
+            Arc::new(SuspensionManager::new()),
+            Arc::new(EchoGuard::disabled()),
+            chat_sender(),
+            crate::settings::test_handle(),
+            registry,
+            admission,
+            CommandCancellation::new(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(ran_rx.try_recv().unwrap(), "owner");
+        assert!(ran_rx.try_recv().is_err(), "the viewer's command ran");
+
+        let entries = history.lock().await.snapshot();
+        let recorded: Vec<_> = entries
+            .iter()
+            .map(|e| {
+                (
+                    e.text.as_str(),
+                    e.user_id.as_deref(),
+                    e.display_name.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(recorded, [("hallo", Some("42"), Some("alice"))]);
     }
 }

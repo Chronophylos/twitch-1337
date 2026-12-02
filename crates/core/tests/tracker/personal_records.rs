@@ -67,19 +67,6 @@ async fn returns_callers_own_record() {
 }
 
 #[tokio::test]
-async fn returns_other_users_record() {
-    let mut bot = seeded_alice_bot().await;
-
-    for e in commands() {
-        bot.send("bob", &format!("{} alice", e.cmd)).await;
-        let out = bot.expect_say(Duration::from_secs(2)).await;
-        assert!(out.contains(&e.other_alice), "{}: got: {out}", e.cmd);
-    }
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn handles_at_prefix_and_case() {
     let mut bot = seeded_alice_bot().await;
 

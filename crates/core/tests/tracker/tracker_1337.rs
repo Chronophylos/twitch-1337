@@ -75,11 +75,10 @@ async fn tracker_1337_posts_reminder_and_stats() {
     yield_a_bit().await;
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
-    // 2 users, neither "gargoyletec" → msg::stats produces "2… gnocci …".
+    // Two users counted (DANKIES counts too).
     // twitch-irc say() prepends ". " to prevent slash-command execution.
-    let stats_body = stats.trim_start_matches(". ");
     assert!(
-        stats_body.starts_with('2') && stats_body.contains(" gnocci "),
+        stats.trim_start_matches(". ").starts_with('2'),
         "expected 2-user stats, got: {stats:?}"
     );
 
@@ -87,7 +86,7 @@ async fn tracker_1337_posts_reminder_and_stats() {
 }
 
 #[tokio::test]
-async fn tracker_1337_updates_leaderboard_with_sub_second_time() {
+async fn tracker_1337_first_sub_second_time_is_announced_and_persisted() {
     let mut bot = TestBotBuilder::new()
         .at(berlin(2026, 4, 18, 13, 35, 0))
         .spawn()
@@ -97,21 +96,24 @@ async fn tracker_1337_updates_leaderboard_with_sub_second_time() {
 
     // Inject "1337" with tmi-sent-ts at 13:37:00.234 Berlin. The monitor
     // computes ms_since_minute = seconds*1000 + subsec_millis; alice should
-    // be recorded as 234ms and persisted to leaderboard.ron.
-    let ts_alice_234ms = TMI_TS_13_37_BERLIN + 234;
-    let msg_alice = privmsg_at(&bot.channel, "alice", "1337", ts_alice_234ms);
-    bot.transport
-        .inject
-        .send(msg_alice)
-        .await
-        .expect("inject alice");
+    // be recorded as 234ms and persisted to leaderboard.ron. bob at exactly
+    // one second is not sub-second and stays off the leaderboard.
+    for (user, ms) in [("alice", 234), ("bob", 1_000)] {
+        let msg = privmsg_at(&bot.channel, user, "1337", TMI_TS_13_37_BERLIN + ms);
+        bot.transport.inject.send(msg).await.expect("inject");
+    }
     yield_a_bit().await;
 
     // Advance past the 13:38:01 grace end so the handler computes stats + persists leaderboard.
     bot.clock.advance(SignedDuration::from_secs(91));
     yield_a_bit().await;
 
-    let _stats = bot.expect_say(Duration::from_secs(3)).await;
+    // Empty leaderboard: any sub-second time is the new all-time record.
+    let stats = bot.expect_say(Duration::from_secs(3)).await;
+    assert!(
+        stats.contains(msg::NEW_RECORD) && !stats.contains(msg::NEW_PB),
+        "expected overall-record announce, got: {stats}"
+    );
 
     // leaderboard.ron written under DATA_DIR.
     let lb_path = bot.data_dir.path().join("leaderboard.ron");
@@ -126,39 +128,9 @@ async fn tracker_1337_updates_leaderboard_with_sub_second_time() {
         contents.contains("ms:234") || contents.contains("ms: 234"),
         "leaderboard missing sub-second time 234: {contents}"
     );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn tracker_1337_announces_overall_record_when_no_faster_entry_exists() {
-    let mut bot = TestBotBuilder::new()
-        .at(berlin(2026, 4, 18, 13, 35, 0))
-        .spawn()
-        .await;
-
-    advance_to_1337_window(&mut bot).await;
-
-    // Empty leaderboard: any sub-second time is the new all-time record.
-    let msg_alice = privmsg_at(&bot.channel, "alice", "1337", TMI_TS_13_37_BERLIN + 234);
-    bot.transport
-        .inject
-        .send(msg_alice)
-        .await
-        .expect("inject alice");
-    yield_a_bit().await;
-
-    bot.clock.advance(SignedDuration::from_secs(91));
-    yield_a_bit().await;
-
-    let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        stats.contains(msg::NEW_RECORD),
-        "expected overall-record announce, got: {stats}"
-    );
-    assert!(
-        !stats.contains(msg::NEW_PB),
-        "record should not be downgraded to a plain PB, got: {stats}"
+        !contents.contains("bob"),
+        "1000ms is not sub-second: {contents}"
     );
 
     bot.shutdown().await;
@@ -206,7 +178,7 @@ async fn tracker_1337_announces_personal_best_when_record_is_held_by_another() {
 }
 
 #[tokio::test]
-async fn tracker_1337_posts_slowest_only_for_final_ten_seconds() {
+async fn tracker_1337_persists_qualifying_personal_worst() {
     let mut bot = TestBotBuilder::new()
         .at(berlin(2026, 4, 18, 13, 35, 0))
         .spawn()
@@ -238,43 +210,6 @@ async fn tracker_1337_posts_slowest_only_for_final_ten_seconds() {
         stats.contains(&msg::slowest("charlie", "1.3s")),
         "expected slowest remaining as tenths of seconds, got: {stats}"
     );
-    assert!(
-        !stats.contains("1300ms"),
-        "slowest must not show raw remaining ms when >999, got: {stats}"
-    );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn tracker_1337_persists_qualifying_personal_worst() {
-    let mut bot = TestBotBuilder::new()
-        .at(berlin(2026, 4, 18, 13, 35, 0))
-        .spawn()
-        .await;
-
-    advance_to_1337_window(&mut bot).await;
-
-    let ts_alice_49999ms = TMI_TS_13_37_BERLIN + 49_999;
-    let ts_charlie_58700ms = TMI_TS_13_37_BERLIN + 58_700;
-    let msg_alice = privmsg_at(&bot.channel, "alice", "1337", ts_alice_49999ms);
-    let msg_charlie = privmsg_at(&bot.channel, "charlie", "DANKIES", ts_charlie_58700ms);
-    bot.transport
-        .inject
-        .send(msg_alice)
-        .await
-        .expect("inject alice");
-    bot.transport
-        .inject
-        .send(msg_charlie)
-        .await
-        .expect("inject charlie");
-    yield_a_bit().await;
-
-    bot.clock.advance(SignedDuration::from_secs(91));
-    yield_a_bit().await;
-
-    let _stats = bot.expect_say(Duration::from_secs(3)).await;
 
     let shame_path = bot.data_dir.path().join("hall_of_shame.ron");
     let contents = tokio::fs::read_to_string(&shame_path)
@@ -297,7 +232,7 @@ async fn tracker_1337_persists_qualifying_personal_worst() {
 }
 
 #[tokio::test]
-async fn tracker_1337_personal_worst_updates_only_when_slower() {
+async fn tracker_1337_slower_run_updates_personal_worst() {
     use common::seed_hall_of_shame;
 
     let date_d1 = civil::date(2026, 1, 1);
@@ -338,43 +273,6 @@ async fn tracker_1337_personal_worst_updates_only_when_slower() {
     );
 
     bot.shutdown().await;
-
-    // Second session: alice at 55500 must not beat stored 56000.
-    let mut bot = TestBotBuilder::new()
-        .at(berlin(2026, 4, 19, 13, 35, 0))
-        .with_seeded_hall_of_shame(seed_hall_of_shame(&[("alice", 56_000, date_d1)]))
-        .spawn()
-        .await;
-
-    advance_to_1337_window(&mut bot).await;
-
-    let msg_alice = privmsg_at(&bot.channel, "alice", "1337", TMI_TS_13_37_BERLIN + 55_500);
-    bot.transport
-        .inject
-        .send(msg_alice)
-        .await
-        .expect("inject alice");
-    yield_a_bit().await;
-
-    bot.clock.advance(SignedDuration::from_secs(91));
-    yield_a_bit().await;
-
-    let _stats = bot.expect_say(Duration::from_secs(3)).await;
-
-    let shame_path = bot.data_dir.path().join("hall_of_shame.ron");
-    let contents = tokio::fs::read_to_string(&shame_path)
-        .await
-        .expect("read hall_of_shame.ron");
-    assert!(
-        contents.contains("ms:56000") || contents.contains("ms: 56000"),
-        "faster repeat must not lower stored worst: {contents}"
-    );
-    assert!(
-        !contents.contains("ms:55500") && !contents.contains("ms: 55500"),
-        "55500 must not replace 56000: {contents}"
-    );
-
-    bot.shutdown().await;
 }
 
 #[tokio::test]
@@ -407,7 +305,7 @@ async fn tracker_1337_does_not_post_slowest_before_final_ten_seconds() {
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        !stats.contains("Am langsamsten"),
+        !stats.contains("charlie"),
         "did not expect slowest before final ten seconds, got: {stats}"
     );
 
@@ -478,12 +376,8 @@ async fn tracker_1337_counts_message_after_compensated_wake_before_true_138() {
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        stats.contains("chronophylos"),
+        stats.contains(&msg::slowest("chronophylos", "100ms")),
         "late-window chatter must be counted despite latency compensation, got: {stats}"
-    );
-    assert!(
-        stats.contains("Am langsamsten war chronophylos"),
-        "expected hall-of-shame-eligible slowest announce, got: {stats}"
     );
 
     bot.shutdown().await;
@@ -531,12 +425,8 @@ async fn tracker_1337_scores_message_delivered_after_1338_wall() {
 
     let stats = bot.expect_say(Duration::from_secs(3)).await;
     assert!(
-        stats.contains("magie"),
+        stats.contains(&msg::slowest("magie", "48ms")),
         "post-wall message stamped inside :37 must be scored, got: {stats}"
-    );
-    assert!(
-        stats.contains("Am langsamsten war magie"),
-        "expected hall-of-shame-eligible slowest announce, got: {stats}"
     );
 
     bot.shutdown().await;

@@ -312,21 +312,12 @@ mod tests {
     }
 
     #[test]
-    fn login_for_returns_configured_adapter_login() {
-        let router = MouthRouter {
-            aurora: fake("aurora_bot"),
-            grok: fake("grok_bot"),
-        };
-        assert_eq!(router.login_for(Agent::Aurora), Some("aurora_bot"));
-        assert_eq!(router.login_for(Agent::Grok), Some("grok_bot"));
-    }
-
-    #[test]
-    fn login_for_absent_or_utility_is_none() {
+    fn login_for_cases() {
         let router = MouthRouter {
             aurora: fake("aurora_bot"),
             grok: None,
         };
+        assert_eq!(router.login_for(Agent::Aurora), Some("aurora_bot"));
         assert_eq!(router.login_for(Agent::Grok), None);
         assert_eq!(router.login_for(Agent::Utility), None);
     }
