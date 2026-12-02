@@ -979,6 +979,7 @@ async fn forced_web_search_round(web: &AiWeb, query: &str, trace: &TraceIds) -> 
         name: "web_search".to_string(),
         arguments: serde_json::json!({
             "query": query,
+            "objective": query,
             "max_results": web.executor.max_results(),
         }),
         arguments_parse_error: None,
