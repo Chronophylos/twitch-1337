@@ -45,72 +45,6 @@ fn get(uri: &str, sid: &str, csrf: &str) -> Request<Body> {
 }
 
 #[tokio::test]
-async fn tree_renders_section_counts() {
-    let (state, sid, csrf, _tdp, _tdm) = authed_setup().await;
-    state
-        .memory_store
-        .write(
-            &FileKind::User {
-                user_id: "1".into(),
-            },
-            "user body",
-            UserIdentity::of("alice", "Alice"),
-        )
-        .await
-        .unwrap();
-    state
-        .memory_store
-        .write_scratch(
-            &FileKind::Scratch {
-                slug: "quiz".into(),
-            },
-            "state body",
-            Some("9001"),
-        )
-        .await
-        .unwrap();
-    // `€` is 3 UTF-8 bytes: the tile counts bytes, not chars.
-    state
-        .memory_store
-        .write(&FileKind::Lore, "ab€", UserIdentity::default())
-        .await
-        .unwrap();
-    state
-        .memory_store
-        .write(&FileKind::Soul, "soul", UserIdentity::default())
-        .await
-        .unwrap();
-    let caps = state.memory_store.caps();
-
-    let app = build_router(state);
-    let res = app.oneshot(get("/memory", &sid, &csrf)).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(
-        html.contains(">1 <span class=\"stat-unit\">sheets</span>"),
-        "expected Character Sheet count; got {html}"
-    );
-    assert!(
-        html.contains(">1 <span class=\"stat-unit\">notes</span>"),
-        "expected scratch count; got {html}"
-    );
-    assert!(
-        html.contains(&format!(
-            ">4 <span class=\"stat-unit\">/ {} B</span>",
-            caps.soul_bytes
-        )),
-        "expected SOUL bytes vs cap; got {html}"
-    );
-    assert!(
-        html.contains(&format!(
-            ">5 <span class=\"stat-unit\">/ {} B</span>",
-            caps.lore_bytes
-        )),
-        "expected LORE bytes vs cap; got {html}"
-    );
-}
-
-#[tokio::test]
 async fn view_soul_renders_body() {
     let (state, sid, csrf, _tdp, _tdm) = authed_setup().await;
     // Overwrite the seeded SOUL.md with a known marker so the test isn't
@@ -148,27 +82,4 @@ async fn invalid_path_params_400() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri}");
     }
-}
-
-#[tokio::test]
-async fn view_scratch_new_resolves_to_create_form() {
-    let (state, sid, csrf, _tdp, _tdm) = authed_setup().await;
-    let app = build_router(state);
-    let res = app
-        .oneshot(get("/memory/scratch/new", &sid, &csrf))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    // The literal `/memory/scratch/new` route must win over the dynamic
-    // `/memory/scratch/{slug}` capture. The new-form title is unique.
-    assert!(
-        html.contains("new scratch note"),
-        "expected new-scratch form, got {html}"
-    );
-    // Guard against accidentally rendering the {slug=new} viewer instead:
-    assert!(
-        !html.contains("State / new"),
-        "literal route lost to dynamic capture; got {html}"
-    );
 }

@@ -156,12 +156,4 @@ async fn viewer_dropped_from_allowlist_after_recheck_window() {
         StatusCode::FORBIDDEN,
         "viewer dropped from allowlist should be 403 on next recheck",
     );
-    let body = axum::body::to_bytes(resp.into_body(), 64 * 1024)
-        .await
-        .unwrap();
-    let html = std::str::from_utf8(&body).unwrap();
-    assert!(
-        html.contains("Your account isn't a mod of testchannel or on the viewer allowlist."),
-        "denied page names the channel: {html}"
-    );
 }

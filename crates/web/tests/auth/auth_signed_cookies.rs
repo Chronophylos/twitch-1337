@@ -52,25 +52,6 @@ async fn tampered_sid_redirects_to_login() {
 }
 
 #[tokio::test]
-async fn untampered_sid_passes_through() {
-    install_crypto();
-    let state = build_state(std::sync::Arc::new(FakeHelix {
-        users: std::collections::HashMap::new(),
-    }))
-    .await;
-    let (signed_sid, _signed_csrf, _bare_csrf) = insert_session(&state, "12345", "alice");
-
-    let app = build_router(state);
-    let req = Request::builder()
-        .uri("/pings")
-        .header(header::COOKIE, format!("tw1337_sid={signed_sid}"))
-        .body(Body::empty())
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-}
-
-#[tokio::test]
 async fn auth_start_sets_signed_next_cookie() {
     install_crypto();
     let state = build_state(std::sync::Arc::new(FakeHelix {

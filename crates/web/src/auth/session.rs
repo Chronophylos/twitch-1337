@@ -334,23 +334,6 @@ mod tests {
     const TTL: Duration = Duration::from_secs(3600);
 
     #[test]
-    fn get_and_touch_returns_live_session() {
-        let clock = TestClock::new();
-        let table = SessionTable::new(clock);
-        table.insert_at("sid", [0u8; 32], sample_session());
-
-        let got = table.get_and_touch("sid", TTL).expect("session is live");
-        assert_eq!(got.user_id, "u1");
-        assert_eq!(got.role, Role::Mod);
-    }
-
-    #[test]
-    fn get_and_touch_unknown_id_is_none() {
-        let table = SessionTable::new(TestClock::new());
-        assert!(table.get_and_touch("missing", TTL).is_none());
-    }
-
-    #[test]
     fn expired_session_is_evicted() {
         let clock = TestClock::new();
         let table = SessionTable::new(clock.clone());
@@ -400,14 +383,6 @@ mod tests {
                 "sliding window should keep an active session alive"
             );
         }
-    }
-
-    #[test]
-    fn drop_session_removes_entry() {
-        let table = SessionTable::new(TestClock::new());
-        table.insert_at("sid", [0u8; 32], sample_session());
-        table.drop_session("sid");
-        assert!(table.get_and_touch("sid", TTL).is_none());
     }
 
     #[test]

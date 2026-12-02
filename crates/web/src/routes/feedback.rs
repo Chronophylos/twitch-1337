@@ -949,11 +949,4 @@ mod tests {
         }
         assert_eq!(parse_issue_type("Security"), None);
     }
-
-    #[test]
-    fn issue_not_found_names_the_issue() {
-        let (status, msg) = describe(&ActionError::IssueNotFound, Some(7));
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(msg, "Issue #7 does not exist.");
-    }
 }

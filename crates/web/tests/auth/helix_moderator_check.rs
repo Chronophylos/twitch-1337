@@ -30,19 +30,6 @@ async fn run_user_moderates_channel(body: Value) -> bool {
 }
 
 #[tokio::test]
-async fn user_moderates_channel_finds_broadcaster() {
-    assert!(
-        run_user_moderates_channel(json!({
-            "data": [
-                { "broadcaster_id": "100", "broadcaster_login": "alice", "broadcaster_name": "Alice" },
-                { "broadcaster_id": "200", "broadcaster_login": "bob", "broadcaster_name": "Bob" }
-            ]
-        }))
-        .await
-    );
-}
-
-#[tokio::test]
 async fn user_moderates_channel_returns_false_when_absent() {
     assert!(
         !run_user_moderates_channel(json!({

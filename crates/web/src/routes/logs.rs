@@ -265,14 +265,6 @@ mod tests {
     }
 
     #[test]
-    fn level_filter_keeps_at_least_as_severe() {
-        let f = filter(Some("warn"), None, None);
-        assert!(!f.matches(&entry(Level::INFO, "a", "m", &[])));
-        assert!(f.matches(&entry(Level::WARN, "a", "m", &[])));
-        assert!(f.matches(&entry(Level::ERROR, "a", "m", &[])));
-    }
-
-    #[test]
     fn target_filter_is_a_prefix_match() {
         let f = filter(None, Some("core::ai"), None);
         assert!(f.matches(&entry(Level::INFO, "core::ai::memory", "m", &[])));

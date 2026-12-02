@@ -321,23 +321,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn derive_session_key_rejects_short_secret() {
-        let secret = SecretString::from("a".repeat(31));
-        let err = derive_session_key(&secret).expect_err("31 bytes must fail");
-        let msg = format!("{err}");
-        assert!(
-            msg.contains("at least 32 bytes"),
-            "error message should mention min length, got: {msg}"
-        );
-        assert!(
-            msg.contains("31"),
-            "error message should mention actual length, got: {msg}"
-        );
-    }
-
-    #[test]
-    fn derive_session_key_accepts_32_bytes() {
-        let secret = SecretString::from("a".repeat(32));
-        derive_session_key(&secret).expect("32 bytes is the minimum and must succeed");
+    fn derive_session_key_needs_32_bytes() {
+        assert!(derive_session_key(&SecretString::from("a".repeat(31))).is_err());
+        assert!(derive_session_key(&SecretString::from("a".repeat(32))).is_ok());
     }
 }

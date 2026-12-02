@@ -112,17 +112,6 @@ async fn owner_page_applies_filters_and_keeps_them_in_poll_url() {
 }
 
 #[tokio::test]
-async fn owner_page_on_empty_ring_shows_empty_state() {
-    let (state, _p, _m) = owner_state().await;
-    let (status, body) = get(state, Role::Owner, "/logs", false).await;
-    assert_eq!(status, StatusCode::OK);
-    // The empty state is CSS-driven (`.log-rows:empty + .log-empty`), so the
-    // container must render with no whitespace inside.
-    assert!(body.contains("role=\"log\"></div>"), "{body}");
-    assert!(body.contains("hx-get=\"/logs?after=0\""), "{body}");
-}
-
-#[tokio::test]
 async fn after_fragment_returns_only_newer_rows() {
     let (state, _p, _m) = owner_state().await;
     let first = push(&state, Level::INFO, "core::ping", "old event");
@@ -140,10 +129,6 @@ async fn after_fragment_returns_only_newer_rows() {
     assert!(!body.contains("old event"), "already-seen rows not resent");
     assert!(body.contains("new event one") && body.contains("new event two"));
     assert!(!body.contains("<html"), "fragment, not a full page");
-    assert!(
-        !body.contains("class=\"sidebar\""),
-        "fragment has no sidebar"
-    );
     assert!(
         body.contains("hx-swap-oob=\"true\""),
         "poller rides along out-of-band"

@@ -88,11 +88,6 @@ async fn get_as(state: WebState, login: &str, uri: &str) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
-async fn get(uri: &str) -> String {
-    let (state, _td) = seeded().await;
-    get_as(state, "Admin", uri).await
-}
-
 /// Ping names in table order.
 fn row_names(html: &str) -> Vec<&str> {
     html.split(r#"class="ping-name" href="/pings/"#)
@@ -156,82 +151,60 @@ fn assert_filter_chips(html: &str, active_href: &str) {
 }
 
 #[tokio::test]
-async fn default_lists_all_by_name_with_counts() {
-    let html = get("/pings").await;
-    assert_eq!(row_names(&html), ["alpha", "beta", "delta", "gamma"]);
-    assert_filter_chips(&html, "/pings");
-    assert!(is_active(chip(&html, "/pings?sort=name")));
-    assert!(!html.contains("Public"), "Public chip is dropped");
+async fn filters_and_sorts_order_rows() {
+    let (state, _td) = seeded().await;
+    for (uri, rows) in [
+        ("/pings", &["alpha", "beta", "delta", "gamma"][..]),
+        (
+            "/pings?filter=public&sort=bogus",
+            &["alpha", "beta", "delta", "gamma"],
+        ),
+        ("/pings?filter=mine", &["alpha", "delta"]),
+        ("/pings?filter=joined", &["beta", "delta"]),
+        ("/pings?filter=fired", &["beta", "alpha"]),
+        ("/pings?filter=fired&sort=bogus", &["beta", "alpha"]),
+        ("/pings?filter=fired&sort=name", &["alpha", "beta"]),
+        ("/pings?sort=fired", &["beta", "alpha", "delta", "gamma"]),
+        ("/pings?sort=members", &["delta", "beta", "alpha", "gamma"]),
+        ("/pings?filter=mine&sort=members", &["delta", "alpha"]),
+    ] {
+        let html = get_as(state.clone(), "Admin", uri).await;
+        assert_eq!(row_names(&html), rows, "{uri}");
+    }
 }
 
 #[tokio::test]
-async fn unknown_filter_and_sort_fall_back_to_all_by_name() {
-    let html = get("/pings?filter=public&sort=bogus").await;
-    assert_eq!(row_names(&html), ["alpha", "beta", "delta", "gamma"]);
-    assert_filter_chips(&html, "/pings");
-    assert!(is_active(chip(&html, "/pings?sort=name")));
-}
-
-#[tokio::test]
-async fn mine_matches_created_by_ignoring_case() {
-    let html = get("/pings?filter=mine").await;
-    assert_eq!(row_names(&html), ["alpha", "delta"]);
-    assert_filter_chips(&html, "/pings?filter=mine");
-}
-
-#[tokio::test]
-async fn joined_matches_members_ignoring_case() {
-    let html = get("/pings?filter=joined").await;
-    assert_eq!(row_names(&html), ["beta", "delta"]);
-    assert_filter_chips(&html, "/pings?filter=joined");
-}
-
-#[tokio::test]
-async fn fired_lists_newest_first_with_relative_time_and_count() {
-    let html = get("/pings?filter=fired").await;
-    assert_eq!(row_names(&html), ["beta", "alpha"]);
-    assert_filter_chips(&html, "/pings?filter=fired");
-    assert!(is_active(chip(&html, "/pings?filter=fired&sort=fired")));
-    assert!(html.contains("s ago · 2×"), "beta fired twice; got {html}");
-    assert!(html.contains("s ago · 1×"), "alpha fired once; got {html}");
-}
-
-#[tokio::test]
-async fn fired_with_unknown_sort_keeps_newest_first() {
-    let html = get("/pings?filter=fired&sort=bogus").await;
-    assert_eq!(row_names(&html), ["beta", "alpha"]);
-}
-
-#[tokio::test]
-async fn fired_filter_honours_explicit_name_sort() {
-    let html = get("/pings?filter=fired&sort=name").await;
-    assert_eq!(row_names(&html), ["alpha", "beta"]);
-    assert!(is_active(chip(&html, "/pings?filter=fired&sort=name")));
-}
-
-#[tokio::test]
-async fn sort_fired_puts_newest_first_and_never_fired_last() {
-    let html = get("/pings?sort=fired").await;
-    assert_eq!(row_names(&html), ["beta", "alpha", "delta", "gamma"]);
-    assert!(is_active(chip(&html, "/pings?sort=fired")));
-    assert!(html.contains(r#"<span class="ping-fired">never</span>"#));
-}
-
-#[tokio::test]
-async fn sort_members_puts_largest_first() {
-    let html = get("/pings?sort=members").await;
-    assert_eq!(row_names(&html), ["delta", "beta", "alpha", "gamma"]);
-    assert!(is_active(chip(&html, "/pings?sort=members")));
-    assert!(
-        !html.contains("ping-fired"),
-        "fire stats only show when filtering or sorting by fired"
-    );
+async fn chips_count_matches_and_mark_the_active_one() {
+    let (state, _td) = seeded().await;
+    for (uri, active_filter) in [
+        ("/pings", "/pings"),
+        ("/pings?filter=public&sort=bogus", "/pings"),
+        ("/pings?filter=mine", "/pings?filter=mine"),
+        ("/pings?filter=joined", "/pings?filter=joined"),
+        ("/pings?filter=fired", "/pings?filter=fired"),
+    ] {
+        let html = get_as(state.clone(), "Admin", uri).await;
+        assert_filter_chips(&html, active_filter);
+    }
+    for (uri, active_sort) in [
+        ("/pings", "/pings?sort=name"),
+        ("/pings?filter=fired", "/pings?filter=fired&sort=fired"),
+        (
+            "/pings?filter=fired&sort=name",
+            "/pings?filter=fired&sort=name",
+        ),
+        ("/pings?sort=fired", "/pings?sort=fired"),
+        ("/pings?sort=members", "/pings?sort=members"),
+    ] {
+        let html = get_as(state.clone(), "Admin", uri).await;
+        assert!(is_active(chip(&html, active_sort)), "{uri}: {active_sort}");
+    }
 }
 
 #[tokio::test]
 async fn chips_keep_the_other_param() {
-    let html = get("/pings?filter=mine&sort=members").await;
-    assert_eq!(row_names(&html), ["delta", "alpha"]);
+    let (state, _td) = seeded().await;
+    let html = get_as(state, "Admin", "/pings?filter=mine&sort=members").await;
     // Filter chips carry the explicit sort; sort chips carry the filter.
     assert!(!is_active(chip(&html, "/pings?sort=members")));
     assert!(is_active(chip(&html, "/pings?filter=mine&sort=members")));

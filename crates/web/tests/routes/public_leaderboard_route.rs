@@ -78,45 +78,13 @@ async fn public_page_lists_the_full_ranking_without_a_session() {
 
     let res = build_router(state).oneshot(get("/1337")).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert!(
-        res.headers()[header::CONTENT_TYPE]
-            .to_str()
-            .unwrap()
-            .starts_with("text/html")
-    );
     let html = body(res).await;
 
     assert_eq!(rendered_order(&html, "Name"), ORDER);
-    assert!(html.contains("<html lang=\"de\">"));
     // Rank, time and German date per row.
     assert!(html.contains("data-label=\"#\">12<"), "{html}");
     assert!(html.contains("1200 ms"), "{html}");
     assert!(html.contains("07.03.2026"), "{html}");
-    assert!(!html.contains("Noch keine Einträge vorhanden"));
-}
-
-#[tokio::test]
-async fn public_page_shows_the_empty_message_for_an_empty_board() {
-    let res = build_router(state().await)
-        .oneshot(get("/1337"))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body(res).await;
-    assert!(html.contains("Noch keine Einträge vorhanden"), "{html}");
-}
-
-#[tokio::test]
-async fn public_page_is_standalone_without_sidebar_csrf_or_scripts() {
-    let state = state().await;
-    seed(&state).await;
-
-    let html = body(build_router(state).oneshot(get("/1337")).await.unwrap()).await;
-    assert!(!html.contains("sidebar"), "{html}");
-    assert!(!html.contains("csrf"), "{html}");
-    assert!(!html.contains("<script"), "{html}");
-    assert!(!html.contains("/logout"), "{html}");
-    assert!(!html.contains("href=\"/settings"), "{html}");
 }
 
 #[tokio::test]

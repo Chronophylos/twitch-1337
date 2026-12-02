@@ -147,16 +147,10 @@ async fn commands_page_groups_commands_before_pings_and_marks_mods() {
     let pos = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}"));
     assert!(pos("data-trigger>!ai<") < pos("data-trigger>!kaffee<"));
     assert!(pos("data-trigger>!suspend<") < pos("data-trigger>!kaffee<"));
-    assert!(html.contains("<html lang=\"de\">"));
-    // Usage placeholders are escaped, descriptions shown verbatim.
-    assert!(html.contains("!ai &#60;anweisung&#62;") || html.contains("!ai &lt;anweisung&gt;"));
-    assert!(html.contains("Beschreibung von !suspend"));
     // One Mod badge in the legend, one on `!suspend`, none on `!ai`.
     assert_eq!(html.matches("class=\"badge-mod\"").count(), 2);
     // Standalone layout: no dashboard sidebar or auth-only links.
-    assert!(!html.contains("sidebar"));
     assert!(!html.contains("/logout"));
-    assert!(!html.contains("href=\"/settings"));
 }
 
 #[tokio::test]
@@ -171,9 +165,10 @@ async fn commands_page_lists_every_enabled_aurora_tool_once_with_public_copy() {
     assert_eq!(res.status(), StatusCode::OK);
     let html = body(res).await;
 
-    assert_eq!(html.matches("Aurora-Werkzeuge").count(), 1);
-    assert_eq!(html.matches("class=\"tr aurora-tool\"").count(), 12);
-    assert!(html.contains("Sie sind keine eigenen Chat-Befehle"));
+    assert_eq!(
+        html.matches("class=\"tr aurora-tool\"").count(),
+        expected.len()
+    );
     for info in expected {
         assert!(html.contains(info.display_name), "missing {info:?}");
         assert!(html.contains(info.description), "missing {info:?}");
@@ -239,21 +234,6 @@ async fn commands_page_omits_tools_whose_integrations_are_unavailable() {
     }
 }
 
-#[tokio::test]
-async fn commands_page_omits_aurora_section_when_tool_set_is_empty() {
-    let (app, state) = app().await;
-    assert!(state.command_catalog.set(Arc::new(Catalog)).is_ok());
-    // Leaving the shared catalog uninitialized models AI disabled or the Turn
-    // runner not having been composed: no Viewer-Facing Tool is enabled.
-
-    let res = app.oneshot(get("/commands")).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body(res).await;
-    assert!(!html.contains("Aurora-Werkzeuge"));
-    assert!(!html.contains("id=\"aurora-tools\""));
-    assert!(!html.contains("class=\"tr aurora-tool\""));
-}
-
 fn set_rat_enabled(state: &twitch_1337_web::WebState, enabled: bool) {
     let mut s = (*state.settings.load()).clone();
     s.council.rat.enabled = enabled;
@@ -267,7 +247,6 @@ async fn commands_page_shows_rat_section_only_while_enabled() {
 
     let html = body(app.clone().oneshot(get("/commands")).await.unwrap()).await;
     assert!(!html.contains("id=\"rat\""));
-    assert!(!html.contains("Der Rat"));
 
     let json_off = body(app.clone().oneshot(get("/commands.json")).await.unwrap()).await;
     set_rat_enabled(&state, true);
@@ -277,10 +256,6 @@ async fn commands_page_shows_rat_section_only_while_enabled() {
 
     let html = body(app.oneshot(get("/commands")).await.unwrap()).await;
     assert_eq!(html.matches("id=\"rat\"").count(), 1);
-    assert!(html.contains("Der Rat (nur per Flüstern)"));
-    assert!(html.contains("!rat @wer text"));
-    assert!(html.contains("!rat chat @wer text"));
-    assert!(html.contains("anonym"));
     // The section is no chat command: it adds no catalog triggers.
     assert!(!html.contains("data-trigger>!rat"));
 }

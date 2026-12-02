@@ -674,41 +674,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redact_token_body_replaces_known_credential_fields() {
-        let body = br#"{"access_token":"secret","refresh_token":"rsecret","scope":["a"]}"#;
-        let out = redact_token_body(body);
-        let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(parsed["access_token"], "<redacted>");
-        assert_eq!(parsed["refresh_token"], "<redacted>");
-        assert_eq!(parsed["scope"], serde_json::json!(["a"]));
-    }
-
-    #[test]
-    fn redact_token_body_passes_through_error_body() {
-        let body = br#"{"status":400,"message":"missing client id"}"#;
-        let out = redact_token_body(body);
-        let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(parsed["status"], 400);
-        assert_eq!(parsed["message"], "missing client id");
-    }
-
-    #[test]
-    fn redact_token_body_passes_through_non_json() {
-        let body = b"plain text";
-        assert_eq!(redact_token_body(body), "plain text");
-    }
-
-    #[test]
-    fn redact_token_body_redacts_id_token() {
-        let body = br#"{"id_token":"jwt.payload.sig","scope":"a"}"#;
+    fn redact_token_body_hides_credentials_only() {
+        let body = br#"{"access_token":"secret","refresh_token":"rsecret","id_token":"jwt","scope":["a"]}"#;
         let parsed: serde_json::Value = serde_json::from_str(&redact_token_body(body)).unwrap();
-        assert_eq!(parsed["id_token"], "<redacted>");
-    }
-
-    #[test]
-    fn redact_token_body_passes_through_top_level_array() {
-        let body = br#"["a","b"]"#;
-        // Top-level non-object → fall through to lossy passthrough.
-        assert_eq!(redact_token_body(body), r#"["a","b"]"#);
+        for field in ["access_token", "refresh_token", "id_token"] {
+            assert_eq!(parsed[field], "<redacted>", "{field}");
+        }
+        assert_eq!(parsed["scope"], serde_json::json!(["a"]));
+        let error = br#"{"status":400,"message":"missing client id"}"#;
+        let parsed: serde_json::Value = serde_json::from_str(&redact_token_body(error)).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::from_slice::<serde_json::Value>(error).unwrap()
+        );
+        // Non-JSON and non-objects pass through for the log.
+        for raw in ["plain text", r#"["a","b"]"#] {
+            assert_eq!(redact_token_body(raw.as_bytes()), raw);
+        }
     }
 }

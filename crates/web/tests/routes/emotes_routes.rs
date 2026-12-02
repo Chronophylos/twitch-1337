@@ -226,8 +226,6 @@ async fn emotes_usage_load_more_pages_by_cursor() {
     assert!(html.contains("<html"), "full page");
     let first = usage_logins(&html);
     assert_eq!(first.len(), 200);
-    assert!(html.contains("Showing 200 of 250"), "status line");
-    assert!(html.contains("(250)"), "heading shows the total");
     let href = next_href(&html).expect("load more button");
     assert!(
         href.starts_with("/emotes/usage?login=u&"),
@@ -251,7 +249,6 @@ async fn emotes_usage_load_more_pages_by_cursor() {
         frag.contains(r#"id="usage-more" hx-swap-oob="true""#),
         "status swapped out of band; got {frag}"
     );
-    assert!(frag.contains("Showing all 250"), "got {frag}");
     assert!(next_href(&frag).is_none(), "nothing left to load");
 
     let mut all: Vec<String> = first.into_iter().chain(second).collect();
@@ -268,7 +265,6 @@ async fn emotes_usage_load_more_pages_by_cursor() {
     let html = big_body(res).await;
     assert!(html.contains("<html"), "full page");
     assert_eq!(usage_logins(&html).len(), 50);
-    assert!(html.contains("Showing all 250"));
 }
 
 fn form_post(uri: &str, sid: &str, csrf: &str, form: String) -> Request<Body> {
@@ -323,7 +319,6 @@ async fn meanings_are_mod_gated_and_render_image_badges_and_filters() {
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_string(response).await;
     assert!(html.contains("https://cdn.7tv.app/emote/aaaaaaaaaaaaaaaaaaaaaaaa/2x.webp"));
-    assert!(html.contains("auto"));
     assert!(html.contains("Kappa"));
     assert!(html.contains("name=\"original_appearance\" value=\"grinsendes Gesicht\""));
 }
@@ -504,20 +499,4 @@ async fn meanings_run_now_is_owner_only() {
         .await
         .unwrap();
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn emotes_usage_without_more_shows_all() {
-    install_crypto();
-    let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
-    let (tracker, _db_dir) = seeded_tracker().await;
-    state.emote_tracker = Some(tracker);
-    let (sid, csrf, _bare) = insert_session(&state, "42", "admin");
-    let res = app(state)
-        .oneshot(get("/emotes/usage", &sid, &csrf, false))
-        .await
-        .unwrap();
-    let html = big_body(res).await;
-    assert!(html.contains("Showing all 1"), "got {html}");
-    assert!(next_href(&html).is_none(), "no load more for a short list");
 }

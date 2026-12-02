@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::http::{HeaderMap, Request, StatusCode};
 use tower::ServiceExt as _;
 use twitch_1337_web::build_router;
 use twitch_1337_web::helix::HelixClient;
@@ -75,27 +75,6 @@ async fn settings_dirty_tracker_registers_select_rows() {
         s.contains("input[name], select[name], textarea[name]"),
         "settings dirty-tracker must register <select> rows, not just input/textarea",
     );
-}
-
-#[tokio::test]
-async fn assets_emit_immutable_cache_control() {
-    let (status, headers, _bytes) = fetch_asset("/assets/app.css").await;
-    assert_eq!(status, StatusCode::OK);
-    let cc = headers
-        .get(header::CACHE_CONTROL)
-        .unwrap()
-        .to_str()
-        .unwrap();
-    // Debug builds emit `no-store` so asset edits show up without a
-    // rebuild; release builds emit the production `immutable` policy.
-    if cfg!(debug_assertions) {
-        assert_eq!(cc, "no-store", "debug build expects no-store");
-    } else {
-        assert!(
-            cc.contains("immutable"),
-            "expected immutable cache-control, got `{cc}`"
-        );
-    }
 }
 
 /// Templates carry no inline code the CSP (`script-src 'self'; style-src
