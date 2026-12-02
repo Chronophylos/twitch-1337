@@ -26,8 +26,15 @@ pub mod msg {
 #[derive(Debug, Deserialize)]
 struct WebSearchArgs {
     query: String,
+    #[serde(default)]
+    queries: Vec<String>,
+    #[serde(default)]
+    objective: Option<String>,
     max_results: Option<usize>,
 }
+
+/// Extra keyword queries beyond `query`; Parallel recommends 1–3 in total.
+const MAX_EXTRA_QUERIES: usize = 2;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub(super) struct ReadUrlArgs {
@@ -174,7 +181,31 @@ impl ContentToolExecutor {
         let requested = args.max_results.unwrap_or(live_max);
         let effective_max = requested.clamp(1, live_max);
 
-        let key = format!("{}::{}", normalize_query(query), effective_max);
+        let extra: Vec<String> = args
+            .queries
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty())
+            .take(MAX_EXTRA_QUERIES)
+            .map(str::to_string)
+            .collect();
+        let objective = args
+            .objective
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let key = format!(
+            "{}::{}::{}::{}",
+            normalize_query(query),
+            extra
+                .iter()
+                .map(|q| normalize_query(q))
+                .collect::<Vec<_>>()
+                .join("|"),
+            normalize_query(objective.unwrap_or("")),
+            effective_max
+        );
         if let Some(cached) = self.search_cache.lock().await.get(&key) {
             return json!({
                 "cached": true,
@@ -183,7 +214,11 @@ impl ContentToolExecutor {
             .to_string();
         }
 
-        match self.client.web_search(query, effective_max).await {
+        match self
+            .client
+            .web_search(query, &extra, objective, effective_max)
+            .await
+        {
             Ok(results) => {
                 self.search_cache.lock().await.insert(key, results.clone());
                 json!({

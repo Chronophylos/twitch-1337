@@ -377,14 +377,22 @@ impl SearchClient {
         }
     }
 
+    /// SearXNG only runs `query`; `extra_queries` and `objective` reach Parallel alone.
     pub async fn web_search(
         &self,
         query: &str,
+        extra_queries: &[String],
+        objective: Option<&str>,
         max_results: usize,
     ) -> Result<Vec<SearchResult>, SearchError> {
         let effective_max = max_results.min(SEARX_RESPONSE_LIMIT);
         if let Some(key) = &self.parallel_key {
-            return self.parallel_search(key, query, effective_max).await;
+            let queries: Vec<&str> = std::iter::once(query)
+                .chain(extra_queries.iter().map(String::as_str))
+                .collect();
+            return self
+                .parallel_search(key, &queries, objective, effective_max)
+                .await;
         }
 
         let response: SearxSearchResponse = self
@@ -417,16 +425,18 @@ impl SearchClient {
     async fn parallel_search(
         &self,
         key: &SecretString,
-        query: &str,
+        queries: &[&str],
+        objective: Option<&str>,
         max_results: usize,
     ) -> Result<Vec<SearchResult>, SearchError> {
-        // `fast` (~1s) suits a chat reply; the model's query doubles as the one keyword query.
+        // `fast` (~1s) suits a chat reply.
         let response: ParallelSearchResponse = self
             .search_http
             .post(&self.base_url)
             .header("x-api-key", key.expose_secret())
             .json(&json!({
-                "search_queries": [query],
+                "objective": objective,
+                "search_queries": queries,
                 "mode": "fast",
                 "advanced_settings": { "max_results": max_results },
             }))
@@ -840,7 +850,8 @@ mod tests {
             .and(wm_path("/v1/search"))
             .and(wiremock::matchers::header("x-api-key", "k"))
             .and(wiremock::matchers::body_partial_json(serde_json::json!({
-                "search_queries": ["rust lang"],
+                "objective": "Find the latest Rust release.",
+                "search_queries": ["rust lang", "rust release notes"],
                 "advanced_settings": { "max_results": 2 },
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -857,7 +868,16 @@ mod tests {
             parallel_key: Some(SecretString::new("k".into())),
             ..make_test_client(&format!("{}/v1/search", server.uri()))
         };
-        let results = client.web_search("rust lang", 2).await.expect("search");
+        let extra = ["rust release notes".to_string()];
+        let results = client
+            .web_search(
+                "rust lang",
+                &extra,
+                Some("Find the latest Rust release."),
+                2,
+            )
+            .await
+            .expect("search");
         let urls: Vec<_> = results.iter().map(|r| r.url.as_str()).collect();
         assert_eq!(urls, ["https://a", "https://b"]);
         assert_eq!(results[0].snippet, "one … two");
@@ -994,7 +1014,7 @@ mod tests {
             .expect_err("fetch must time out");
         assert!(matches!(fetch, FetchError::Timeout(_)), "{fetch:?}");
         let search = client
-            .web_search("q", 5)
+            .web_search("q", &[], None, 5)
             .await
             .expect_err("search must time out");
         assert!(matches!(search, SearchError::Timeout(_)), "{search:?}");
