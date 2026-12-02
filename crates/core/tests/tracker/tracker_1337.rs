@@ -96,14 +96,12 @@ async fn tracker_1337_first_sub_second_time_is_announced_and_persisted() {
 
     // Inject "1337" with tmi-sent-ts at 13:37:00.234 Berlin. The monitor
     // computes ms_since_minute = seconds*1000 + subsec_millis; alice should
-    // be recorded as 234ms and persisted to leaderboard.ron.
-    let ts_alice_234ms = TMI_TS_13_37_BERLIN + 234;
-    let msg_alice = privmsg_at(&bot.channel, "alice", "1337", ts_alice_234ms);
-    bot.transport
-        .inject
-        .send(msg_alice)
-        .await
-        .expect("inject alice");
+    // be recorded as 234ms and persisted to leaderboard.ron. bob at exactly
+    // one second is not sub-second and stays off the leaderboard.
+    for (user, ms) in [("alice", 234), ("bob", 1_000)] {
+        let msg = privmsg_at(&bot.channel, user, "1337", TMI_TS_13_37_BERLIN + ms);
+        bot.transport.inject.send(msg).await.expect("inject");
+    }
     yield_a_bit().await;
 
     // Advance past the 13:38:01 grace end so the handler computes stats + persists leaderboard.
@@ -129,6 +127,10 @@ async fn tracker_1337_first_sub_second_time_is_announced_and_persisted() {
     assert!(
         contents.contains("ms:234") || contents.contains("ms: 234"),
         "leaderboard missing sub-second time 234: {contents}"
+    );
+    assert!(
+        !contents.contains("bob"),
+        "1000ms is not sub-second: {contents}"
     );
 
     bot.shutdown().await;

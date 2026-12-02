@@ -188,6 +188,20 @@ async fn whispering_yourself_answers_r11a() {
 }
 
 #[tokio::test]
+async fn whispering_a_mouth_is_excluded() {
+    let bot = rat_bot()
+        .with_mouth_identity("Aurora_Bot", "300")
+        .spawn()
+        .await;
+
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat @aurora_bot hallo")
+        .await;
+
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::Excluded)).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
 async fn unknown_recipient_answers_r10() {
     let bot = rat_bot().spawn().await;
 

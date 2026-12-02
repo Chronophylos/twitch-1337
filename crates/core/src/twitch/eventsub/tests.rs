@@ -140,13 +140,17 @@ async fn subscribe_count(helix: &MockServer) -> usize {
 }
 
 fn client(fake: &FakeTwitch, helix: &MockServer) -> Client {
+    client_with(fake, helix, fast_timing())
+}
+
+fn client_with(fake: &FakeTwitch, helix: &MockServer, timing: Timing) -> Client {
     crate::install_crypto_provider();
     let credentials = StaticLoginCredentials::new("bot".into(), Some("token".into()));
     Arc::new(
         EventSubClient::new(credentials, "client".into(), "42".into())
             .expect("client")
             .with_endpoints(fake.url.clone(), helix.uri())
-            .with_timing(fast_timing()),
+            .with_timing(timing),
     )
 }
 
@@ -249,6 +253,36 @@ async fn keepalive_silence_reconnects_and_resubscribes() {
     assert_eq!(recv(&mut rx).await.text, "after");
     assert_eq!(subscribe_count(&helix).await, 2);
     drop(first);
+
+    lifecycle.request_graceful_stop();
+    timeout(STEP, handle)
+        .await
+        .expect("stops")
+        .expect("no panic");
+}
+
+/// Silence past the keepalive but inside its grace keeps the session.
+#[tokio::test]
+async fn late_keepalive_within_grace_keeps_the_session() {
+    let fake = FakeTwitch::bind().await;
+    let helix = helix(202).await;
+    let timing = Timing {
+        keepalive_grace: Duration::from_secs(1),
+        ..fast_timing()
+    };
+    let client = client_with(&fake, &helix, timing);
+    let lifecycle = Lifecycle::new();
+    let (mut rx, handle) = spawn(&client, &lifecycle);
+
+    let mut socket = fake.accept().await;
+    send(&mut socket, welcome("s1", 1)).await;
+    wait_until(async || client.connected()).await;
+
+    // 1.5 s: past the 1 s keepalive, inside keepalive + grace.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    send(&mut socket, whisper("m1", "late")).await;
+    assert_eq!(recv(&mut rx).await.text, "late");
+    assert_eq!(subscribe_count(&helix).await, 1);
 
     lifecycle.request_graceful_stop();
     timeout(STEP, handle)

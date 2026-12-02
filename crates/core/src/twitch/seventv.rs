@@ -939,11 +939,14 @@ mod tests {
     #[test]
     fn search_ranks_name_match_above_term_match() {
         let emotes = vec![
-            prompt_emote("SomethingFunny", "ein lustiger Moment"),
-            prompt_emote("Pepe", "irgendwas"),
+            prompt_emote("Lachen", "pepe lacht"),
+            prompt_emote("PepeLaugh", "irgendwas"),
         ];
-        let ranked = select_search_emotes(&emotes, "pepe", 10);
-        assert_eq!(ranked.first().map(|e| e.name.as_str()), Some("Pepe"));
+        let ranked: Vec<&str> = select_search_emotes(&emotes, "pepe", 10)
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(ranked, ["PepeLaugh", "Lachen"]);
     }
 
     #[test]
@@ -1157,16 +1160,15 @@ mod tests {
             None,
         )
         .await;
-        seed_tracker_emote(
-            &handle,
-            "global-kekw",
-            "KEKW",
-            "global emote",
-            None,
-            None,
-            None,
-        )
-        .await;
+        // Not an active channel emote: only the global path can surface it.
+        handle
+            .upsert_emote("global-kekw", "KEKW", false, 1)
+            .await
+            .unwrap();
+        handle
+            .upsert_emote_meaning("global-kekw", "global emote", None, None, None, 1)
+            .await
+            .unwrap();
 
         let provider = tracker_test_provider(&mock.uri(), handle, true).await;
         let prompt = provider

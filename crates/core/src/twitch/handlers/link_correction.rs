@@ -705,6 +705,12 @@ mod tests {
             new_result(&mut emitted, CorrectionKind::Reddit, canonical),
             None
         );
+
+        // Mydealz results dedupe on the normalized key (host, tracking).
+        let bare = Url::parse("https://mydealz.de/deals/a").unwrap();
+        let www = Url::parse("https://www.mydealz.de/deals/a?utm_source=x").unwrap();
+        assert!(new_result(&mut emitted, CorrectionKind::Mydealz, bare).is_some());
+        assert_eq!(new_result(&mut emitted, CorrectionKind::Mydealz, www), None);
     }
 
     #[tokio::test]
