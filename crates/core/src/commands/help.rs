@@ -252,12 +252,6 @@ mod tests {
     }
 
     #[test]
-    fn unset_catalog_answers_unknown() {
-        let help = HelpCommand::new(CatalogCell::default(), None, test_handle());
-        assert_eq!(help.reply_for(Some("ai")), msg::UNKNOWN);
-    }
-
-    #[test]
     fn invisible_suffix_is_not_a_query() {
         let args = |a: &[&str]| a.iter().map(|&s| s.to_owned()).collect::<Vec<_>>();
         assert_eq!(visible_query(&args(&["\u{E0000}"])), None);

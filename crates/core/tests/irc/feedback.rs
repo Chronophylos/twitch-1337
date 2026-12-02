@@ -117,7 +117,7 @@ async fn feedback_cooldown_applies_after_a_filed_entry() {
 
     bot.send("alice", "!fb first").await;
     let ack = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(ack.contains("#F1"), "got: {ack}");
+    assert!(ack.contains(&msg::filed(1)), "got: {ack}");
     bot.send("alice", "!fb second").await;
     let reply = bot.expect_say(Duration::from_secs(2)).await;
     assert!(reply.contains(COOLDOWN_PREFIX), "got: {reply}");

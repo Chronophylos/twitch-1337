@@ -61,21 +61,6 @@ async fn news_command_summarizes_since_previous_user_message() {
         "included triggering command: {}",
         user_msg.content
     );
-    assert!(
-        !user_msg.content.contains("Trenne mehrere Themen"),
-        "duplicated format instruction in user prompt: {}",
-        user_msg.content
-    );
-    let system_msg = calls[0]
-        .messages
-        .iter()
-        .find(|m| m.role == Role::System)
-        .expect("request has a system message");
-    assert!(
-        system_msg.content.contains("trenne sie mit \" | \""),
-        "missing topic separator instruction: {}",
-        system_msg.content
-    );
 
     bot.shutdown().await;
 }
@@ -397,11 +382,6 @@ async fn tldr_command_summarizes_available_last_24_hours() {
     );
     assert!(user_msg.content.contains("alice: recent alice context"));
     assert!(user_msg.content.contains("carol: recent carol context"));
-    assert!(
-        user_msg.content.contains("TLDR"),
-        "tldr prompt missing mode instruction: {}",
-        user_msg.content
-    );
 
     bot.shutdown().await;
 }

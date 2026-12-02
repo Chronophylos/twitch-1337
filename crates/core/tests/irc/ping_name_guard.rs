@@ -8,6 +8,7 @@ use super::common;
 use std::time::Duration;
 
 use common::TestBotBuilder;
+use twitch_1337_core::twitch::announce::version_line;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -41,7 +42,7 @@ async fn fully_loaded_bot_survives_the_reserved_name_guard() {
     bot.send("someviewer", "!v").await;
 
     let body = bot.expect_reply(TIMEOUT).await;
-    assert!(body.contains(" · up "), "unexpected !v body: {body}");
+    assert!(body.contains(&version_line()), "unexpected !v body: {body}");
 
     bot.shutdown().await;
 }

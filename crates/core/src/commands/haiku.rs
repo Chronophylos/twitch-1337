@@ -261,24 +261,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn format_haiku_joins_slash_parts() {
-        let out = format_haiku_for_chat("a / b / c").unwrap();
-        assert_eq!(out, "a / b / c");
-    }
-
-    #[test]
-    fn format_haiku_joins_newlines() {
-        let out = format_haiku_for_chat("a\nb\nc").unwrap();
-        assert_eq!(out, "a / b / c");
-    }
-
-    #[test]
-    fn format_haiku_rejects_markdown() {
-        assert!(format_haiku_for_chat("```\na\nb\nc").is_none());
-    }
-
-    #[test]
-    fn format_haiku_rejects_wrong_part_count() {
-        assert!(format_haiku_for_chat("only one line").is_none());
+    fn format_haiku_for_chat_normalizes_or_rejects() {
+        // Boundary of the per-line length cap.
+        let at_cap = format!("{} / b / c", "a".repeat(HAIKU_LINE_MAX_CHARS));
+        let over_cap = format!("{} / b / c", "a".repeat(HAIKU_LINE_MAX_CHARS + 1));
+        for (raw, want) in [
+            ("a / b / c", Some("a / b / c")),
+            ("a\nb\nc", Some("a / b / c")),
+            ("```\na\nb\nc", None),
+            ("only one line", None),
+            (at_cap.as_str(), Some(at_cap.as_str())),
+            (over_cap.as_str(), None),
+        ] {
+            assert_eq!(format_haiku_for_chat(raw).as_deref(), want, "{raw:?}");
+        }
     }
 }

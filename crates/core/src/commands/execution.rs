@@ -1843,14 +1843,7 @@ mod tests {
             ))
             .await;
         assert_eq!(result, Err(CommandAdmissionError::Capacity));
-        let line = loop {
-            let line = test_sender.next_output().await;
-            if line.contains(" PRIVMSG #test :") {
-                break line;
-            }
-        };
-        let body = line.rsplit_once(" :").expect("PRIVMSG body").1;
-        assert_eq!(body.trim_prefix(". "), msg::CAPACITY_REJECTION);
+        assert_eq!(test_sender.next_reply().await, msg::CAPACITY_REJECTION);
     }
 
     #[tokio::test]
@@ -1937,14 +1930,7 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(manager.pending.len(), 2);
-        let line = loop {
-            let line = test_sender.next_output().await;
-            if line.contains(" PRIVMSG #test :") {
-                break line;
-            }
-        };
-        let body = line.rsplit_once(" :").expect("PRIVMSG body").1;
-        assert_eq!(body.trim_prefix(". "), "zu viel zu tun");
+        assert_eq!(test_sender.next_reply().await, msg::CAPACITY_REJECTION);
         manager.task_group.abort_and_join().await.unwrap();
     }
 
@@ -2728,7 +2714,10 @@ mod tests {
         let task = tokio::spawn(manager.run(cancellation.clone()));
         drop(sender);
         let error = task.await.unwrap().unwrap_err();
-        assert!(error.to_string().contains("closed while"));
+        assert!(matches!(
+            error.downcast_ref::<ExecutionError>(),
+            Some(ExecutionError::AdmissionClosedWhileRunning)
+        ));
         drop(_sender_bundle);
 
         let _sender_bundle = test_sender();
@@ -2916,7 +2905,10 @@ mod tests {
         drop(sender);
 
         let error = manager.run(CommandCancellation::new()).await.unwrap_err();
-        assert!(error.to_string().contains("unknown command ID"));
+        assert!(matches!(
+            error.downcast_ref::<ExecutionError>(),
+            Some(ExecutionError::UnknownCommandId(_))
+        ));
         assert!(group.is_closed());
         assert!(group.is_empty());
     }
@@ -2948,31 +2940,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manager_escalates_unknown_id_and_panicking_tasks() {
-        let sender_bundle = test_sender();
-        let command = TestCommand::background(
-            "ai",
-            "!ai",
-            Arc::new(AsyncMutex::new(Vec::new())),
-            Arc::new(Notify::new()),
-            None,
-        );
-        let (sender, manager) =
-            make_manager(registry(vec![command]), CommandExecutionSettings::default());
-        sender
-            .sender
-            .try_send(invocation(
-                sender_bundle.sender.clone(),
-                "not_registered",
-                "user",
-                "bad",
-            ))
-            .unwrap();
-        drop(sender);
-        let error = manager.run(CommandCancellation::new()).await.unwrap_err();
-        assert!(error.to_string().contains("unknown command ID"));
-        drop(sender_bundle);
-
+    async fn manager_escalates_a_panicking_command() {
         let sender_bundle = test_sender();
         let command = TestCommand::panicking(
             "ai",
@@ -2995,7 +2963,10 @@ mod tests {
         let cancellation = CommandCancellation::new();
         cancellation.cancel();
         let error = manager.run(cancellation).await.unwrap_err();
-        assert!(error.to_string().contains("panicked"));
+        assert!(matches!(
+            error.downcast_ref::<ExecutionError>(),
+            Some(ExecutionError::CommandPanicked)
+        ));
     }
 
     #[tokio::test]
@@ -3103,7 +3074,25 @@ mod tests {
             )
             .unwrap();
         wait_started(&notify).await;
+        // An aborted child is the expected outcome, not a cleanup failure.
+        drop(group.spawn_child(std::future::pending::<()>()).unwrap());
         group.abort_and_join().await.unwrap();
         assert!(group.is_empty());
+
+        // A command that panicked is reported by the join, not swallowed.
+        let command = TestCommand::panicking(
+            "ai",
+            "!ai",
+            Arc::new(AsyncMutex::new(Vec::new())),
+            Arc::new(Notify::new()),
+        );
+        let group = CommandTaskGroup::new();
+        group
+            .spawn_command(
+                command,
+                invocation(test_sender.sender.clone(), "ai", "user", "panic"),
+            )
+            .unwrap();
+        assert_eq!(group.join_all().await, Err(TaskGroupError::CommandPanicked));
     }
 }

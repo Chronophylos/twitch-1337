@@ -104,9 +104,10 @@ async fn ping_admin_rejects_non_admin_create() {
     let rejection = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(rejection, format!("{} {DENIED_EMOTE}", msg::ADMIN_DENIED));
 
-    // Verify the ping was NOT created: triggering !evil stays silent.
-    bot.send("random_user", "!evil").await;
-    bot.expect_silent(Duration::from_millis(500)).await;
+    // The ping was NOT created. A non-member trigger would be skipped either
+    // way, so check the store, which the rejection reply already follows.
+    let pings = std::fs::read_to_string(bot.data_dir.path().join("pings.ron")).unwrap_or_default();
+    assert!(!pings.contains("evil"), "{pings}");
 
     bot.shutdown().await;
 }

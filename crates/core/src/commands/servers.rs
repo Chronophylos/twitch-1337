@@ -346,29 +346,9 @@ mod tests {
     }
 
     #[test]
-    fn pick_server_exact_beats_substring() {
+    fn pick_server_matches_exact_then_normalized_substring() {
         let f = fleet();
         assert_eq!(one(pick_server(&f, "vintage story")), "Vintage Story");
-    }
-
-    #[test]
-    fn pick_server_ambiguous() {
-        let f = fleet();
-        match pick_server(&f, "vintage") {
-            Pick::Many(m) => assert_eq!(m.len(), 2),
-            other => panic!("expected Many, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pick_server_unknown() {
-        let f = fleet();
-        assert!(matches!(pick_server(&f, "zelda"), Pick::None));
-    }
-
-    #[test]
-    fn pick_server_normalizes() {
-        let f = fleet();
         for q in [
             "gregtech",
             "new horizon",
@@ -381,6 +361,8 @@ mod tests {
                 "query {q}"
             );
         }
+        assert!(matches!(pick_server(&f, "vintage"), Pick::Many(m) if m.len() == 2));
+        assert!(matches!(pick_server(&f, "zelda"), Pick::None));
         assert!(matches!(pick_server(&f, ":"), Pick::None));
     }
 
@@ -522,6 +504,40 @@ mod tests {
             let (reply, charged) = cmd.reply_for("vintage story").await;
             assert!(reply.starts_with(&msg::offline("Vintage Story")), "{reply}");
             assert!(charged);
+            // An offline server answers from the list: no per-instance call.
+            let requests = server.received_requests().await.unwrap_or_default();
+            assert!(
+                !requests
+                    .iter()
+                    .any(|r| r.url.path().starts_with("/API/ADSModule/Servers/")),
+                "offline server fetched details"
+            );
+        }
+
+        #[tokio::test]
+        async fn amp_failures_name_their_cause() {
+            let refused = json(r#"{"success":false}"#);
+            let ok_login = || json(r#"{"success":true,"sessionID":"s1"}"#);
+            let unauthorized = json(r#"{"Title":"Unauthorized Access","Message":"nope"}"#);
+            for (login, instances, want) in [
+                (refused, json(INSTANCES), msg::AMP_AUTH),
+                (ok_login(), unauthorized, msg::AMP_PERMISSION),
+                (ok_login(), ResponseTemplate::new(500), msg::AMP_UNAVAILABLE),
+            ] {
+                let server = MockServer::start().await;
+                Mock::given(method("POST"))
+                    .and(path("/API/Core/Login"))
+                    .respond_with(login)
+                    .mount(&server)
+                    .await;
+                Mock::given(method("POST"))
+                    .and(path("/API/ADSModule/GetInstances"))
+                    .respond_with(instances)
+                    .mount(&server)
+                    .await;
+                let cmd = command(&server, Duration::from_secs(5));
+                assert_eq!(cmd.reply_for("").await, (want.to_owned(), true));
+            }
         }
 
         #[tokio::test]

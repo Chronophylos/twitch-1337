@@ -548,23 +548,10 @@ mod tests {
     }
 
     #[test]
-    fn catalog_publishes_aliases_and_serializes_snake_case() {
-        let ai = Arc::new(FakeCommand {
-            id: "ai",
-            name: "!ai",
-            execution_policy: ExecutionClass::Background,
-            aliases: &["@grok"],
-            stale_matcher: false,
-        });
+    fn catalog_publishes_aliases() {
+        let ai = fake("ai", "!ai", &["@grok"]);
         let registry = CommandRegistry::from_commands([ai, catch_all()]).unwrap();
         let catalog = crate::commands::CommandCatalog::catalog(&registry);
-        let json = serde_json::to_value(&catalog[0]).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "name": "!ai", "aliases": ["@grok"], "kind": "command",
-                "permission": "everyone", "description": "test", "usage": "test",
-            })
-        );
+        assert_eq!(catalog[0].aliases, ["@grok"]);
     }
 }

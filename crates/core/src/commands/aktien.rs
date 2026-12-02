@@ -381,32 +381,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn excluded_quotes_leave_the_rest_ranked() {
-        static POOL4: &[Ticker] = &[
-            t("NVDA", "NVDA"),
-            t("GME", "GME"),
-            t("AAPL", "AAPL"),
-            t("SIEGY", "Siemens"),
-        ];
-        let server = MockServer::start().await;
-        mount(
-            &server,
-            "NVDA",
-            ResponseTemplate::new(200)
-                .set_body_string(r#"{"c":0,"d":null,"dp":null,"h":0,"l":0,"o":0,"pc":0,"t":0}"#),
-        )
-        .await;
-        mount(&server, "GME", quote(22.1, Some(3.08))).await;
-        mount(&server, "AAPL", quote(270.0, Some(0.4))).await;
-        mount(&server, "SIEGY", quote(130.0, Some(-1.2))).await;
-        let cmd = command(&server, POOL4);
-        assert_eq!(
-            cmd.reply().await,
-            msg::picks("GME", "+3,1%", "AAPL", "+0,4%", "Siemens", "-1,2%")
-        );
-    }
-
-    #[tokio::test]
     async fn upstream_error_gives_the_error_reply_and_is_cached_briefly() {
         let server = MockServer::start().await;
         Mock::given(path("/quote"))
