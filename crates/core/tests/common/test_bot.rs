@@ -672,6 +672,7 @@ impl TestBotBuilder {
                         secrecy::SecretString::new("test".into()),
                     ))
                 }),
+                parallel_api_key: None,
                 whisper: Some(whisper.clone() as Arc<dyn WhisperSender>),
                 whisper_inbox,
                 user_lookup,

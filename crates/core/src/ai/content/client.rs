@@ -7,7 +7,9 @@ use eyre::{Result, WrapErr as _};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header;
 use scraper::{Html, Selector};
+use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use url::Host;
 
 use crate::APP_USER_AGENT;
@@ -93,12 +95,12 @@ impl From<BodyError> for FetchError {
     }
 }
 
-/// Why a SearXNG query failed.
+/// Why a web search query failed.
 #[derive(Debug, thiserror::Error)]
 pub enum SearchError {
-    #[error("SearXNG request timed out")]
+    #[error("web search request timed out")]
     Timeout(#[source] reqwest::Error),
-    #[error("SearXNG request failed")]
+    #[error("web search request failed")]
     Upstream(#[source] reqwest::Error),
 }
 
@@ -295,6 +297,7 @@ pub async fn fetch_raw(
 }
 
 const SEARX_RESPONSE_LIMIT: usize = 10;
+pub const PARALLEL_SEARCH_URL: &str = "https://api.parallel.ai/v1/search";
 
 #[derive(Debug, Clone)]
 pub enum Payload {
@@ -331,11 +334,14 @@ pub struct SearchResult {
     pub source: Option<String>,
 }
 
+/// Searches SearXNG at `base_url`, or the Parallel Search API when
+/// `parallel_key` is set (`[parallel]` in config.toml).
 #[derive(Debug, Clone)]
 pub struct SearchClient {
     search_http: reqwest::Client,
     fetch_http: reqwest::Client,
     base_url: String,
+    parallel_key: Option<SecretString>,
     timeout: Duration,
 }
 
@@ -349,7 +355,15 @@ impl SearchClient {
             search_http,
             fetch_http,
             base_url: base_url.to_string(),
+            parallel_key: None,
             timeout,
+        })
+    }
+
+    pub fn parallel(api_key: SecretString, timeout: Duration) -> Result<Self> {
+        Ok(Self {
+            parallel_key: Some(api_key),
+            ..Self::new(PARALLEL_SEARCH_URL, timeout)?
         })
     }
 
@@ -358,6 +372,7 @@ impl SearchClient {
             search_http: http.clone(),
             fetch_http: http,
             base_url,
+            parallel_key: None,
             timeout,
         }
     }
@@ -368,6 +383,9 @@ impl SearchClient {
         max_results: usize,
     ) -> Result<Vec<SearchResult>, SearchError> {
         let effective_max = max_results.min(SEARX_RESPONSE_LIMIT);
+        if let Some(key) = &self.parallel_key {
+            return self.parallel_search(key, query, effective_max).await;
+        }
 
         let response: SearxSearchResponse = self
             .search_http
@@ -394,6 +412,43 @@ impl SearchClient {
             .collect();
 
         Ok(results)
+    }
+
+    async fn parallel_search(
+        &self,
+        key: &SecretString,
+        query: &str,
+        max_results: usize,
+    ) -> Result<Vec<SearchResult>, SearchError> {
+        // `fast` (~1s) suits a chat reply; the model's query doubles as the one keyword query.
+        let response: ParallelSearchResponse = self
+            .search_http
+            .post(&self.base_url)
+            .header("x-api-key", key.expose_secret())
+            .json(&json!({
+                "search_queries": [query],
+                "mode": "fast",
+                "advanced_settings": { "max_results": max_results },
+            }))
+            .timeout(self.timeout)
+            .send_traced()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+
+        Ok(response
+            .results
+            .into_iter()
+            .take(max_results)
+            .map(|r| SearchResult {
+                title: truncate_response(&r.title.unwrap_or_default(), 200),
+                url: r.url,
+                snippet: truncate_response(&r.excerpts.join(" … "), 500),
+                published_at: r.publish_date,
+                source: None,
+            })
+            .collect())
     }
 
     pub async fn fetch_for_read(
@@ -488,6 +543,23 @@ struct SearxResult {
     published_date: Option<String>,
     #[serde(default)]
     engine: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ParallelSearchResponse {
+    #[serde(default)]
+    results: Vec<ParallelResult>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ParallelResult {
+    url: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    publish_date: Option<String>,
+    #[serde(default)]
+    excerpts: Vec<String>,
 }
 
 fn collapse_ws(s: &str) -> String {
@@ -758,6 +830,38 @@ mod tests {
     fn make_test_client(base_url: &str) -> SearchClient {
         ssrf_bypass_for_tests(true);
         SearchClient::new(base_url, Duration::from_secs(2)).expect("client")
+    }
+
+    #[tokio::test]
+    async fn parallel_search_posts_key_and_maps_excerpts() {
+        crate::install_crypto_provider();
+        let server = MockServer::start().await;
+        Mock::given(wm_method("POST"))
+            .and(wm_path("/v1/search"))
+            .and(wiremock::matchers::header("x-api-key", "k"))
+            .and(wiremock::matchers::body_partial_json(serde_json::json!({
+                "search_queries": ["rust lang"],
+                "advanced_settings": { "max_results": 2 },
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "results": [
+                    { "url": "https://a", "title": null, "publish_date": "2025-01-01",
+                      "excerpts": ["one", "two"] },
+                    { "url": "https://b", "title": "B", "excerpts": [] },
+                    { "url": "https://c", "title": "C", "excerpts": ["over limit"] },
+                ]
+            })))
+            .mount(&server)
+            .await;
+        let client = SearchClient {
+            parallel_key: Some(SecretString::new("k".into())),
+            ..make_test_client(&format!("{}/v1/search", server.uri()))
+        };
+        let results = client.web_search("rust lang", 2).await.expect("search");
+        let urls: Vec<_> = results.iter().map(|r| r.url.as_str()).collect();
+        assert_eq!(urls, ["https://a", "https://b"]);
+        assert_eq!(results[0].snippet, "one … two");
+        assert_eq!(results[0].published_at.as_deref(), Some("2025-01-01"));
     }
 
     #[tokio::test]
