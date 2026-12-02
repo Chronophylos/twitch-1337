@@ -751,7 +751,10 @@ fn now_ms() -> i64 {
 mod tests {
     use super::*;
     use crate::emote_tracker::eventapi::ParsedEvent;
-    use crate::emote_tracker::{DB_FILENAME, types::SetEventKind};
+    use crate::emote_tracker::{
+        DB_FILENAME,
+        types::{SetEventKind, SetEventListFilter},
+    };
     use crate::settings::{PotatAttributionSettings, Settings};
     use rusqlite::Connection;
 
@@ -1092,36 +1095,31 @@ mod tests {
         assert!(batch.events[0].via.is_none());
     }
 
+    /// Potat history page with `hits` (login, emote id) at the head, padded
+    /// with unrelated rows to a realistic multi-KiB body.
+    fn potat_history_body(hits: &[(&str, &str)]) -> String {
+        let row = |login: &str, emote_id: &str| {
+            format!(
+                r#"{{"user_login":"{login}","actor":"potatbotat","action":"ADD","type":"STANDARD","emote_id":"{emote_id}","provider":"STV","ago":"5s ago"}}"#
+            )
+        };
+        let rows: Vec<String> = hits
+            .iter()
+            .map(|(login, id)| row(login, id))
+            .chain((0..40).map(|i| row("filler", &format!("old{i}"))))
+            .collect();
+        format!(r#"{{"data":[{{"history":[{}]}}]}}"#, rows.join(","))
+    }
+
     #[tokio::test]
     async fn multi_emote_batch_fetches_history_once() {
         crate::install_crypto_provider();
         let mock = MockServer::start().await;
-        let body = r#"{
-          "data": [{
-            "history": [
-              {
-                "user_login": "alice",
-                "actor": "potatbotat",
-                "action": "ADD",
-                "type": "STANDARD",
-                "emote_id": "e1",
-                "provider": "STV",
-                "ago": "5s ago"
-              },
-              {
-                "user_login": "bob",
-                "actor": "potatbotat",
-                "action": "ADD",
-                "type": "STANDARD",
-                "emote_id": "e2",
-                "provider": "STV",
-                "ago": "5s ago"
-              }
-            ]
-          }]
-        }"#;
         history_mock()
-            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(potat_history_body(&[("alice", "e1"), ("bob", "e2")])),
+            )
             .expect(1)
             .mount(&mock)
             .await;
@@ -1137,6 +1135,33 @@ mod tests {
 
         assert_eq!(batch.events[0].requester_login.as_deref(), Some("alice"));
         assert_eq!(batch.events[1].requester_login.as_deref(), Some("bob"));
+    }
+
+    #[tokio::test]
+    async fn history_refetched_once_when_first_page_lags() {
+        crate::install_crypto_provider();
+        let mock = MockServer::start().await;
+        history_mock()
+            .respond_with(ResponseTemplate::new(200).set_body_string(potat_history_body(&[])))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&mock)
+            .await;
+        history_mock()
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(potat_history_body(&[("alice", "e1")])),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+
+        let cfg = potat_cfg(&mock);
+        let settings = potat_settings_handle(true);
+        let mut batch = batch_of(vec![add_event("e1", None)]);
+
+        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+
+        assert_eq!(batch.events[0].requester_login.as_deref(), Some("alice"));
     }
 
     #[tokio::test]
@@ -1231,5 +1256,89 @@ mod tests {
 
         assert!(batch.events[0].requester_login.is_none());
         assert!(batch.events[1].requester_login.is_none());
+    }
+
+    /// Local EventAPI: reads the client's two subscribe frames, plays
+    /// `frames`, then drains client writes until it hangs up.
+    async fn eventapi_server(frames: Vec<String>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            for _ in 0..2 {
+                ws.next().await;
+            }
+            for frame in frames {
+                ws.send(Message::Text(frame.into())).await.unwrap();
+            }
+            while let Some(Ok(_)) = ws.next().await {}
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn eventapi_session_follows_set_switch_and_records_live_add_now() {
+        crate::install_crypto_provider();
+        let mock = MockServer::start().await;
+        let channel_id = "784681545";
+        let user_id = "01FZKKA0A8000FP66RDQP75B9A";
+        let old_set = "01FZKKA0A8000FP66RDQP75B9A";
+        let new_set = "01NEWACTIVESET000000000000";
+        rest_mock(channel_id)
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(user_set_body(user_id, new_set, "[]")),
+            )
+            .mount(&mock)
+            .await;
+        let push_to_new_set = include_str!("fixtures/dispatch_push.json")
+            .replace("01JGJCANV798N56YAYBXG2M06P", new_set);
+        let url = eventapi_server(vec![
+            include_str!("fixtures/dispatch_user_active_set.json").into(),
+            push_to_new_set,
+            r#"{"op":7,"d":{"code":4000,"message":"Server Restart"}}"#.into(),
+        ])
+        .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let handle = EmoteTrackerHandle::open(&dir.path().join(DB_FILENAME)).unwrap();
+        let cfg = IngestConfig {
+            eventapi_url: url,
+            ..rest_cfg(&mock, channel_id)
+        };
+        let before = Timestamp::now().as_millisecond();
+        let mut gap_started_at = None;
+        let end = tokio::time::timeout(
+            Duration::from_secs(5),
+            run_eventapi_session(
+                &handle,
+                &reqwest::Client::new(),
+                &cfg,
+                &potat_settings_handle(false),
+                user_id,
+                old_set,
+                &mut gap_started_at,
+                &Lifecycle::new(),
+            ),
+        )
+        .await
+        .expect("session must end on the end-of-stream frame")
+        .unwrap();
+
+        // A confirmed set switch keeps the session alive; it ends only on 4000.
+        assert!(
+            matches!(end, SessionEnd::ExpectedReconnect { code: 4000, .. }),
+            "{end:?}"
+        );
+        let adds = handle
+            .list_set_events(SetEventListFilter {
+                kind: Some(SetEventKind::Add),
+                limit: 20,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(adds.len(), 1, "live push on the new set is recorded");
+        assert!(adds[0].at >= before, "live change stamped with wall time");
     }
 }

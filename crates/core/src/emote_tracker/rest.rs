@@ -146,3 +146,34 @@ pub async fn fetch_channel_set(
         .wrap_err_with(|| format!("Failed to parse 7TV response from {url}"))?;
     ChannelSetSnapshot::from_response(user)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn fetch_global_set_returns_ids_and_names() {
+        crate::install_crypto_provider();
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v3/emote-sets/global"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"id": "global", "emotes": [{"id": "g1", "name": "EZ"}, {"id": "g2", "name": "Clap"}]}"#,
+            ))
+            .mount(&mock)
+            .await;
+
+        let globals = fetch_global_set(&reqwest::Client::new(), &format!("{}/v3/", mock.uri()))
+            .await
+            .unwrap();
+        assert_eq!(
+            globals,
+            [("g1", "EZ"), ("g2", "Clap")].map(|(id, name)| GlobalCatalogEmote {
+                id: id.into(),
+                name: name.into(),
+            })
+        );
+    }
+}

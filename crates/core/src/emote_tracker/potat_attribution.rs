@@ -388,13 +388,16 @@ mod tests {
     #[test]
     fn step_b_ignores_bootstrap_and_wrong_action() {
         let history = history_with_potat_hit("e1");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Remove, 17),
-            None
-        );
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Bootstrap, 17),
-            None
-        );
+        for kind in [
+            SetEventKind::Remove,
+            SetEventKind::Rename,
+            SetEventKind::Bootstrap,
+        ] {
+            assert_eq!(
+                resolve_requester_login(&history, "e1", kind, 17),
+                None,
+                "an ADD row must not attribute a {kind:?}"
+            );
+        }
     }
 }
