@@ -486,6 +486,7 @@ async fn run_ritual_until(
         reasoning_effort,
         service_tier,
         prior_rounds: Vec::new(),
+        tail_messages: Vec::new(),
         required_tool: None,
         trace: llm::TraceIds {
             user: Some("<dreamer>".to_string()),
@@ -518,7 +519,7 @@ async fn run_ritual_until(
                 lifecycle,
             };
             match run_agent(&lifecycle_client, req, &lifecycle_executor, opts).await {
-                Ok(AgentOutcome::Text(_)) => {
+                Ok(AgentOutcome::Text { .. }) => {
                     info!(rotated = %dated.display(), "dreamer ritual finished");
                 }
                 Ok(AgentOutcome::MaxRoundsExceeded) => warn!("dreamer max_rounds reached"),

@@ -104,6 +104,7 @@ struct ApiFunction {
 struct ApiToolRequest {
     model: String,
     messages: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<ApiTool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reasoning_effort: Option<String>,
@@ -160,6 +161,7 @@ struct ApiToolResponse {
 fn build_openai_messages(
     messages: &[crate::types::Message],
     prior_rounds: &[crate::types::ToolCallRound],
+    tail_messages: &[crate::types::Message],
 ) -> Vec<serde_json::Value> {
     let mut wire: Vec<serde_json::Value> = messages
         .iter()
@@ -204,6 +206,13 @@ fn build_openai_messages(
                 "content": tr.content,
             }));
         }
+    }
+
+    for m in tail_messages {
+        wire.push(serde_json::json!({
+            "role": m.role.to_string(),
+            "content": m.content,
+        }));
     }
 
     wire
@@ -453,11 +462,12 @@ impl OpenAiClient {
             reasoning_effort,
             service_tier,
             prior_rounds,
+            tail_messages,
             required_tool,
             trace,
         } = request;
         let (reasoning_effort, reasoning) = self.map_reasoning(reasoning_effort);
-        let wire_messages = build_openai_messages(&messages, &prior_rounds);
+        let wire_messages = build_openai_messages(&messages, &prior_rounds, &tail_messages);
 
         let api_tools: Vec<ApiTool> = tools
             .iter()
@@ -650,6 +660,7 @@ mod tests {
             tools: vec![],
             reasoning_effort: None,
             service_tier: None,
+            tail_messages: vec![],
             prior_rounds: rounds,
             required_tool: None,
             trace: TraceIds::default(),
@@ -758,7 +769,7 @@ mod tests {
         };
 
         let req = req_with_rounds(vec![round1, round2]);
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds);
+        let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
 
         // Expected layout:
         // [0] system, [1] user,
@@ -813,7 +824,7 @@ mod tests {
         };
 
         let req = req_with_rounds(vec![round]);
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds);
+        let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
 
         // [0] system, [1] user, [2] assistant, [3] tool
         assert_eq!(msgs[2]["role"], "assistant");
@@ -821,6 +832,72 @@ mod tests {
             msgs[2]["reasoning_content"], "I should save this fact.",
             "reasoning_content must be echoed back in the assistant turn"
         );
+    }
+
+    #[test]
+    fn build_messages_appends_tail_messages_after_prior_rounds() {
+        let round = ToolCallRound {
+            calls: vec![ToolCall {
+                id: "Z".to_string(),
+                name: "web_search".to_string(),
+                arguments: serde_json::json!({"q": "x"}),
+                arguments_parse_error: None,
+            }],
+            results: vec![ToolResultMessage {
+                tool_call_id: "Z".to_string(),
+                tool_name: "web_search".to_string(),
+                content: "res".to_string(),
+            }],
+            reasoning_content: None,
+        };
+        let mut req = req_with_rounds(vec![round]);
+        req.tail_messages = vec![
+            Message::assistant("too long draft"),
+            Message::user("shorten it"),
+        ];
+        let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
+        // [0] system, [1] user, [2] assistant(tool_calls), [3] tool, [4] assistant(draft), [5] user(nudge)
+        assert_eq!(msgs.len(), 6);
+        assert_eq!(msgs[3]["role"], "tool");
+        assert_eq!(msgs[4]["role"], "assistant");
+        assert_eq!(msgs[4]["content"], "too long draft");
+        assert_eq!(msgs[5]["role"], "user");
+        assert_eq!(msgs[5]["content"], "shorten it");
+    }
+
+    #[tokio::test]
+    async fn empty_tools_omits_tools_field_on_wire() {
+        ensure_crypto_provider();
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [{ "message": { "role": "assistant", "content": "ok" } }]
+                })),
+            )
+            .mount(&server)
+            .await;
+        let client = OpenAiClient::new(
+            "k",
+            Some(&format!("{}/v1", server.uri())),
+            "ua",
+            false,
+            "open_ai",
+        )
+        .unwrap();
+        let mut req = req_with_rounds(vec![]);
+        req.tail_messages = vec![Message::assistant("draft"), Message::user("shorter")];
+        crate::client::LlmClient::chat_completion_with_tools(&client, req)
+            .await
+            .unwrap();
+        let received = server.received_requests().await.expect("recorded requests");
+        let body: serde_json::Value = serde_json::from_slice(&received[0].body).expect("json body");
+        assert!(
+            body.get("tools").is_none(),
+            "empty tools must be omitted: {body}"
+        );
+        assert_eq!(body["messages"][2]["role"], "assistant");
+        assert_eq!(body["messages"][3]["role"], "user");
     }
 
     #[test]

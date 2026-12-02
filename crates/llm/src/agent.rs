@@ -90,8 +90,13 @@ fn registered_tool_name<'a>(tools: &[ToolDefinition], name: &'a str) -> &'a str 
 /// Terminal state of [`run_agent`].
 #[derive(Debug)]
 pub enum AgentOutcome {
-    /// The model returned a plain-text response (final answer).
-    Text(String),
+    /// The model returned a plain-text response (final answer), together with
+    /// the tool rounds executed to reach it so a follow-up turn can continue
+    /// the same conversation.
+    Text {
+        text: String,
+        prior_rounds: Vec<ToolCallRound>,
+    },
     /// The agent hit `max_rounds` before producing a text response.
     MaxRoundsExceeded,
     /// The per-round timeout fired during round `round` (0-indexed).
@@ -132,7 +137,10 @@ pub async fn run_agent<E: ToolExecutor + ?Sized>(
 
         match response {
             ToolChatCompletionResponse::Message(text) => {
-                return Ok(AgentOutcome::Text(text));
+                return Ok(AgentOutcome::Text {
+                    text,
+                    prior_rounds: request.prior_rounds,
+                });
             }
             ToolChatCompletionResponse::ToolCalls {
                 calls,
@@ -257,6 +265,7 @@ mod tests {
             tools: vec![],
             reasoning_effort: None,
             service_tier: None,
+            tail_messages: vec![],
             prior_rounds: vec![],
             required_tool: None,
             trace: crate::types::TraceIds::default(),
@@ -328,7 +337,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(matches!(outcome, AgentOutcome::Text(_)));
+        assert!(matches!(outcome, AgentOutcome::Text { .. }));
         assert_eq!(exec.ran(), 4, "2 per round over 2 rounds");
     }
 
@@ -475,7 +484,10 @@ mod tests {
             .await
             .unwrap();
         match outcome {
-            AgentOutcome::Text(t) => assert_eq!(t, "done"),
+            AgentOutcome::Text { text, prior_rounds } => {
+                assert_eq!(text, "done");
+                assert_eq!(prior_rounds.len(), 1);
+            }
             other => panic!("expected Text, got {other:?}"),
         }
 

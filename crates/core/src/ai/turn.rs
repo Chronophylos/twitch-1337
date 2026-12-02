@@ -706,6 +706,7 @@ impl TurnRunner {
                         reasoning_effort: reasoning_effort.clone(),
                         service_tier: service_tier.clone(),
                         prior_rounds,
+                        tail_messages: Vec::new(),
                         required_tool: (grok_alias && tool_choice && self.web.is_some())
                             .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
                         trace: trace.clone(),
@@ -753,7 +754,9 @@ impl TurnRunner {
                     }
                     let final_text = match run_agent(&*llm_client, req, &combined_exec, opts).await
                     {
-                        Ok(AgentOutcome::Text(text)) => Ok(Some(text)),
+                        Ok(AgentOutcome::Text { text, prior_rounds }) => {
+                            Ok(Some((text, prior_rounds)))
+                        }
                         Ok(AgentOutcome::MaxRoundsExceeded) => {
                             warn!("AI max_turn_rounds exceeded");
                             Ok(None)
@@ -786,7 +789,7 @@ impl TurnRunner {
                     };
 
                     match final_text {
-                        Ok(Some(text)) => {
+                        Ok(Some((text, prior_rounds))) => {
                             if input.cancellation.is_cancelled() {
                                 return TurnOutcome::Silent;
                             }
@@ -799,6 +802,8 @@ impl TurnRunner {
                                     reasoning_effort: reasoning_effort.clone(),
                                     service_tier: service_tier.clone(),
                                     trace: trace.clone(),
+                                    messages: messages.clone(),
+                                    prior_rounds,
                                 },
                                 &reply_limits,
                             )

@@ -79,6 +79,7 @@ struct ApiFunction {
 struct ApiToolRequest {
     model: String,
     messages: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<ApiTool>,
     stream: bool,
 }
@@ -153,6 +154,13 @@ fn build_ollama_messages(request: &ToolChatCompletionRequest) -> Vec<serde_json:
                 "content": tr.content,
             }));
         }
+    }
+
+    for m in &request.tail_messages {
+        messages.push(serde_json::json!({
+            "role": m.role.to_string(),
+            "content": m.content,
+        }));
     }
 
     messages
@@ -393,6 +401,7 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             prior_rounds: vec![],
+            tail_messages: vec![],
             required_tool: None,
             trace: Default::default(),
         };
@@ -450,6 +459,7 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             required_tool: None,
+            tail_messages: vec![],
             prior_rounds: vec![
                 ToolCallRound {
                     calls: vec![ToolCall {

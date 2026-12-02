@@ -399,15 +399,17 @@ async fn ai_reply_at_char_limit_is_not_byte_clamped() {
     bot.send("alice", "!ai ping").await;
     let body = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(body, draft);
-    assert!(
-        bot.llm.chat_calls().is_empty(),
+    assert_eq!(
+        bot.llm.tool_calls().len(),
+        1,
         "at-limit replies must not trigger a rewrite"
     );
 
     bot.shutdown().await;
 }
 
-/// Over 490 characters: exactly one no-tools completion rewrites the line,
+/// Over 490 characters: exactly one follow-up turn rewrites the line, on the
+/// same conversation (system prompt kept, draft + nudge appended, no tools),
 /// and that rewrite is what chat and history see.
 #[tokio::test]
 async fn overlong_ai_reply_is_rewritten_once() {
@@ -420,14 +422,22 @@ async fn overlong_ai_reply_is_rewritten_once() {
         .spawn()
         .await;
     bot.llm.push_tool_message(&draft);
-    bot.llm.push_chat("rewritten short");
+    bot.llm.push_tool_message("rewritten short");
 
     let mut bot = bot;
     bot.send("alice", "!ai ping").await;
     let body = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(body, "rewritten short");
-    assert_eq!(bot.llm.tool_calls().len(), 1);
-    assert_eq!(bot.llm.chat_calls().len(), 1);
+    let calls = bot.llm.tool_calls();
+    assert_eq!(calls.len(), 2);
+    assert!(bot.llm.chat_calls().is_empty());
+    let rewrite = &calls[1];
+    assert!(rewrite.tools.is_empty(), "rewrite must not offer tools");
+    assert_eq!(
+        rewrite.messages[0].content, calls[0].messages[0].content,
+        "rewrite must keep the turn's system prompt"
+    );
+    assert_eq!(rewrite.tail_messages[0].content, draft);
 
     let snap = bot.primary_history_snapshot().await;
     let bot_entry = snap

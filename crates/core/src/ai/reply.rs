@@ -6,7 +6,10 @@
 
 use std::time::Duration;
 
-use llm::{ChatCompletionRequest, LlmClient, Message, TraceIds};
+use llm::{
+    LlmClient, Message, ToolCallRound, ToolChatCompletionRequest, ToolChatCompletionResponse,
+    TraceIds,
+};
 use tracing::{debug, warn};
 
 use crate::twitch::chat_sender::collapse_control_and_whitespace;
@@ -35,6 +38,12 @@ pub struct RewordOpts {
     pub reasoning_effort: Option<String>,
     pub service_tier: Option<String>,
     pub trace: TraceIds,
+    /// Turn messages (system + user) that produced the draft, reused so the
+    /// rewrite keeps the agent's persona, formatting rules, and prompt cache.
+    pub messages: Vec<Message>,
+    /// Tool-call rounds executed before the draft, preserved ahead of the
+    /// draft assistant turn.
+    pub prior_rounds: Vec<ToolCallRound>,
 }
 
 /// Collapse control chars, then trim. Whitespace-only drafts become empty
@@ -66,43 +75,54 @@ pub async fn prepare_agent_reply(
         "agent reply over soft limit, requesting one rewrite"
     );
 
-    let request = ChatCompletionRequest {
+    let mut tail_messages = Vec::with_capacity(2);
+    tail_messages.push(Message::assistant(cleaned.clone()));
+    tail_messages.push(Message::user(format!(
+        "Your reply is {} characters, over the {} character limit. Shorten it to at most {} characters in the same voice, language, and formatting rules (including emote spacing). Reply with only the shortened single-line message.",
+        cleaned.chars().count(),
+        limits.soft,
+        limits.soft
+    )));
+
+    let request = ToolChatCompletionRequest {
         model: opts.model.clone(),
-        messages: vec![
-            Message::system(format!(
-                "Rewrite the following Twitch chat message so it is at most {} characters. Keep the meaning and language. Reply with only the rewritten message, as a single line.",
-                limits.soft
-            )),
-            Message::user(cleaned.clone()),
-        ],
+        messages: opts.messages.clone(),
+        tools: Vec::new(),
         reasoning_effort: opts.reasoning_effort.clone(),
         service_tier: opts.service_tier.clone(),
+        prior_rounds: opts.prior_rounds.clone(),
+        tail_messages,
+        required_tool: None,
         trace: opts.trace.clone(),
     };
 
-    let rewritten = match tokio::time::timeout(opts.timeout, llm.chat_completion(request)).await {
-        Ok(Ok(text)) => {
-            let line = collapse_user_facing_line(&text);
-            if line.is_empty() {
-                warn!("agent rewrite returned empty, clamping original");
-                None
-            } else {
-                Some(line)
+    let rewritten =
+        match tokio::time::timeout(opts.timeout, llm.chat_completion_with_tools(request)).await {
+            Ok(Ok(ToolChatCompletionResponse::Message(text))) => {
+                let line = collapse_user_facing_line(&text);
+                if line.is_empty() {
+                    warn!("agent rewrite returned empty, clamping original");
+                    None
+                } else {
+                    Some(line)
+                }
             }
-        }
-        Ok(Err(error)) => {
-            warn!(?error, "agent rewrite failed, clamping original");
-            None
-        }
-        Err(_) => {
-            warn!(
-                timeout_s = opts.timeout.as_secs(),
-                "agent rewrite timed out, clamping original"
-            );
-            None
-        }
-    };
-
+            Ok(Ok(ToolChatCompletionResponse::ToolCalls { .. })) => {
+                warn!("agent rewrite returned tool calls unexpectedly, clamping original");
+                None
+            }
+            Ok(Err(error)) => {
+                warn!(?error, "agent rewrite failed, clamping original");
+                None
+            }
+            Err(_) => {
+                warn!(
+                    timeout_s = opts.timeout.as_secs(),
+                    "agent rewrite timed out, clamping original"
+                );
+                None
+            }
+        };
     let to_send = rewritten.unwrap_or(cleaned);
     if to_send.chars().count() <= limits.hard {
         to_send
@@ -169,46 +189,46 @@ mod tests {
 
     struct ScriptedClient {
         queue: Mutex<Vec<Scripted>>,
-        chat_calls: Mutex<Vec<ChatCompletionRequest>>,
+        tool_calls: Mutex<Vec<ToolChatCompletionRequest>>,
     }
 
     impl ScriptedClient {
         fn new(steps: Vec<Scripted>) -> Self {
             Self {
                 queue: Mutex::new(steps),
-                chat_calls: Mutex::new(Vec::new()),
+                tool_calls: Mutex::new(Vec::new()),
             }
         }
 
-        fn chat_calls(&self) -> Vec<ChatCompletionRequest> {
-            self.chat_calls.lock().unwrap().clone()
+        fn tool_calls(&self) -> Vec<ToolChatCompletionRequest> {
+            self.tool_calls.lock().unwrap().clone()
         }
     }
 
     #[async_trait]
     impl LlmClient for ScriptedClient {
-        async fn chat_completion(&self, request: ChatCompletionRequest) -> llm::Result<String> {
-            self.chat_calls.lock().unwrap().push(request);
-            let step = self.queue.lock().unwrap().pop();
-            match step {
-                Some(Scripted::Text(s)) => Ok(s),
-                Some(Scripted::Error) => Err(LlmError::EmptyResponse),
-                Some(Scripted::Sleep(d)) => {
-                    tokio::time::sleep(d).await;
-                    Ok("late".into())
-                }
-                None => Err(LlmError::Provider {
-                    status: 0,
-                    body: "no chat response queued".into(),
-                }),
-            }
+        async fn chat_completion(&self, _request: ChatCompletionRequest) -> llm::Result<String> {
+            Err(LlmError::EmptyResponse)
         }
 
         async fn chat_completion_with_tools(
             &self,
-            _request: ToolChatCompletionRequest,
+            request: ToolChatCompletionRequest,
         ) -> llm::Result<ToolChatCompletionResponse> {
-            Err(LlmError::EmptyResponse)
+            self.tool_calls.lock().unwrap().push(request);
+            let step = self.queue.lock().unwrap().pop();
+            match step {
+                Some(Scripted::Text(s)) => Ok(ToolChatCompletionResponse::Message(s)),
+                Some(Scripted::Error) => Err(LlmError::EmptyResponse),
+                Some(Scripted::Sleep(d)) => {
+                    tokio::time::sleep(d).await;
+                    Ok(ToolChatCompletionResponse::Message("late".into()))
+                }
+                None => Err(LlmError::Provider {
+                    status: 0,
+                    body: "no response queued".into(),
+                }),
+            }
         }
     }
 
@@ -222,9 +242,10 @@ mod tests {
                 user: Some("alice".into()),
                 session_id: Some("sess".into()),
             },
+            messages: vec![Message::system("aurora system"), Message::user("hi")],
+            prior_rounds: Vec::new(),
         }
     }
-
     #[tokio::test]
     async fn blank_rewrite_clamps_original() {
         for rewrite in ["", "  \n\t  "] {
@@ -279,7 +300,7 @@ mod tests {
             let llm = ScriptedClient::new(vec![]);
             let out = prepare_agent_reply(&llm, draft, &opts(), &ReplyLimits::GROK).await;
             assert_eq!(out, want, "{draft:?}");
-            assert!(llm.chat_calls().is_empty(), "{draft:?}");
+            assert!(llm.tool_calls().is_empty(), "{draft:?}");
         }
     }
 
@@ -300,20 +321,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn over_soft_triggers_one_rewrite_aimed_at_soft() {
+    async fn over_soft_triggers_one_rewrite_reusing_turn_context() {
         let draft = "x".repeat(101);
         let llm = ScriptedClient::new(vec![Scripted::Text("short".into())]);
         let out = prepare_agent_reply(&llm, &draft, &opts(), &split_limits()).await;
         assert_eq!(out, "short");
-        assert_eq!(llm.chat_calls().len(), 1);
-        let call = &llm.chat_calls()[0];
+        assert_eq!(llm.tool_calls().len(), 1);
+        let call = &llm.tool_calls()[0];
+        assert!(call.tools.is_empty(), "rewrite must not offer tools");
+        assert_eq!(call.messages.len(), 2);
+        assert_eq!(call.messages[0].content, "aurora system");
+        assert_eq!(call.tail_messages.len(), 2);
+        assert_eq!(call.tail_messages[0].role, llm::Role::Assistant);
+        assert_eq!(call.tail_messages[0].content, draft);
+        assert_eq!(call.tail_messages[1].role, llm::Role::User);
         assert!(
-            call.messages[0].content.contains("at most 100 characters"),
+            call.tail_messages[1]
+                .content
+                .contains("at most 100 characters"),
             "rewrite must aim at soft, got {call:?}"
-        );
-        assert!(
-            call.messages.iter().any(|m| m.content == draft),
-            "overlong draft must be sent back for rewrite: {call:?}"
         );
     }
 
@@ -344,6 +370,6 @@ mod tests {
         let llm = ScriptedClient::new(vec![]);
         let out = prepare_agent_reply(&llm, &draft, &opts(), &split_limits()).await;
         assert_eq!(out, draft);
-        assert!(llm.chat_calls().is_empty());
+        assert!(llm.tool_calls().is_empty());
     }
 }
