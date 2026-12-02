@@ -166,6 +166,7 @@ pub async fn run_agent<E: ToolExecutor + ?Sized>(
                     results,
                     reasoning_content,
                 });
+                request.required_tool = None;
             }
         }
     }
@@ -257,6 +258,7 @@ mod tests {
             reasoning_effort: None,
             service_tier: None,
             prior_rounds: vec![],
+            required_tool: None,
             trace: crate::types::TraceIds::default(),
         }
     }

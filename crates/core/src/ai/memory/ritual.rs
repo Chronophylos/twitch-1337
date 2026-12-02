@@ -486,6 +486,7 @@ async fn run_ritual_until(
         reasoning_effort,
         service_tier,
         prior_rounds: Vec::new(),
+        required_tool: None,
         trace: llm::TraceIds {
             user: Some("<dreamer>".to_string()),
             session_id: Some(session_id.clone()),

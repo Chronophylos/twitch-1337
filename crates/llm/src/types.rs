@@ -140,6 +140,10 @@ pub struct ToolChatCompletionRequest {
     pub service_tier: Option<String>,
     /// Prior tool-call rounds, threaded back in order.
     pub prior_rounds: Vec<ToolCallRound>,
+    /// Force the reply to be a call to this tool (OpenAI `tool_choice`).
+    /// Ollama has no `tool_choice` and ignores it. [`crate::run_agent`]
+    /// clears it after the first tool round.
+    pub required_tool: Option<String>,
     pub trace: TraceIds,
 }
 
