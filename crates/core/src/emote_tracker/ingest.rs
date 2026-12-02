@@ -141,7 +141,7 @@ async fn startup_reconcile_once_until(
             return Ok(None);
         }
         let gap = gap_started_at.map(|from| (from, at));
-        reconcile_batch(at, &current, &snapshot.emotes, gap, None)
+        reconcile_batch(at, &current, &snapshot.emotes, gap)
     };
 
     if lifecycle.is_cancelled() {
@@ -532,11 +532,6 @@ async fn fetch_with_retry(
     if any_step_b_hit(batch, &first, potat, soft_cap) {
         return Ok(Some(first));
     }
-    // Do not sleep+retry when every eligible event has a known non-Potat
-    // performer — Step A is permanently closed and a second fetch cannot help.
-    if !batch_needs_history_fetch(batch, &potat.potat_7tv_user_id) {
-        return Ok(Some(first));
-    }
     tokio::select! {
         biased;
         _ = lifecycle.wait_for_cancellation() => return Ok(None),
@@ -548,24 +543,6 @@ async fn fetch_with_retry(
     fetch_potat_history(http, &cfg.potat_history_base_url, &cfg.twitch_channel_login)
         .await
         .map(Some)
-}
-
-/// Settings-gated Potat history attribution for one live EventAPI dispatch.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "compatibility seam for callers outside the production loop"
-    )
-)]
-pub async fn maybe_attribute_batch(
-    http: &reqwest::Client,
-    settings: &SettingsHandle,
-    cfg: &IngestConfig,
-    batch: &mut SetChangeBatch,
-) {
-    let lifecycle = Lifecycle::new();
-    maybe_attribute_batch_until(http, settings, cfg, batch, &lifecycle).await;
 }
 
 async fn maybe_attribute_batch_until(
@@ -672,7 +649,7 @@ async fn handle_possible_set_switch(
             if lifecycle.is_cancelled() {
                 return Ok(None);
             }
-            let batch = reconcile_batch(at, &current, &snapshot.emotes, Some((gap_from, at)), None);
+            let batch = reconcile_batch(at, &current, &snapshot.emotes, Some((gap_from, at)));
             handle.apply_set_changes(batch).await?;
             if lifecycle.is_cancelled() {
                 return Ok(None);
@@ -760,6 +737,17 @@ mod tests {
 
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockBuilder, MockServer, ResponseTemplate};
+
+    async fn attribute(settings: &SettingsHandle, cfg: &IngestConfig, batch: &mut SetChangeBatch) {
+        maybe_attribute_batch_until(
+            &reqwest::Client::new(),
+            settings,
+            cfg,
+            batch,
+            &Lifecycle::new(),
+        )
+        .await;
+    }
 
     const POTAT_LOGIN: &str = "examplechannel";
     const POTAT_7TV_ID: &str = "01GNRG2MDG0000DM7N933JH49Y";
@@ -1065,7 +1053,7 @@ mod tests {
         let settings = potat_settings_handle(true);
         let mut batch = batch_of(vec![add_event("e1", Some(POTAT_7TV_ID))]);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert_eq!(batch.events[0].requester_login.as_deref(), Some("ringomar"));
         assert_eq!(batch.events[0].via.as_deref(), Some("potatbotat"));
@@ -1089,7 +1077,7 @@ mod tests {
         let settings = potat_settings_handle(false);
         let mut batch = batch_of(vec![add_event("e1", Some(POTAT_7TV_ID))]);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert!(batch.events[0].requester_login.is_none());
         assert!(batch.events[0].via.is_none());
@@ -1131,7 +1119,7 @@ mod tests {
             add_event("e2", Some(POTAT_7TV_ID)),
         ]);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert_eq!(batch.events[0].requester_login.as_deref(), Some("alice"));
         assert_eq!(batch.events[1].requester_login.as_deref(), Some("bob"));
@@ -1159,7 +1147,7 @@ mod tests {
         let settings = potat_settings_handle(true);
         let mut batch = batch_of(vec![add_event("e1", None)]);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert_eq!(batch.events[0].requester_login.as_deref(), Some("alice"));
     }
@@ -1177,7 +1165,7 @@ mod tests {
         let settings = potat_settings_handle(true);
         let mut batch = batch_of(vec![add_event("e1", Some(POTAT_7TV_ID))]);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert!(batch.events[0].requester_login.is_none());
     }
@@ -1224,7 +1212,7 @@ mod tests {
         let cfg = potat_cfg(&mock);
         let settings = potat_settings_handle(true);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert!(batch.events[0].actor_7tv_id.is_none());
         assert_eq!(batch.events[0].requester_login.as_deref(), Some("emotefan"));
@@ -1252,7 +1240,7 @@ mod tests {
             add_event("e2", Some("01ANOTHERHUMAN000000000000")),
         ]);
 
-        maybe_attribute_batch(&reqwest::Client::new(), &settings, &cfg, &mut batch).await;
+        attribute(&settings, &cfg, &mut batch).await;
 
         assert!(batch.events[0].requester_login.is_none());
         assert!(batch.events[1].requester_login.is_none());
