@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-07-17); **partially superseded by [ADR-0008](0008-emote-meanings-in-emotes-db.md)** for meanings-backed AI grounding (no baked-TOML / no channel-REST-only semantics path; DB file is now `emotes.db`)
 **Relates to:** [CONTEXT.md](../../CONTEXT.md) § Emote tracking; ADR-0004;
-`docs/superpowers/specs/2026-07-17-emote-tracker-design.md`
+`https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-17-emote-tracker-design.md`
 
 ## Context
 

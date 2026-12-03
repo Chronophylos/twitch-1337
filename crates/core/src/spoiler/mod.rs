@@ -1,5 +1,5 @@
 //! `!spoiler`: classify a linked page as a game spoiler via a Decision
-//! profile. See `docs/superpowers/specs/2026-11-12-spoiler-check-design.md`.
+//! profile. See `https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-11-12-spoiler-check-design.md`.
 //!
 //! Decision profiles (ADR-0010) are OpenRouter-only and skip
 //! `reasoning_effort` / `service_tier`. They are called through

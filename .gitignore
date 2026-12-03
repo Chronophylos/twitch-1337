@@ -17,7 +17,7 @@
 .worktrees/
 
 # Ephemeral working plans — historical files already on main stay tracked
-docs/superpowers/plans/
+docs/superpowers/
 
 # OS files
 .DS_Store

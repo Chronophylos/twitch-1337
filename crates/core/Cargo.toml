@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 # Each tests/*.rs file is its own crate (recompiles TestBotBuilder every time).
 # Explicit [[test]] targets group by domain instead. See
-# docs/superpowers/specs/2026-08-31-group-integration-tests-design.md
+# https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-08-31-group-integration-tests-design.md
 autotests = false
 
 [features]

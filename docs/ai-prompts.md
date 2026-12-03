@@ -94,6 +94,6 @@ Memory access differs from `!ai` too. Aurora gets the full SOUL/LORE/user bodies
 
 ## See also
 
-- `docs/superpowers/specs/2026-04-28-ai-memory-rework-v2-design.md` — full design.
+- `https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-04-28-ai-memory-rework-v2-design.md` — full design.
 - `crates/data/assets/prompts/preset.ron` — the block list (source of truth).
-- `docs/superpowers/specs/2026-09-15-prompt-preset-design.md` — why the preset replaced the hand-rolled assembly.
+- `https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-15-prompt-preset-design.md` — why the preset replaced the hand-rolled assembly.

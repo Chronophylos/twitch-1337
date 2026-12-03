@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-07-17)
 **Relates to:** [CONTEXT.md](../../CONTEXT.md) § Emote tracking;
-`docs/superpowers/specs/2026-07-17-emote-tracker-design.md`;
+`https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-17-emote-tracker-design.md`;
 [ADR-0006](0006-persistence-media-defaults.md) (when to choose SQLite)
 
 ## Context

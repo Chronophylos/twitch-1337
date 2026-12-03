@@ -1,8 +1,8 @@
 # ADR-0015: Lifecycle supervision — one owner for every task
 
 **Status:** Accepted (2026-11-23). Records the design implemented from
-[`2026-09-23-candidate-08-lifecycle-supervision-design.md`](../superpowers/specs/2026-09-23-candidate-08-lifecycle-supervision-design.md)
-and [`2026-09-23-candidate-09-command-execution-design.md`](../superpowers/specs/2026-09-23-candidate-09-command-execution-design.md);
+[`2026-09-23-candidate-08-lifecycle-supervision-design.md`](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-23-candidate-08-lifecycle-supervision-design.md)
+and [`2026-09-23-candidate-09-command-execution-design.md`](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-23-candidate-09-command-execution-design.md);
 code in `crates/core/src/lifecycle.rs`.
 
 ## Context
