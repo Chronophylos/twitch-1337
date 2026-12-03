@@ -326,7 +326,12 @@ async fn callback(
         channel: state.channel.clone(),
     };
     let stored = cookies.get(OAUTH_STATE_COOKIE).ok_or_else(forbidden)?;
-    if stored.value() != params.state {
+    if aws_lc_rs::constant_time::verify_slices_are_equal(
+        stored.value().as_bytes(),
+        params.state.as_bytes(),
+    )
+    .is_err()
+    {
         return Err(forbidden());
     }
     cookies.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/").build());
