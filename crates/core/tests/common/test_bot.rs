@@ -370,15 +370,6 @@ impl TestBotBuilder {
         self
     }
 
-    /// No-op: the data dir's TempDir only exists inside `spawn()`, so nothing
-    /// can be written here. The v1 store rename path is covered by the unit
-    /// test in `ai::memory::store` instead.
-    pub fn seed_file(self, rel: &str, content: &[u8]) -> Self {
-        let _rel = rel.to_string();
-        let _content = content.to_vec();
-        self
-    }
-
     /// Returns a boxed future: the builder chain produces a very large
     /// future and every test awaits it inline; boxing keeps each call
     /// site pointer-sized (also silences clippy::large_futures for all
