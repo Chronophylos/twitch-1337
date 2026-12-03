@@ -302,18 +302,19 @@ pub struct WebTestConfig {
 
 /// Derive the signed-cookie [`Key`] from `[web].session_secret`.
 ///
-/// `Key::derive_from` panics on secrets shorter than 32 bytes; this helper
-/// turns that into a typed `eyre` error so the bin can surface a clean
-/// startup failure instead of crashing.
+/// The secret is hex; HKDF gets the decoded bytes so "32 bytes" means the
+/// same here as in config validation. `Key::derive_from` panics on input
+/// shorter than 32 bytes; this helper turns that into a typed `eyre` error so
+/// the bin can surface a clean startup failure instead of crashing.
 pub fn derive_session_key(secret: &SecretString) -> eyre::Result<Key> {
-    let bytes = secret.expose_secret().as_bytes();
+    let bytes = hex::decode(secret.expose_secret()).wrap_err("web.session_secret must be hex")?;
     if bytes.len() < 32 {
         return Err(eyre!(
-            "web.session_secret must be at least 32 bytes (got {})",
+            "web.session_secret must be at least 32 bytes of hex (got {})",
             bytes.len()
         ));
     }
-    Ok(Key::derive_from(bytes))
+    Ok(Key::derive_from(&bytes))
 }
 
 #[cfg(test)]
@@ -321,8 +322,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn derive_session_key_needs_32_bytes() {
-        assert!(derive_session_key(&SecretString::from("a".repeat(31))).is_err());
-        assert!(derive_session_key(&SecretString::from("a".repeat(32))).is_ok());
+    fn derive_session_key_needs_32_hex_bytes() {
+        assert!(derive_session_key(&SecretString::from("ab".repeat(31))).is_err());
+        assert!(derive_session_key(&SecretString::from("ab".repeat(32))).is_ok());
+        assert!(derive_session_key(&SecretString::from("z".repeat(64))).is_err());
     }
 }
