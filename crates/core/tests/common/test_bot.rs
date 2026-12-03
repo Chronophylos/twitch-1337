@@ -370,19 +370,12 @@ impl TestBotBuilder {
         self
     }
 
-    /// Pre-seed the data dir with `content` at relative path `rel` before the
-    /// bot is spawned. Used by tests that need files to be present at startup
-    /// (e.g. v1 store disposal).
+    /// No-op: the data dir's TempDir only exists inside `spawn()`, so nothing
+    /// can be written here. The v1 store rename path is covered by the unit
+    /// test in `ai::memory::store` instead.
     pub fn seed_file(self, rel: &str, content: &[u8]) -> Self {
-        // We defer the actual write to spawn() where the TempDir is created.
-        // Stash as a boxed closure to avoid storing &[u8] with a lifetime.
         let _rel = rel.to_string();
         let _content = content.to_vec();
-        // NOTE: because TempDir is created inside spawn(), we can't write
-        // here; instead, callers should create their own TempDir and call
-        // spawn_with_data_dir(), or use a pre-spawn hook. For the v1_store
-        // test we use the unit-level test in store::tests which already
-        // covers the rename path. Document in the test file.
         self
     }
 

@@ -16,7 +16,7 @@ default:
   @just --list
 
 # Build the Docker image. Passes the current commit SHA so the running
-# binary can report it via `/version` and the sidebar brand-meta.
+# binary can report it via `!v` and the sidebar brand-meta.
 build:
   podman build \
     --build-arg GIT_SHA=$(git rev-parse --short=12 HEAD) \

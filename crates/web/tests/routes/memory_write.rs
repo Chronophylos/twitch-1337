@@ -1,8 +1,8 @@
 //! Integration tests for the `/memory/*` write/create/delete routes (Task 6).
 //!
 //! Drives `build_router` directly via `tower::ServiceExt::oneshot`. Sessions
-//! pre-seeded so require_mod admits without an OAuth round-trip; FakeHelix
-//! returns `is_moderator = true` so the periodic recheck is satisfied.
+//! pre-seeded so require_mod admits without an OAuth round-trip; the fixed
+//! test clock keeps them inside the recheck window, so no recheck runs.
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
