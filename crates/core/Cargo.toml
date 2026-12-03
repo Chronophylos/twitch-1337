@@ -16,6 +16,8 @@ testing = []
 [dependencies]
 arc-swap = { workspace = true }
 async-trait = { workspace = true }
+# GitHub App JWT (RS256) for the feedback pipeline; already in the tree via rustls.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
 base64 = { workspace = true }
 bashkit = { version = "0.22.0", default-features = false }
 bytesize = { workspace = true }
@@ -40,8 +42,6 @@ parking_lot = { workspace = true }
 random-flight = { path = "../random-flight" }
 rand = { workspace = true }
 reqwest = { workspace = true }
-# GitHub App JWT (RS256) for the feedback pipeline; already in the tree via rustls.
-ring = { version = "0.17.14", features = ["std"] }
 ron = { workspace = true }
 rusqlite = { workspace = true }
 rustls = { workspace = true }
@@ -63,7 +63,7 @@ tracing-opentelemetry = { workspace = true }
 tracing = { workspace = true }
 tracing-error = { workspace = true }
 tracing-subscriber = { workspace = true }
-twitch-irc = { git = "https://github.com/Chronophylos/twitch-irc-rs", rev = "ea31fdcc7a39ce793f99aa6158d1c447225f5f80", default-features = false, features = [
+twitch-irc = { git = "https://github.com/Chronophylos/twitch-irc-rs", rev = "3450d618b4a72b63833fc8653e5820c5b843f202", default-features = false, features = [
   "refreshing-token-rustls-webpki-roots",
   "transport-tcp-rustls-webpki-roots",
 ] }

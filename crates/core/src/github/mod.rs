@@ -1,28 +1,28 @@
 //! GitHub App client for the feedback pipeline (#775): files issues, comments
 //! and labels on one repository, finds feedback markers, and lists closes.
 //!
-//! Auth is a GitHub App: an RS256 JWT (hand-signed with `ring`) looks up the
+//! Auth is a GitHub App: an RS256 JWT (hand-signed with `aws-lc-rs`) looks up the
 //! repository's installation and mints an installation token, cached until
 //! five minutes before it expires. Tokens and JWTs never reach a log line:
 //! they ride in `bearer_auth` headers (marked sensitive) and live in
 //! [`SecretString`]s.
 //!
-//! No `jsonwebtoken`: its backends are aws-lc or the advisory-flagged `rsa`
-//! crate. The App needs Issues read/write and Metadata read, installed on this
-//! repo only. A `[github]` key that fails to parse aborts startup; adding or
+//! No `jsonwebtoken`: one hand-signed RS256 JWT on aws-lc-rs is a few lines.
+//! The App needs Issues read/write and Metadata read, installed on this repo
+//! only. A `[github]` key that fails to parse aborts startup; adding or
 //! removing the section needs a bot restart.
 
 use std::fmt;
 use std::time::Duration;
 
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
 use eyre::{WrapErr as _, bail};
 use jiff::{SignedDuration, Timestamp};
 use reqwest::header::{ACCEPT, LINK};
 use reqwest::{Method, RequestBuilder, StatusCode, Url};
-use ring::rand::SystemRandom;
-use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use rustls_pki_types::PrivateKeyDer;
 use rustls_pki_types::pem::PemObject as _;
 use secrecy::{ExposeSecret as _, SecretString};
@@ -163,7 +163,7 @@ pub enum GithubCause {
     #[error("graphql error {kind}: {message}")]
     Graphql { kind: String, message: String },
     #[error("app JWT could not be signed")]
-    Sign(#[source] ring::error::Unspecified),
+    Sign(#[source] aws_lc_rs::error::Unspecified),
     #[error("installation token could not be obtained")]
     Installation(#[source] Box<GithubError>),
 }
@@ -176,7 +176,7 @@ pub enum KeyError {
     #[error("PEM key is neither PKCS#1 nor PKCS#8")]
     UnsupportedFormat,
     #[error("key is not a usable RSA private key")]
-    Rejected(#[source] ring::error::KeyRejected),
+    Rejected(#[source] aws_lc_rs::error::KeyRejected),
 }
 
 /// Parse a GitHub App private key: PKCS#1 (`BEGIN RSA PRIVATE KEY`, what
@@ -544,7 +544,7 @@ impl GithubClient {
             format!(r#"{{"iat":{iat},"exp":{exp},"iss":{}}}"#, self.app_id),
             &mut jwt,
         );
-        let mut signature = vec![0; self.key.public().modulus_len()];
+        let mut signature = vec![0; self.key.public_modulus_len()];
         self.key
             .sign(&RSA_PKCS1_SHA256, &self.rng, jwt.as_bytes(), &mut signature)
             .map_err(|error| GithubError::Auth(GithubCause::Sign(error)))?;

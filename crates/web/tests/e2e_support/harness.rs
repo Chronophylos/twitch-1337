@@ -228,8 +228,7 @@ impl E2eSession {
         let caps = caps.as_object().expect("caps is a json object").clone();
 
         // Plain HTTP connector: chromedriver and the in-process app are both
-        // http:// loopback. Skipping fantoccini's rustls-tls feature keeps
-        // aws-lc-rs out of the workspace graph.
+        // http:// loopback.
         let mut builder = ClientBuilder::new(HttpConnector::new());
         builder.capabilities(caps);
         let client = builder
