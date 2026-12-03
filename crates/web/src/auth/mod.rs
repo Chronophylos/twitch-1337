@@ -13,10 +13,6 @@ pub mod session;
 
 pub(crate) mod routes;
 
-// `require_csrf` is intentionally not re-exported. CSRF is enforced
-// per-handler (form-field `_csrf` path); the header-path middleware would
-// silently admit form-only POSTs by design, so exporting it would mislead
-// callers into thinking it provides blanket protection.
 pub use role::Role;
 pub use routes::{
     CSRF_COOKIE, OAuthCtx, SID_COOKIE, auth_router, require_mod, require_owner, require_role,

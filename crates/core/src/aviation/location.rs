@@ -3,7 +3,7 @@
 //! PLZ and airport tables come from packed blobs in `twitch_1337_data::location`
 //! and are indexed into `OnceLock` `HashMap`s. Airlines stay as `include_str!`
 //! CSV. Predicate helpers (`is_iata_flight_number` etc.) are used by both
-//! `client.rs` (for `resolve_callsign` / `aviationstack_query`) and
+//! `client/` (for `resolve_callsign` / `aviationstack_queries`) and
 //! `resolve_location`.
 
 use std::collections::HashMap;

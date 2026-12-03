@@ -4,7 +4,7 @@
 //! small test-only `/_test_owner` route so the middleware can be
 //! exercised end-to-end in isolation. The real `/settings` route is
 //! covered in `settings_route.rs`. The shape mirrors the pattern in
-//! `auth_viewer_tier.rs` and `leaderboard_route.rs`.
+//! `auth_viewer_tier.rs`.
 
 use super::helpers;
 

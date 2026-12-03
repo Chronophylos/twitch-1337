@@ -2,9 +2,8 @@
 //!
 //! Drives `build_router` directly via `tower::ServiceExt::oneshot`. Sessions
 //! are pre-seeded so the require_mod middleware admits without an OAuth
-//! round-trip; the FakeHelix client returns `is_moderator = true` for the
-//! seeded user so the periodic mod-recheck inside `require_mod` doesn't
-//! deny.
+//! round-trip; the fixed test clock keeps each session inside the 300 s
+//! `mod_check_refresh_secs` window, so `require_mod` never rechecks.
 
 use std::sync::Arc;
 

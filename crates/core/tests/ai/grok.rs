@@ -312,7 +312,7 @@ async fn grok_system_message_has_a_manifest_not_memory_bodies() {
     // shows up in the system message, grok injected a body instead of just
     // listing the path — which is the whole thing this design forbids. Testing
     // for the body text (not the "<<<FILE" fence marker) avoids a false collision
-    // with grok.md, which documents the fence format with its own example.
+    // with grok/core.md, which documents the fence format with its own example.
     const BODY_MARKER: &str = "user-body-marker-do-not-inject";
 
     let mut bot = TestBotBuilder::new()
