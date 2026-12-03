@@ -717,7 +717,7 @@ struct CsrfOnly {
 
 /// One JSONL line per dashboard memory mutation, appended to
 /// `$DATA_DIR/memory_audit.log`. Cheap fields only — see
-/// docs/superpowers/specs/2026-06-19-memory-edit-audit-log-design.md.
+/// https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-06-19-memory-edit-audit-log-design.md.
 #[derive(Serialize)]
 struct MemoryAuditEntry {
     ts: jiff::ZonedDateTime,

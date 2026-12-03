@@ -1,7 +1,7 @@
 # ADR-0010: Decision profiles as a profile kind
 
 **Status:** Accepted (2026-11-12)
-**Relates to:** `docs/superpowers/specs/2026-11-12-spoiler-check-design.md`
+**Relates to:** `https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-11-12-spoiler-check-design.md`
 
 ## Context
 

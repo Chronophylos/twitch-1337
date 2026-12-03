@@ -1,7 +1,7 @@
 //! DHL Shipment Tracking - Unified client backing Aurora's `track_shipment`
 //! tool. Coarse tier only: no `recipientPostalCode` is ever sent, so DHL
 //! withholds address, sender/recipient and transit cities. See
-//! `docs/superpowers/specs/2026-08-18-dhl-shipment-tracking-design.md`.
+//! `https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-08-18-dhl-shipment-tracking-design.md`.
 //!
 //! Tracking numbers are guessable and the bot speaks in public chat; DHL's
 //! postal-code challenge is its own mitigation and the tool stands behind it.
