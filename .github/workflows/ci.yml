@@ -264,7 +264,7 @@ jobs:
           fail_on_failure: false
 
   deny:
-    # Advisories (RustSec), bans (aws-lc-sys, ADR-0007), licenses and sources; see deny.toml.
+    # Advisories (RustSec), bans (ring, ADR-0020), licenses and sources; see deny.toml.
     name: cargo deny
     needs: changes
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || needs.changes.outputs.code == 'true')
