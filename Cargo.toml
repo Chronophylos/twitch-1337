@@ -35,6 +35,9 @@ axum-extra = { version = "0.12", default-features = false, features = ["form"] }
 base64 = "0.23"
 bytesize = { version = "2", features = ["serde"] }
 color-eyre = "0.6"
+# Direct dep only for `key-expansion` (`Key::derive_from`), so tower-cookies can
+# skip `private` and its AES stack. Keep the version equal to tower-cookies' cookie.
+cookie = { version = "0.18", default-features = false, features = ["key-expansion"] }
 csv = "1.4.0"
 eyre = "0.6.14"
 futures-util = "0.3"
@@ -87,8 +90,7 @@ tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 toml = "1.2.1"
 tower = { version = "0.5", features = ["util"] }
-# `private` is needed for `Key::derive_from`: it pulls in cookie/key-expansion (HKDF).
-tower-cookies = { version = "0.11", features = ["signed", "private"] }
+tower-cookies = { version = "0.11", features = ["signed"] }
 tower-http = { version = "0.7", features = ["fs", "set-header", "trace"] }
 tracing = "0.1"
 tracing-error = "0.2.1"

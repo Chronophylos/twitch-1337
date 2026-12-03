@@ -314,7 +314,7 @@ pub fn derive_session_key(secret: &SecretString) -> eyre::Result<Key> {
             bytes.len()
         ));
     }
-    Ok(Key::derive_from(&bytes))
+    Ok(cookie::Key::derive_from(&bytes))
 }
 
 #[cfg(test)]
