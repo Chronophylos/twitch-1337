@@ -215,7 +215,9 @@ async fn dev_csp() -> Result<String> {
 /// would reload the page each time it loads. Only an mtime change (or a
 /// file appearing/disappearing) counts as a change.
 fn install_asset_watcher(reloader: tower_livereload::Reloader) {
-    use notify_debouncer_mini::{DebounceEventResult, new_debouncer, notify::RecursiveMode};
+    use notify_debouncer_mini::{
+        DebounceEventResult, DebouncedEventBatch, new_debouncer, notify::RecursiveMode,
+    };
 
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dirs = ["assets", "templates"].map(|sub| crate_dir.join(sub));
@@ -226,7 +228,13 @@ fn install_asset_watcher(reloader: tower_livereload::Reloader) {
     let mut debouncer = match new_debouncer(
         Duration::from_millis(200),
         move |res: DebounceEventResult| {
-            let Ok(events) = res else { return };
+            let events = match res {
+                Ok(DebouncedEventBatch::Events(events)) => events,
+                // Rescan (and any future variant): events were missed, so any
+                // file may have changed.
+                Ok(_) => return reloader.reload(),
+                Err(_) => return,
+            };
             let mut changed = false;
             for event in events {
                 let mtime = mtime_of(&event.path);

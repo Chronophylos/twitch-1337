@@ -39,7 +39,7 @@ tracing = { workspace = true }
 url = { workspace = true }
 urlencoding = { workspace = true }
 tower-livereload = { version = "0.10", optional = true }
-notify-debouncer-mini = { version = "0.7", optional = true }
+notify-debouncer-mini = { version = "0.8", optional = true }
 # web-dev hashes tower-livereload's injected inline script into its CSP.
 base64 = { workspace = true, optional = true }
 sha2 = { version = "0.11", optional = true }
