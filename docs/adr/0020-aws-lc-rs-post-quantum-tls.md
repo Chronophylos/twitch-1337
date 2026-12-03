@@ -1,6 +1,8 @@
 # ADR-0020: aws-lc-rs rustls with hybrid post-quantum key exchange
 
-**Status:** Accepted (2026-12-03)
+**Status:** Accepted (2026-12-03). Amended 2026-12-03: decision 6 (#853), one
+trust store from the image's CA bundle; decision 3, the `cargo deny` ban alone
+keeps ring out (`just check-no-ring` dropped).
 **Supersedes:** ADR-0007 (ring-only rustls)
 **Relates to:** issue #845, ADR-0016 (GitHub App JWT),
 [`install_crypto_provider`](../../crates/core/src/util/mod.rs)
@@ -42,10 +44,10 @@ already has.
    `rustls::crypto::aws_lc_rs::default_provider()`. reqwest keeps
    `rustls-no-provider`, so reqwest, tokio-tungstenite and twitch-irc all
    use the process default and switch together.
-3. **Ban ring:** the deny ban moves from `aws-lc-sys` to `ring`, and
-   `just check-no-aws-lc` becomes a `ring` check. The GitHub App JWT (RS256)
-   moves from `ring::signature` to `aws_lc_rs::signature`, which has the same
-   API.
+3. **Ban ring:** the deny ban moves from `aws-lc-sys` to `ring`. CI's
+   `cargo deny` enforces it across all targets, features and dev-deps, so no
+   separate `just` check exists. The GitHub App JWT (RS256) moves from
+   `ring::signature` to `aws_lc_rs::signature`, which has the same API.
 4. **IRC:** `twitch-irc` must not pin a provider. The fork's
    "switch TLS to ring" commit is dropped, since upstream's defaults
    (`tokio-rustls` and `reqwest/rustls`) already resolve to aws-lc-rs, and its
@@ -55,6 +57,14 @@ already has.
    may bypass the 7-day publish-age cooldown for those crates only:
    `cargo update -p <crate> --config 'registry.global-min-publish-age="0 days"'`,
    named in the PR body.
+6. **Trust store (#853):** every TLS client loads roots from the OS bundle,
+   none compiles in `webpki-roots`. reqwest verifies through
+   `rustls-platform-verifier`; twitch-irc uses its `*-rustls-native-roots`
+   features and tokio-tungstenite `rustls-tls-native-roots`. The image ships
+   Debian's `ca-certificates` bundle at `/etc/ssl/certs/ca-certificates.crt`,
+   and `SSL_CERT_FILE` overrides it for all clients at once, e.g. for a
+   private-CA LLM endpoint. No revocation checking: rustls on Linux has none,
+   and a CRL fetcher is not worth its failure modes for a bot.
 
 ## Consequences
 
@@ -66,6 +76,11 @@ already has.
 - **−** aws-lc-sys is a C build compiled on every cold dependency cache, and
   the image grows from 39.4 MB to 41.6 MB (measured in #845 with ring still in
   the graph, so this is an upper bound).
+- **+** One set of roots: a CA distrust lands on IRC, WebSockets and HTTP
+  together, and `webpki-roots` leaves the graph.
+- **−** Root freshness rides on the builder image: the bundle updates only when
+  Dependabot bumps the cargo-chef base digest. A missing or unreadable bundle
+  fails TLS at startup instead of falling back to compiled-in roots.
 - **−** Out of our hands: Twitch IRC stays on classical P-256, and GitHub and a
   few feed APIs stay on X25519, until those services upgrade. WebPKI certificate
   signatures and the GitHub RS256 JWT remain classical. Those are
