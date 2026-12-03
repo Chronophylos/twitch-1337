@@ -72,7 +72,7 @@ impl ProfileKind {
 /// One named provider configuration.
 ///
 /// `key` names an entry in config.toml's `[ai.keys]`; the secret itself
-/// never touches settings.ron. Required for every provider except Ollama.
+/// never touches settings.ron. Required for every provider.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AiProfile {
     pub name: String,

@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Provider-agnostic LLM client (OpenAI, Ollama) used by twitch-1337"
+description = "OpenAI-compatible LLM client used by twitch-1337"
 
 [dependencies]
 async-trait = { workspace = true }

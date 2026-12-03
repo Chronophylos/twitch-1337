@@ -360,10 +360,10 @@ async fn edit_rename_with_rejected_field_reopens_under_the_original_name_then_su
     let app = build_router(state.clone());
 
     // Step 1: rename "old" -> "renamed" while also picking an effort the
-    // provider (ollama, which allows none) does not support. The store
+    // provider (open_ai, which stops at high) does not support. The store
     // rejects this; the re-rendered form must still target "old".
     let bad_body = format!(
-        "_csrf={csrf}&name=renamed&provider=ollama&model=qwen3%3A8b&timeout=30&reasoning_effort=high",
+        "_csrf={csrf}&name=renamed&provider=open_ai&model=gpt-5&timeout=30&key=k&reasoning_effort=xhigh",
         csrf = urlencoding::encode(&bare_csrf),
     );
     let req = Request::builder()
@@ -397,7 +397,7 @@ async fn edit_rename_with_rejected_field_reopens_under_the_original_name_then_su
     // rendered (still "/ai-profiles/old/edit") — the rename must land, and
     // Since Aurora named "old", its pointer must follow it.
     let good_body = format!(
-        "_csrf={csrf}&name=renamed&provider=ollama&model=qwen3%3A8b&timeout=30",
+        "_csrf={csrf}&name=renamed&provider=open_ai&model=gpt-5&timeout=30&key=k",
         csrf = urlencoding::encode(&bare_csrf),
     );
     let req = Request::builder()
@@ -730,20 +730,21 @@ async fn test_connection_uses_unsaved_values_without_persisting_the_profile() {
     install_crypto();
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/chat"))
+        .and(path("/chat/completions"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "message": { "content": "OK" }
+            "choices": [{ "message": { "content": "OK" } }]
         })))
         .expect(1)
         .mount(&upstream)
         .await;
 
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    let (mut state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    use_listing_key(&mut state);
     Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
     let (sid, cc, csrf) =
         insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
     let body = format!(
-        "_csrf={}&name=draft&provider=ollama&base_url={}&model=unsaved-model&timeout=30",
+        "_csrf={}&name=draft&provider=open_ai_compatible&base_url={}&model=unsaved-model&timeout=30&key=k",
         urlencoding::encode(&csrf),
         urlencoding::encode(&upstream.uri()),
     );
@@ -1239,8 +1240,8 @@ async fn test_connection_form_error_is_flagged_inline() {
     assert_summary_has_no_storage_paths(error_summary(&html));
 }
 
-/// An error for a control the selected provider does not render (Ollama has
-/// no reasoning effort) must still reach the user, via the summary.
+/// An error for a control the selected provider does not render (OpenAI has
+/// no service tier) must still reach the user, via the summary.
 #[tokio::test]
 async fn error_for_a_hidden_control_falls_back_to_the_summary() {
     install_crypto();
@@ -1249,7 +1250,7 @@ async fn error_for_a_hidden_control_falls_back_to_the_summary() {
     let (sid, cc, csrf) =
         insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
     let body = format!(
-        "_csrf={}&name=a&provider=ollama&model=qwen3%3A8b&timeout=30&reasoning_effort=high",
+        "_csrf={}&name=a&provider=open_ai&model=gpt-5&timeout=30&key=k&service_tier=flex",
         urlencoding::encode(&csrf)
     );
     let res = post_form(
@@ -1264,7 +1265,34 @@ async fn error_for_a_hidden_control_falls_back_to_the_summary() {
     let html = body_string(res).await;
 
     let summary = error_summary(&html);
-    assert!(summary.contains("Reasoning effort"), "{summary}");
+    assert!(summary.contains("Service tier"), "{summary}");
     assert_summary_has_no_storage_paths(summary);
     assert!(!html.contains("aria-invalid"), "{html}");
+}
+
+/// Keyless local servers use a dummy `[ai.keys]` entry: an OpenAI-compatible
+/// profile without a key name must not save.
+#[tokio::test]
+async fn open_ai_compatible_profile_without_key_is_rejected() {
+    install_crypto();
+    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
+    let (sid, cc, csrf) =
+        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+    let body = format!(
+        "_csrf={}&name=local&provider=open_ai_compatible&base_url=http%3A%2F%2F127.0.0.1%3A8080%2Fv1&model=m&timeout=30",
+        urlencoding::encode(&csrf)
+    );
+    let res = post_form(
+        build_router(state.clone()),
+        &sid,
+        &cc,
+        "/ai-profiles/add",
+        body,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let html = body_string(res).await;
+    assert!(html.contains("must name an [ai.keys] entry"), "{html}");
+    assert_eq!(state.settings.load().ai.profiles.len(), 1);
 }

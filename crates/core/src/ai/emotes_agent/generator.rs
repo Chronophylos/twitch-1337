@@ -138,12 +138,10 @@ impl Generator {
         let Some((_client, profile)) = self.registry.resolve_named(&config.profile) else {
             bail!("no usable Chat profile named {:?}", config.profile);
         };
-        let base_url = profile.base_url.clone().or_else(|| {
-            profile
-                .provider
-                .openai_compat_base_url()
-                .map(str::to_string)
-        });
+        let base_url = profile
+            .base_url
+            .clone()
+            .or_else(|| profile.provider.caps().default_base_url.map(str::to_string));
         let Some(base_url) = base_url else {
             bail!("Emotes profile {:?} has no base URL", profile.name);
         };
@@ -301,7 +299,8 @@ mod tests {
         let mut settings = Settings::compiled_defaults();
         settings.ai.emotes_agent.enabled = true;
         settings.ai.dreamer.run_at = "00:00".into();
-        settings.ai.profiles[0].provider = crate::settings::AiProvider::Ollama;
+        settings.ai.profiles[0].provider = crate::settings::AiProvider::OpenAiCompatible;
+        settings.ai.profiles[0].key = Some("k".into());
         settings.ai.profiles[0].base_url = Some(format!("{}/v1", server.uri()));
         settings.ai.profiles[0].model = "vision-test".into();
         SettingsHandle::from_settings(settings)
@@ -324,7 +323,12 @@ mod tests {
             "2026-01-31T00:00:00Z".parse().expect("fixed time"),
         ));
         let mut generator = Generator::new(
-            Arc::new(LlmRegistry::new(None, settings.clone())),
+            Arc::new(LlmRegistry::new(None, settings.clone()).with_keys(
+                std::collections::HashMap::from([(
+                    "k".to_string(),
+                    secrecy::SecretString::from("test-key"),
+                )]),
+            )),
             settings,
             tracker.clone(),
             clock,

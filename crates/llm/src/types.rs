@@ -68,16 +68,14 @@ impl Message {
 #[derive(Debug, Clone)]
 pub struct ToolResultMessage {
     pub tool_call_id: String,
-    /// The name of the tool that was invoked. Required by Ollama (`tool_name`)
-    /// and harmless for OpenAI-compatible providers.
+    /// The name of the tool that was invoked.
     pub tool_name: String,
     pub content: String,
 }
 
 impl ToolResultMessage {
     /// Build a tool-result message that mirrors the call's `id` and `name`.
-    /// Both fields are required: OpenAI matches results to calls by
-    /// `tool_call_id`; Ollama keys them by `tool_name`.
+    /// OpenAI matches results to calls by `tool_call_id`.
     pub fn for_call(call: &ToolCall, content: impl Into<String>) -> Self {
         Self {
             tool_call_id: call.id.clone(),
@@ -103,7 +101,7 @@ pub struct ToolCallRound {
 
 /// Identity hints forwarded as standard OpenAI body fields. OpenRouter's
 /// Langfuse broadcast maps `user` to `userId` and `session_id` to Session ID
-/// in the trace UI. Providers that don't recognize the fields (e.g. Ollama)
+/// in the trace UI. Providers that don't recognize the fields
 /// silently ignore them.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct TraceIds {
@@ -144,8 +142,7 @@ pub struct ToolChatCompletionRequest {
     /// after the assistant already answered in a multi-round turn).
     pub tail_messages: Vec<Message>,
     /// Force the reply to be a call to this tool (OpenAI `tool_choice`).
-    /// Ollama has no `tool_choice` and ignores it. [`crate::run_agent`]
-    /// clears it after the first tool round.
+    /// [`crate::run_agent`] clears it after the first tool round.
     pub required_tool: Option<String>,
     pub trace: TraceIds,
 }

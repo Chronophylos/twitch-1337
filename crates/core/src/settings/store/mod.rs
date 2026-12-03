@@ -437,7 +437,8 @@ mod tests {
         let mut overrides = SettingsOverrides::default();
         overrides.ai.profiles = Some(vec![crate::settings::AiProfile {
             name: "working".into(),
-            provider: crate::settings::AiProvider::Ollama,
+            key: Some("k".into()),
+            provider: crate::settings::AiProvider::OpenAiCompatible,
             base_url: Some("http://127.0.0.1:1".into()),
             model: "model".into(),
             ..Default::default()
@@ -557,8 +558,8 @@ mod tests {
                     ),
                     history: (ai_channel_length: Some(100), ai_channel_n: Some(10)),
                     profiles: Some([
-                        (name: "p", provider: ollama, base_url: Some("http://127.0.0.1:1"),
-                         model: "m", timeout: 30, reasoning_effort: None, service_tier: None, key: None),
+                        (name: "p", provider: open_ai_compatible, base_url: Some("http://127.0.0.1:1"),
+                         model: "m", timeout: 30, reasoning_effort: None, service_tier: None, key: Some("k")),
                     ]),
                     aurora: (profile: Some(Some("p"))),
                     grok: (profile: Some(Some("p"))),
