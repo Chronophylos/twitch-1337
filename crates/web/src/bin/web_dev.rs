@@ -230,8 +230,9 @@ fn install_asset_watcher(reloader: tower_livereload::Reloader) {
         move |res: DebounceEventResult| {
             let events = match res {
                 Ok(DebouncedEventBatch::Events(events)) => events,
-                // Events were missed, so any file may have changed.
-                Ok(DebouncedEventBatch::Rescan) => return reloader.reload(),
+                // Rescan (and any future variant): events were missed, so any
+                // file may have changed.
+                Ok(_) => return reloader.reload(),
                 Err(_) => return,
             };
             let mut changed = false;
