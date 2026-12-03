@@ -50,7 +50,7 @@ mimalloc = "0.1.52"
 tokio-util = "0.7"
 # OTLP/HTTP export of logs, traces and metrics (ADR-0013). Defaults off: no
 # `internal-logs` (the SDK would print export errors to stdout on every failed
-# batch), no blocking/hyper/tonic clients, no TLS stack of its own (ADR-0007).
+# batch), no blocking/hyper/tonic clients, no TLS stack of its own (ADR-0020).
 # The async-runtime processors run the exporters on the bot's tokio runtime.
 opentelemetry = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = [
@@ -76,7 +76,7 @@ reqwest = { version = "0.13", default-features = false, features = ["gzip", "jso
 ron = "0.12.3"
 rusqlite = { version = "0.43", features = ["bundled"] }
 rust-embed = { version = "8", features = ["axum-ex"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "tls12"] }
 schemars = { version = "1.2", features = ["derive"] }
 scraper = "0.29"
 secrecy = { version = "0.10", features = ["serde"] }

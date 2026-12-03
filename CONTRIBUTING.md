@@ -168,7 +168,7 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 | `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
 | `test` | ci.yml | `cargo llvm-cov nextest --workspace` (lcov artifact, no threshold) |
 | `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
-| `cargo deny` | ci.yml | `deny.toml`: RustSec advisories, banned crates (aws-lc-sys), license allow list, allowed sources; also weekly |
+| `cargo deny` | ci.yml | `deny.toml`: RustSec advisories, banned crates (ring), license allow list, allowed sources; also weekly |
 | `hadolint (Dockerfile)` | sast.yml | Dockerfile lint, SARIF → Security tab |
 | `trivy config (IaC)` | sast.yml | IaC misconfig scan, HIGH/CRITICAL only |
 | `actionlint (workflows)` | sast.yml | Workflow YAML + shell lint |

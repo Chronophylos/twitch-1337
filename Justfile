@@ -81,17 +81,18 @@ dev-web-watch bind="127.0.0.1:8761":
 dev-web-stop:
   -pkill -f 'target/debug/web-dev' 2>/dev/null
 
-# ADR-0007: fail if aws-lc-sys appears anywhere in the workspace graph
-# (including test/dev deps). Ring-only rustls for musl/`FROM scratch`.
-check-no-aws-lc:
+# ADR-0020: fail if ring appears anywhere in the workspace graph
+# (including test/dev deps). aws-lc-rs is the only rustls provider.
+check-no-ring:
   #!/usr/bin/env bash
   set -euo pipefail
-  if cargo tree --workspace --all-targets -i aws-lc-sys >/dev/null 2>&1; then
-    echo "aws-lc-sys must not appear in the dependency graph (ADR-0007)" >&2
-    cargo tree --workspace --all-targets -i aws-lc-sys >&2
+  # Cargo.lock still lists ring as an inactive optional dep (rustls-webpki, quinn-proto), so check the resolved tree.
+  if [ -n "$(cargo tree --workspace --target all -i ring 2>/dev/null || true)" ]; then
+    echo "ring must not appear in the dependency graph (ADR-0020)" >&2
+    cargo tree --workspace --target all -i ring >&2
     exit 1
   fi
-  echo "ok: no aws-lc-sys in workspace graph"
+  echo "ok: no ring in workspace graph"
 
 # Regenerate committed public-dataset CSVs (location + flight OurAirports).
 # Requires network + `uv` (for the Python update scripts). Same steps as

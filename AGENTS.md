@@ -144,7 +144,7 @@ All runtime files live under `$DATA_DIR` (default `/var/lib/twitch-1337`, Docker
 - Chat and tool-result wording lives in one `pub mod msg` per module, after the `use` block: `pub const` for fixed text, `pub fn … -> String` with placeholders (a feature with emote-dependent lines may use a dedicated wording module instead, e.g. `council::rat::messages`). Code and tests reference it; tests never copy the literal. `say_in_reply_to` replies arrive with a `. ` prefix, so assert with `ends_with`/`contains`.
 - Log an error once, where it is handled, with `?error` not `%error`. Deliberate ignores match the benign case (`ErrorKind::NotFound`).
 - Signals follow `docs/observability.md` and ADR-0013: `info` is a state change and never scales with chat volume; `#[instrument(skip_all, fields(...))]` only; no span on a run-forever loop; RED metrics come from spans. "Telemetry" means aircraft state only.
-- TLS is rustls + **ring** only (ADR-0007; no OpenSSL, no aws-lc); call `install_crypto_provider()` before any TLS client. `mimalloc` is set in the binary's `main.rs` only. Release keeps unwinding (no `panic = "abort"`).
+- TLS is rustls + **aws-lc-rs** only (ADR-0020; no OpenSSL, no ring), offering hybrid post-quantum key exchange first; call `install_crypto_provider()` before any TLS client. `mimalloc` is set in the binary's `main.rs` only. Release keeps unwinding (no `panic = "abort"`).
 
 ## Adding a handler
 

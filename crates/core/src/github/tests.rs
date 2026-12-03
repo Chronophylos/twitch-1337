@@ -1,4 +1,4 @@
-use ring::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
+use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use serde_json::{Value, json};
 use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -74,7 +74,7 @@ async fn app_jwt_is_rs256_signed_by_the_configured_key() {
 
     let key = parse_private_key(TEST_PRIVATE_KEY_PEM).expect("test key");
     let signature = BASE64URL.decode(sig_b64).expect("b64 signature");
-    UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key.public().as_ref())
+    UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key.public_key().as_ref())
         .verify(format!("{header_b64}.{claims_b64}").as_bytes(), &signature)
         .expect("signature verifies with the public half");
 

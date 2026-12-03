@@ -150,9 +150,9 @@ pub fn parse_flight_duration(s: &str) -> Option<std::time::Duration> {
     Some(std::time::Duration::from_secs(total_secs))
 }
 
-/// Install the `ring` rustls [`CryptoProvider`] as the process-wide default.
+/// Install the `aws-lc-rs` rustls [`CryptoProvider`] as the process-wide default.
 ///
-/// Workspace policy is ring-only (see ADR-0007). reqwest uses
+/// Workspace policy is aws-lc-rs only (see ADR-0020). reqwest uses
 /// `rustls-no-provider`, so a provider must be installed before any TLS
 /// client is built or `Client::builder().build()` panics. Idempotent.
 ///
@@ -162,7 +162,7 @@ pub fn install_crypto_provider() {
         clippy::let_underscore_must_use,
         reason = "Err only means a provider is already installed; idempotent by design"
     )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 #[cfg(test)]

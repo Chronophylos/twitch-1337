@@ -1,6 +1,6 @@
 # ADR-0020: aws-lc-rs rustls with hybrid post-quantum key exchange
 
-**Status:** Proposed (2026-12-03)
+**Status:** Accepted (2026-12-03)
 **Supersedes:** ADR-0007 (ring-only rustls)
 **Relates to:** issue #845, ADR-0016 (GitHub App JWT),
 [`install_crypto_provider`](../../crates/core/src/util/mod.rs)

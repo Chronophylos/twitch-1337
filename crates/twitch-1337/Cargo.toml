@@ -19,7 +19,7 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 twitch-1337-core = { path = "../core" }
 twitch-1337-web = { path = "../web" }
-twitch-irc = { git = "https://github.com/Chronophylos/twitch-irc-rs", rev = "ea31fdcc7a39ce793f99aa6158d1c447225f5f80", default-features = false, features = [
+twitch-irc = { git = "https://github.com/Chronophylos/twitch-irc-rs", rev = "3450d618b4a72b63833fc8653e5820c5b843f202", default-features = false, features = [
   "refreshing-token-rustls-webpki-roots",
   "transport-tcp-rustls-webpki-roots",
 ] }

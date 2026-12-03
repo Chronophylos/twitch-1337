@@ -74,8 +74,7 @@ required-features = ["dev-login"]
 [dev-dependencies]
 twitch-1337-web = { path = ".", features = ["testing"] }
 arc-swap = { workspace = true }
-# HTTP-only WebDriver (chromedriver on http://localhost). Avoid rustls-tls /
-# native-tls — hyper-rustls defaults pull aws-lc-rs into the workspace graph.
+# HTTP-only WebDriver (chromedriver on http://localhost), so no TLS feature.
 fantoccini = { version = "0.22", default-features = false }
 hyper-util = { version = "0.1", default-features = false, features = ["client", "client-legacy", "http1", "tokio"] }
 tempfile = "3"

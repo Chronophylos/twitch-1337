@@ -1,6 +1,6 @@
 # ADR-0007: Ring-only rustls (no aws-lc)
 
-**Status:** Accepted (2026-07-18)
+**Status:** Superseded by [ADR-0020](0020-aws-lc-rs-post-quantum-tls.md) (2026-12-03)
 **Relates to:** musl / `FROM scratch` deploy ([AGENTS.md](../../AGENTS.md) § Gotchas);
 [`install_crypto_provider`](../../crates/core/src/util/mod.rs)
 
