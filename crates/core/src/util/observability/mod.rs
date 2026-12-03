@@ -27,11 +27,13 @@ use jiff::Timestamp;
 use tracing::{Metadata, Subscriber};
 use tracing_error::ErrorLayer;
 use tracing_opentelemetry::OpenTelemetryLayer;
+use tracing_subscriber::Layer as _;
 use tracing_subscriber::filter::{EnvFilter, FilterExt as _, LevelFilter, ParseError, filter_fn};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::time::FormatTime;
-use tracing_subscriber::prelude::*;
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Registry, fmt};
 
 use super::log_ring::{LogRing, LogRingLayer};
@@ -249,7 +251,7 @@ mod tests {
     use parking_lot::Mutex;
     use tracing::Level;
     use tracing_subscriber::fmt;
-    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::{RedactingMakeWriter, build_subscriber, short_time};
 

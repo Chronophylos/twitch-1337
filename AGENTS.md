@@ -134,6 +134,7 @@ All runtime files live under `$DATA_DIR` (default `/var/lib/twitch-1337`, Docker
 ## Gotchas
 
 - `twitch_irc::irc!` needs a standalone `use twitch_irc::irc;`, not a braced import.
+- Imports: `use x::prelude::*;` is banned (CI step "no prelude glob imports"); import the traits by name, `use x::Trait as _;`. Avoid other `::*` globs too; `use super::*;` in a test module is fine.
 - Request/response on broadcast (e.g. PING/PONG): subscribe BEFORE send.
 - Clippy is strict (`-D warnings` + `[workspace.lints.clippy]`). Suppress with `#[expect(lint, reason = "...")]` (stale ones fail). Item dead only outside tests: `#[cfg_attr(not(test), expect(...))]`. Plain `#![allow]` only in test helpers shared across test binaries.
 - Unused normal/build deps fail the build (`[workspace.lints.cargo]`); CI's `cargo machete` covers dev-deps.

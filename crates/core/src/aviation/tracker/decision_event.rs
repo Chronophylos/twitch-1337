@@ -322,8 +322,9 @@ mod tests {
 
     use parking_lot::Mutex;
     use serde_json::json;
+    use tracing_subscriber::Layer as _;
     use tracing_subscriber::fmt;
-    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::FlightTrackerDebugEvent;
 
