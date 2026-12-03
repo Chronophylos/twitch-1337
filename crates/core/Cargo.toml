@@ -63,7 +63,7 @@ tracing-opentelemetry = { workspace = true }
 tracing = { workspace = true }
 tracing-error = { workspace = true }
 tracing-subscriber = { workspace = true }
-twitch-irc = { git = "https://github.com/Chronophylos/twitch-irc-rs", rev = "2d3d85bbe07c4609985f427680187413aa7732fa", default-features = false, features = [
+twitch-irc = { git = "https://github.com/Chronophylos/twitch-irc-rs", rev = "ea31fdcc7a39ce793f99aa6158d1c447225f5f80", default-features = false, features = [
   "refreshing-token-rustls-webpki-roots",
   "transport-tcp-rustls-webpki-roots",
 ] }
