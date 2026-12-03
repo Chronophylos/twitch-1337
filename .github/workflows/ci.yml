@@ -87,6 +87,16 @@ jobs:
             END { exit($bad ? 1 : 0) }
           '
 
+      # AGENTS.md: `prelude::*` globs are banned; import the traits by name
+      # (`use x::Trait as _;`). Clippy's wildcard_imports skips trait-only
+      # globs, so it cannot enforce this.
+      - name: no prelude glob imports
+        run: |
+          if git grep -nE 'prelude::\*' -- '*.rs'; then
+            echo "::error::replace prelude::* with named imports"
+            exit 1
+          fi
+
       # rustup installs the channel + components pinned in rust-toolchain.toml.
       - name: Install Rust toolchain
         run: rustup toolchain install

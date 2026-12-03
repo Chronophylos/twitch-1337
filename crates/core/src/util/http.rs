@@ -246,9 +246,10 @@ mod tests {
 
     use parking_lot::Mutex;
     use tracing::subscriber::DefaultGuard;
+    use tracing_subscriber::Layer as _;
     use tracing_subscriber::filter::Targets;
     use tracing_subscriber::fmt::{self, format::FmtSpan};
-    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::layer::SubscriberExt as _;
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 

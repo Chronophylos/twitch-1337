@@ -695,7 +695,7 @@ mod tests {
     async fn timed_out_completion_marks_chat_span_failed() {
         use opentelemetry::trace::{Status, TracerProvider as _};
         use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
-        use tracing_subscriber::prelude::*;
+        use tracing_subscriber::layer::SubscriberExt as _;
 
         ensure_crypto_provider();
         let server = wiremock::MockServer::start().await;

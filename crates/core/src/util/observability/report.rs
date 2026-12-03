@@ -52,7 +52,7 @@ macro_rules! log_handled {
 mod tests {
     use opentelemetry::trace::{Status, TracerProvider as _};
     use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
-    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     #[derive(Debug, thiserror::Error)]
     #[error("upstream said no for https://api.test/x?access_key=SECRET")]

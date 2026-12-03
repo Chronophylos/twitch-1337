@@ -771,7 +771,7 @@ mod tests {
 
     #[tokio::test]
     async fn listing_errors_and_logs_exclude_keys_and_provider_bodies() {
-        use tracing_subscriber::prelude::*;
+        use tracing_subscriber::layer::SubscriberExt as _;
 
         crate::install_crypto_provider();
         let server = MockServer::start().await;

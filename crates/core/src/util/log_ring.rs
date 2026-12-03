@@ -221,7 +221,7 @@ fn clamp(mut s: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
 
