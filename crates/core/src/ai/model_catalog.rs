@@ -204,11 +204,11 @@ mod tests {
         }
     }
 
-    fn ollama_conn() -> AiProfile {
+    fn openai_conn() -> AiProfile {
         AiProfile {
-            provider: crate::settings::AiProvider::Ollama,
-            base_url: Some("http://localhost:11434".into()),
-            model: "gemma3:4b".into(),
+            provider: crate::settings::AiProvider::OpenAi,
+            base_url: Some("https://api.openai.com/v1".into()),
+            model: "gpt-5".into(),
             timeout: 60,
             ..AiProfile::default()
         }
@@ -252,8 +252,8 @@ mod tests {
     #[tokio::test]
     async fn display_name_non_openrouter_returns_raw_id_without_fetch() {
         let catalog = test_catalog("http://127.0.0.1:1/unreachable".into());
-        let name = catalog.display_name(&ollama_conn(), "gemma3:4b").await;
-        assert_eq!(name, "gemma3:4b");
+        let name = catalog.display_name(&openai_conn(), "gpt-5").await;
+        assert_eq!(name, "gpt-5");
     }
 
     #[tokio::test]

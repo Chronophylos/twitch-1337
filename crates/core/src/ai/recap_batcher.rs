@@ -614,9 +614,9 @@ mod tests {
             s.ai.recap.profile = Some(recap_profile.into());
             s.ai.profiles.push(AiProfile {
                 name: recap_profile.into(),
-                key: None,
-                provider: AiProvider::Ollama,
-                base_url: None,
+                key: Some("k".into()),
+                provider: AiProvider::OpenAiCompatible,
+                base_url: Some("http://127.0.0.1:1".into()),
                 model: "tiny-model".into(),
                 timeout: 30,
                 reasoning_effort: None,

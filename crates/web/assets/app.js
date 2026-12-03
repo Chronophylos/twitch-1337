@@ -1030,8 +1030,6 @@ for (const form of document.querySelectorAll('form.schedule-form')) {
 for (const form of document.querySelectorAll('form.profile-form')) {
   const select = form.querySelector('select[name="provider"]');
   const kind = form.querySelector('select[name="kind"]');
-  const keyRow = form.querySelector('[data-key-row]');
-  const key = form.querySelector('input[name="key"]');
   const baseUrl = form.querySelector('input[name="base_url"]');
   const baseUrlHelp = form.querySelector('[data-base-url-help]');
   const model = form.querySelector('input[name="model"]');
@@ -1058,12 +1056,6 @@ for (const form of document.querySelectorAll('form.profile-form')) {
     if (!selected) return;
     for (const button of modelButtons) {
       button.hidden = button.dataset.loadModelsProvider !== select.value;
-    }
-    const requiresKey = selected.dataset.requiresKey === '1';
-    if (keyRow) keyRow.hidden = !requiresKey;
-    if (key) {
-      key.disabled = !requiresKey;
-      key.required = requiresKey;
     }
     if (baseUrl) {
       const defaultBaseUrl = selected.dataset.defaultBaseUrl || '';

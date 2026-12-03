@@ -15,8 +15,8 @@ fn profile(name: &str, model: &str) -> AiProfile {
 fn profile_with_timeout(name: &str, model: &str, timeout: u64) -> AiProfile {
     AiProfile {
         name: name.into(),
-        key: None,
-        provider: AiProvider::Ollama,
+        key: Some("k".into()),
+        provider: AiProvider::OpenAiCompatible,
         base_url: Some("http://127.0.0.1:1".into()),
         model: model.into(),
         timeout,

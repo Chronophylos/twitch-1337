@@ -277,7 +277,8 @@ mod tests {
             base_url: Some(server.uri()),
             ..Default::default()
         });
-        settings.ai.profiles[0].provider = crate::settings::AiProvider::Ollama;
+        settings.ai.profiles[0].provider = crate::settings::AiProvider::OpenAiCompatible;
+        settings.ai.profiles[0].key = Some("k".into());
         settings.ai.profiles[0].base_url = Some(format!("{}/v1", server.uri()));
         settings.ai.profiles[0].model = "vision-test".into();
         let settings = SettingsHandle::from_settings(settings);
@@ -285,7 +286,12 @@ mod tests {
         let clock: Arc<dyn Clock> = Arc::new(FixedClock(fixed));
         let mut agent = EmotesAgent::new(
             EmotesAgentHandle::default(),
-            Arc::new(LlmRegistry::new(None, settings.clone())),
+            Arc::new(LlmRegistry::new(None, settings.clone()).with_keys(
+                std::collections::HashMap::from([(
+                    "k".to_string(),
+                    secrecy::SecretString::from("test-key"),
+                )]),
+            )),
             settings,
             tracker.clone(),
             clock,

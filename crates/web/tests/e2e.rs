@@ -1624,18 +1624,6 @@ async fn ai_profile_delete_confirms_and_provider_picker_toggles() {
             .await,
         ",flex,priority"
     );
-    s.find(provider)
-        .await
-        .select_by_value("ollama")
-        .await
-        .expect("pick ollama");
-    assert_eq!(s.eval(enabled).await, "ollama");
-    assert_eq!(s.eval(visible_model_buttons).await, "ollama");
-    assert_eq!(s.eval(key_state).await, "true,true,false");
-    assert_eq!(
-        s.eval(base_state).await,
-        "false|http://localhost:11434|Optional. Leave blank to use http://localhost:11434."
-    );
     // Decision profiles are OpenRouter-only and carry no effort/tier.
     s.find(kind)
         .await

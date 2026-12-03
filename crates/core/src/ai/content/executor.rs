@@ -92,15 +92,10 @@ impl ContentToolExecutor {
     fn media_client(&self) -> Option<MediaClient> {
         let media = self.live_media();
         let (_, profile) = self.registry.resolve_named(&media.profile)?;
-        let base_url = profile.base_url.clone().or_else(|| {
-            profile
-                .provider
-                .openai_compat_base_url()
-                .map(str::to_string)
-        })?;
-        // NOT `caps().default_base_url` — that is the *native* client's host shape.
-        // `MediaClient` posts to `{base}/chat/completions`, so Ollama needs the `/v1`
-        // shim path. Getting this wrong 404s every media call on an Ollama profile.
+        let base_url = profile
+            .base_url
+            .clone()
+            .or_else(|| profile.provider.caps().default_base_url.map(str::to_string))?;
         Some(MediaClient::new(
             self.http.clone(),
             profile.provider.as_str(),

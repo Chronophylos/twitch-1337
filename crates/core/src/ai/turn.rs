@@ -17,8 +17,8 @@ use eyre::Result;
 use tracing::{error, info, warn};
 
 use llm::{
-    AgentOpts, AgentOutcome, LlmError, ToolCall, ToolCallRound, ToolChatCompletionRequest,
-    ToolExecutor, ToolResultMessage, TraceIds, execute_tool, run_agent,
+    AgentOpts, AgentOutcome, LlmError, ToolCall, ToolChatCompletionRequest, ToolExecutor,
+    ToolResultMessage, TraceIds, run_agent,
 };
 
 use crate::ai::chat_context::ChatContext;
@@ -679,35 +679,17 @@ impl TurnRunner {
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
                     let archive_budget = CallBudget::new(MAX_ARCHIVE_LOOKUPS_PER_TURN);
-                    // Grok always searches first. Where the provider honours
-                    // `tool_choice` the model writes objective and keywords itself;
-                    // Ollama has none, so the bot searches the raw text instead.
-                    let tool_choice =
-                        connection.provider != crate::settings::provider::AiProvider::Ollama;
-                    let prior_rounds = if grok_alias
-                        && !tool_choice
-                        && let Some(w) = &self.web
-                        && web_budget.try_consume()
-                    {
-                        // Raw viewer + parent text: the trigger block's prompt prose
-                        // would otherwise become the search query.
-                        let search_text = match &input.reply_parent {
-                            Some(parent) => format!("{} {}", input.instruction, parent.text),
-                            None => input.instruction.clone(),
-                        };
-                        vec![forced_web_search_round(w, &search_text, &trace).await]
-                    } else {
-                        Vec::new()
-                    };
+                    // Grok always searches first: a named `tool_choice` makes the
+                    // model write objective and keywords itself.
                     let req = ToolChatCompletionRequest {
                         model: model.clone(),
                         messages: messages.clone(),
                         tools,
                         reasoning_effort: reasoning_effort.clone(),
                         service_tier: service_tier.clone(),
-                        prior_rounds,
+                        prior_rounds: Vec::new(),
                         tail_messages: Vec::new(),
-                        required_tool: (grok_alias && tool_choice && self.web.is_some())
+                        required_tool: (grok_alias && self.web.is_some())
                             .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
                         trace: trace.clone(),
                     };
@@ -989,30 +971,6 @@ impl ToolExecutor for V2Executor<'_> {
         } else {
             self.chat.execute(call).await
         }
-    }
-}
-
-async fn forced_web_search_round(web: &AiWeb, query: &str, trace: &TraceIds) -> ToolCallRound {
-    let call = ToolCall {
-        id: "forced_web_search_1".to_string(),
-        name: "web_search".to_string(),
-        arguments: serde_json::json!({
-            "query": query,
-            "objective": query,
-            "max_results": web.executor.max_results(),
-        }),
-        arguments_parse_error: None,
-    };
-    let result = execute_tool(
-        &call.name,
-        &call,
-        web.executor.execute_tool_call(&call, trace),
-    )
-    .await;
-    ToolCallRound {
-        calls: vec![call],
-        results: vec![result],
-        reasoning_content: None,
     }
 }
 
@@ -1589,56 +1547,36 @@ mod turn_tests {
         );
     }
 
-    /// On Ollama (no `tool_choice`) Grok opens with a bot-run `web_search`;
-    /// it must ask for the configured `ai.web.max_results`, not a single hit.
+    /// Grok opens with a model-written `web_search` on every provider, via a
+    /// named `tool_choice`, never a bot-run search.
     #[tokio::test]
-    async fn grok_forced_search_returns_the_configured_result_count() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let searx = MockServer::start().await;
-        let hits: Vec<_> = (0..8)
-            .map(|i| serde_json::json!({ "title": format!("t{i}"), "url": format!("https://e.example/{i}") }))
-            .collect();
-        Mock::given(method("GET"))
-            .and(path("/search"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "results": hits })),
+    async fn grok_requires_web_search_on_every_provider() {
+        for provider in AiProvider::ALL {
+            let f = fixture_with_web(
+                Answer::Text("stimmt nicht".into()),
+                30,
+                Some(("http://127.0.0.1:1/search".into(), 2)),
             )
-            .mount(&searx)
             .await;
-        let f = fixture_with_web(
-            Answer::Text("stimmt nicht".into()),
-            30,
-            Some((format!("{}/search", searx.uri()), 2)),
-        )
-        .await;
-        let want = f
-            .runner
-            .settings
-            .load()
-            .ai
-            .web
-            .as_ref()
-            .unwrap()
-            .max_results;
-        let mut o = SettingsOverrides::default();
-        let mut profiles = f.runner.settings.load().ai.profiles.clone();
-        profiles[0].provider = AiProvider::Ollama;
-        o.ai.profiles = Some(profiles);
-        f.settings_store.apply(o, actor()).await.unwrap();
+            let mut o = SettingsOverrides::default();
+            let mut profiles = f.runner.settings.load().ai.profiles.clone();
+            profiles[0].provider = provider;
+            o.ai.profiles = Some(profiles);
+            f.settings_store.apply(o, actor()).await.unwrap();
 
-        f.runner
-            .run_turn(input(Agent::Grok, "ist die erde flach"))
-            .await
-            .unwrap();
+            f.runner
+                .run_turn(input(Agent::Grok, "ist die erde flach"))
+                .await
+                .unwrap();
 
-        let calls = f.llm.calls.lock().unwrap();
-        let forced = &calls[0].prior_rounds[0].results[0];
-        let v: serde_json::Value = serde_json::from_str(&forced.content)
-            .unwrap_or_else(|e| panic!("not JSON ({e}): {}", forced.content));
-        assert!(want > 1);
-        assert_eq!(v["results"].as_array().map(Vec::len), Some(want), "{v}");
+            let calls = f.llm.calls.lock().unwrap();
+            assert_eq!(
+                calls[0].required_tool.as_deref(),
+                Some("web_search"),
+                "{provider:?}"
+            );
+            assert!(calls[0].prior_rounds.is_empty(), "{provider:?}");
+        }
     }
 
     /// Security audit run-1 §3.1: `ai.web.max_rounds` was never read, so one

@@ -62,7 +62,6 @@
         {% for p in providers %}
           <option value="{{ p.value }}"
             data-decision-ok="{% if p.value == "open_router" %}1{% else %}0{% endif %}"
-            data-requires-key="{% if p.requires_key %}1{% else %}0{% endif %}"
             data-base-url-required="{% if p.base_url_required %}1{% else %}0{% endif %}"
             data-default-base-url="{% if let Some(url) = p.default_base_url %}{{ url }}{% endif %}"
             data-model-placeholder="{{ p.model_placeholder }}"
@@ -73,11 +72,11 @@
     {% if let Some(msg) = form_errors.provider %}<p class="field-error" id="{{ form_id }}-provider-error">{{ msg }}</p>{% endif %}
   </div>
 
-  <div class="row" data-key-row {% if form.provider == "ollama" %}hidden{% endif %}>
+  <div class="row">
     <label>
       <span>Key name (required)</span>
       <input type="text" name="key" value="{{ form.key }}" placeholder="openrouter"
-        {% if form.provider == "ollama" %}disabled{% else %}required{% endif %}
+        required
         {%- if form_errors.key.is_some() %} aria-invalid="true" aria-describedby="{{ form_id }}-key-error"{% endif %}>
       <small class="muted">Name of the credential in <code>[ai.keys]</code>, not the API key itself.</small>
     </label>

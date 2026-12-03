@@ -11,9 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use llm::{
-    ChatCompletionRequest, LlmClient, LlmError, Message, OllamaClient, OpenAiClient, TraceIds,
-};
+use llm::{ChatCompletionRequest, LlmClient, LlmError, Message, OpenAiClient, TraceIds};
 use parking_lot::Mutex;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use secrecy::{ExposeSecret as _, SecretString};
@@ -136,17 +134,6 @@ struct OpenAiModels {
 #[derive(Deserialize)]
 struct OpenAiModel {
     id: String,
-}
-
-#[derive(Deserialize)]
-struct OllamaModels {
-    models: Vec<OllamaModel>,
-}
-
-#[derive(Deserialize)]
-struct OllamaModel {
-    name: String,
-    size: u64,
 }
 
 fn model_request_failure(error: reqwest::Error) -> ModelListingError {
@@ -308,7 +295,6 @@ impl LlmRegistry {
         let capability = prof.provider.caps().model_listing;
         let suffix = match capability {
             ModelListing::OpenRouter | ModelListing::OpenAiStyle => "/models",
-            ModelListing::OllamaTags => "/api/tags",
             ModelListing::None => return Err(ModelListingError::Unsupported),
         };
         let base_url = prof
@@ -338,9 +324,7 @@ impl LlmRegistry {
             .build()
             .map_err(model_request_failure)?;
         let mut request = http.get(url);
-        if prof.provider.uses_openai_client()
-            && let Some(secret) = secret
-        {
+        if let Some(secret) = secret {
             let mut authorization =
                 HeaderValue::from_str(&format!("Bearer {}", secret.expose_secret()))
                     .map_err(|_| ModelListingError::InvalidRequest)?;
@@ -407,22 +391,6 @@ impl LlmRegistry {
                     .collect();
                 Ok(sort_and_truncate_models(models))
             }
-            ModelListing::OllamaTags => {
-                let listing: OllamaModels = serde_json::from_slice(&body)
-                    .map_err(|_| ModelListingError::MalformedResponse)?;
-                let models = listing
-                    .models
-                    .into_iter()
-                    .map(|model| {
-                        let label = format!("{} — {} bytes", model.name, model.size);
-                        ListedModel {
-                            id: model.name,
-                            label: Some(label),
-                        }
-                    })
-                    .collect();
-                Ok(sort_and_truncate_models(models))
-            }
             ModelListing::None => Err(ModelListingError::Unsupported),
         }
     }
@@ -430,7 +398,7 @@ impl LlmRegistry {
     /// The API key a profile should use: a named `[ai.keys]` entry.
     /// `Err` means a named key was requested but has no `[ai.keys]` entry
     /// (a hard failure); `Ok(None)` means no key is configured at all, which
-    /// is fine for providers that don't need one (e.g. Ollama). Shared by
+    /// callers reject. Shared by
     /// `client_for` and [`Self::secret_for`] so the two lookups cannot drift.
     fn key_for(&self, prof: &AiProfile) -> Result<Option<&SecretString>, ()> {
         match &prof.key {
@@ -503,25 +471,16 @@ impl LlmRegistry {
             .key_for(prof)
             .map_err(|()| ProfileTestError::UnknownKey(prof.key.clone().unwrap_or_default()))?;
 
-        if prof.provider.uses_openai_client() {
-            let secret = secret.ok_or(ProfileTestError::MissingKey)?;
-            Ok(Arc::new(OpenAiClient::new(
-                secret.expose_secret(),
-                prof.base_url
-                    .as_deref()
-                    .or(prof.provider.openai_compat_base_url()),
-                APP_USER_AGENT,
-                prof.provider.is_openrouter(),
-                prof.provider.as_str(),
-            )?))
-        } else {
-            Ok(Arc::new(OllamaClient::new(
-                prof.base_url
-                    .as_deref()
-                    .or(prof.provider.caps().default_base_url),
-                APP_USER_AGENT,
-            )?))
-        }
+        let secret = secret.ok_or(ProfileTestError::MissingKey)?;
+        Ok(Arc::new(OpenAiClient::new(
+            secret.expose_secret(),
+            prof.base_url
+                .as_deref()
+                .or(prof.provider.caps().default_base_url),
+            APP_USER_AGENT,
+            prof.provider.is_openrouter(),
+            prof.provider.as_str(),
+        )?))
     }
 }
 
@@ -571,7 +530,7 @@ mod tests {
             handle(
                 vec![
                     p("a", AiProvider::OpenRouter, "m-a"),
-                    p("b", AiProvider::Ollama, "m-b"),
+                    p("b", AiProvider::OpenAi, "m-b"),
                 ],
                 "a",
             ),
@@ -591,9 +550,9 @@ mod tests {
         let mut unknown_key = p("unknown-key", AiProvider::OpenRouter, "m");
         unknown_key.key = Some("missing".into());
         let profiles = vec![
-            p("a", AiProvider::Ollama, "m-a"),
+            p("a", AiProvider::OpenAi, "m-a"),
             decision,
-            p("empty", AiProvider::Ollama, ""),
+            p("empty", AiProvider::OpenAi, ""),
             keyless,
             unknown_key,
         ];
@@ -726,44 +685,6 @@ mod tests {
         let models = listing_registry().list_models(&prof).await.unwrap();
         let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids, ["gpt-5", "text-embedding-3-large", "tts-1"]);
-    }
-
-    #[tokio::test]
-    async fn ollama_listing_uses_native_tags_and_sorts_ids() {
-        crate::install_crypto_provider();
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/tags"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "models": [
-                    {
-                        "name": "qwen3:8b",
-                        "model": "qwen3:8b",
-                        "modified_at": "2025-10-03T23:34:03.409490317-07:00",
-                        "size": 5200000000u64,
-                        "digest": "abc123",
-                        "details": { "format": "gguf", "family": "qwen3" }
-                    },
-                    {
-                        "name": "gemma4",
-                        "model": "gemma4",
-                        "modified_at": "2025-10-03T23:34:03.409490317-07:00",
-                        "size": 9608350245u64,
-                        "digest": "def456",
-                        "details": { "format": "gguf", "family": "gemma4" }
-                    }
-                ]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut prof = p("draft", AiProvider::Ollama, "unused");
-        prof.base_url = Some(server.uri());
-        prof.key = None;
-
-        let models = listing_registry().list_models(&prof).await.unwrap();
-        let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
-        assert_eq!(ids, ["gemma4", "qwen3:8b"]);
     }
 
     #[tokio::test]

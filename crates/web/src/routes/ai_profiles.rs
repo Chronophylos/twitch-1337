@@ -106,8 +106,7 @@ fn field_label(field: &str) -> &str {
 }
 
 /// Whether the re-rendered form shows `field`'s control to the user. Mirrors
-/// the template (key row hidden for providers without an OpenAI client,
-/// effort/tier only in the selected provider's group) and `app.js` (decision
+/// the template (effort/tier only in the selected provider's group) and `app.js` (decision
 /// profiles hide every provider group).
 fn control_visible(field: &str, form: &FormState) -> bool {
     let provider = AiProvider::ALL
@@ -115,8 +114,7 @@ fn control_visible(field: &str, form: &FormState) -> bool {
         .find(|p| p.as_str() == form.provider);
     let groups_shown = form.kind.trim() != ProfileKind::Decision.as_str();
     match field {
-        "name" | "kind" | "provider" | "base_url" | "model" | "timeout" => true,
-        "key" => provider.is_none_or(AiProvider::uses_openai_client),
+        "name" | "kind" | "provider" | "key" | "base_url" | "model" | "timeout" => true,
         "reasoning_effort" => {
             groups_shown && provider.is_some_and(|p| !matches!(p.caps().efforts, Efforts::None))
         }
@@ -286,7 +284,6 @@ struct ProviderOption {
     effort_values: Vec<&'static str>,
     service_tier: bool,
     model_listing: bool,
-    requires_key: bool,
     base_url_required: bool,
     default_base_url: Option<&'static str>,
     model_placeholder: &'static str,
@@ -312,14 +309,12 @@ fn provider_option_with_caps(provider: AiProvider, caps: ProviderCaps) -> Provid
         effort_values,
         service_tier: caps.service_tier,
         model_listing: caps.supports_model_listing(),
-        requires_key: provider.uses_openai_client(),
         base_url_required: caps.default_base_url.is_none(),
         default_base_url: caps.default_base_url,
         model_placeholder: match provider {
             AiProvider::OpenRouter => "provider/model-id",
             AiProvider::OpenAi => "gpt-5",
             AiProvider::OpenAiCompatible => "vendor/model-id",
-            AiProvider::Ollama => "qwen3:8b",
         },
     }
 }
@@ -455,11 +450,7 @@ impl ProfileForm {
             message: format!("must be a whole number of seconds (got {:?})", self.timeout),
         })?;
         let key = non_empty(&self.key);
-        if require_key
-            && provider.uses_openai_client()
-            && !self.model.trim().is_empty()
-            && key.is_none()
-        {
+        if require_key && !self.model.trim().is_empty() && key.is_none() {
             return Err(FieldError {
                 field: "form.key".into(),
                 message: "required (must name an [ai.keys] entry)".into(),
