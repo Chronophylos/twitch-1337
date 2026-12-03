@@ -1,8 +1,12 @@
-# ADR-0005: Tracker owns channel emote catalog; AI falls back to REST
+---
+status: accepted
+date: 2026-07-17
+summary: The tracker owns channel emote membership; AI prefers it and falls back to REST
+amended-by: [ADR-0008]
+relates: [ADR-0004]
+---
 
-**Status:** Accepted (2026-07-17); **partially superseded by [ADR-0008](0008-emote-meanings-in-emotes-db.md)** for meanings-backed AI grounding (no baked-TOML / no channel-REST-only semantics path; DB file is now `emotes.db`)
-**Relates to:** [CONTEXT.md](../../CONTEXT.md) § Emote tracking; ADR-0004;
-`https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-17-emote-tracker-design.md`
+# ADR-0005: Tracker owns channel emote catalog; AI falls back to REST
 
 ## Context
 
@@ -14,7 +18,11 @@ membership would drift, especially while EventAPI is down or SQLite open fails.
 Making AI *only* read the tracker catalog would couple AI channel grounding to
 SQLite availability — a soft-disabled tracker would also blank AI channel emotes.
 
+See also: [CONTEXT.md](../../CONTEXT.md) § Emote tracking; the [emote tracker design spec](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-17-emote-tracker-design.md).
+
 ## Decision
+
+ADR-0008 narrows this decision for meanings-backed AI grounding: there is no baked-TOML or channel-REST-only semantics path, and the DB file is now `emotes.db`.
 
 The emote tracker is the **write** system of record for **channel-set**
 membership (`emotes` / active catalog). The AI emote provider **prefers** that

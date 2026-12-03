@@ -1,11 +1,12 @@
-# ADR-0020: aws-lc-rs rustls with hybrid post-quantum key exchange
+---
+status: accepted
+date: 2026-12-03
+summary: rustls on aws-lc-rs, hybrid post-quantum key exchange first, ring banned
+supersedes: [ADR-0007]
+relates: ["#845", ADR-0016]
+---
 
-**Status:** Accepted (2026-12-03). Amended 2026-12-03: decision 6 (#853), one
-trust store from the image's CA bundle; decision 3, the `cargo deny` ban alone
-keeps ring out (`just check-no-ring` dropped).
-**Supersedes:** ADR-0007 (ring-only rustls)
-**Relates to:** issue #845, ADR-0016 (GitHub App JWT),
-[`install_crypto_provider`](../../crates/core/src/util/mod.rs)
+# ADR-0020: aws-lc-rs rustls with hybrid post-quantum key exchange
 
 ## Context
 
@@ -33,6 +34,8 @@ ADR-0007's main objection to aws-lc was its CMake/C build on the musl
 `FROM scratch` image. aws-lc-sys now builds with the `cc` crate and ships
 pregenerated bindings, so the builder needs only the clang and musl-tools it
 already has.
+
+See also: [`install_crypto_provider`](../../crates/core/src/util/mod.rs).
 
 ## Decision
 
@@ -88,3 +91,7 @@ already has.
   harvest-now-decrypt-later does not apply to them.
 - **−** New dependencies that bring their own provider must use the aws-lc-rs
   one or be feature-gated. The `ring` ban is the safety net.
+
+## Amendments
+
+- 2026-12-03 (#853): decision 6, one trust store from the image's CA bundle; decision 3, the `cargo deny` ban alone keeps ring out (`just check-no-ring` dropped).

@@ -1,9 +1,11 @@
-# ADR-0004: SQLite for the emote tracker ledger
+---
+status: accepted
+date: 2026-07-17
+summary: Emote tracker ledger in bundled rusqlite on a dedicated writer thread, with soft-deleted rows
+relates: [ADR-0006]
+---
 
-**Status:** Accepted (2026-07-17)
-**Relates to:** [CONTEXT.md](../../CONTEXT.md) § Emote tracking;
-`https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-17-emote-tracker-design.md`;
-[ADR-0006](0006-persistence-media-defaults.md) (when to choose SQLite)
+# ADR-0004: SQLite for the emote tracker ledger
 
 ## Context
 
@@ -14,6 +16,8 @@ indexes and dashboard filters would recreate a database poorly.
 
 The production image is fully static musl (`FROM scratch`), so any SQLite
 dependency must not require a system `libsqlite3`.
+
+See also: [CONTEXT.md](../../CONTEXT.md) § Emote tracking; the [emote tracker design spec](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-17-emote-tracker-design.md).
 
 ## Decision
 

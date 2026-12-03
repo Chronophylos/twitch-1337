@@ -7,7 +7,7 @@ This is a **single-context** repo: one `CONTEXT.md` at the root, decisions under
 ## Before exploring, read these
 
 - **`CONTEXT.md`** at the repo root — the domain glossary / ubiquitous language.
-- **`docs/adr/`** — read ADRs that touch the area you're about to work in.
+- **`docs/adr/README.md`** — the ADR index (status and one-line summary per ADR); open the ADRs that touch the area you're about to work in. New ADRs follow its format, not the `/domain-modeling` skill's template.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 

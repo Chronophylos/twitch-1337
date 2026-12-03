@@ -1,7 +1,11 @@
-# ADR-0017: Ping cooldowns live in memory and reset on restart
+---
+status: accepted
+date: 2026-11-27
+summary: Ping and per-user command cooldowns live in memory and reset on restart
+relates: [ADR-0015]
+---
 
-**Status:** Accepted (2026-11-27)
-**Relates to:** ADR-0015 (lifecycle)
+# ADR-0017: Ping cooldowns live in memory and reset on restart
 
 ## Context
 

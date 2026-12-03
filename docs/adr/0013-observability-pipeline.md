@@ -1,7 +1,10 @@
-# ADR-0013: Observability pipeline — all-OTLP, one trace per inbound message
+---
+status: accepted
+date: 2026-11-19
+summary: Logs, traces and metrics over OTLP, one trace per inbound message, per-sink filters
+---
 
-**Status:** Accepted (2026-11-19). Amended 2026-11-21 (#645): decision 2,
-export failures drop and retry instead of disabling export.
+# ADR-0013: Observability pipeline — all-OTLP, one trace per inbound message
 
 ## Context
 
@@ -12,6 +15,21 @@ Langfuse. The 2026-08-26 Langfuse spec rejected the OpenTelemetry SDK (dep
 tree, aws-lc risk under ADR-0007, binary size). The target is now a
 self-hosted Grafana stack (Loki, Tempo, Prometheus/Mimir behind a collector
 such as Alloy), so that rejection is revisited.
+
+## Considered options
+
+- **Native per signal** (JSON stdout tailed into Loki, Prometheus `/metrics`
+  scrape, OTLP for traces only): the most boring and survives a collector
+  outage, but needs two transports plus a scrape endpoint. Rejected for one
+  protocol; keeping stdout covers the outage case.
+- **Keep the hand-rolled Langfuse exporter** beside the SDK: no migration, but
+  two sources of truth for LLM spans. Rejected.
+- **Collector fans out to Langfuse:** simplest bot, but Langfuse would break
+  whenever the homelab stack is down. Rejected.
+- **Per-handler root spans linked to the message:** no channel type change,
+  but one message becomes N disconnected traces. Rejected.
+- **Trace commands only:** less volume, but the fan-out over a message stays
+  invisible. Rejected; volume is the collector's problem.
 
 ## Decision
 
@@ -47,21 +65,6 @@ such as Alloy), so that rejection is revisited.
 Working rules (levels, naming, span placement) live in
 `docs/observability.md`.
 
-## Considered options
-
-- **Native per signal** (JSON stdout tailed into Loki, Prometheus `/metrics`
-  scrape, OTLP for traces only): the most boring and survives a collector
-  outage, but needs two transports plus a scrape endpoint. Rejected for one
-  protocol; keeping stdout covers the outage case.
-- **Keep the hand-rolled Langfuse exporter** beside the SDK: no migration, but
-  two sources of truth for LLM spans. Rejected.
-- **Collector fans out to Langfuse:** simplest bot, but Langfuse would break
-  whenever the homelab stack is down. Rejected.
-- **Per-handler root spans linked to the message:** no channel type change,
-  but one message becomes N disconnected traces. Rejected.
-- **Trace commands only:** less volume, but the fan-out over a message stays
-  invisible. Rejected; volume is the collector's problem.
-
 ## Consequences
 
 - **+** One message, one tree in Tempo; Loki lines carry trace ids.
@@ -71,3 +74,7 @@ Working rules (levels, naming, span placement) live in
   `TestBotBuilder` move to `Inbound`.
 - **−** Deleting the flight tracker debug journal leaves flight forensics in
   stdout until Loki exists.
+
+## Amendments
+
+- 2026-11-21 (#645): decision 2, export failures drop and retry instead of disabling export.

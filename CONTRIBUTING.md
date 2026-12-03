@@ -158,7 +158,7 @@ cargo nextest run --workspace   # `cargo test --workspace` if nextest is missing
 
 ## CI and releases
 
-Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, dependencies, Docker); kebab-case slug.
+Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, dependencies, Docker), `docs/` (docs-only); kebab-case slug.
 
 ### Required status checks
 

@@ -1,8 +1,11 @@
-# ADR-0016: Chat feedback reaches GitHub only through a Mod review gate
+---
+status: accepted
+date: 2026-11-26
+summary: Chat feedback becomes GitHub issues only through Mod Promote/Attach, with viewer text fenced
+relates: ["#775", ADR-0007, ADR-0010, ADR-0015]
+---
 
-**Status:** Accepted (2026-11-26)
-**Relates to:** issue #775, ADR-0007 (ring-only TLS), ADR-0010 (Decision
-profiles), ADR-0015 (lifecycle)
+# ADR-0016: Chat feedback reaches GitHub only through a Mod review gate
 
 ## Context
 

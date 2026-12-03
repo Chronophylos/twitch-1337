@@ -1,8 +1,11 @@
-# ADR-0009: Migrations and deprecations procedure
+---
+status: accepted
+date: 2026-07-24
+summary: Schema upgrades, one-shot imports and compat bridges, marked with grep tags and exit criteria
+relates: [ADR-0004, ADR-0008]
+---
 
-**Status:** Accepted (2026-07-24)
-**Relates to:** rolling release (no semver); ADR-0004/0008 (SQLite path examples);
-`https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-24-emote-meanings-sqlite-design.md`
+# ADR-0009: Migrations and deprecations procedure
 
 ## Context
 
@@ -11,6 +14,8 @@ upgrades, one-shot config/data importers with `$DATA_DIR` sentinels, and
 temporary compat bridges (file renames, dual gitignore, API shims). Without a
 shared procedure, cleanup PRs either leave dead bridges forever or delete
 schema steps / re-run importers unsafely.
+
+See also: the rolling release (no semver); the [emote meanings design spec](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-24-emote-meanings-sqlite-design.md).
 
 ## Decision
 

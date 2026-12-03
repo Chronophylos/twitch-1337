@@ -1,10 +1,11 @@
-# ADR-0006: Persistence media defaults (TOML / RON / markdown / JSONL / SQLite)
+---
+status: accepted
+date: 2026-07-17
+summary: Pick TOML, RON, markdown, JSONL or SQLite by the shape of the data, simplest first
+relates: [ADR-0004]
+---
 
-**Status:** Accepted (2026-07-17); Amended (2026-07-17) — full taxonomy
-(prose/markdown), simplicity ladder, SQLite tripwire, durability rules; dropped
-unused RONL.
-**Relates to:** [ADR-0004](0004-sqlite-for-emote-tracker.md);
-[CONTEXT.md](../../CONTEXT.md)
+# ADR-0006: Persistence media defaults (TOML / RON / markdown / JSONL / SQLite)
 
 ## Context
 
@@ -13,6 +14,8 @@ The bot already mixes several on-disk formats (`config.toml`, `settings.ron`,
 JSONL, and `$DATA_DIR/emote_tracker.sqlite`). Without a short default rule, new
 features either overuse SQLite, invent another ad-hoc ledger, or put prose in
 the wrong medium.
+
+See also: [CONTEXT.md](../../CONTEXT.md).
 
 ## Decision
 
@@ -80,3 +83,7 @@ in-memory caches, and remote stores are not covered. This ADR only governs
 - **−** JSONL remains in the stack for journals despite a general preference for
   RON-shaped data; that is deliberate interop cost, not an invitation to add
   more JSON product state.
+
+## Amendments
+
+- 2026-07-17: full taxonomy (prose/markdown), simplicity ladder, SQLite tripwire, durability rules; dropped unused RONL.

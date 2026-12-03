@@ -1,7 +1,11 @@
-# ADR-0002: Prompt templates as code, not on-disk overrides
+---
+status: accepted
+date: 2026-06-19
+summary: Prompt templates are baked include_str! constants, with no on-disk overrides
+relates: ["#321", "#101"]
+---
 
-**Status:** Accepted (2026-06-19)
-**Relates to:** #321, #101
+# ADR-0002: Prompt templates as code, not on-disk overrides
 
 ## Context
 

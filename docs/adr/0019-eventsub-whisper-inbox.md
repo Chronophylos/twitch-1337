@@ -1,7 +1,11 @@
-# ADR-0019: Whispers are received through EventSub WebSocket
+---
+status: accepted
+date: 2026-11-28
+summary: Whispers arrive over an EventSub WebSocket client, with no IRC fallback
+relates: [ADR-0015, ADR-0018]
+---
 
-**Status:** Accepted (2026-11-28)
-**Relates to:** ADR-0015 (lifecycle), ADR-0018 (Rat anonymity)
+# ADR-0019: Whispers are received through EventSub WebSocket
 
 ## Context
 

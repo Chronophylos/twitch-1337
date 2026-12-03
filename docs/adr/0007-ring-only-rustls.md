@@ -1,8 +1,11 @@
-# ADR-0007: Ring-only rustls (no aws-lc)
+---
+status: superseded
+date: 2026-07-18
+summary: rustls with ring only; aws-lc banned
+superseded-by: [ADR-0020]
+---
 
-**Status:** Superseded by [ADR-0020](0020-aws-lc-rs-post-quantum-tls.md) (2026-12-03)
-**Relates to:** musl / `FROM scratch` deploy ([AGENTS.md](../../AGENTS.md) § Gotchas);
-[`install_crypto_provider`](../../crates/core/src/util/mod.rs)
+# ADR-0007: Ring-only rustls (no aws-lc)
 
 ## Context
 
@@ -17,6 +20,8 @@ We briefly depended on a half-finished “ring TLS” setup: the app pinned ring
 and called `install_crypto_provider()`, but workspace test/dev deps (notably
 fantoccini → hyper-rustls defaults) and oauth2’s bundled reqwest 0.12 path
 reintroduced `aws-lc-rs` via feature unification.
+
+See also: the musl / `FROM scratch` deploy ([AGENTS.md](../../AGENTS.md) § Gotchas); [`install_crypto_provider`](../../crates/core/src/util/mod.rs).
 
 ## Decision
 

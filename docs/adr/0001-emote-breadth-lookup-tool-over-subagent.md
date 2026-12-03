@@ -1,7 +1,11 @@
-# ADR-0001: On-demand emote lookup tool over a dedicated emote sub-agent
+---
+status: accepted
+date: 2026-06-18
+summary: On-demand search_emotes tool plus a pinned core set instead of an emote sub-agent
+relates: ["#184"]
+---
 
-**Status:** Accepted (2026-06-18)
-**Relates to:** #184
+# ADR-0001: On-demand emote lookup tool over a dedicated emote sub-agent
 
 ## Context
 

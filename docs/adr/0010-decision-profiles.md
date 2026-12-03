@@ -1,7 +1,10 @@
-# ADR-0010: Decision profiles as a profile kind
+---
+status: accepted
+date: 2026-11-12
+summary: Decision profiles are an AiProfile kind for OpenRouter's decisions API
+---
 
-**Status:** Accepted (2026-11-12)
-**Relates to:** `https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-11-12-spoiler-check-design.md`
+# ADR-0010: Decision profiles as a profile kind
 
 ## Context
 
@@ -22,6 +25,8 @@ Options considered:
   are chosen.
 - Add `decide()` to `LlmClient`. Every backend has to implement it and three
   can't.
+
+See also: the [spoiler check design spec](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-11-12-spoiler-check-design.md).
 
 ## Decision
 

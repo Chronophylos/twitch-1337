@@ -1,8 +1,11 @@
-# ADR-0018: Rat messages are fully anonymous
+---
+status: accepted
+date: 2026-11-28
+summary: No record, log or export ties a Rat Message's sender to its content
+relates: [ADR-0013, ADR-0019]
+---
 
-**Status:** Accepted (2026-11-28)
-**Relates to:** ADR-0013 (observability), ADR-0019 (EventSub whisper inbox),
-spec `2026-11-28-council-rat-design.md`
+# ADR-0018: Rat messages are fully anonymous
 
 ## Context
 
@@ -14,6 +17,8 @@ hidden from everyone but the Owner, or not recorded at all.
 A recorded link would allow unmasking abusers and banning them from the Rat.
 It would also make every viewer trust that Mods unmask only for abuse, and it
 turns the bot into a store of who said what anonymously.
+
+See also: the spec `2026-11-28-council-rat-design.md`.
 
 ## Decision
 

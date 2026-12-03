@@ -1,9 +1,10 @@
-# ADR-0015: Lifecycle supervision — one owner for every task
+---
+status: accepted
+date: 2026-11-23
+summary: TaskSupervisor owns every task; one latched lifecycle state; bounded drain, then abort
+---
 
-**Status:** Accepted (2026-11-23). Records the design implemented from
-[`2026-09-23-candidate-08-lifecycle-supervision-design.md`](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-23-candidate-08-lifecycle-supervision-design.md)
-and [`2026-09-23-candidate-09-command-execution-design.md`](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-23-candidate-09-command-execution-design.md);
-code in `crates/core/src/lifecycle.rs`.
+# ADR-0015: Lifecycle supervision — one owner for every task
 
 ## Context
 
@@ -13,6 +14,8 @@ transcript tap and Ritual handles. Schedule children were cancelled but not
 joined. A `Notify` could miss a waiter. SIGTERM was not wired, though Docker
 sends it. A handler exit did not stop the web task or fail the process. The
 fix landed piece by piece; this ADR records the design so new tasks follow it.
+
+This ADR records the design implemented from [`2026-09-23-candidate-08-lifecycle-supervision-design.md`](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-23-candidate-08-lifecycle-supervision-design.md) and [`2026-09-23-candidate-09-command-execution-design.md`](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-09-23-candidate-09-command-execution-design.md); code in `crates/core/src/lifecycle.rs`.
 
 ## Decision
 
