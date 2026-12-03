@@ -96,7 +96,8 @@ LABEL org.opencontainers.image.title="twitch-1337" \
 
 ENV DATA_DIR=/data
 
-# Copy CA bundle so rustls-platform-verifier can load system roots
+# The only trust store: every TLS client (reqwest, IRC, WebSockets) loads its
+# roots from this bundle, so SSL_CERT_FILE overrides all of them.
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 # Copy the static binary
