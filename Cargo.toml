@@ -27,6 +27,7 @@ publish = false
 arc-swap = "1.9"
 askama = { version = "0.16", features = ["urlencode"] }
 async-trait = "0.1.92"
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio", "tower-log", "tracing"] }
 # serde_html_form-backed Form extractor: parses repeated urlencoded keys into
 # Vec and a single occurrence into a 1-element Vec (plain axum::Form/serde_urlencoded

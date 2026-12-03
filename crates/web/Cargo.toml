@@ -14,6 +14,8 @@ twitch-1337-core = { path = "../core" }
 arc-swap = { workspace = true }
 askama = { workspace = true }
 async-trait = { workspace = true }
+# Constant-time compare (CSRF, OAuth state); already in the tree via rustls.
+aws-lc-rs = { workspace = true }
 axum = { workspace = true }
 axum-extra = { workspace = true }
 cookie = { workspace = true }
