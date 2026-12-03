@@ -1,8 +1,12 @@
-# ADR-0014: Generate Emote Meanings automatically with per-field curated overrides
+---
+status: accepted
+date: 2026-11-22
+summary: An Emotes agent generates Emote Meanings; curated overrides win per field
+amends: [ADR-0008]
+relates: [ADR-0001, ADR-0010]
+---
 
-**Status:** Accepted (2026-11-22)
-**Amends:** ADR-0008
-**Relates to:** [CONTEXT.md](../../CONTEXT.md) § Emote tracking; ADR-0001; ADR-0010
+# ADR-0014: Generate Emote Meanings automatically with per-field curated overrides
 
 ## Context
 
@@ -12,6 +16,8 @@ no semantics, and the usable global set could not grow. Fully automatic
 rewrites would solve coverage at the cost of destroying moderator corrections;
 a row-level edit lock would instead preserve one correction by freezing three
 fields that could still improve.
+
+See also: [CONTEXT.md](../../CONTEXT.md) § Emote tracking.
 
 ## Decision
 

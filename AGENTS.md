@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Feature behaviour is documented in each module's `//!` header and in `docs/adr/`; domain terms in `CONTEXT.md`. Read the module header before changing a feature. This file holds only what applies across the repo.
+Feature behaviour is documented in each module's `//!` header and in `docs/adr/`; domain terms in `CONTEXT.md`. Read the module header before changing a feature, and `docs/adr/README.md` (index plus ADR format, which overrides any skill's ADR template) before designing in an area. This file holds only what applies across the repo.
 
 ## Working style
 
@@ -75,7 +75,7 @@ git fetch origin main
 git worktree add .worktrees/fix-pings-data-dir -b fix/pings-data-dir origin/main
 ```
 
-Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, deps, Docker); kebab-case slug. Tiny follow-ups in an already-open worktree branch are fine; anything new gets a worktree.
+Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, deps, Docker), `docs/` (docs-only); kebab-case slug. Tiny follow-ups in an already-open worktree branch are fine; anything new gets a worktree.
 
 **Commits.** Commit on your own after each logical task, fix, or review item, `cargo fmt` changes included. [Conventional Commits](https://www.conventionalcommits.org/) `type(scope): subject` (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`, `perf`), written as **feral subject, serious body**:
 

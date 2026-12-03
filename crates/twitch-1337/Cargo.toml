@@ -30,3 +30,8 @@ dev-login = ["twitch-1337-web/dev-login"]
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# ADR front-matter parsing in tests/adr.rs.
+serde = { workspace = true }
+serde_norway = "0.9.42"

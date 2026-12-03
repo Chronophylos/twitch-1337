@@ -1,6 +1,10 @@
-# ADR-0011: Dashboard stays server-rendered, htmx for partial updates
+---
+status: accepted
+date: 2026-11-16
+summary: askama renders all HTML; htmx does partial updates under one shared error and session contract
+---
 
-**Status:** Accepted (2026-11-16)
+# ADR-0011: Dashboard stays server-rendered, htmx for partial updates
 
 ## Context
 

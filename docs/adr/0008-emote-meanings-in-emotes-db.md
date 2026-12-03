@@ -1,8 +1,13 @@
-# ADR-0008: Emote meanings live in emotes.db; AI glossary depends on tracker
+---
+status: accepted
+date: 2026-07-24
+summary: Curated Emote Meanings live in emotes.db; AI emote grounding requires the tracker
+amends: [ADR-0005]
+amended-by: [ADR-0014]
+relates: [ADR-0004]
+---
 
-**Status:** Accepted (2026-07-24)
-**Relates to:** [CONTEXT.md](../../CONTEXT.md) § Emote tracking; ADR-0004; ADR-0005;
-`https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-24-emote-meanings-sqlite-design.md`
+# ADR-0008: Emote meanings live in emotes.db; AI glossary depends on tracker
 
 ## Context
 
@@ -18,6 +23,8 @@ would not blank AI channel emotes. Curated meanings cannot live only on REST.
 The on-disk file was named `emote_tracker.sqlite` when it only backed set audit
 and usage. With meanings (and the broader catalog role), that name undersells
 the store.
+
+See also: [CONTEXT.md](../../CONTEXT.md) § Emote tracking; the [emote meanings design spec](https://github.com/Chronophylos/twitch-1337/blob/ecb970e4cc72da405e28297589a77c11052edd92/docs/superpowers/specs/2026-07-24-emote-meanings-sqlite-design.md).
 
 ## Decision
 

@@ -1,7 +1,10 @@
-# ADR-0003: "Memory" means the durable tier only; `state` becomes `scratch`
+---
+status: accepted
+date: 2026-07-16
+summary: Memory is the durable tier (Soul, Lore, Character Sheets); state is renamed Scratch
+---
 
-**Status:** Accepted (2026-07-16)
-**Relates to:** [CONTEXT.md](../../CONTEXT.md) § AI memory, scratch, and transcripts
+# ADR-0003: "Memory" means the durable tier only; `state` becomes `scratch`
 
 ## Context
 
@@ -28,20 +31,9 @@ Separately, `state` collided head-on with the flight-tracking glossary, which
 reserves "state" for the persisted flight record. In the memory tree the same
 word named the *most* ephemeral content in it.
 
-## Decision
+See also: [CONTEXT.md](../../CONTEXT.md) § AI memory, scratch, and transcripts.
 
-**Memory** means the durable, curated tier only: the Soul, the Lore, and one
-Character Sheet per user. Only the Dreamer rewrites it and it is meant to last
-indefinitely.
-
-**Scratch** (renamed from `state`) and **Transcript** are siblings of Memory, not
-tiers of it. Scratch is bot-authored and ephemeral; the Dreamer drains what is
-worth keeping and deletes the rest. A Transcript is raw, verbatim, uncurated, and
-exists to be the Ritual's input.
-
-"State" is now reserved repo-wide for the persisted flight record.
-
-## Considered Options
+## Considered options
 
 **Memory = the whole curated tree, with Durable / Scratch / Transcript as tiers.**
 Rejected. It was the cheaper option by a wide margin: it matched `FileKind` and
@@ -55,6 +47,19 @@ long-run cost.
 **Scoping "state" per-area** (flight `state` and memory `state`, each unambiguous
 within its section) was rejected for the same reason: free, but the word alone
 never carries its meaning.
+
+## Decision
+
+**Memory** means the durable, curated tier only: the Soul, the Lore, and one
+Character Sheet per user. Only the Dreamer rewrites it and it is meant to last
+indefinitely.
+
+**Scratch** (renamed from `state`) and **Transcript** are siblings of Memory, not
+tiers of it. Scratch is bot-authored and ephemeral; the Dreamer drains what is
+worth keeping and deletes the rest. A Transcript is raw, verbatim, uncurated, and
+exists to be the Ritual's input.
+
+"State" is now reserved repo-wide for the persisted flight record.
 
 ## Consequences
 

@@ -1,6 +1,10 @@
-# ADR-0012: Error design — Rejection, operational failure, Fault
+---
+status: accepted
+date: 2026-11-18
+summary: Errors are Rejections, operational failures or bugs; Faults fail fast; each Surface owns its wording
+---
 
-**Status:** Accepted (2026-11-18)
+# ADR-0012: Error design — Rejection, operational failure, Fault
 
 ## Context
 
@@ -16,6 +20,19 @@ guard) to a model that speaks in public chat, and a failing command replied
 nothing. The runtime's fail-fast policy (2026-09-23 lifecycle and command
 execution specs) was decided but never reached CLAUDE.md, which still said
 "errors in one handler don't crash others".
+
+## Considered options
+
+- **Contain command panics** (log, reply, keep running): keeps the bot up
+  through a stray `expect`, but continues on possibly corrupt shared state and
+  hides Bugs behind a working bot. Rejected.
+- **Display is the German chat text**: no mapping layer, but one language for
+  logs, chat, and the English dashboard, and callers end up matching strings.
+  Rejected.
+- **Typed enums for every public core function**: churn across startup and
+  wiring code whose errors nobody inspects. Rejected for the branch rule.
+- **Full chains to the model**: better self-debugging, but the model repeats
+  them in public chat. Rejected.
 
 ## Decision
 
@@ -62,19 +79,6 @@ Every error is one of three kinds, each with one destination:
     `expect_used`, `panic`, `map_err_ignore`, `let_underscore_must_use`,
     `let_underscore_future`. Every surviving site carries
     `#[expect(lint, reason = "<invariant>")]`.
-
-## Considered options
-
-- **Contain command panics** (log, reply, keep running): keeps the bot up
-  through a stray `expect`, but continues on possibly corrupt shared state and
-  hides Bugs behind a working bot. Rejected.
-- **Display is the German chat text**: no mapping layer, but one language for
-  logs, chat, and the English dashboard, and callers end up matching strings.
-  Rejected.
-- **Typed enums for every public core function**: churn across startup and
-  wiring code whose errors nobody inspects. Rejected for the branch rule.
-- **Full chains to the model**: better self-debugging, but the model repeats
-  them in public chat. Rejected.
 
 ## Consequences
 
