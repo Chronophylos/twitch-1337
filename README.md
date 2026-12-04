@@ -19,7 +19,7 @@ score. Over the years it picked up a few other hobbies.
 - **13:37 race:** millisecond leaderboard of the first `1337` after 13:37, plus a hall of shame for the slowest.
 - **AI:** Aurora and Grok answer in chat; Aurora keeps character sheets and channel lore, rewritten nightly from the day's transcript.
 - **Flights:** live tracking of real aircraft over ADS-B, aviation lookups, and graded landings for Volanta pilots.
-- **Alerts:** earthquakes in Germany, solar flares, Earth-directed CMEs and F1 race-week reminders.
+- **Alerts:** earthquakes in Germany, solar flares, Earth-directed CMEs, F1 race-week reminders, and elevated radiation in Germany and Poland.
 - **Chat tools:** ping groups, scheduled messages, a sandboxed `!bash`, game server status, stock picks, spoiler checks, file reuploads.
 - **Feedback:** `!fb` reports land in a review inbox and can become GitHub issues.
 - **Dashboard:** settings, schedules, AI profiles and memory; most changes apply without a restart.

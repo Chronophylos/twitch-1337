@@ -1,5 +1,5 @@
-//! Earthquake, solar-flare, earth-directed CME, and F1 Race-Week Reminder
-//! alert settings. All four monitors are poll-a-JSON-feed, filter,
+//! Earthquake, solar-flare, earth-directed CME, F1 Race-Week Reminder, and
+//! radiation alert settings. All monitors are poll-a-JSON-feed, filter,
 //! announce-once; the dashboard owns every knob.
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,8 @@ pub struct AlertsSettings {
     pub cme: CmeAlerts,
     #[knob(nested)]
     pub f1: F1Alerts,
+    #[knob(nested)]
+    pub radiation: RadiationAlerts,
     /// Shared catch-up cutoff. An unseen event older than this is marked
     /// seen without being announced, so a long outage is absorbed quietly.
     #[knob(min = 60, max = 604_800)]
@@ -30,6 +32,7 @@ impl Default for AlertsSettings {
             solar: SolarAlerts::default(),
             cme: CmeAlerts::default(),
             f1: F1Alerts::default(),
+            radiation: RadiationAlerts::default(),
             max_age_secs: 7_200,
         }
     }
@@ -112,6 +115,32 @@ impl Default for F1Alerts {
         Self {
             enabled: true,
             poll_secs: 3_600,
+        }
+    }
+}
+
+/// Gamma dose-rate alerts from BfS (Germany) and PAA (Poland). Both feeds
+/// share the threshold and cadence; each has its own switch.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Knobs)]
+#[knobs(overrides = RadiationAlertsOverrides)]
+pub struct RadiationAlerts {
+    pub bfs_enabled: bool,
+    pub paa_enabled: bool,
+    #[knob(min = 60, max = 86_400)]
+    pub poll_secs: u64,
+    /// Station dose rate in nSv/h (`500` = 0.5 µSv/h) at or above which a
+    /// station is announced. Integer for the same `Eq` reason as quake.
+    #[knob(min = 100, max = 100_000)]
+    pub threshold_nsv: u32,
+}
+
+impl Default for RadiationAlerts {
+    fn default() -> Self {
+        Self {
+            bfs_enabled: false,
+            paa_enabled: false,
+            poll_secs: 900,
+            threshold_nsv: 500,
         }
     }
 }

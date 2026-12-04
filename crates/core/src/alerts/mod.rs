@@ -1,9 +1,10 @@
 //! Passive event monitors: German earthquakes (EMSC), GOES solar flares
-//! (NOAA SWPC), Earth-directed CMEs (CCMC DONKI), and F1 Race-Week
-//! Reminders (Jolpica). All are poll-a-JSON-feed, filter, announce-once,
-//! so they share one handler task and one seen-id store.
+//! (NOAA SWPC), Earth-directed CMEs (CCMC DONKI), F1 Race-Week Reminders
+//! (Jolpica), and gamma dose-rate exceedances in Germany (BfS) and Poland
+//! (PAA), see [`radiation`]. All are poll-a-JSON-feed, filter,
+//! announce-once, so they share one handler task and one seen-id store.
 //!
-//! All four feeds are free and keyless, so there is no config.toml section
+//! All feeds are free and keyless, so there is no config.toml section
 //! and everything lives in `settings.ron` and applies live; every request
 //! carries `APP_USER_AGENT`. Each feed has its own wall-clock due-gate, so a
 //! `poll_secs` edit applies within a tick. Feed failures skip the tick with
@@ -11,17 +12,19 @@
 //!
 //! Seen ids persist to `$DATA_DIR/alerts.ron`. An unseen event older than
 //! `alerts.max_age_secs` is marked seen without being announced; that keeps
-//! a post-outage backlog out of chat. Hence a quake/solar/CME `poll_secs` at
-//! or above `max_age_secs` is rejected, or every event would arrive stale.
-//! Quake's `min_mag_tenths` is integer tenths so `Settings` keeps its `Eq`
-//! derive. A CME counts as Earth-directed when the ENLIL forecast has a
-//! parseable shock-arrival time; flare class plays no part.
+//! a post-outage backlog out of chat. Hence a quake/solar/CME/radiation
+//! `poll_secs` at or above `max_age_secs` is rejected, or every event would
+//! arrive stale. Quake's `min_mag_tenths` and radiation's `threshold_nsv`
+//! are integers so `Settings` keeps its `Eq` derive. A CME counts as
+//! Earth-directed when the ENLIL forecast has a parseable shock-arrival
+//! time; flare class plays no part.
 //!
-//! ponytail: four feeds are rows of the `Feed` table, not a trait.
+//! ponytail: the feeds are rows of the `Feed` table, not a trait.
 
 pub mod cme;
 pub mod f1;
 pub mod quake;
+pub mod radiation;
 pub mod solar;
 pub mod state;
 
@@ -40,7 +43,8 @@ use crate::util::http::SendTraced as _;
 use state::SeenState;
 
 /// One event that survived parsing and threshold filtering, already
-/// rendered into the exact line that would go to chat. Whether it is
+/// rendered into the exact line that would go to chat (radiation: the
+/// reading fragment [`radiation::collapse`] wraps). Whether it is
 /// actually announced is decided later by dedupe and the age cutoff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
@@ -94,17 +98,26 @@ pub(crate) fn select_announcements(
 }
 
 /// The alert feeds, in poll order. Every per-feed fact is one `match`, so a
-/// fifth feed is one row in each instead of another copy of the poll block.
+/// new feed is one row in each instead of another copy of the poll block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Feed {
     Quake,
     Solar,
     Cme,
     F1,
+    Bfs,
+    Paa,
 }
 
 impl Feed {
-    const ALL: [Self; 4] = [Self::Quake, Self::Solar, Self::Cme, Self::F1];
+    const ALL: [Self; 6] = [
+        Self::Quake,
+        Self::Solar,
+        Self::Cme,
+        Self::F1,
+        Self::Bfs,
+        Self::Paa,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -112,6 +125,8 @@ impl Feed {
             Self::Solar => "solar",
             Self::Cme => "cme",
             Self::F1 => "f1",
+            Self::Bfs => "bfs",
+            Self::Paa => "paa",
         }
     }
 
@@ -122,16 +137,20 @@ impl Feed {
             Self::Solar => (cfg.solar.enabled, cfg.solar.poll_secs),
             Self::Cme => (cfg.cme.enabled, cfg.cme.poll_secs),
             Self::F1 => (cfg.f1.enabled, cfg.f1.poll_secs),
+            Self::Bfs => (cfg.radiation.bfs_enabled, cfg.radiation.poll_secs),
+            Self::Paa => (cfg.radiation.paa_enabled, cfg.radiation.poll_secs),
         };
         enabled.then_some(poll_secs)
     }
 
-    fn url(self, cfg: &AlertsSettings) -> Cow<'static, str> {
+    fn url(self, cfg: &AlertsSettings, now: Timestamp) -> Cow<'static, str> {
         match self {
             Self::Quake => quake::url(quake::DEFAULT_BASE_URL, cfg.quake.min_mag_tenths).into(),
             Self::Solar => solar::DEFAULT_URL.into(),
             Self::Cme => cme::DEFAULT_URL.into(),
             Self::F1 => f1::DEFAULT_URL.into(),
+            Self::Bfs => radiation::BFS_URL.into(),
+            Self::Paa => radiation::paa_url(now).into(),
         }
     }
 
@@ -141,6 +160,17 @@ impl Feed {
             Self::Solar => solar::MAX_BODY_BYTES,
             Self::Cme => cme::MAX_BODY_BYTES,
             Self::F1 => f1::MAX_BODY_BYTES,
+            Self::Bfs => radiation::BFS_MAX_BODY_BYTES,
+            Self::Paa => radiation::PAA_MAX_BODY_BYTES,
+        }
+    }
+
+    /// Seen ids kept. BfS dedupes ~1,600 probes per day; at the shared cap
+    /// a nationwide event would evict its own ids and re-announce each poll.
+    fn max_seen(self) -> usize {
+        match self {
+            Self::Bfs => 2_000,
+            Self::Quake | Self::Solar | Self::Cme | Self::F1 | Self::Paa => state::MAX_SEEN,
         }
     }
 
@@ -148,7 +178,7 @@ impl Feed {
     fn max_age(self, cfg: &AlertsSettings) -> SignedDuration {
         match self {
             Self::F1 => f1::MAX_AGE,
-            Self::Quake | Self::Solar | Self::Cme => {
+            Self::Quake | Self::Solar | Self::Cme | Self::Bfs | Self::Paa => {
                 SignedDuration::from_secs(i64::try_from(cfg.max_age_secs).unwrap_or(i64::MAX))
             }
         }
@@ -165,6 +195,17 @@ impl Feed {
             Self::Solar => solar::parse(body, class_rank(&cfg.solar.min_class).unwrap_or((3, 0.0))),
             Self::Cme => cme::parse(body),
             Self::F1 => f1::parse(body, now),
+            Self::Bfs => radiation::parse_bfs(body, cfg.radiation.threshold_nsv),
+            Self::Paa => radiation::parse_paa(body, cfg.radiation.threshold_nsv),
+        }
+    }
+
+    /// Turn one poll's announced lines into what goes to chat.
+    fn collapse(self, lines: Vec<String>, cfg: &AlertsSettings) -> Vec<String> {
+        match self {
+            Self::Quake | Self::Solar | Self::Cme | Self::F1 => lines,
+            Self::Bfs => radiation::collapse(lines, cfg.radiation.threshold_nsv, "BfS"),
+            Self::Paa => radiation::collapse(lines, cfg.radiation.threshold_nsv, "PAA"),
         }
     }
 
@@ -174,6 +215,8 @@ impl Feed {
             Self::Solar => &mut state.solar,
             Self::Cme => &mut state.cme,
             Self::F1 => &mut state.f1,
+            Self::Bfs => &mut state.bfs,
+            Self::Paa => &mut state.paa,
         }
     }
 }
@@ -217,10 +260,9 @@ struct Polled {
     dirty: bool,
 }
 
-/// Poll the earthquake, solar flare, Earth-directed CME, and F1 calendar
-/// feeds and announce new events.
+/// Poll every enabled alert feed and announce new events.
 ///
-/// One task, four independent cadences. Every failure mode degrades to
+/// One task, one independent cadence per feed. Every failure mode degrades to
 /// "skip this tick" — the next poll is the retry. Feed failures are not task
 /// faults; a client build failure returns `Err` to the supervisor, and
 /// lifecycle cancellation returns only after the current atomic step.
@@ -271,7 +313,7 @@ where
                 let Some(polled) = poll_feed(
                     &http,
                     feed,
-                    &feed.url(&cfg),
+                    &feed.url(&cfg, now),
                     &cfg,
                     &mut seen,
                     now,
@@ -371,8 +413,13 @@ async fn poll_feed(
             return Some(Polled::default());
         }
     };
-    let (lines, dirty) = select_announcements(candidates, feed.seen(seen), now, feed.max_age(cfg));
-    Some(Polled { lines, dirty })
+    let seen = feed.seen(seen);
+    let (lines, dirty) = select_announcements(candidates, seen, now, feed.max_age(cfg));
+    state::trim(seen, feed.max_seen());
+    Some(Polled {
+        lines: feed.collapse(lines, cfg),
+        dirty,
+    })
 }
 
 /// Fetch a feed body of at most `max_bytes`. Any failure, an oversized body
