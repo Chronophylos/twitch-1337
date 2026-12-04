@@ -123,6 +123,7 @@ const NAV: &[NavGroup] = &[
             item("alerts_solar", "Solar flares"),
             item("alerts_cme", "CMEs"),
             item("alerts_f1", "F1"),
+            item("alerts_radiation", "Radiation"),
         ],
     },
     NavGroup {

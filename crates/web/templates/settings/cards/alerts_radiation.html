@@ -1,0 +1,30 @@
+{# crates/web/templates/settings/cards/alerts_radiation.html #}
+{% import "settings/_macros.html" as m %}
+
+<section id="sec-alerts_radiation" class="settings-card" data-section="alerts_radiation">
+  {# Sentinel: the card was rendered, so an absent checkbox means "off". #}
+  <input type="hidden" name="alerts.radiation.__shown" value="1">
+  <header class="settings-card-head">
+    <div>
+      <h2>Alerts · Radiation</h2>
+      <p>Announces gamma dose-rate stations at or above the threshold from BfS ODL-Info (Germany) and PAA (Poland), at most once per station per day; one line per source per poll. Background is about 0.05–0.2 µSv/h. Changes apply immediately.</p>
+    </div>
+    <div class="settings-card-tag">
+      <span class="card-dirty" hidden>0 modified</span>
+    </div>
+  </header>
+  <div class="settings-rows">
+    {% call m::toggle_row("alerts_radiation", self.knob("alerts.radiation.bfs_enabled"),
+       "Announce elevated BfS stations in Germany.",
+       current.alerts.radiation.bfs_enabled, defaults.alerts.radiation.bfs_enabled) %}{% endcall %}
+    {% call m::toggle_row("alerts_radiation", self.knob("alerts.radiation.paa_enabled"),
+       "Announce elevated PAA stations in Poland.",
+       current.alerts.radiation.paa_enabled, defaults.alerts.radiation.paa_enabled) %}{% endcall %}
+    {% call m::num_row("alerts_radiation", self.knob("alerts.radiation.threshold_nsv"),
+       "Dose rate at or above which a station is announced; 500 nSv/h = 0.5 µSv/h.",
+       current.alerts.radiation.threshold_nsv, defaults.alerts.radiation.threshold_nsv, "nSv/h") %}{% endcall %}
+    {% call m::num_row("alerts_radiation", self.knob("alerts.radiation.poll_secs"),
+       "How often both feeds are polled.",
+       current.alerts.radiation.poll_secs, defaults.alerts.radiation.poll_secs, "s") %}{% endcall %}
+  </div>
+</section>

@@ -49,7 +49,8 @@ pub use ai::{
 };
 pub use alerts::{
     AlertsOverrides, AlertsSettings, CmeAlerts, CmeAlertsOverrides, F1Alerts, F1AlertsOverrides,
-    QuakeAlerts, QuakeAlertsOverrides, SolarAlerts, SolarAlertsOverrides,
+    QuakeAlerts, QuakeAlertsOverrides, RadiationAlerts, RadiationAlertsOverrides, SolarAlerts,
+    SolarAlertsOverrides,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use audit::MemoryAuditLog;

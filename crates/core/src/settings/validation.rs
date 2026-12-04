@@ -623,6 +623,7 @@ fn validate_alert_poll_intervals(a: &crate::settings::AlertsSettings, errs: &mut
         ("alerts.quake.poll_secs", a.quake.poll_secs),
         ("alerts.solar.poll_secs", a.solar.poll_secs),
         ("alerts.cme.poll_secs", a.cme.poll_secs),
+        ("alerts.radiation.poll_secs", a.radiation.poll_secs),
     ] {
         if poll_secs >= a.max_age_secs {
             errs.push(FieldError {
@@ -1249,7 +1250,14 @@ mod tests {
         s.alerts.f1.poll_secs = 3_600;
         let errs = s.validate(&ctx()).expect_err("must fail");
         let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(fields, ["alerts.quake.poll_secs", "alerts.cme.poll_secs"]);
+        assert_eq!(
+            fields,
+            [
+                "alerts.quake.poll_secs",
+                "alerts.cme.poll_secs",
+                "alerts.radiation.poll_secs"
+            ]
+        );
         s.validate_for_load(&ctx())
             .expect("a file saved before the rule still loads");
     }
