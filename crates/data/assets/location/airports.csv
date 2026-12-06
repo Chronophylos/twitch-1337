@@ -188,7 +188,7 @@
 03ID,,Flying Y Ranch Airport,44.793965,-116.531543
 03II,,Davis Field Ultralightport,37.9620018005,-87.7789001465
 03IL,,Wix Airport,41.40230178833008,-87.81670379638672
-03IN,,Heinzman Airport,40.18000030517578,-86.01249694824219
+03IN,,Heinzman Airport,40.18,-86.012497
 03IS,,OSF St Anthony's Health Center Heliport,38.904999,-90.173401
 03KS,,Valley Grain Heliport,39.86470031738281,-95.26409912109375
 03KY,,Flying H Farms Airport,37.796085,-87.53859
@@ -241,7 +241,7 @@
 04CA,,Gray Butte Field,34.566631,-117.670666
 04CL,,Hunt's Sky Ranch Airport,33.08169937133789,-116.44100189208984
 04CT,,Shingle Mill Heliport,41.75510025024414,-73.05239868164062
-04FA,,Richards Field,25.558700561523438,-80.51509857177734
+04FA,,Richards Field,25.560336,-80.515304
 04FD,,Tampa General Hospital Brandon Healthplex Heliport,27.929372,-82.336981
 04FL,,Cross Creek Farms Airport,29.240353,-81.222525
 04GA,,Verge Towers Heliport,33.832365,-83.562335
@@ -800,7 +800,7 @@
 0MD4,,Pond View Private Airport,39.26679992675781,-76.18720245361328
 0MD6,,Walters Airport,39.38119888305664,-77.10579681396484
 0MD7,,The Aspen Institute Heliport,38.9093017578125,-76.11969757080078
-0MD8,,Security Ford Heliport,39.24589920043945,-76.67610168457031
+0MD8,,Security Ford Heliport,39.245899,-76.676102
 0MD9,,Calvert Memorial Hospital Heliport,38.560846,-76.595979
 0ME4,,Peasley Field,44.742469,-68.474403
 0ME7,,Sebago Lake Basin Seaplane Base,43.839716,-70.462016
@@ -1493,7 +1493,7 @@
 17PN,,Tobyhanna Army Depot Heliport,41.19834,-75.43656
 17PS,,Mountain Crest Airport,41.579200744628906,-79.44170379638672
 17S,,Chehalem Airpark,45.323699951171875,-123.05400085449219
-17SC,,Carolina Cow Country Airport,34.53260040283203,-81.88619995117188
+17SC,,Carolina Cow Country Airport,34.5326,-81.8862
 17SD,,Stone's Conservation Airport,44.818642,-96.564016
 17TA,,Heli-Dyne Systems Inc Heliport,32.800942,-97.179743
 17TE,,Comfort Airpark,29.929100036621094,-98.94029998779297
@@ -3776,7 +3776,7 @@
 39TA,,Flying Tigers Airport,33.6525993347168,-95.65579986572266
 39TE,,Seminole Spraying Service Airport,32.718200683599996,-102.737998962
 39TN,,Big Sandy Airpark,36.272649,-88.040646
-39TS,,Hearthstone Heliport,29.87969970703125,-95.63079833984375
+39TS,,Hearthstone Heliport,29.8797,-95.630798
 39TT,,Sugar Creek Field,32.360227,-97.307078
 39TX,,Sony Microelectronics Helistop,29.4447,-98.639999
 39WA,,Tailskid Ranch Airport,47.851898193359375,-117.78199768066406
@@ -5351,7 +5351,7 @@
 52FA,,Bent Willies Airport,27.939611,-81.432028
 52FD,,Pullum Pad Heliport,30.40239906311035,-86.8666000366211
 52FL,,Lake Clinch Airpark,27.75029945373535,-81.55950164794922
-52GA,,Rabbit Hole Heliport,33.53810119628906,-84.47440338134766
+52GA,,Rabbit Hole Heliport,33.538101,-84.474403
 52I,,Gross Airport,43.846900939941406,-84.01139831542969
 52ID,,Eagle Hills Heliport,43.733444,-116.346667
 52II,,Marshall County Heliport,41.33890151977539,-86.26329803466797
@@ -5382,6 +5382,7 @@
 52PA,,Wildcat Airport,40.76253,-76.00487
 52PN,,Greencastle Usar Center Heliport,39.750099182128906,-77.69969940185547
 52S,,St Ignatius Airport,47.325007,-114.08098
+52SC,,North Berkeley Public Safety Campus Heliport,33.327108,-79.949119
 52TA,,Red Wing Airport,33.4640007019043,-96.35030364990234
 52TE,,Robinson Ranch Airport,30.52596,-99.52033
 52TS,,Fall Creek Air Ranch STOLport,30.418500900268555,-98.16280364990234
@@ -5559,7 +5560,7 @@
 56NK,,Buffalo General Hospital Heliport,42.901116,-78.866489
 56NY,,Maynard's Airport,43.324857,-78.051548
 56OG,,Horn Airport,44.771858,-122.727628
-56OH,,Richey Airport,40.90729904174805,-80.55149841308594
+56OH,,Richey Airport,40.907299,-80.551498
 56OI,,Double S Farms Airport,41.20560073852539,-82.331298828125
 56OK,,L D Airport,35.45840072631836,-97.06700134277344
 56OR,,Mount Hood Medical Center Heliport,45.515936687,-122.406449318
@@ -7401,6 +7402,7 @@
 78MU,,Stony Branch Airport,37.296929,-94.195361
 78NC,,Fuquay Airport / Angier Field,35.543262,-78.750386
 78NE,,Stava Airport,41.166099548339844,-97.03140258789062
+78NH,,Whitney Landing Seaplane Base,42.866134,-71.213821
 78NJ,,Hazlet Township Police Heliport,40.42649841308594,-74.1404037475586
 78NK,,Franjo Heliport,41.293906,-74.345515
 78NY,,Flying F Airport,43.081362,-78.779447
@@ -7704,6 +7706,7 @@
 7NE5,,Lierley Farms Airport,41.06669998168945,-101.36799621582031
 7NE6,,Merchant Homestead Airport,41.01110076904297,-97.8114013671875
 7NE8,,NE Hitchcock Airport,40.327906,-100.790951
+7NH7,,Baldwin Hill Ultralight Flightpark,42.858446,-71.710236
 7NJ0,,Indian Mills Heliport,39.80149841308594,-74.75959777832031
 7NJ1,,New Freedom Switching Station Heliport,39.73899841308594,-74.966796875
 7NJ2,,Stoe Creek Farm Airport,39.481300354003906,-75.4052963256836
@@ -7866,6 +7869,7 @@
 7WI8,,Crispy Cedars Airport,44.780722,-87.602737
 7WI9,,Nett Construction Airport,43.829683,-88.326617
 7WV2,,Greenbrier Valley Medical Center Heliport,37.772052,-80.470338
+7WV4,,Davis Medical Center Heliport,38.926817,-79.855494
 7XA2,,Sagebrush Airport,33.148726,-97.373993
 7XA4,,Buckshot Ranch Airport,31.161201,-97.302523
 7XA7,,The Post Oak Heliport,29.752034,-95.457204
@@ -8102,7 +8106,7 @@
 85MA,,Lahey Hospital Heliport,42.484749,-71.201549
 85MI,,Dewind Field,42.93230056762695,-86.01380157470703
 85MN,,Christison Airport,44.1586,-92.202103
-85MT,,Shaukes Airport,45.875417,-108.375139
+85MT,,Shaules Airport,45.875417,-108.375139
 85N,,Hollands International Field,43.254726,-78.76575
 85NC,,Reagans Roost Ultralightport,35.42919921875,-83.16680145263672
 85NE,,Meyers Freedom Flight Hardy Airport,40.02080154418945,-97.94200134277344
@@ -12058,6 +12062,7 @@ AU-0810,,Tooloora Farm Airstrip,-30.240334,148.090679
 AU-0811,,Rose Hill Airstrip,-30.182502,148.243328
 AU-0812,,Paton Air Helicopters,-36.97532,145.983483
 AU-0813,,Otway Helicopters,-38.23968,143.681306
+AU-0814,,Victorian Heart Hospital Melbourne Helistop.,-37.912567,145.139981
 AU-AGW,AGW,Agnew Airport,-12.1456,142.149369
 AU-AYD,AYD,Alroy Downs Airport,-19.2908,136.078995
 AU-BYX,BYX,Baniyala Airport,-13.1981,136.227005
@@ -16497,6 +16502,7 @@ BR-3314,,Ponta de Nossa Senhora Helipad,-12.813675,-38.640583
 BR-3315,,Fazenda Três Muchachas Airport,-19.64341,-54.031793
 BR-3316,,Chácara São Matheus Airport,-23.485153,-52.570233
 BR-3317,,Fazenda da Máquina Heliport,-19.440018,-44.313811
+BR-3318,,Ponte Nova Heliport,-15.82786,-47.826313
 BR-ALT,ALT,Alenquer Municipal Airport,-1.917,-54.7231
 BS-0001,,Fowl Cay Airstrip,24.2707432941,-76.5409862995
 BS-0002,,Port Nelson Airstrip,23.651411,-74.845051
@@ -17882,7 +17888,7 @@ CA-1149,,Sorel-Tracy/Air Nature Inc. Heliport,46.037072,-73.124621
 CA-1150,,Victoria (BC Hydro) Heliport,48.490004,-123.390292
 CA-1151,,Grand Valley (Madill Field),43.861886,-80.266671
 CA-1152,,Mont-Tremblant / Lac Ouimet Water Aerodrome,46.162354,-74.585495
-CA-1153,,Caroline Airfield,52.1043173886,-114.775350094
+CA-1153,,Caroline Airfield,52.104317,-114.77535
 CA-1154,,Tasu Water Aerodrome,52.7630555556,-132.04
 CA-1155,,Canton Aerodrome,44.002807,-78.361816
 CA-1156,,Brabant Lodge Water Aerodrome,61.059,-116.6005
@@ -18026,6 +18032,57 @@ CA-1294,,Brown Bear Airstrip,55.801703,-128.878834
 CA-1295,,Burns Lake Water Aerodrome,54.228,-125.771
 CA-1296,,Elie Acres Heliport,48.56,-123.602833
 CA-1297,,Spencerville STOLport (Private Aerodrome),44.857894,-75.532537
+CA-1298,,Russell (Fire Station) Helipad,45.252357,-75.353685
+CA-1299,,Alexandria (Glengarry Memorial Hospital) Helipad,45.306863,-74.644638
+CA-1300,,Vankleek Hill (Helitrades) Heliport,45.518218,-74.636098
+CA-1301,,Hawkesbury (District General Hospital) Heliport,45.596834,-74.615487
+CA-1302,,Chateau Montebello Helipad,45.642278,-74.953778
+CA-1303,,Prescott (Coast Guard) Heliport,44.706513,-75.516731
+CA-1304,,Fitzroy Harbour Seaplane Base,45.472234,-76.21896
+CA-1305,,Hull Private Helipad,45.472482,-75.734709
+CA-1306,,Chemin de l'Etang Private Heliport,45.460578,-75.819724
+CA-1307,,Autobus Outaouais Heliport,45.445247,-75.801255
+CA-1308,,Canadian Museum of History Helipad,45.429002,-75.70712
+CA-1309,,Sharbot Lake (Medical Centre) Heliport,44.767471,-76.691018
+CA-1310,,Casselman / Nation River Aerodrome,45.287449,-75.130306
+CA-1311,,St Albert Aerodrome,45.2595,-75.2078
+CA-1312,,Chesterville Aerodrome,45.099552,-75.19741
+CA-1313,,Kanata Heliport,45.33929,-75.911047
+CA-1314,,Northbrook EMS Helipad,44.736343,-77.155876
+CA-1315,,Arnprior Farm Strip,45.433037,-76.384068
+CA-1316,,Dalhousie Lake Seaplane Base,44.971496,-76.539371
+CA-1317,,Wolfe Island Airport,44.208041,-76.296953
+CA-1318,,Wolfe Island Emergency Helipad,44.198103,-76.422563
+CA-1319,,Foresters Falls Airport,45.679937,-76.794496
+CA-1320,,Douglas Airport,45.503905,-76.858325
+CA-1321,,Hyndford Airport,45.488292,-76.980115
+CA-1322,,Madoc (Fire Station) Heliport,44.504385,-77.483834
+CA-1323,,Newburgh Airport,44.34846,-76.89245
+CA-1324,,Lonsdale Airport,44.291092,-77.117851
+CA-1325,,Pontiac Airport,45.491532,-76.269107
+CA-1326,,Killaloe Airport,45.568391,-77.40881
+CA-1327,,Madawaska Airport,45.542878,-78.022885
+CA-1328,,Lake of Two Rivers Airport,45.573918,-78.502679
+CA-1329,,Negeek Lake Water Aerodrome,45.348741,-77.594746
+CA-1330,,Palmer Rapids Airport,45.270447,-77.425708
+CA-1331,,RCAF Detachment Sandhurst,44.148649,-76.856146
+CA-1332,,Camp Rathbun,44.206051,-77.046819
+CA-1333,,Roslin Field,44.333333,-77.333333
+CA-1334,,Thomasburg Airport,44.368909,-77.35449
+CA-1335,,Stirling (Old Private Field),44.255166,-77.562586
+CA-1336,,Campbellford (Memorial Hospital) Heliport,44.286918,-77.802676
+CA-1337,,Cosy Cove Airport,44.487911,-77.270333
+CA-1338,,Armstrongs Lake Airport,44.986747,-77.000438
+CA-1339,,Petawawa Airport,45.919334,-77.310963
+CA-1340,,Deep River (District Hospital) Heliport,46.090677,-77.476123
+CA-1341,,McCann Island Airport,44.376248,-77.821934
+CA-1342,,Oak Lake Airport,44.603226,-77.895684
+CA-1343,,Apsley (North Kawartha Emergency Services) Heliport,44.754501,-78.091239
+CA-1344,,Harcourt / G.W. Martin Lumber Airport,45.192502,-78.140473
+CA-1345,,Laggan (West) Aerodrome,45.39793,-74.731611
+CA-1346,,Laggan (East) Aerodrome,45.399228,-74.726471
+CA-1347,,Saint-Benoît Aerodrome,45.543434,-74.052701
+CA-1348,,Vankleek Hill (East) Aerodrome,45.492299,-74.639955
 CA-CAB5,,Abbotsford (Regional Hospital & Cancer Centre) Heliport,49.0361500085,-122.314048558
 CA00,,Platform Hermosa Heliport,34.455299377441406,-120.64700317382812
 CA01,,Burney Sheriff's Station Heliport,40.885121,-121.669368
@@ -20163,7 +20220,7 @@ CNL2,,Fort McMurray / North Liege Airfield,57.1361,-113.290071
 CNL3,XBR,Brockville - Thousand Islands Regional Tackaberry Airport,44.6394004822,-75.7502975464
 CNL4,,Port Elgin Airport,44.414349,-81.417017
 CNL5,,Chapleau Seaplane Base,47.849998474121094,-83.4000015258789
-CNL6,,Hurds Lake Seaplane Base,45.416698,-76.650002
+CNL6,,Hurds Lake Seaplane Base,45.404024,-76.648307
 CNL7,,Lumsden Air Park,45.408578,-80.077947
 CNL8,,Wyevale (Boker Field) Airport,44.655253,-79.879746
 CNL9,,Nueltin Lake Airport,59.708099365234375,-100.12699890136719
@@ -20178,7 +20235,7 @@ CNN7,,Gooderham/Pencil Lake Seaplane Base,44.799999,-78.349998
 CNN8,,Gananoque Airport,44.40190124511719,-76.24420166015625
 CNP2,,Lake Rosseau/Windermere Seaplane Base,45.159329,-79.532159
 CNP3,,Arnprior Airport,45.41360092163086,-76.36579895019531
-CNP5,,Kamaniskeg Lake Water Aerodrome,45.383301,-77.650002
+CNP5,,Kamaniskeg Lake Water Aerodrome,45.385619,-77.654082
 CNP6,,Nampa / Hockey,55.914901,-117.136155
 CNP7,,Iroquois Airport,44.84217834472656,-75.31140899658203
 CNP8,,Greenbank-Uxbridge-Port Perry Airfield,44.133697,-79.013028
@@ -20511,7 +20568,7 @@ CPS1,,Parry Sound Harbour Seaplane Base,45.339199,-80.034698
 CPS2,,Elmhirst's Resort Airport,44.252085,-78.106699
 CPS4,,Lucan Airport,43.1633,-81.412498
 CPS5,,Miminiska Airport,51.604400634765625,-88.58219909667969
-CPS6,,Cornwall (Community Hospital McConnell Site) Heliport,45.020301818847656,-74.7177963256836
+CPS6,,Cornwall (Community Hospital McConnell Site) Heliport,45.030893,-74.717669
 CPS8,,Parry Sound/Huron Island Seaplane Base,45.179401,-80.106697
 CPS9,YSI,Parry Sound/Frying Pan Island-Sans Souci Seaplane Base,45.173302,-80.137497
 CPT2,,Killarney Airport,45.977500915527344,-81.49469757080078
@@ -30189,7 +30246,6 @@ GB-1332,,RAF Hemswell,53.408278,-0.590458
 GB-1333,,Clifton Dykes Heliport,54.644062,-2.692487
 GB-1334,,RAF Long Kesh,54.490669,-6.103835
 GB-1335,,Lisburn Heliport,54.49328,-6.097745
-GB-1336,,(Duplicate)East Kirkby Airfield,53.13889,-0.00056
 GB-1337,,RAF Woodhall Spa,53.131667,-0.18444
 GB-1338,,Chequers Helicopter Landing Ground,51.742163,-0.781822
 GB-1339,,Uxbridge Business Park Heliport,51.554853,-0.483221
@@ -30202,7 +30258,6 @@ GB-1345,,Lainston House Hotel Heliport,51.082346,-1.368216
 GB-1346,,Bowmore Flying Boat Station,55.758889,-6.288056
 GB-1347,,Samlesbury Aerodrome,53.773281,-2.569377
 GB-1348,,Fowler's Field Airstrip,51.000764,-0.444937
-GB-1349,,[Duplicate] Fowler's Field Airstrip,51.000764,-0.444937
 GB-1350,,Old Meldrum,57.39204,-2.385107
 GB-1351,,Sunderland Airport,54.911742,-1.472938
 GB-1352,,de Havilland factory airfield,51.765196,-0.237158
@@ -32293,7 +32348,7 @@ IL23,,Ellis Airport,42.441984,-89.450201
 IL24,,Richardson Airport,39.70750045776367,-89.88310241699219
 IL25,,Bromenn Hospital Heliport,40.49639892578125,-88.99079895019531
 IL26,,Fayette County Hospital Heliport,38.969200134277344,-89.09609985351562
-IL31,,Cooch Landing Area Airport,39.843299865722656,-88.45330047607422
+IL31,,Cooch Landing Area Airport,39.8433,-88.4533
 IL32,,Adkisson Airport,39.78329849243164,-88.62139892578125
 IL34,,Henderson Field,42.2145,-88.757004
 IL36,,Bob Walberg Field,42.320899963378906,-88.7583999633789
@@ -32811,6 +32866,7 @@ IN56,,Carroll's Airpark,40.12689971923828,-85.43190002441406
 IN57,,Shure Airport,39.2614,-87.421153
 IN59,,Jerry W. Humphrey Seaplane Base,37.94499969482422,-87.42449951171875
 IN60,,Wilderness Field,40.017799377441406,-86.1603012084961
+IN61,,IU Medical Center Helistop [CLOSED],39.786894,-86.162508
 IN62,,Tropria Airport,41.244801,-85.297501
 IN64,,Beck Airport,39.560226,-86.203574
 IN65,,Wolfe Field,41.69139862060547,-85.59549713134766
@@ -38912,7 +38968,7 @@ KAOO,AOO,Altoona Blair County Airport,40.296398,-78.32
 KAOV,,Ava Bill Martin Memorial Airport,36.971901,-92.6819
 KAPA,APA,Centennial Airport,39.57009888,-104.848999
 KAPC,APC,Napa County Airport,38.2132,-122.280998
-KAPF,APF,Naples Municipal Airport,26.1525993347,-81.7752990723
+KAPF,APF,Naples Municipal Airport,26.152599,-81.775299
 KAPG,APG,Phillips Army Air Field,39.466202,-76.1688
 KAPH,APH,Mary Walker LZ Airport,38.068631,-77.319318
 KAPN,APN,Alpena County Regional Airport,45.0780983,-83.56030273
@@ -44109,12 +44165,12 @@ LFIF,,Saint-Affrique-Belmont Airfield,43.824568,2.743979
 LFIG,,Cassagnes-Bégonhès Airfield,44.177799,2.515
 LFIH,,Chalais Airfield,45.268101,0.016944
 LFIK,,Aérodrome de Ribérac-Tourette,45.238667,0.264798
-LFIL,,Rion Des Landes Airfield,43.915798,-0.949167
+LFIL,,Rion des Landes Airfield,43.912202,-0.96792
 LFIM,,Saint Gaudens Montréjeau Airfield,43.107425,0.619132
 LFIP,,Altiport de Peyresourde Balestas,42.796723,0.436503
 LFIR,,Revel Montgey Airfield,43.4814,1.98
 LFIS,,Saint-Inglevert Aerodrome,50.882608,1.735757
-LFIT,,Aérodrome de Toulouse Bourg-Saint-Bernard,43.612202,1.72528
+LFIT,,Toulouse - Bourg-Saint-Bernard Aerodrome,43.612202,1.72528
 LFIV,,Aérodrome de Vendays-Montalivet,45.3806,-1.11583
 LFIX,,Itxassou Airfield,43.337502,-1.42222
 LFIY,,St Jean d'Angély Airfield,45.964993,-0.523374
@@ -44807,7 +44863,7 @@ LL91,,Hillman Airport,42.416005,-89.453053
 LL94,,Mc Curdy Airport,42.4345016479,-88.99949646
 LL95,,Clarke Heliport,41.9863448836,-88.1004622579
 LL97,,Rockenbach Airport,42.33890151977539,-88.08480072021484
-LL98,,John W Meils Restricted Landing Area,40.943805,-89.108526
+LL98,,Blue Bird Restricted Landing Area,40.943805,-89.108526
 LLBG,TLV,Ben Gurion International Airport,32.011398,34.8867
 LLBL,,Rabin Medical Center (Beilinson),32.0869444,34.865
 LLBO,,Habonim Airfield,32.649854,34.933126
@@ -46118,6 +46174,7 @@ MI17,,Hackley Hospital Emergency Heliport,43.223864,-86.242043
 MI18,,Cedarville Airport,43.099518,-83.837271
 MI19,,Thorn Airport,43.930247,-86.165891
 MI20,,White O'Morn Heliport,42.252601623535156,-84.00740051269531
+MI21,,Carmer Acres Airport,43.123581,-83.620396
 MI22,,Crump Airport,41.87369918823242,-86.20279693603516
 MI23,,McKimmy Field,43.336353,-83.866652
 MI24,,Deer Lake Airpark,45.141701,-85.006699
@@ -46432,6 +46489,7 @@ MN49,,Tuma Private Airport,44.42390060424805,-93.4843978881836
 MN50,,Arthur Field,48.370201110839844,-95.80690002441406
 MN51,,CHI St. Francis Health Heliport,46.290731,-96.587933
 MN52,,Gospel Ranch Airport,47.22845,-93.091965
+MN55,,Rantens Norse Field,47.631574,-96.872528
 MN56,,Charlton Building Heliport,44.0182991027832,-92.45179748535156
 MN57,,Bush Field,46.036072,-92.988008
 MN58,,Sky Meadow Airport,44.698098,-92.865136
@@ -46893,6 +46951,7 @@ MT05,,Laird Ranch Airport,45.66809844970703,-104.7030029296875
 MT06,,Duncan Airport,46.570461,-112.175274
 MT08,,Zortman Airport,47.91669845581055,-108.48300170898438
 MT10,,Riverside Heliport,48.215514,-114.298047
+MT11,,Dry Creek Ranch Airport,45.763302,-112.330478
 MT14,,Jerry Creek Airport,45.82350158691406,-112.88600158691406
 MT15,,Fort Harrison Army Airfield,46.624651,-112.110927
 MT18,,Torres Airport,48.287534,-114.183698
@@ -50289,6 +50348,7 @@ ND12,,Snyders Airport,46.586525,-100.472222
 ND14,,Fordville Airport,48.23469924926758,-97.80180358886719
 ND15,,Simon Field,47.134686,-101.475208
 ND16,,Frei Private Airport,47.44169998168945,-102.24199676513672
+ND17,,Faul Farms Airport,47.66476,-100.310583
 ND18,,Judy Strip,48.50640106201172,-101.21700286865234
 ND19,,Stokka Airport,47.433589,-98.417904
 ND20,,Gensrich Airport,47.704200744628906,-97.35009765625
@@ -50303,6 +50363,7 @@ ND28,,Towner County Medical Center Heliport,48.49309921,-99.21150208
 ND29,,Swenson Airport,46.666698,-103.234001
 ND30,,Sanford Health-Bismark Heliport,46.808252,-100.782562
 ND33,,Dawson Mediport Heliport,46.87670135498047,-99.7522964477539
+ND34,,HAMC Heliport,48.356115,-99.981821
 ND35,,Lindemann Airport,46.70000076293945,-97.70040130615234
 ND38,,Rices Airpark,47.957531,-99.536602
 ND40,,Rau Field,46.81669998168945,-99.25039672851562
@@ -51132,6 +51193,7 @@ NR30,,Atrium Health Harrisburg Heliport,35.285888,-80.666383
 NR35,,Central Carolina Hospital Heliport,35.468936,-79.186234
 NR37,,Suter Field,35.057099,-77.462266
 NR40,,Als Airport,35.820833,-77.378889
+NR41,,Croatan Helibase,34.99345,-76.980306
 NR43,,Belvidere/Chappell Hill Fire Dept Heliport,36.267112,-76.553468
 NR44,,Carteret Hospital Heliport,34.725858,-76.753142
 NR49,,Otto Fire and Rescue Heliport,35.059669,-83.388469
@@ -52352,6 +52414,7 @@ OL56,,GK Edwards Airport,35.88625,-97.322361
 OL60,,STOL in Airport,36.136379,-95.676318
 OL68,,B&S Ranch Airport,35.866281,-96.366958
 OL73,,AK Ranch Airport,35.80601,-97.356592
+OL97,,Bokoshe Fire Dept Heliport,35.185878,-94.786138
 OL99,,Lookout Airport,59.703487,-151.496787
 OLBA,BEY,Beirut Rafic Hariri International Airport,33.819833,35.487443
 OLH,OLH,Old Harbor Airport,57.218102,-153.270004
@@ -54459,6 +54522,7 @@ PL-0291,,Bucharzewo Airstrip,52.67846,16.11214
 PL-0292,,Kiełpin Airfield,52.62053,15.20084
 PL-0293,,Lelów Airstrip,50.70846,19.63953
 PL-0294,,DOM WESELNY MONIKA Heliport,50.368855,20.341943
+PL-0295,,Pojezierce Airstrip,53.92683,20.02885
 PLCH,CXI,Cassidy International Airport,1.986278,-157.350011
 PLFA,TNV,Tabuaeran Island Airport,3.89944,-159.389008
 PLPA,,Palmyra (Cooper) Airport,5.888748,-162.077866
@@ -56392,7 +56456,7 @@ RU-0570,,Khasanskaya Central Regional Hospital Helipad,42.85598,131.40188
 RU-0571,,Russkiy Island Heliport,43.03142,131.88014
 RU-0572,,Far Eastern Federal University (DVFU) Campus Helipad,43.030038,131.893051
 RU-0573,,Far Eastern Federal University (DVFU) Medical Center Helipad,43.02247,131.89309
-RU-0574,,Pos'et Heliport,42.65686,130.78535
+RU-0574,,Poset Heliport,42.65686,130.78535
 RU-0575,,Kashiwabara Airfield,50.703954,156.126776
 RU-0576,,Severo-Kurilsk Heliport,50.671087,156.123859
 RU-0577,,Baykovo Airport,50.72504,156.20636
@@ -57039,6 +57103,9 @@ RU-10199,,Moscow-City Helipad,55.745903,37.539211
 RU-1020,,Roman Trebs field,68.624032,57.891887
 RU-10200,,Angliyskaya naberezhnaya Helipad,59.936073,30.298478
 RU-10201,,Aleksandrovskaya Bolnitsa Helipad,59.92835,30.487242
+RU-10202,,Pioner Heliport,53.461821,126.48886
+RU-10203,,Sutara HLS,48.831005,131.233133
+RU-10204,,Terekhovo Private Airfield,55.73385,36.54008
 RU-1021,,Roman Trebs field,68.609969,57.715387
 RU-1022,,Roman Trebs field,68.655715,57.699562
 RU-1023,,Roman Trebs field,68.573372,57.632571
@@ -62604,6 +62671,7 @@ SN1M,,Riacho do Mel Airstrip,-9.593878,-37.409671
 SN1P,,Fazenda Santa Umbelina II Airstrip,-22.96152,-53.849536
 SN1R,,Fazenda São Roque Airport,-12.759196,-58.224204
 SN1S,,Fazenda Simoneti Airstrip,-18.580319,-45.157111
+SN1T,,Açaí Tapajós Heliport,-1.967839,-48.937069
 SN20,,Brady-Pippin Airport,37.71950149536133,-97.04889678955078
 SN21,,Flory Private Airport,38.822691,-95.288372
 SN22,,Hoelting Airport,39.112202,-94.9561
@@ -62710,7 +62778,7 @@ SN5J,,Fazenda São Joaquim Airport,-13.996923,-50.532103
 SN5R,,Fazenda Rincão Airstrip,-21.994232,-54.316331
 SN5Z,,Fazenda Branca Airport,-14.575339,-58.703116
 SN60,,Lcf Heliport,39.25,-94.90019989013672
-SN61,,Yoder Airpark,37.659698486328125,-97.62950134277344
+SN61,,Yoder Airpark,37.657346,-97.629906
 SN62,,Roberts Field,37.874632,-97.513711
 SN63,,Gail Ballard Airport,37.608758,-99.115518
 SN64,,Eck Field,37.696438,-97.543951
@@ -62948,6 +63016,7 @@ SNEU,,Euclides da Cunha Airport,-10.527299880981445,-39.03269958496094
 SNEV,,Posthaus Heliport,-26.880945,-49.138813
 SNEW,,Fazenda Congonhas Airport,-19.66263,-50.950213
 SNEZ,,Fazenda Palmeira do Capim Airport,-15.960277,-50.714757
+SNF1,,HGJ Agrokim Airport,-11.426738,-43.346455
 SNF2,,Engenheiro Francisco Alves Airport,-4.296225,-44.279955
 SNF3,,Fazenda FS1 Airstrip,-8.746322,-47.597106
 SNF6,,Fazenda Koluene Airport,-13.699306,-53.218031
@@ -64868,7 +64937,10 @@ SVYG,,El Yagual Airport,7.466667,-68.449997
 SVYI,,El Yavi Airport,5.4583330154418945,-65.89833068847656
 SVYP,,Yopita Airport,7.199999809265137,-69.31666564941406
 SVYT,,Yutaje Airport,5.60978,-66.110397
+SW1A,,Fazenda Água Limpa Airport,-10.788006,-47.495149
 SW1B,,Sítio Bela Vista Heliport,-22.670706,-45.881206
+SW1C,,Fazenda Rio Grande Airport,-14.310812,-60.273029
+SW1E,,Santa Cruz Airport,-14.916533,-51.744884
 SW1G,,Vila Galé Heliport,-20.365594,-43.659472
 SW1H,,Fazenda Belo Horizonte Airstrip,-15.396,-53.1566
 SW1L,,Fazenda São Lourenço Airstrip,-22.90979,-54.771556
@@ -65508,7 +65580,7 @@ TA89,,Vaughan Ranch Airport,31.523799896240234,-98.80030059814453
 TA91,,Childress Regional Medical Center Heliport,34.444400787353516,-100.21800231933594
 TA93,,LM Ranch Airport,33.631166,-96.733812
 TA94,,Creech Heliport,32.71120071411133,-96.55750274658203
-TA96,,Helicopter Express Heliport,30.095199584960938,-95.5448989868164
+TA96,,Helicopter Express Heliport,30.0952,-95.544899
 TA97,,White Wing Ranch Airport,29.637501,-95.968803
 TA98,,Chevron Chemical County Heliport,29.82159996032715,-94.9229965209961
 TAPA,ANU,V. C. Bird International Airport,17.1367,-61.792702
@@ -67077,6 +67149,7 @@ UEEA,ADH,Aldan Airport,58.602798,125.408997
 UEED,,Sebyan-Kyuyol Airport,65.292822,129.991865
 UEEE,YKS,Platon Oyunsky Yakutsk International Airport,62.0933,129.770996
 UEEG,,Chagda Airport,58.756895,130.6071
+UEEH,,Berdigestyakh Airfield,62.088357,126.732948
 UEEJ,,Kobyay Airport,63.568351,126.512203
 UEEQ,,Sanyyakhtakh Airport,60.58802,124.04779
 UEEX,,Bel'kachi Airport,59.169249,131.91988
@@ -69060,7 +69133,7 @@ US-10508,,Karmy's Airport,38.837601,-78.5195
 US-10509,,El Rico Airport,36.042542,-119.64622
 US-1051,,Florida Power Corp General HQ Helistop,27.7392,-82.681488
 US-10510,,EMS Heliport,28.003098,-82.429001
-US-10511,,Duford Field,43.125,-83.626297
+US-10511,,Duford Field,43.124298,-83.626766
 US-10512,,Prairie Lake Hunt Club Airport,41.395,-88.682898
 US-10513,,Cloud 9 Airport,38.5672,-94.782501
 US-10514,,Saline Airport,42.1464,-83.791901
@@ -71878,6 +71951,14 @@ US-13079,,Florida Coast Medical Center Heliport,27.208123,-80.33164
 US-1308,,Ora Acres Airport,33.68147,-114.21366
 US-13080,,Pagosa Springs Medical Center Heliport,37.251603,-107.078167
 US-13081,,Priolo Heliport,27.407587,-80.973002
+US-13082,,Flight Operations Facility Heliport,26.681128,-80.300936
+US-13083,,Wayne Healthcare Heliport,40.08977,-84.633699
+US-13084,,Rebel Reds Airport,32.588037,-101.705095
+US-13085,,Mount Rushmore Heliport,43.877868,-103.450051
+US-13086,,Rolling Block Ranch Airport,34.54652,-83.657153
+US-13087,,Larson Restricted Landing Area,41.293928,-90.423955
+US-13088,,Serenity Field,30.389029,-98.57296
+US-13089,,Flying D & D Airport,40.8815,-80.579292
 US-1309,,Salome Emergency Airfield,33.58057,-113.58721
 US-1310,,75E Airport,33.63726,-113.34238
 US-1311,,Gringo Pass Airfield,31.88181,-112.812
