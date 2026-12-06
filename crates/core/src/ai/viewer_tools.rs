@@ -15,6 +15,8 @@ use llm::ToolDefinition;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AuroraToolAvailability {
     pub dhl: bool,
+    /// `[finnhub]` is configured: `lookup_stock`.
+    pub stocks: bool,
     pub web: bool,
     pub emotes: bool,
     pub emote_stats: bool,
@@ -29,6 +31,7 @@ impl AuroraToolAvailability {
     pub const fn all() -> Self {
         Self {
             dhl: true,
+            stocks: true,
             web: true,
             emotes: true,
             emote_stats: true,
@@ -87,6 +90,7 @@ pub enum ViewerTool {
     LookupNetwork,
     RunBash,
     TrackShipment,
+    LookupStock,
     WebSearch,
     ReadUrl,
     SearchEmotes,
@@ -96,13 +100,14 @@ pub enum ViewerTool {
 }
 
 impl ViewerTool {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::DrawTarot,
         Self::PlanFlight,
         Self::SearchPackages,
         Self::LookupNetwork,
         Self::RunBash,
         Self::TrackShipment,
+        Self::LookupStock,
         Self::WebSearch,
         Self::ReadUrl,
         Self::SearchEmotes,
@@ -121,6 +126,7 @@ impl ViewerTool {
             Self::LookupNetwork => super::network_tool::LOOKUP_NETWORK_TOOL_NAME,
             Self::RunBash => super::bash_tool::RUN_BASH_TOOL_NAME,
             Self::TrackShipment => super::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
+            Self::LookupStock => super::stock_tool::LOOKUP_STOCK_TOOL_NAME,
             Self::WebSearch => super::content::tools::WEB_SEARCH_TOOL_NAME,
             Self::ReadUrl => super::content::tools::READ_URL_TOOL_NAME,
             Self::SearchEmotes => super::emote_tool::SEARCH_EMOTES_TOOL_NAME,
@@ -162,6 +168,11 @@ impl ViewerTool {
                 "DHL-Sendung",
                 "Fragt Status und letzte Stationen einer DHL-Sendung ab.",
                 "!ai Wo ist mein DHL-Paket mit der Sendungsnummer 00340434161094042557?",
+            ),
+            Self::LookupStock => (
+                "Aktienkurs",
+                "Zeigt Tageskurs und Veränderung einer an einer US-Börse notierten Aktie oder ADR.",
+                "!ai Wie steht die Nvidia-Aktie heute?",
             ),
             Self::WebSearch => (
                 "Websuche",
@@ -206,6 +217,7 @@ impl ViewerTool {
     const fn is_enabled(self, availability: AuroraToolAvailability) -> bool {
         match self {
             Self::TrackShipment => availability.dhl,
+            Self::LookupStock => availability.stocks,
             Self::WebSearch | Self::ReadUrl => availability.web,
             Self::SearchEmotes => availability.emotes,
             Self::EmoteStats => availability.emote_stats,
@@ -230,6 +242,7 @@ impl ViewerTool {
                 | Self::LookupNetwork
                 | Self::RunBash
                 | Self::TrackShipment
+                | Self::LookupStock
         )
     }
 
@@ -242,6 +255,7 @@ impl ViewerTool {
             Self::LookupNetwork => super::network_tool::lookup_network_tool(),
             Self::RunBash => super::bash_tool::run_bash_tool(),
             Self::TrackShipment => super::dhl_tool::track_shipment_tool(),
+            Self::LookupStock => super::stock_tool::lookup_stock_tool(),
             Self::WebSearch => super::content::tools::web_search_tool(),
             Self::ReadUrl => super::content::tools::read_url_tool(),
             Self::SearchEmotes => super::emote_tool::search_emotes_tool(),
@@ -297,6 +311,13 @@ mod tests {
                     ..Default::default()
                 },
                 vec!["track_shipment"],
+            ),
+            (
+                AuroraToolAvailability {
+                    stocks: true,
+                    ..Default::default()
+                },
+                vec!["lookup_stock"],
             ),
             (
                 AuroraToolAvailability {

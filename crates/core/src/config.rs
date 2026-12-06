@@ -85,8 +85,8 @@ pub struct AmpBootstrap {
     pub password: SecretString,
 }
 
-/// Bootstrap-only Finnhub configuration. Presence registers `!aktien`;
-/// the free-tier key is the whole surface.
+/// Bootstrap-only Finnhub configuration. Presence registers `!aktien` and
+/// Aurora's `lookup_stock`; the free-tier key is the whole surface.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FinnhubBootstrap {
     pub api_key: SecretString,

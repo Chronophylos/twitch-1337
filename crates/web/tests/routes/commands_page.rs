@@ -212,6 +212,7 @@ async fn commands_page_omits_tools_whose_integrations_are_unavailable() {
     assert_eq!(html.matches("class=\"tr aurora-tool\"").count(), 5);
     for tool in [
         ViewerTool::TrackShipment,
+        ViewerTool::LookupStock,
         ViewerTool::WebSearch,
         ViewerTool::ReadUrl,
         ViewerTool::SearchEmotes,

@@ -294,7 +294,10 @@ async fn prepare(
         Some(f) => match twitch_1337_core::finnhub::FinnhubClient::new(f.api_key.clone()) {
             Ok(c) => Some(Arc::new(c)),
             Err(error) => {
-                tracing::error!(?error, "failed to build Finnhub client, !aktien disabled");
+                tracing::error!(
+                    ?error,
+                    "failed to build Finnhub client, !aktien and lookup_stock disabled"
+                );
                 None
             }
         },

@@ -1,11 +1,17 @@
-//! `!aktien` (alias `!stocks`): joke "stocks to buy now". Quotes a baked
-//! ticker pool on Finnhub and names the day's two best performers plus the
-//! worst one ("buy the dip"). Finnhub's free tier has no top-movers
-//! endpoint, so the pool is the whole market as far as this command knows.
-//! The free tier quotes US listings only, so DAX names go through their
-//! ADRs. The pick is cached (errors briefly too) to stay far below the
-//! 60 calls/min limit. Registered only when `[finnhub]` is configured; adding
-//! or removing it needs a bot restart.
+//! `!aktien` (alias `!stocks`): joke "stocks to buy now". Without an
+//! argument it quotes a baked ticker pool on Finnhub and names the day's two
+//! best performers plus the worst one ("buy the dip"). Finnhub's free tier
+//! has no top-movers endpoint, so the pool is the whole market as far as
+//! this command knows. The free tier quotes US listings only, so DAX names
+//! go through their ADRs. The pick is cached (errors briefly too) to stay
+//! far below the 60 calls/min limit.
+//!
+//! `!aktien <Aktie>` quotes one stock via [`lookup`], shared with Aurora's
+//! `lookup_stock` tool: a pool name (`bmw`), else the input as a ticker when
+//! it looks like one, else the first US stock or ADR from Finnhub's symbol
+//! search. 1–3 requests, not cached; the per-user cooldown applies to both
+//! forms. Registered only when `[finnhub]` is configured; adding or removing
+//! it needs a bot restart.
 
 use std::{
     sync::Arc,
@@ -23,7 +29,7 @@ use super::{
 };
 use crate::{
     cooldown::PerUserCooldown,
-    finnhub::{FinnhubClient, FinnhubError},
+    finnhub::{FinnhubClient, FinnhubError, Quote},
     settings::SettingsHandle,
 };
 
@@ -33,6 +39,7 @@ pub mod msg {
 
     pub const UPSTREAM_ERROR: &str = "Die Börse geht gerade nicht ran, keine Tipps heute";
     pub const TOO_FEW_QUOTES: &str = "Zu wenige Kurse gerade, der Markt pennt wohl";
+    pub const UNKNOWN: &str = "Kenn ich nicht, die Aktie. Ticker probiert?";
 
     pub fn picks(
         a: impl Display,
@@ -45,6 +52,20 @@ pub mod msg {
         format!(
             "Aktien-Tipps vom Profi: {a} {a_pct}, {b} {b_pct} und {dip} {dip_pct} (buy the dip) 📈"
         )
+    }
+
+    /// One stock: `NVIDIA CORP (NVDA): 142,30 $ (+4,2%), …`.
+    pub fn single(
+        stock: impl Display,
+        price: impl Display,
+        pct: impl Display,
+        dip: bool,
+    ) -> String {
+        if dip {
+            format!("{stock}: {price} $ ({pct}), buy the dip 📉")
+        } else {
+            format!("{stock}: {price} $ ({pct}), Profi sagt: kaufen 📈")
+        }
     }
 }
 
@@ -101,6 +122,10 @@ const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 /// How long an error reply is reused, so callers queued behind a failed
 /// round (e.g. a 429) do not each retry the whole pool upstream.
 const ERROR_CACHE_TTL: Duration = Duration::from_secs(45);
+/// Longer input is not a stock name; it never reaches Finnhub.
+const MAX_QUERY_CHARS: usize = 40;
+/// Longest input still tried as a ticker before searching.
+const MAX_TICKER_CHARS: usize = 10;
 
 #[derive(Debug, thiserror::Error)]
 enum PickError {
@@ -119,6 +144,86 @@ enum PickError {
 struct Picks {
     top: [(&'static str, f64); 2],
     dip: (&'static str, f64),
+}
+
+/// One stock resolved by [`lookup`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lookup {
+    pub symbol: String,
+    /// Pool label or Finnhub's company name; `None` for a bare ticker hit.
+    pub name: Option<String>,
+    pub quote: Quote,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LookupError {
+    #[error("no quotable stock matches the query")]
+    NotFound,
+    #[error("finnhub lookup failed")]
+    Upstream(#[source] FinnhubError),
+}
+
+/// Keeps what a stock name can contain, so Chatterino's invisible U+E0000
+/// dedupe suffix (and emotes' punctuation) leave nothing, then collapses
+/// whitespace.
+pub fn normalize_query(raw: &str) -> String {
+    let kept: String = raw
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '.' | '-' | '&'))
+        .collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Resolve `raw` to one quoted stock: pool label (case-insensitive), else the
+/// input as a ticker when it is one token of `A–Z0–9.-`, else the first US
+/// stock or ADR from symbol search. A direct hit without a usable quote
+/// still falls through to search.
+pub async fn lookup(finnhub: &FinnhubClient, raw: &str) -> Result<Lookup, LookupError> {
+    let query = normalize_query(raw);
+    if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+        return Err(LookupError::NotFound);
+    }
+    let direct = if let Some(t) = POOL.iter().find(|t| t.label.eq_ignore_ascii_case(&query)) {
+        Some((
+            t.symbol.to_owned(),
+            (t.label != t.symbol).then(|| t.label.to_owned()),
+        ))
+    } else if query.len() <= MAX_TICKER_CHARS
+        && query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+    {
+        Some((query.to_ascii_uppercase(), None))
+    } else {
+        None
+    };
+    if let Some((symbol, name)) = direct
+        && let Some(quote) = finnhub
+            .quote(&symbol)
+            .await
+            .map_err(LookupError::Upstream)?
+    {
+        return Ok(Lookup {
+            symbol,
+            name,
+            quote,
+        });
+    }
+    let hit = finnhub
+        .search(&query)
+        .await
+        .map_err(LookupError::Upstream)?
+        .ok_or(LookupError::NotFound)?;
+    let quote = finnhub
+        .quote(&hit.symbol)
+        .await
+        .map_err(LookupError::Upstream)?
+        .ok_or(LookupError::NotFound)?;
+    Ok(Lookup {
+        name: (!hit.description.is_empty()).then_some(hit.description),
+        symbol: hit.symbol,
+        quote,
+    })
 }
 
 pub struct AktienCommand {
@@ -173,9 +278,9 @@ impl AktienCommand {
             stream::iter(self.pool.iter().copied().enumerate())
                 .map(|(i, ticker)| async move {
                     self.finnhub
-                        .change_percent(ticker.symbol)
+                        .quote(ticker.symbol)
                         .await
-                        .map(|dp| dp.map(|dp| (i, ticker.label, dp)))
+                        .map(|q| q.map(|q| (i, ticker.label, q.change_percent)))
                         .map_err(|source| PickError::Upstream {
                             symbol: ticker.symbol,
                             source,
@@ -198,6 +303,23 @@ impl AktienCommand {
             dip: labeled(dip),
         })
     }
+
+    /// Reply and emote category for `!aktien <query>`.
+    async fn lookup_reply(&self, query: &str) -> (String, Option<ReplyEmoteCategory>) {
+        match lookup(&self.finnhub, query).await {
+            Ok(found) => (single_reply(&found), None),
+            Err(LookupError::NotFound) => {
+                (msg::UNKNOWN.to_owned(), Some(ReplyEmoteCategory::Invalid))
+            }
+            Err(error @ LookupError::Upstream(_)) => {
+                tracing::warn!(?error, "aktien lookup failed");
+                (
+                    msg::UPSTREAM_ERROR.to_owned(),
+                    Some(ReplyEmoteCategory::Failure),
+                )
+            }
+        }
+    }
 }
 
 /// `+4,2%` / `-5,3%`: signed, one decimal, German decimal comma.
@@ -208,6 +330,21 @@ fn signed_percent(dp: f64) -> String {
         return "+0,0%".to_owned();
     }
     rounded.replace('.', ",")
+}
+
+/// `142,30`: two decimals, German decimal comma.
+fn price(p: f64) -> String {
+    format!("{p:.2}").replace('.', ",")
+}
+
+fn single_reply(found: &Lookup) -> String {
+    let stock = match &found.name {
+        Some(name) => format!("{name} ({})", found.symbol),
+        None => found.symbol.clone(),
+    };
+    let pct = signed_percent(found.quote.change_percent);
+    let dip = pct.starts_with('-');
+    msg::single(stock, price(found.quote.price), pct, dip)
 }
 
 fn picks_reply(p: &Picks) -> String {
@@ -249,11 +386,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Drei heiße Aktien-Tipps: die zwei Tagesgewinner und der größte Verlierer"
+        "Drei heiße Aktien-Tipps (Tagesgewinner und größter Verlierer), oder Kurs und Profi-Urteil zu einer Aktie"
     }
 
     fn usage(&self) -> &str {
-        "!aktien"
+        "!aktien [Aktie]"
     }
 
     fn execution_policy(&self) -> ExecutionClass {
@@ -268,12 +405,17 @@ where
                 .await;
             return Ok(());
         }
-        let (reply, is_error) = self.categorized_reply().await;
-        ctx.cancellation.check()?;
-        let reply = if is_error {
-            error_reply(&ctx.settings, ReplyEmoteCategory::Failure, reply)
+        let query = normalize_query(&ctx.args.join(" "));
+        let (reply, emote) = if query.is_empty() {
+            let (reply, is_error) = self.categorized_reply().await;
+            (reply, is_error.then_some(ReplyEmoteCategory::Failure))
         } else {
-            reply
+            self.lookup_reply(&query).await
+        };
+        ctx.cancellation.check()?;
+        let reply = match emote {
+            Some(category) => error_reply(&ctx.settings, category, reply),
+            None => reply,
         };
         ctx.sender.reply(&ctx.privmsg, reply).await;
         Ok(())
@@ -462,5 +604,105 @@ mod tests {
         cmd.cache_ttl = Duration::ZERO;
         cmd.reply().await;
         cmd.reply().await;
+    }
+
+    async fn mount_search(server: &MockServer, q: &str, body: &str) {
+        Mock::given(path("/search"))
+            .and(query_param("q", q))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body.to_owned()))
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+
+    /// Any request a case does not mount answers 404, which fails the lookup,
+    /// so each case also pins which requests it makes.
+    #[tokio::test]
+    async fn lookup_resolves_pool_names_tickers_and_search_hits() {
+        let server = MockServer::start().await;
+        mount(&server, "BMWYY", quote(30.5, Some(1.0))).await;
+        mount(&server, "PLTR", quote(150.0, Some(-2.0))).await;
+        // Ticker-shaped but no data: falls through to search.
+        mount(&server, "NVIDIA", quote(0.0, None)).await;
+        mount_search(
+            &server,
+            "nvidia",
+            r#"{"count":1,"result":[{"description":"NVIDIA CORP","displaySymbol":"NVDA","symbol":"NVDA","type":"Common Stock"}]}"#,
+        )
+        .await;
+        mount(&server, "NVDA", quote(181.5, Some(4.2))).await;
+        // Not ticker-shaped: straight to search, no quote for the input.
+        mount_search(
+            &server,
+            "porsche holding",
+            r#"{"count":1,"result":[{"description":"PORSCHE AUTOMOBIL-UNSP ADR","displaySymbol":"POAHY","symbol":"POAHY","type":"ADR"}]}"#,
+        )
+        .await;
+        mount(&server, "POAHY", quote(4.0, Some(-0.5))).await;
+        let cmd = command(&server, SMALL_POOL);
+
+        for (input, symbol, name) in [
+            ("bmw", "BMWYY", Some("BMW")),
+            ("pltr", "PLTR", None),
+            ("nvidia", "NVDA", Some("NVIDIA CORP")),
+            (
+                "  porsche   holding ",
+                "POAHY",
+                Some("PORSCHE AUTOMOBIL-UNSP ADR"),
+            ),
+        ] {
+            let found = lookup(&cmd.finnhub, input).await.expect(input);
+            assert_eq!(
+                (found.symbol.as_str(), found.name.as_deref()),
+                (symbol, name),
+                "{input}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn lookup_without_a_match_is_not_found() {
+        let server = MockServer::start().await;
+        mount_search(&server, "nix da", r#"{"count":0,"result":[]}"#).await;
+        let cmd = command(&server, SMALL_POOL);
+        for input in ["nix da", "\u{E0000}", &"x".repeat(MAX_QUERY_CHARS + 1)] {
+            assert!(
+                matches!(
+                    lookup(&cmd.finnhub, input).await,
+                    Err(LookupError::NotFound)
+                ),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn single_reply_says_buy_the_dip_only_on_a_shown_loss() {
+        let found = |name: Option<&str>, dp| Lookup {
+            symbol: "NVDA".into(),
+            name: name.map(Into::into),
+            quote: Quote {
+                price: 1234.5,
+                change_percent: dp,
+                change: None,
+                open: None,
+                high: None,
+                low: None,
+                previous_close: None,
+            },
+        };
+        assert_eq!(
+            single_reply(&found(Some("NVIDIA CORP"), 4.19)),
+            msg::single("NVIDIA CORP (NVDA)", "1234,50", "+4,2%", false)
+        );
+        assert_eq!(
+            single_reply(&found(None, -5.3)),
+            msg::single("NVDA", "1234,50", "-5,3%", true)
+        );
+        // Rounds to +0,0%: not a dip.
+        assert_eq!(
+            single_reply(&found(None, -0.04)),
+            msg::single("NVDA", "1234,50", "+0,0%", false)
+        );
     }
 }

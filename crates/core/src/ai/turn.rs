@@ -61,6 +61,10 @@ const MAX_SHIPMENT_LOOKUPS_PER_TURN: usize = 3;
 /// not be able to loop the tool.
 const MAX_NETWORK_LOOKUPS_PER_TURN: usize = 3;
 
+/// `lookup_stock` calls per turn. Each costs up to three Finnhub requests
+/// against the 60 calls/min free tier shared with `!aktien`.
+const MAX_STOCK_LOOKUPS_PER_TURN: usize = 3;
+
 /// `run_bash` calls per turn. Each run may hold an interpreter permit shared
 /// with `!bash` for up to `bash.timeout_ms`, so one turn must not be able to
 /// keep chat out of the sandbox.
@@ -76,6 +80,8 @@ const SHIPMENT_BUDGET_EXHAUSTED: &str = "shipment_budget_exhausted: this turn's 
      track_shipment limit is used up; answer with what you already have";
 const NETWORK_BUDGET_EXHAUSTED: &str = "network_budget_exhausted: this turn's \
      lookup_network limit is used up; answer with what you already have";
+const STOCK_BUDGET_EXHAUSTED: &str = "stock_budget_exhausted: this turn's \
+     lookup_stock limit is used up; answer with what you already have";
 const BASH_BUDGET_EXHAUSTED: &str = "bash_budget_exhausted: this turn's \
      run_bash limit is used up; answer with what you already have";
 const ARCHIVE_BUDGET_EXHAUSTED: &str = "archive_budget_exhausted: this turn's \
@@ -205,6 +211,8 @@ pub struct TurnDeps {
     pub dhl: Option<Arc<crate::dhl::DhlClient>>,
     pub rdap: Arc<crate::rdap::RdapClient>,
     pub ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
+    /// Finnhub client for `lookup_stock`; `None` when `[finnhub]` is absent.
+    pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     pub command_catalog: crate::ai::commands_tool::CatalogCell,
     /// Viewer-Facing Tool availability shared with the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
@@ -235,6 +243,7 @@ pub struct TurnRunner {
     dhl: Option<Arc<crate::dhl::DhlClient>>,
     rdap: Arc<crate::rdap::RdapClient>,
     ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
+    finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     command_catalog: crate::ai::commands_tool::CatalogCell,
     emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
     chat_archive: Option<Arc<crate::ai::chat_log_tool::ChatArchive>>,
@@ -254,6 +263,7 @@ impl TurnRunner {
         let tool_catalog = deps.aurora_tools.clone();
         tool_catalog.initialize(AuroraToolAvailability {
             dhl: deps.dhl.is_some(),
+            stocks: deps.finnhub.is_some(),
             web: deps.web.is_some(),
             emotes: deps.emotes.is_some(),
             emote_stats: deps.emote_tracker.is_some(),
@@ -277,6 +287,7 @@ impl TurnRunner {
             dhl: deps.dhl,
             rdap: deps.rdap,
             ipinfo: deps.ipinfo,
+            finnhub: deps.finnhub,
             command_catalog: deps.command_catalog,
             emote_tracker: deps.emote_tracker,
             chat_archive: deps.chat_archive,
@@ -677,6 +688,7 @@ impl TurnRunner {
                         CallBudget::new(self.web.as_ref().map_or(0, AiWeb::max_rounds));
                     let shipment_budget = CallBudget::new(MAX_SHIPMENT_LOOKUPS_PER_TURN);
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
+                    let stock_budget = CallBudget::new(MAX_STOCK_LOOKUPS_PER_TURN);
                     let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
                     let archive_budget = CallBudget::new(MAX_ARCHIVE_LOOKUPS_PER_TURN);
                     // Grok always searches first: a named `tool_choice` makes the
@@ -714,9 +726,11 @@ impl TurnRunner {
                         dhl: self.dhl.as_deref(),
                         rdap: self.rdap.as_ref(),
                         ipinfo: self.ipinfo.as_deref(),
+                        finnhub: self.finnhub.as_deref(),
                         web_budget: &web_budget,
                         shipment_budget: &shipment_budget,
                         network_budget: &network_budget,
+                        stock_budget: &stock_budget,
                         bash_budget: &bash_budget,
                         bash_permits: &self.bash_permits,
                         settings: &self.settings,
@@ -845,12 +859,15 @@ struct V2Executor<'a> {
     dhl: Option<&'a crate::dhl::DhlClient>,
     rdap: &'a crate::rdap::RdapClient,
     ipinfo: Option<&'a crate::ipinfo::IpinfoClient>,
+    finnhub: Option<&'a crate::finnhub::FinnhubClient>,
     /// `web_search` + `read_url` quota (`ai.web.max_rounds`).
     web_budget: &'a CallBudget,
     /// `track_shipment` quota ([`MAX_SHIPMENT_LOOKUPS_PER_TURN`]).
     shipment_budget: &'a CallBudget,
     /// `lookup_network` quota ([`MAX_NETWORK_LOOKUPS_PER_TURN`]).
     network_budget: &'a CallBudget,
+    /// `lookup_stock` quota ([`MAX_STOCK_LOOKUPS_PER_TURN`]).
+    stock_budget: &'a CallBudget,
     /// `run_bash` quota ([`MAX_BASH_RUNS_PER_TURN`]).
     bash_budget: &'a CallBudget,
     /// Interpreter permits shared with `!bash`.
@@ -921,6 +938,15 @@ impl ToolExecutor for V2Executor<'_> {
             }
             return crate::ai::network_tool::execute_lookup_network(self.rdap, self.ipinfo, call)
                 .await;
+        }
+        if call.name == crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME {
+            return match self.finnhub {
+                Some(_) if !self.stock_budget.try_consume() => {
+                    ToolResultMessage::for_call(call, STOCK_BUDGET_EXHAUSTED.to_string())
+                }
+                Some(c) => crate::ai::stock_tool::execute_lookup_stock(c, call).await,
+                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
+            };
         }
         if call.name == crate::ai::emote_stats_tool::EMOTE_STATS_TOOL_NAME {
             return match self.emote_tracker {
@@ -1290,6 +1316,11 @@ mod turn_tests {
                 backend_base,
             )),
             ipinfo: None,
+            finnhub: Some(Arc::new(crate::finnhub::FinnhubClient::with_base_url(
+                reqwest::Client::new(),
+                backend_base,
+                secrecy::SecretString::new("key".into()),
+            ))),
             command_catalog: Default::default(),
             aurora_tools: Default::default(),
             emote_tracker: None,
@@ -1667,6 +1698,51 @@ mod turn_tests {
                 .filter(|r| r.content == NETWORK_BUDGET_EXHAUSTED)
                 .count(),
             5 - MAX_NETWORK_LOOKUPS_PER_TURN
+        );
+    }
+
+    /// `lookup_stock` shares Finnhub's 60 calls/min with `!aktien`, so calls
+    /// past the per-turn budget never reach Finnhub.
+    #[tokio::test]
+    async fn stock_lookups_past_the_turn_budget_are_not_run() {
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let finnhub = MockServer::start().await;
+        Mock::given(path("/quote"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"c":10.0,"d":0.1,"dp":1.0,"h":11,"l":9,"o":9.9,"pc":9.9,"t":0}"#,
+            ))
+            .mount(&finnhub)
+            .await;
+        let f = Box::pin(fixture_with(
+            Answer::Calls(crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME, 5),
+            30,
+            None,
+            &finnhub.uri(),
+        ))
+        .await;
+
+        let out = f
+            .runner
+            .run_turn(input(Agent::Aurora, "wie stehen diese fünf Aktien?"))
+            .await
+            .unwrap();
+
+        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
+        // Each fixture query is ticker-shaped and quotes on the first request.
+        assert_eq!(
+            finnhub.received_requests().await.unwrap().len(),
+            MAX_STOCK_LOOKUPS_PER_TURN
+        );
+        let calls = f.llm.calls.lock().unwrap();
+        let results = &calls[1].prior_rounds[0].results;
+        assert_eq!(
+            results
+                .iter()
+                .filter(|r| r.content == STOCK_BUDGET_EXHAUSTED)
+                .count(),
+            5 - MAX_STOCK_LOOKUPS_PER_TURN
         );
     }
 

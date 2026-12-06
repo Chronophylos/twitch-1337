@@ -105,8 +105,8 @@ pub struct Services {
     /// AMP game-server panel client backing `!servers`. `None` when `[amp]`
     /// is absent from config.toml, which leaves the command unregistered.
     pub amp: Option<Arc<crate::amp::AmpClient>>,
-    /// Finnhub quote client backing `!aktien`. `None` when `[finnhub]` is
-    /// absent from config.toml, which leaves the command unregistered.
+    /// Finnhub client backing `!aktien` and Aurora's `lookup_stock`. `None`
+    /// when `[finnhub]` is absent from config.toml, which leaves both off.
     pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     /// Parallel Search API key. `Some` when `[parallel]` is configured; AI
     /// `web_search` then queries Parallel instead of SearXNG.

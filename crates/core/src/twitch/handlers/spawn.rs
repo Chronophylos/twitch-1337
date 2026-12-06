@@ -250,6 +250,7 @@ where
             dhl: services.dhl.clone(),
             rdap,
             ipinfo: services.ipinfo.clone(),
+            finnhub: services.finnhub.clone(),
             command_catalog: services.command_catalog.clone(),
             aurora_tools: services.aurora_tools.clone(),
             emote_tracker: services.emote_tracker.clone(),
