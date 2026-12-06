@@ -20,6 +20,7 @@ pub mod recap;
 pub mod recap_batcher;
 pub mod reply;
 pub mod session;
+pub mod stock_tool;
 pub mod tarot_tool;
 pub mod turn;
 pub mod viewer_tools;

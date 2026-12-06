@@ -58,3 +58,26 @@ async fn stocks_alias_replies_with_the_picks() {
 
     bot.shutdown().await;
 }
+
+#[tokio::test]
+async fn argument_quotes_that_one_stock() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/quote"))
+        .and(query_param("symbol", "PLTR"))
+        .respond_with(quote(150.0, Some(-2.0)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut bot = TestBotBuilder::new()
+        .with_finnhub_base_url(server.uri())
+        .spawn()
+        .await;
+
+    bot.send("alice", "!aktien pltr").await;
+    let reply = bot.expect_reply(TIMEOUT).await;
+    assert_eq!(reply, aktien::msg::single("PLTR", "150,00", "-2,0%", true));
+
+    bot.shutdown().await;
+}

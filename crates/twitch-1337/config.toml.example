@@ -73,7 +73,8 @@ client_secret = "your_client_secret"
 
 # Optional: Finnhub stock quotes (free tier is enough). Presence enables the
 # joke `!aktien` / `!stocks` command (today's two best and worst performer of
-# a baked ticker pool). Per-user cooldown lives at /settings → Cooldowns.
+# a baked ticker pool, or `!aktien <Aktie>` for one stock) and Aurora's
+# `lookup_stock` tool. Per-user cooldown lives at /settings → Cooldowns.
 # Get a key at https://finnhub.io/register. Restart to apply.
 # [finnhub]
 # api_key = "your_finnhub_api_key_here"
