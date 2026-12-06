@@ -77,7 +77,8 @@ fn helix_http_client_with_timeout(request_timeout: std::time::Duration) -> Resul
         .wrap_err("build Helix HTTP client")
 }
 
-#[tokio::main]
+/// Two workers: the bot is I/O-bound; the default (one per host core) only adds idle threads.
+#[tokio::main(worker_threads = 2)]
 pub async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
         // reqwest uses rustls-no-provider; the aws-lc-rs default provider must be
