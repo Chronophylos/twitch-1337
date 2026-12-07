@@ -423,7 +423,7 @@ impl TurnRunner {
         let cc = self.chat_ctx.as_ref();
         let role = input.speaker.role;
         let now_berlin = crate::util::to_berlin(jiff::Timestamp::now())
-            .strftime("%Y-%m-%d")
+            .strftime("%A, %Y-%m-%d %H:%M")
             .to_string();
 
         let sender_display = if input.speaker.display_name.is_empty() {
