@@ -6,7 +6,7 @@
 # this Rust version rebuilds. rust-toolchain.toml is the real pin — it is
 # copied in below so every stage resolves the same toolchain regardless of
 # which Rust the base image ships.
-FROM docker.io/lukemathwalker/cargo-chef:latest-rust-1.100.0@sha256:edbf6876f6a78e921b94e65001cc494214bfb790f374c8bd7bc05de62f69258b AS base
+FROM docker.io/lukemathwalker/cargo-chef:latest-rust-1.100.1@sha256:ce8f4df3c7cf9175bb96447497a6a9548554b7e4368cfaac3cee490f3d37a893 AS base
 
 WORKDIR /app
 # Before `rustup target add`: the musl std must land on the pinned toolchain,
