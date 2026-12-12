@@ -205,7 +205,7 @@ async fn settings_save_cooldown() {
 /// state restoration all use the canonical newline-delimited input.
 #[tokio::test]
 async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
-    use fantoccini::key::Key;
+    use thirtyfour::Key;
 
     let s = E2eSession::start_as_owner().await;
     s.goto("/settings").await;
@@ -221,7 +221,7 @@ async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
     input.click().await.expect("focus pill entry");
     input.send_keys("Alpha").await.expect("type first pill");
     input
-        .send_keys(&char::from(Key::Enter).to_string())
+        .send_keys(Key::Enter)
         .await
         .expect("commit with Enter");
     assert_eq!(pill_values(&s, PATH).await, ["Alpha"]);
@@ -280,10 +280,7 @@ async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
         pill_values(&s, PATH).await,
         ["Alpha", "alpha", "Beta", "Gamma", "Delta", "Epsilon"]
     );
-    input
-        .send_keys(&char::from(Key::Enter).to_string())
-        .await
-        .expect("blank Enter");
+    input.send_keys(Key::Enter).await.expect("blank Enter");
     assert_eq!(pill_values(&s, PATH).await.len(), 6, "no blank pill");
 
     // Remove once by pointer and once by keyboard. Backspace in the empty
@@ -302,7 +299,7 @@ async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
         ))
         .await;
     gamma_remove
-        .send_keys(&char::from(Key::Enter).to_string())
+        .send_keys(Key::Enter)
         .await
         .expect("keyboard remove");
     assert_eq!(
@@ -310,7 +307,7 @@ async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
         ["Alpha", "alpha", "Delta", "Epsilon"]
     );
     input
-        .send_keys(&char::from(Key::Backspace).to_string())
+        .send_keys(Key::Backspace)
         .await
         .expect("Backspace removes last pill");
     assert_eq!(pill_values(&s, PATH).await, ["Alpha", "alpha", "Delta"]);
@@ -423,7 +420,7 @@ async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
     let input = s.wait_for(&entry).await;
     input.send_keys("ResetMe").await.expect("type reset probe");
     input
-        .send_keys(&char::from(Key::Enter).to_string())
+        .send_keys(Key::Enter)
         .await
         .expect("commit reset probe");
     s.click("[aria-label=\"Reset twitch.hidden_admins to default\"]")
@@ -462,7 +459,7 @@ async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
 /// reordering; the saved canonical order is exactly the displayed pill order.
 #[tokio::test]
 async fn settings_pinned_emote_pills_reorder_by_keyboard_and_drag() {
-    use fantoccini::key::Key;
+    use thirtyfour::Key;
 
     let s = E2eSession::start_as_owner().await;
     s.goto("/settings").await;
@@ -482,10 +479,7 @@ async fn settings_pinned_emote_pills_reorder_by_keyboard_and_drag() {
     let input = s.wait_for(&entry).await;
     assert_eq!(pill_values(&s, PATH).await, ["PepeLa", "okjj"]);
     input.send_keys("Clueless").await.expect("type third pin");
-    input
-        .send_keys(&char::from(Key::Enter).to_string())
-        .await
-        .expect("commit third pin");
+    input.send_keys(Key::Enter).await.expect("commit third pin");
     assert_eq!(pill_values(&s, PATH).await, ["PepeLa", "okjj", "Clueless"]);
 
     for (css, expected_name) in [
@@ -816,7 +810,7 @@ async fn settings_rows_share_one_layout() {
 /// Ctrl+S in the memory editor submits the form and the edit persists.
 #[tokio::test]
 async fn memory_editor_ctrl_s_saves() {
-    use fantoccini::key::Key;
+    use thirtyfour::Key;
 
     let s = E2eSession::start().await;
     s.goto("/memory/lore").await;
@@ -829,7 +823,7 @@ async fn memory_editor_ctrl_s_saves() {
 
     s.find(body)
         .await
-        .send_keys(&(Key::Control + "s"))
+        .send_keys(Key::Control + "s")
         .await
         .expect("send ctrl+s");
 
@@ -956,7 +950,7 @@ async fn phone_width_drawer_opens_and_closes() {
     // Esc closes and returns focus to ☰.
     s.find("#sidebar .nav-item")
         .await
-        .send_keys(&char::from(fantoccini::key::Key::Escape).to_string())
+        .send_keys(thirtyfour::Key::Escape)
         .await
         .expect("send Escape");
     s.wait_js(drawer_hidden).await;
@@ -1139,7 +1133,7 @@ async fn palette_labels(s: &E2eSession) -> Vec<String> {
 /// Ctrl+K opens the palette; typing "sett" and Enter lands on /settings.
 #[tokio::test]
 async fn palette_ctrl_k_jumps_to_settings() {
-    use fantoccini::key::Key;
+    use thirtyfour::Key;
 
     let s = E2eSession::start_as_owner().await;
     s.goto("/pings").await;
@@ -1149,7 +1143,7 @@ async fn palette_ctrl_k_jumps_to_settings() {
 
     s.find("#sidebar .nav-item")
         .await
-        .send_keys(&(Key::Control + "k"))
+        .send_keys(Key::Control + "k")
         .await
         .expect("send ctrl+k");
     s.wait_js(PALETTE_OPEN).await;
@@ -1167,10 +1161,7 @@ async fn palette_ctrl_k_jumps_to_settings() {
            && opt.querySelector('.palette-opt-label').textContent === 'Settings';",
     )
     .await;
-    input
-        .send_keys(&char::from(Key::Enter).to_string())
-        .await
-        .expect("send Enter");
+    input.send_keys(Key::Enter).await.expect("send Enter");
 
     // The marker disappears once the click navigated to a fresh document.
     s.wait_js(
@@ -1184,7 +1175,7 @@ async fn palette_ctrl_k_jumps_to_settings() {
     // group name, and choosing one scrolls to its card.
     s.wait_for("#sidebar .nav-item")
         .await
-        .send_keys(&(Key::Control + "k"))
+        .send_keys(Key::Control + "k")
         .await
         .expect("send ctrl+k");
     s.wait_js(PALETTE_OPEN).await;
@@ -1196,10 +1187,7 @@ async fn palette_ctrl_k_jumps_to_settings() {
            && opt.textContent === 'GrokSettings · Agents';",
     )
     .await;
-    input
-        .send_keys(&char::from(Key::Enter).to_string())
-        .await
-        .expect("send Enter");
+    input.send_keys(Key::Enter).await.expect("send Enter");
     s.wait_js(PALETTE_CLOSED).await;
     s.wait_js(
         "const top = document.getElementById('sec-ai_grok').getBoundingClientRect().top; \
@@ -1215,7 +1203,7 @@ async fn palette_ctrl_k_jumps_to_settings() {
 /// phone width the icon trigger opens it.
 #[tokio::test]
 async fn palette_slash_opens_and_esc_restores_focus() {
-    use fantoccini::key::Key;
+    use thirtyfour::Key;
 
     let s = E2eSession::start().await;
     s.goto("/pings").await;
@@ -1233,20 +1221,14 @@ async fn palette_slash_opens_and_esc_restores_focus() {
         );
     }
 
-    input
-        .send_keys(&char::from(Key::Down).to_string())
-        .await
-        .expect("send Down");
+    input.send_keys(Key::Down).await.expect("send Down");
     s.wait_js(
         "return document.getElementById('palette-input') \
          .getAttribute('aria-activedescendant') === 'palette-opt-1';",
     )
     .await;
 
-    input
-        .send_keys(&char::from(Key::Escape).to_string())
-        .await
-        .expect("send Escape");
+    input.send_keys(Key::Escape).await.expect("send Escape");
     s.wait_js(PALETTE_CLOSED).await;
     s.wait_js("return document.activeElement === document.querySelector('#sidebar .nav-item');")
         .await;
@@ -1257,7 +1239,7 @@ async fn palette_slash_opens_and_esc_restores_focus() {
     s.wait_js(PALETTE_OPEN).await;
     s.find("#palette-input")
         .await
-        .send_keys(&char::from(Key::Escape).to_string())
+        .send_keys(Key::Escape)
         .await
         .expect("send Escape");
     s.wait_js(PALETTE_CLOSED).await;
@@ -1287,7 +1269,7 @@ async fn inline_filter_hides_non_matching_rows() {
     s.wait_js(&format!("{visible} === 'alpha';")).await;
 
     // Element Clear fires no `input` event, so erase with keystrokes.
-    let backspace = char::from(fantoccini::key::Key::Backspace).to_string();
+    let backspace = thirtyfour::Key::Backspace.value().to_string();
     s.find("input[data-row-filter]")
         .await
         .send_keys(&backspace.repeat(3))
@@ -1597,22 +1579,14 @@ async fn ai_profile_delete_confirms_and_provider_picker_toggles() {
             .await,
         "Chat agent"
     );
-    s.find(provider)
-        .await
-        .select_by_value("open_ai")
-        .await
-        .expect("pick open_ai");
+    s.select_by_value(provider, "open_ai").await;
     assert_eq!(s.eval(enabled).await, "open_ai");
     assert_eq!(s.eval(visible_model_buttons).await, "open_ai");
     assert_eq!(
         s.eval(base_state).await,
         "false|https://api.openai.com/v1|Optional. Leave blank to use https://api.openai.com/v1."
     );
-    s.find(provider)
-        .await
-        .select_by_value("open_ai_compatible")
-        .await
-        .expect("pick open_ai_compatible");
+    s.select_by_value(provider, "open_ai_compatible").await;
     assert_eq!(s.eval(enabled).await, "open_ai_compatible");
     assert_eq!(s.eval(visible_model_buttons).await, "open_ai_compatible");
     assert_eq!(
@@ -1625,11 +1599,7 @@ async fn ai_profile_delete_confirms_and_provider_picker_toggles() {
         ",flex,priority"
     );
     // Decision profiles are OpenRouter-only and carry no effort/tier.
-    s.find(kind)
-        .await
-        .select_by_value("decision")
-        .await
-        .expect("pick decision");
+    s.select_by_value(kind, "decision").await;
     assert_eq!(
         s.eval(&format!(
             "return document.querySelector('{provider}').value;"
@@ -1639,11 +1609,7 @@ async fn ai_profile_delete_confirms_and_provider_picker_toggles() {
     );
     assert_eq!(s.eval(enabled).await, "");
     // Back to chat: the form is pristine again, so leaving it won't prompt.
-    s.find(kind)
-        .await
-        .select_by_value("chat")
-        .await
-        .expect("pick chat");
+    s.select_by_value(kind, "chat").await;
     assert_eq!(s.eval(enabled).await, "open_router");
     assert_eq!(s.eval(visible_model_buttons).await, "open_router");
 
