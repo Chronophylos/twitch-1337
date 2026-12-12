@@ -1,6 +1,6 @@
 use tracing::warn;
 
-use crate::aviation::{AviationstackFlightMetadata, NearbyAircraft, iata_to_coords};
+use crate::aviation::{AviationstackFlightMetadata, NearbyAircraft, airport_coords};
 
 use super::{FlightIdentifier, HexSource, TrackedFlight};
 
@@ -11,14 +11,15 @@ pub(crate) fn aircraft_callsign(ac: &NearbyAircraft) -> Option<&str> {
         .filter(|callsign| !callsign.is_empty())
 }
 
-pub(crate) fn set_route_from_iata(flight: &mut TrackedFlight, origin: &str, dest: &str) {
+/// Store a route (ICAO or IATA codes) and the destination's coordinates.
+pub(crate) fn set_route(flight: &mut TrackedFlight, origin: &str, dest: &str) {
     let origin = origin.trim().to_uppercase();
     let dest = dest.trim().to_uppercase();
     if origin.is_empty() || dest.is_empty() {
         return;
     }
 
-    if let Some((lat, lon, _)) = iata_to_coords(&dest) {
+    if let Some((lat, lon, _)) = airport_coords(&dest) {
         flight.dest_lat = Some(lat);
         flight.dest_lon = Some(lon);
     }
@@ -174,11 +175,20 @@ pub(crate) fn apply_aviationstack_metadata(
         flight.callsign = Some(callsign);
     }
 
+    fn icao_or_iata<'a>(icao: Option<&'a str>, iata: Option<&'a str>) -> Option<&'a str> {
+        icao.filter(|c| !c.trim().is_empty()).or(iata)
+    }
     if let (Some(origin), Some(dest)) = (
-        metadata.departure_iata.as_deref(),
-        metadata.arrival_iata.as_deref(),
+        icao_or_iata(
+            metadata.departure_icao.as_deref(),
+            metadata.departure_iata.as_deref(),
+        ),
+        icao_or_iata(
+            metadata.arrival_icao.as_deref(),
+            metadata.arrival_iata.as_deref(),
+        ),
     ) {
-        set_route_from_iata(flight, origin, dest);
+        set_route(flight, origin, dest);
     }
 
     if let Some(hex) = metadata.aircraft_icao24.as_deref() {

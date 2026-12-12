@@ -124,15 +124,15 @@ fn first_present<'a>(values: impl IntoIterator<Item = Option<&'a str>>) -> Optio
 }
 
 fn format_airport(
-    iata: Option<&str>,
     icao: Option<&str>,
+    iata: Option<&str>,
     airport: Option<&str>,
     terminal: Option<&str>,
     gate: Option<&str>,
 ) -> String {
     let mut parts = Vec::new();
     parts.push(
-        first_present([iata, icao, airport])
+        first_present([icao, iata, airport])
             .map(str::trim)
             .unwrap_or("?")
             .to_string(),
@@ -175,15 +175,15 @@ pub(crate) fn msg_aviationstack_info(
     .map(|op| format!(" (op. {})", op.to_uppercase()))
     .unwrap_or_default();
     let dep = format_airport(
-        metadata.departure_iata.as_deref(),
         metadata.departure_icao.as_deref(),
+        metadata.departure_iata.as_deref(),
         metadata.departure_airport.as_deref(),
         metadata.departure_terminal.as_deref(),
         metadata.departure_gate.as_deref(),
     );
     let arr = format_airport(
-        metadata.arrival_iata.as_deref(),
         metadata.arrival_icao.as_deref(),
+        metadata.arrival_iata.as_deref(),
         metadata.arrival_airport.as_deref(),
         metadata.arrival_terminal.as_deref(),
         metadata.arrival_gate.as_deref(),

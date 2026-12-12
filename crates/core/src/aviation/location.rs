@@ -72,11 +72,16 @@ fn icao_to_coords(code: &str) -> Option<(f64, f64, &'static str)> {
         .map(|a| (f64::from(a.lat), f64::from(a.lon), a.name))
 }
 
-pub(crate) fn iata_to_coords(code: &str) -> Option<(f64, f64, &'static str)> {
+fn iata_to_coords(code: &str) -> Option<(f64, f64, &'static str)> {
     airport_data()
         .by_iata
         .get(code)
         .map(|a| (f64::from(a.lat), f64::from(a.lon), a.name))
+}
+
+/// Coordinates for an ICAO or IATA airport code (ICAO tried first).
+pub(crate) fn airport_coords(code: &str) -> Option<(f64, f64, &'static str)> {
+    icao_to_coords(code).or_else(|| iata_to_coords(code))
 }
 
 /// IATA-coded airports this close to a point win over a nearer uncoded strip
@@ -84,7 +89,7 @@ pub(crate) fn iata_to_coords(code: &str) -> Option<(f64, f64, &'static str)> {
 const NEAREST_IATA_PREFERENCE_NM: f64 = 10.0;
 
 pub(crate) struct NearestAirport {
-    /// IATA code when present, ICAO otherwise.
+    /// ICAO code when present, IATA otherwise.
     pub code: &'static str,
     pub name: &'static str,
 }
@@ -111,7 +116,7 @@ pub(crate) fn nearest_airport(lat: f64, lon: f64) -> Option<NearestAirport> {
         .filter(|(d, _)| *d <= NEAREST_IATA_PREFERENCE_NM)
         .or(nearest)?;
     Some(NearestAirport {
-        code: apt.iata.or(apt.icao)?,
+        code: apt.icao.or(apt.iata)?,
         name: apt.name,
     })
 }
@@ -265,9 +270,17 @@ mod tests {
     #[test]
     fn nearest_airport_prefers_close_iata_field_else_plain_nearest() {
         // Egelsbach (EDFE, no IATA) is within 10 nm of Frankfurt.
-        assert_eq!(nearest_airport(49.9608, 8.6436).unwrap().code, "FRA");
+        assert_eq!(nearest_airport(49.9608, 8.6436).unwrap().code, "EDDF");
         // Bautzen (EDAB, no IATA) has no IATA field within 10 nm.
         assert_eq!(nearest_airport(51.19361, 14.519722).unwrap().code, "EDAB");
+    }
+
+    #[test]
+    fn airport_coords_accepts_icao_and_legacy_iata() {
+        for code in ["EDDF", "FRA"] {
+            let (_, _, name) = airport_coords(code).expect(code);
+            assert!(name.to_ascii_lowercase().contains("frankfurt"), "{code}");
+        }
     }
 
     #[test]
@@ -276,11 +289,5 @@ mod tests {
         assert!(name.to_ascii_lowercase().contains("frankfurt"));
         assert!((lat - 50.03).abs() < 0.1);
         assert!((lon - 8.57).abs() < 0.1);
-    }
-
-    #[test]
-    fn fra_iata_resolves() {
-        let (_, _, name) = iata_to_coords("FRA").expect("FRA");
-        assert!(name.to_ascii_lowercase().contains("frankfurt"));
     }
 }

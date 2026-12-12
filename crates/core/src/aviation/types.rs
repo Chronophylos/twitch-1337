@@ -82,6 +82,19 @@ pub struct FlightRoute {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Airport {
     pub iata_code: String,
+    #[serde(default)]
+    pub icao_code: Option<String>,
+}
+
+impl Airport {
+    /// ICAO code for display, IATA when adsbdb has no ICAO.
+    pub fn code(&self) -> &str {
+        self.icao_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .unwrap_or(&self.iata_code)
+    }
 }
 
 // --- adsbdb airline types ---

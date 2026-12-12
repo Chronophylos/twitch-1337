@@ -139,8 +139,8 @@ impl FlightTrackerDebugEvent {
             .callsign_opt(callsign)
             .payload(json!({
                 "http": outcome,
-                "origin_iata": origin,
-                "destination_iata": destination,
+                "origin": origin,
+                "destination": destination,
                 "destination_coordinates_resolved": destination_coordinates_resolved,
             }))
     }
