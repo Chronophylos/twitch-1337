@@ -37,7 +37,7 @@ async fn up_command_names_sorts_and_routes_aircraft_above_plz() {
         .and(path("/callsign/NEAR1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "response": { "flightroute": {
-                "origin": { "iata_code": "FRA" },
+                "origin": { "iata_code": "FRA", "icao_code": "EDDF" },
                 "destination": { "iata_code": "TXL" }
             }}
         })))
@@ -55,7 +55,8 @@ async fn up_command_names_sorts_and_routes_aircraft_above_plz() {
 
     bot.send("alice", "!up 10115").await;
     let out = bot.expect_say(Duration::from_secs(5)).await;
-    for shown in ["NEAR1", "FRA→TXL", "D-EABC", "C172", "abcdef"] {
+    // ICAO preferred; IATA when adsbdb has no ICAO.
+    for shown in ["NEAR1", "EDDF→TXL", "D-EABC", "C172", "abcdef"] {
         assert!(out.contains(shown), "expected {shown} in: {out}");
     }
     for hidden in ["D-AIAA", "333333"] {

@@ -15,9 +15,7 @@ use super::format::{
     msg_adsb_visible, msg_approach, msg_cruise, msg_descent, msg_landing, msg_pending_expired,
     msg_possible_divert, msg_squawk_emergency, msg_takeoff, msg_tracking_lost,
 };
-use super::metadata::{
-    add_alias_callsign, aircraft_callsign, set_hex_if_consistent, set_route_from_iata,
-};
+use super::metadata::{add_alias_callsign, aircraft_callsign, set_hex_if_consistent, set_route};
 use super::phase::{
     altitude_ft, detect_phase, emergency_squawk_meaning, is_airborne_phase, vertical_rate,
 };
@@ -143,7 +141,7 @@ pub(crate) fn apply_route_outcome(
 ) -> Vec<FlightTrackerDebugEvent> {
     let http = match &outcome {
         RouteOutcome::Found { origin, dest } => {
-            set_route_from_iata(flight, origin, dest);
+            set_route(flight, origin, dest);
             DebugHttpOutcome::success("adsbdb", "flight_route")
         }
         RouteOutcome::Miss => DebugHttpOutcome::miss("adsbdb", "flight_route"),
@@ -1117,7 +1115,7 @@ mod tests {
             _ => None,
         });
         let label = elsewhere.flatten().expect("landing elsewhere detected");
-        assert!(label.contains("NUE"), "got {label}");
+        assert!(label.contains("EDDN"), "got {label}");
         let msg = format_emit(
             &f,
             &Emit::Landing {

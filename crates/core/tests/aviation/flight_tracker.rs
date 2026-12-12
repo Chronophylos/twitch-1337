@@ -166,8 +166,8 @@ async fn track_command_by_hex_promotes_observed_callsign_and_route() {
     get(
         "/callsign/DLH1234",
         json!({ "response": { "flightroute": {
-            "origin": { "iata_code": "FRA" },
-            "destination": { "iata_code": "MUC" }
+            "origin": { "iata_code": "FRA", "icao_code": "EDDF" },
+            "destination": { "iata_code": "MUC", "icao_code": "EDDM" }
         }}}),
     )
     .mount(&bot.adsb_mock)
@@ -176,13 +176,17 @@ async fn track_command_by_hex_promotes_observed_callsign_and_route() {
     bot.send("alice", "!track 3C6589").await;
     let ack = bot.expect_say(Duration::from_secs(5)).await;
     assert!(
-        ack.contains("DLH1234") && ack.contains("FRA") && ack.contains("MUC"),
+        ack.contains("DLH1234") && ack.contains("EDDF→EDDM"),
         "got: {ack}"
     );
 
     let flight = persisted_flight(&bot).await;
     assert_eq!(flight.callsign.as_deref(), Some("DLH1234"));
-    assert_eq!(flight.route, Some(("FRA".to_string(), "MUC".to_string())));
+    assert_eq!(flight.route, Some(("EDDF".to_string(), "EDDM".to_string())));
+    assert!(
+        flight.dest_lat.is_some(),
+        "ICAO destination resolves coords"
+    );
     assert_eq!(flight.hex_source, Some(HexSource::UserInput));
     assert_eq!(
         flight.target_confirmation,

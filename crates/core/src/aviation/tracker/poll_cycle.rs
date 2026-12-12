@@ -161,8 +161,8 @@ pub(crate) async fn complete_poll_cycle<P: AdsbProvider>(
 pub(crate) async fn fetch_route<P: AdsbProvider>(provider: &P, callsign: &str) -> RouteOutcome {
     match tokio::time::timeout(ROUTE_FETCH_TIMEOUT, provider.get_flight_route(callsign)).await {
         Ok(Ok(Some(route))) => RouteOutcome::Found {
-            origin: route.origin.iata_code.clone(),
-            dest: route.destination.iata_code.clone(),
+            origin: route.origin.code().to_string(),
+            dest: route.destination.code().to_string(),
         },
         Ok(Ok(None)) => RouteOutcome::Miss,
         Ok(Err(_)) => RouteOutcome::Error,

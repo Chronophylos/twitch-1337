@@ -301,7 +301,7 @@ mod tests {
         f.lat = Some(49.4987);
         f.lon = Some(11.0669);
         let label = landed_elsewhere(&f).expect("landed away from MUC");
-        assert!(label.contains("NUE"), "unexpected label {label}");
+        assert!(label.contains("EDDN"), "unexpected label {label}");
 
         f.dest_lat = None;
         assert_eq!(landed_elsewhere(&f), None);

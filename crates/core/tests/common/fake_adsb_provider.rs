@@ -45,9 +45,11 @@ impl FakeAdsbProvider {
             FlightRoute {
                 origin: Airport {
                     iata_code: origin.to_string(),
+                    icao_code: None,
                 },
                 destination: Airport {
                     iata_code: dest.to_string(),
+                    icao_code: None,
                 },
             },
         );

@@ -291,8 +291,8 @@ where
                     match route {
                         Some(r) => format!(
                             "{id} ({typ}) {origin}→{dest} {alt_str} {dist:.1}nm {direction}",
-                            origin = r.origin.iata_code,
-                            dest = r.destination.iata_code,
+                            origin = r.origin.code(),
+                            dest = r.destination.code(),
                         ),
                         None => format!("{id} ({typ}) {alt_str} {dist:.1}nm {direction}"),
                     }
