@@ -7,9 +7,18 @@ use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
-use fantoccini::{Client, ClientBuilder, Locator};
-use hyper_util::client::legacy::connect::HttpConnector;
 use serde_json::json;
+use thirtyfour::common::capabilities::chromium::ChromiumLikeCapabilities as _;
+use thirtyfour::common::capabilities::desiredcapabilities::{
+    CapabilitiesHelper as _, DesiredCapabilities,
+};
+use thirtyfour::common::command::FormatRequestData;
+use thirtyfour::common::log::LoggingPrefsLogLevel;
+use thirtyfour::common::requestdata::RequestData;
+use thirtyfour::common::types::SessionId;
+use thirtyfour::components::SelectElement;
+use thirtyfour::extensions::query::ElementQueryable as _;
+use thirtyfour::{By, WebDriver, WebElement};
 use tokio::task::JoinHandle;
 use twitch_1337_core::lifecycle::Lifecycle;
 use twitch_1337_web::{WebState, bind, build_router, serve_app};
@@ -27,72 +36,22 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 const WAIT_POLL: Duration = Duration::from_millis(100);
 
 /// WebDriver "Get Computed Role" / "Get Computed Label" for one element.
-/// fantoccini has no wrapper for these endpoints.
+/// thirtyfour has no wrapper for these endpoints.
 #[derive(Debug)]
 struct ComputedA11y {
     element: String,
     endpoint: &'static str,
 }
 
-impl fantoccini::wd::WebDriverCompatibleCommand for ComputedA11y {
-    fn endpoint(
-        &self,
-        base_url: &url::Url,
-        session_id: Option<&str>,
-    ) -> Result<url::Url, url::ParseError> {
-        let session = session_id.expect("computed a11y needs a live session");
-        base_url.join(&format!(
-            "session/{session}/element/{}/{}",
-            self.element, self.endpoint
-        ))
-    }
-
-    fn method_and_body(&self, _: &url::Url) -> (axum::http::Method, Option<String>) {
-        (axum::http::Method::GET, None)
-    }
-}
-
-/// chromedriver's "Execute CDP command" (`goog/cdp/execute`).
-#[derive(Debug)]
-struct CdpExecute {
-    cmd: &'static str,
-    params: serde_json::Value,
-}
-
-impl fantoccini::wd::WebDriverCompatibleCommand for CdpExecute {
-    fn endpoint(
-        &self,
-        base_url: &url::Url,
-        session_id: Option<&str>,
-    ) -> Result<url::Url, url::ParseError> {
-        let session = session_id.expect("cdp execute needs a live session");
-        base_url.join(&format!("session/{session}/goog/cdp/execute"))
-    }
-
-    fn method_and_body(&self, _: &url::Url) -> (axum::http::Method, Option<String>) {
-        let body = json!({ "cmd": self.cmd, "params": self.params });
-        (axum::http::Method::POST, Some(body.to_string()))
-    }
-}
-
-/// chromedriver's legacy "Get Log" (`se/log`): drains the browser console
-/// entries collected since the previous call. Needs `goog:loggingPrefs`.
-#[derive(Debug)]
-struct BrowserLog;
-
-impl fantoccini::wd::WebDriverCompatibleCommand for BrowserLog {
-    fn endpoint(
-        &self,
-        base_url: &url::Url,
-        session_id: Option<&str>,
-    ) -> Result<url::Url, url::ParseError> {
-        let session = session_id.expect("browser log needs a live session");
-        base_url.join(&format!("session/{session}/se/log"))
-    }
-
-    fn method_and_body(&self, _: &url::Url) -> (axum::http::Method, Option<String>) {
-        let body = json!({ "type": "browser" });
-        (axum::http::Method::POST, Some(body.to_string()))
+impl FormatRequestData for ComputedA11y {
+    fn format_request(&self, session_id: &SessionId) -> RequestData {
+        RequestData::new(
+            axum::http::Method::GET,
+            format!(
+                "/session/{session_id}/element/{}/{}",
+                self.element, self.endpoint
+            ),
+        )
     }
 }
 
@@ -130,7 +89,7 @@ enum SessionKind {
 /// down on `close()`. A test that panics before `close()` still ends its
 /// browser session, from `Drop`.
 pub struct E2eSession {
-    client: Client,
+    client: WebDriver,
     /// `{webdriver}/session/{id}` until `close()` ends the session.
     session_url: Option<String>,
     base_url: String,
@@ -208,13 +167,21 @@ impl E2eSession {
         // Headless Chrome capabilities; auto-accept confirm() dialogs so
         // htmx hx-confirm and the JS delete-confirm proceed. The browser log
         // feeds `problems()`.
-        let mut caps = json!({
-            "goog:chromeOptions": {
-                "args": ["--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1400,900"],
-            },
-            "goog:loggingPrefs": { "browser": "ALL" },
-            "unhandledPromptBehavior": "accept",
-        });
+        let mut caps = DesiredCapabilities::chrome();
+        for arg in [
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=1400,900",
+        ] {
+            caps.add_arg(arg).expect("chrome arg");
+        }
+        caps.set_browser_log_level(LoggingPrefsLogLevel::All)
+            .expect("logging prefs");
+        // W3C key; thirtyfour's `set_unexpected_alert_behaviour` writes the
+        // legacy `unexpectedAlertBehaviour`, which chromedriver ignores.
+        caps.set("unhandledPromptBehavior", "accept")
+            .expect("prompt behavior");
         // Pin the Chrome binary when given (CI sets this to the
         // setup-chrome-installed browser). Without it, chromedriver launches
         // whatever chrome it finds by default — on GitHub runners that's a
@@ -223,23 +190,18 @@ impl E2eSession {
         if let Ok(bin) = std::env::var("E2E_CHROME_BINARY")
             && !bin.is_empty()
         {
-            caps["goog:chromeOptions"]["binary"] = json!(bin);
+            caps.set_binary(&bin).expect("chrome binary");
         }
-        let caps = caps.as_object().expect("caps is a json object").clone();
 
-        // Plain HTTP connector: chromedriver and the in-process app are both
-        // http:// loopback.
-        let mut builder = ClientBuilder::new(HttpConnector::new());
-        builder.capabilities(caps);
-        let client = builder
-            .connect(&webdriver_url())
+        let client = WebDriver::new(webdriver_url(), caps)
             .await
             .unwrap_or_else(|e| panic!("connect chromedriver at {}: {e}", webdriver_url()));
         client
-            .issue_cmd(CdpExecute {
-                cmd: "Page.addScriptToEvaluateOnNewDocument",
-                params: json!({ "source": PROBLEM_PROBE }),
-            })
+            .cdp()
+            .send_raw(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({ "source": PROBLEM_PROBE }),
+            )
             .await
             .expect("install problem probe");
 
@@ -255,14 +217,10 @@ impl E2eSession {
         // rejects loopback origins with "invalid 'domain'" on Chrome 148.
         set_cookie_js(&client, "tw1337_sid", &signed_sid).await;
         set_cookie_js(&client, "tw1337_csrf", &signed_csrf).await;
-        let session_id = client
-            .session_id()
-            .await
-            .expect("session id")
-            .expect("session started");
         let session_url = format!(
-            "{}/session/{session_id}",
-            webdriver_url().trim_end_matches('/')
+            "{}/session/{}",
+            webdriver_url().trim_end_matches('/'),
+            client.session_id()
         );
 
         Self {
@@ -286,7 +244,7 @@ impl E2eSession {
     /// Resize the browser window (headless Chrome: the viewport).
     pub async fn set_window_size(&self, width: u32, height: u32) {
         self.client
-            .set_window_size(width, height)
+            .set_window_rect(0, 0, width, height)
             .await
             .expect("set_window_size");
     }
@@ -306,46 +264,36 @@ impl E2eSession {
     }
 
     /// Wait until a CSS selector matches, returning the element.
-    pub async fn wait_for(&self, css: &str) -> fantoccini::elements::Element {
+    pub async fn wait_for(&self, css: &str) -> WebElement {
         self.client
-            .wait()
-            .at_most(WAIT_TIMEOUT)
-            .every(WAIT_POLL)
-            .for_element(Locator::Css(css))
+            .query(By::Css(css))
+            .wait(WAIT_TIMEOUT, WAIT_POLL)
+            .first()
             .await
             .unwrap_or_else(|e| panic!("wait_for {css}: {e}"))
     }
 
     /// Wait until a CSS selector no longer matches any element.
     pub async fn wait_gone(&self, css: &str) {
-        let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
-        loop {
-            match self.client.find(Locator::Css(css)).await {
-                Err(e) if e.is_no_such_element() => return,
-                Ok(_) => {}
-                Err(e) => panic!("wait_gone {css}: {e}"),
-            }
-            if tokio::time::Instant::now() >= deadline {
-                panic!("wait_gone {css}: still present after {WAIT_TIMEOUT:?}");
-            }
-            tokio::time::sleep(WAIT_POLL).await;
-        }
+        self.client
+            .query(By::Css(css))
+            .wait(WAIT_TIMEOUT, WAIT_POLL)
+            .wait_until_gone()
+            .await
+            .unwrap_or_else(|e| panic!("wait_gone {css}: {e}"));
     }
 
     /// Find one element now (no wait).
-    pub async fn find(&self, css: &str) -> fantoccini::elements::Element {
+    pub async fn find(&self, css: &str) -> WebElement {
         self.client
-            .find(Locator::Css(css))
+            .find(By::Css(css))
             .await
             .unwrap_or_else(|e| panic!("find {css}: {e}"))
     }
 
     /// Find all elements matching a selector now (no wait).
-    pub async fn find_all(&self, css: &str) -> Vec<fantoccini::elements::Element> {
-        self.client
-            .find_all(Locator::Css(css))
-            .await
-            .unwrap_or_default()
+    pub async fn find_all(&self, css: &str) -> Vec<WebElement> {
+        self.client.find_all(By::Css(css)).await.unwrap_or_default()
     }
 
     /// Type text into an input, clearing it first.
@@ -358,6 +306,16 @@ impl E2eSession {
     /// Click the element matching a selector.
     pub async fn click(&self, css: &str) {
         self.find(css).await.click().await.expect("click");
+    }
+
+    /// Pick the `<option>` with `value` in the `<select>` matching `css`.
+    pub async fn select_by_value(&self, css: &str, value: &str) {
+        SelectElement::new(&self.find(css).await)
+            .await
+            .unwrap_or_else(|e| panic!("select {css}: {e}"))
+            .select_by_value(value)
+            .await
+            .unwrap_or_else(|e| panic!("select {css} = {value}: {e}"));
     }
 
     /// Wait for an input to appear, then fill it (clearing first). Reuses the
@@ -398,10 +356,12 @@ impl E2eSession {
             .execute(js, vec![])
             .await
             .unwrap_or_else(|e| panic!("eval {js}: {e}"))
+            .json()
+            .clone()
     }
 
     /// The browser's computed ARIA role and accessible name for `el`.
-    pub async fn accessibility(&self, el: &fantoccini::elements::Element) -> (String, String) {
+    pub async fn accessibility(&self, el: &WebElement) -> (String, String) {
         let mut out = [String::new(), String::new()];
         for (slot, endpoint) in out.iter_mut().zip(["computedrole", "computedlabel"]) {
             let cmd = ComputedA11y {
@@ -410,8 +370,10 @@ impl E2eSession {
             };
             let value = self
                 .client
-                .issue_cmd(cmd)
+                .handle()
+                .cmd(cmd)
                 .await
+                .and_then(thirtyfour::session::http::CmdResponse::value_json)
                 .unwrap_or_else(|e| panic!("{endpoint}: {e}"));
             *slot = value.as_str().unwrap_or_default().to_owned();
         }
@@ -425,7 +387,9 @@ impl E2eSession {
     pub async fn wait_js(&self, js: &str) {
         let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
         loop {
-            if let Ok(serde_json::Value::Bool(true)) = self.client.execute(js, vec![]).await {
+            if let Ok(ret) = self.client.execute(js, vec![]).await
+                && *ret.json() == serde_json::Value::Bool(true)
+            {
                 return;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -440,14 +404,10 @@ impl E2eSession {
     pub async fn problems(&self) -> Vec<String> {
         let page = self.eval("return window.__e2eProblems ?? ['problem probe missing'];");
         let mut out: Vec<String> = serde_json::from_value(page.await).expect("probe list");
-        let log = self
-            .client
-            .issue_cmd(BrowserLog)
-            .await
-            .expect("browser log");
-        for entry in log.as_array().expect("log entries") {
-            if entry["level"] == "SEVERE" {
-                out.push(format!("console: {}", entry["message"]));
+        let log = self.client.browser_log().await.expect("browser log");
+        for entry in log {
+            if entry.level == "SEVERE" {
+                out.push(format!("console: {}", entry.message));
             }
         }
         out
@@ -459,7 +419,7 @@ impl E2eSession {
             clippy::let_underscore_must_use,
             reason = "teardown: a browser session that already ended is fine"
         )]
-        let _ = self.client.clone().close().await;
+        let _ = self.client.clone().quit().await;
         self.session_url = None;
         self.lifecycle.request_graceful_stop();
         (&mut self.server)
@@ -469,8 +429,8 @@ impl E2eSession {
 }
 
 impl Drop for E2eSession {
-    /// `close()` never ran, so the test panicked. fantoccini ends a dropped
-    /// session from a task on the test runtime, which unwinding tears down
+    /// `close()` never ran, so the test panicked. A dropped session is ended
+    /// from a task on the test runtime, which unwinding tears down
     /// before it sends, leaving Chrome running; send the WebDriver `DELETE`
     /// here, blocking.
     fn drop(&mut self) {
@@ -505,7 +465,7 @@ fn delete_session_blocking(session_url: &str) {
 
 /// Set a session cookie via `document.cookie`. Bypasses WebDriver's
 /// `AddCookie` command which Chrome rejects for loopback origins.
-async fn set_cookie_js(client: &Client, name: &str, value: &str) {
+async fn set_cookie_js(client: &WebDriver, name: &str, value: &str) {
     // Percent-encode so `=`/`;`/space in the signed cookie string don't corrupt
     // the cookie; the server's `parse_encoded` percent-decodes it back.
     let encoded_value = urlencoding::encode(value);
