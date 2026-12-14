@@ -245,6 +245,7 @@ pub struct TurnRunner {
     ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
     finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     command_catalog: crate::ai::commands_tool::CatalogCell,
+    external: Option<super::external_commands::Catalogs>,
     emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
     chat_archive: Option<Arc<crate::ai::chat_log_tool::ChatArchive>>,
     recap: Option<Arc<RecapHandle>>,
@@ -289,6 +290,7 @@ impl TurnRunner {
             ipinfo: deps.ipinfo,
             finnhub: deps.finnhub,
             command_catalog: deps.command_catalog,
+            external: super::external_commands::Catalogs::new(),
             emote_tracker: deps.emote_tracker,
             chat_archive: deps.chat_archive,
             recap: deps.recap,
@@ -646,6 +648,12 @@ impl TurnRunner {
             chat_turn_tools()
         };
         tools.push(crate::ai::commands_tool::list_commands_tool());
+        let external = self.external.as_ref().filter(|_| {
+            agent == Agent::Aurora && super::external_commands::requested(&input.instruction)
+        });
+        if external.is_some() {
+            tools.push(super::external_commands::definition());
+        }
         if !grok_alias {
             tools.extend(
                 self.tool_catalog
@@ -735,6 +743,10 @@ impl TurnRunner {
                         bash_permits: &self.bash_permits,
                         settings: &self.settings,
                         command_catalog: &self.command_catalog,
+                        external,
+                        channel: &input.channel_login,
+                        instruction: &input.instruction,
+                        local_checked: std::sync::atomic::AtomicBool::new(false),
                         emote_tracker: self.emote_tracker.as_ref(),
                         chat_history: cc.map(|c| &c.primary_history),
                         chat_archive: self.chat_archive.as_deref(),
@@ -875,6 +887,10 @@ struct V2Executor<'a> {
     /// Read per `run_bash` call for the `bash.*` sandbox limits.
     settings: &'a SettingsHandle,
     command_catalog: &'a crate::ai::commands_tool::CatalogCell,
+    external: Option<&'a super::external_commands::Catalogs>,
+    channel: &'a str,
+    instruction: &'a str,
+    local_checked: std::sync::atomic::AtomicBool,
     emote_tracker: Option<&'a Arc<crate::emote_tracker::EmoteTrackerHandle>>,
     chat_history: Option<&'a crate::ai::chat_history::ChatHistory>,
     chat_archive: Option<&'a crate::ai::chat_log_tool::ChatArchive>,
@@ -900,7 +916,17 @@ impl ToolExecutor for V2Executor<'_> {
             return ToolResultMessage::for_call(call, "unknown_tool".to_string());
         }
         if call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
+            self.local_checked.store(true, Ordering::Relaxed);
             return crate::ai::commands_tool::execute_list_commands(self.command_catalog, call);
+        }
+        if call.name == super::external_commands::NAME
+            && let Some(catalogs) = self.external
+        {
+            let result = tokio::select! {
+                () = self.cancellation.cancelled() => "cancelled".to_owned(),
+                result = catalogs.search(self.instruction, self.channel, self.local_checked.load(Ordering::Relaxed), &call.arguments) => result.to_string(),
+            };
+            return ToolResultMessage::for_call(call, result);
         }
         if call.name == crate::ai::tarot_tool::TAROT_TOOL_NAME {
             return crate::ai::tarot_tool::execute_draw_tarot(call).await;
