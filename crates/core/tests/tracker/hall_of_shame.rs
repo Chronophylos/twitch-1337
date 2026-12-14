@@ -1,31 +1,18 @@
 use super::common;
 use twitch_1337_core as twitch_1337;
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use common::TestBotBuilder;
 use jiff::civil;
-use twitch_1337::PersonalWorst;
 use twitch_1337::commands::hall_of_shame::msg;
 
 #[tokio::test]
 async fn sb_returns_slowest_personal_worst() {
-    let mut seeded = HashMap::new();
-    seeded.insert(
-        "alice".into(),
-        PersonalWorst {
-            ms: 58_791,
-            date: civil::date(2026, 4, 17),
-        },
-    );
-    seeded.insert(
-        "bob".into(),
-        PersonalWorst {
-            ms: 55_000,
-            date: civil::date(2026, 4, 16),
-        },
-    );
+    let seeded = common::seed_hall_of_shame(&[
+        ("alice", 58_791, civil::date(2026, 4, 17)),
+        ("bob", 55_000, civil::date(2026, 4, 16)),
+    ]);
 
     let mut bot = TestBotBuilder::new()
         .with_seeded_hall_of_shame(seeded)

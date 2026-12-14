@@ -92,8 +92,14 @@ where
         Arc::new(commands::hall_of_shame::HallOfShameCommand::new(
             services.hall_of_shame.clone(),
         )),
-        Arc::new(commands::pw::PwCommand::new(services.hall_of_shame.clone())),
-        Arc::new(commands::pb::PbCommand::new(services.leaderboard.clone())),
+        Arc::new(commands::pw::PwCommand::new(
+            services.hall_of_shame.clone(),
+            services.user_lookup.clone(),
+        )),
+        Arc::new(commands::pb::PbCommand::new(
+            services.leaderboard.clone(),
+            services.user_lookup.clone(),
+        )),
         Arc::new(commands::feedback::FeedbackCommand::new(
             services.feedback.clone(),
             services.settings.clone(),

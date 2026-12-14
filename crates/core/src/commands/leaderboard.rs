@@ -37,13 +37,14 @@ pub mod msg {
     }
 }
 
-/// The one 1337 ranking: best time ascending, login as tie-break so equal
+/// The one 1337 ranking as `(login snapshot, record)`: best time ascending,
+/// login as tie-break so equal
 /// times rank deterministically. `!lb`, the public `/1337` page, and the
 /// dashboard `/leaderboard` all rank through this so they cannot disagree.
 pub fn ranking(leaderboard: &HashMap<String, PersonalBest>) -> Vec<(&str, &PersonalBest)> {
     let mut ranked: Vec<_> = leaderboard
-        .iter()
-        .map(|(login, pb)| (login.as_str(), pb))
+        .values()
+        .map(|pb| (pb.login.as_str(), pb))
         .collect();
     ranked.sort_by(|(a_name, a), (b_name, b)| a.ms.cmp(&b.ms).then_with(|| a_name.cmp(b_name)));
     ranked
@@ -158,7 +159,16 @@ mod tests {
         let date = jiff::civil::date(2026, 1, 15);
         entries
             .iter()
-            .map(|&(login, ms)| (login.to_owned(), PersonalBest { ms, date }))
+            .map(|&(login, ms)| {
+                (
+                    format!("id-{login}"),
+                    PersonalBest {
+                        ms,
+                        date,
+                        login: login.to_owned(),
+                    },
+                )
+            })
             .collect()
     }
 

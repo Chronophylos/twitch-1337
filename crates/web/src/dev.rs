@@ -110,3 +110,25 @@ impl HelixClient for StubHelix {
         }))
     }
 }
+
+/// Fails every lookup: `web-dev` has no Twitch token, and made-up ids would
+/// corrupt shared dev-data. A legacy login-keyed store there stops `web-dev`
+/// until the bot has run once and migrated it.
+#[async_trait]
+impl twitch_1337_core::twitch::helix_users::UserLookup for StubHelix {
+    async fn user_id_by_login(
+        &self,
+        _login: &str,
+    ) -> Result<Option<String>, twitch_1337_core::twitch::helix_users::UserLookupError> {
+        Err(twitch_1337_core::twitch::helix_users::UserLookupError::MissingToken)
+    }
+    async fn logins_by_ids(
+        &self,
+        _ids: &[&str],
+    ) -> Result<
+        std::collections::HashMap<String, String>,
+        twitch_1337_core::twitch::helix_users::UserLookupError,
+    > {
+        Err(twitch_1337_core::twitch::helix_users::UserLookupError::MissingToken)
+    }
+}

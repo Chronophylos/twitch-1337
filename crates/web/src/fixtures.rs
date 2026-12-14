@@ -144,10 +144,11 @@ pub async fn seed_leaderboard(state: &WebState) {
         ("lena_mit_einem_sehr_langen_namen", 999, 25),
     ] {
         lb.insert(
-            login.to_owned(),
+            format!("id-{login}"),
             PersonalBest {
                 ms,
                 date: date(2026, 3, day),
+                login: login.to_owned(),
             },
         );
     }

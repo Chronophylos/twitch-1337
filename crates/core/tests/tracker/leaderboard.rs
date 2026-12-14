@@ -10,22 +10,10 @@ use twitch_1337::PersonalBest;
 use twitch_1337::commands::leaderboard::msg;
 
 fn seeded() -> HashMap<String, PersonalBest> {
-    let mut seeded: HashMap<String, PersonalBest> = HashMap::new();
-    seeded.insert(
-        "alice".into(),
-        PersonalBest {
-            ms: 234,
-            date: civil::date(2026, 4, 17),
-        },
-    );
-    seeded.insert(
-        "bob".into(),
-        PersonalBest {
-            ms: 567,
-            date: civil::date(2026, 4, 16),
-        },
-    );
-    seeded
+    common::seed_leaderboard(&[
+        ("alice", 234, civil::date(2026, 4, 17)),
+        ("bob", 567, civil::date(2026, 4, 16)),
+    ])
 }
 
 #[tokio::test]
@@ -54,18 +42,15 @@ async fn leaderboard_reply_reserves_the_transport_prefix_at_the_byte_boundary() 
     // This fixture packed the old sanitized reply to exactly 480 bytes.
     // `say_in_reply_to` then added ". " and sent 482 bytes. The reply-aware
     // packer must drop #10 instead of exceeding the limit or clamping the link.
-    let seeded: HashMap<String, PersonalBest> = (1..=10u64)
-        .map(|i| {
-            let login = format!("user{i:02}{}", "x".repeat(19));
-            (
-                login,
-                PersonalBest {
-                    ms: 1000 + i,
-                    date: civil::date(2026, 1, 15),
-                },
-            )
-        })
+    let logins: Vec<String> = (1..=10u64)
+        .map(|i| format!("user{i:02}{}", "x".repeat(19)))
         .collect();
+    let entries: Vec<(&str, u64, civil::Date)> = logins
+        .iter()
+        .zip(1..)
+        .map(|(login, i)| (login.as_str(), 1000 + i, civil::date(2026, 1, 15)))
+        .collect();
+    let seeded = common::seed_leaderboard(&entries);
     let public_url = format!("https://bot.example/{}", "a".repeat(37));
     assert_eq!(public_url.len(), 57);
 

@@ -440,6 +440,12 @@ impl TestBotBuilder {
             let user_lookup: Arc<dyn UserLookup> = Arc::new(FakeUserLookup {
                 users: std::mem::take(&mut self.users),
             });
+            let leaderboard = load_leaderboard(data_dir.path(), user_lookup.as_ref())
+                .await
+                .expect("load leaderboard");
+            let hall_of_shame = load_hall_of_shame(data_dir.path(), user_lookup.as_ref())
+                .await
+                .expect("load hall of shame");
             let (rat_inbox, whisper_inbox) = if self.rat {
                 let (tx, rx) = tokio::sync::mpsc::channel(16);
                 (
@@ -692,12 +698,8 @@ impl TestBotBuilder {
                 ai_memory,
                 chat_ctx,
                 emote_provider,
-                leaderboard: Arc::new(tokio::sync::RwLock::new(
-                    load_leaderboard(data_dir.path()).await,
-                )),
-                hall_of_shame: Arc::new(tokio::sync::RwLock::new(
-                    load_hall_of_shame(data_dir.path()).await,
-                )),
+                leaderboard: Arc::new(tokio::sync::RwLock::new(leaderboard)),
+                hall_of_shame: Arc::new(tokio::sync::RwLock::new(hall_of_shame)),
                 aviation_tracker_tx,
                 primary_history_tap: Some(primary_history_tap.clone()),
                 schedule_runtime: schedule_runtime.clone(),

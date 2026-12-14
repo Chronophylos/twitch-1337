@@ -59,13 +59,12 @@ where
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
         let hall_of_shame = self.hall_of_shame.read().await;
 
-        let response =
-            if let Some((username, pw)) = hall_of_shame.iter().max_by_key(|(_, pw)| pw.ms) {
-                let date = pw.date.strftime("%d.%m.%Y");
-                msg::slowest(username, format_remaining(pw.ms), date)
-            } else {
-                msg::EMPTY.to_string()
-            };
+        let response = if let Some(pw) = hall_of_shame.values().max_by_key(|pw| pw.ms) {
+            let date = pw.date.strftime("%d.%m.%Y");
+            msg::slowest(&pw.login, format_remaining(pw.ms), date)
+        } else {
+            msg::EMPTY.to_string()
+        };
 
         ctx.sender.reply(&ctx.privmsg, response).await;
 
