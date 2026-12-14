@@ -93,4 +93,5 @@ We use option 1, because <reasons>.
 | [ADR-0018](0018-rat-anonymity-guarantee.md) | accepted | No record, log or export ties a Rat Message's sender to its content |
 | [ADR-0019](0019-eventsub-whisper-inbox.md) | accepted | Whispers arrive over an EventSub WebSocket client, with no IRC fallback |
 | [ADR-0020](0020-aws-lc-rs-post-quantum-tls.md) | accepted | rustls on aws-lc-rs, hybrid post-quantum key exchange first, ring banned |
+| [ADR-0021](0021-persist-twitch-user-ids.md) | accepted | Persisted references to Twitch users store the user id; logins are input and display snapshots only |
 <!-- adr-index:end -->
