@@ -268,7 +268,9 @@ async fn prepare(
 
     let irc_connected = Arc::new(AtomicBool::new(false));
 
-    let ping_handle = PingHandle::load(&get_data_dir()).wrap_err("Failed to load ping manager")?;
+    let ping_handle = PingHandle::load(&get_data_dir(), user_lookup.clone())
+        .await
+        .wrap_err("Failed to load ping manager")?;
 
     // Build aviation client from settings (restart-required fields).
     // `enabled`, `base_url`, and `timeout_secs` come from the settings store;

@@ -102,8 +102,12 @@ impl HelixClient for StubHelix {
         }))
     }
     async fn fetch_user_by_login(&self, login: &str) -> eyre::Result<Option<HelixUser>> {
+        // A stable id per login, so dashboard-added ping members stay distinct.
+        let id = login
+            .bytes()
+            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
         Ok(Some(HelixUser {
-            id: "0".to_owned(),
+            id: id.to_string(),
             login: login.to_owned(),
             display_name: login.to_owned(),
             profile_image_url: None,

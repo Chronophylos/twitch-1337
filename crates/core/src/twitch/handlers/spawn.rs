@@ -71,6 +71,7 @@ where
         Arc::new(commands::ping_admin::PingAdminCommand::new(
             services.ping.clone(),
             services.settings.clone(),
+            services.user_lookup.clone(),
         )),
         Arc::new(commands::suspend::SuspendCommand::new(
             services.suspension.clone(),

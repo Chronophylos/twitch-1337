@@ -1,7 +1,8 @@
 //! `/pings?filter=…&sort=…` list filtering and ordering.
 //!
-//! Fixture (session login `Admin`, mixed case on purpose so every login
-//! comparison is exercised case-insensitively):
+//! Fixture (session login `Admin`, mixed case on purpose so the `created_by`
+//! comparison is exercised case-insensitively; members match by user id,
+//! `admin` being the session user):
 //!
 //! | ping  | created_by | members                    | fired            |
 //! |-------|------------|----------------------------|------------------|
@@ -34,9 +35,14 @@ async fn create(state: &WebState, name: &str, created_by: &str, members: &[&str]
         .await
         .unwrap();
     for m in members {
+        // `admin` is the session user; the others get distinct digit ids.
+        let id = match *m {
+            "admin" => USER_ID.to_owned(),
+            other => other.bytes().map(|b| b.to_string()).collect(),
+        };
         state
             .ping_actor
-            .add_member(name.into(), (*m).into())
+            .add_member(name.into(), id, (*m).into())
             .await
             .unwrap();
     }
@@ -45,7 +51,7 @@ async fn create(state: &WebState, name: &str, created_by: &str, members: &[&str]
 async fn fire(state: &WebState, name: &str) {
     let decision = state
         .ping_actor
-        .try_record_trigger(name.into(), "someone".into(), Duration::ZERO, true)
+        .try_record_trigger(name.into(), None, "someone".into(), Duration::ZERO, true)
         .await;
     assert!(
         matches!(decision, TriggerDecision::Fire(_)),

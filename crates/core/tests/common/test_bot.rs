@@ -513,7 +513,9 @@ impl TestBotBuilder {
             let irc_connected = Arc::new(AtomicBool::new(false));
 
             let ping_handle =
-                twitch_1337::ping::PingHandle::load(data_dir.path()).expect("load pings");
+                twitch_1337::ping::PingHandle::load(data_dir.path(), user_lookup.clone())
+                    .await
+                    .expect("load pings");
 
             let memory_store = twitch_1337::ai::memory::store::MemoryStore::open(
                 data_dir.path(),

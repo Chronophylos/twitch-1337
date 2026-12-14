@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -8,6 +9,7 @@ use twitch_irc::{login::LoginCredentials, transport::Transport};
 use crate::cooldown::PerUserCooldown;
 use crate::ping::{PingError, PingHandle};
 use crate::settings::{Settings, SettingsHandle};
+use crate::twitch::helix_users::UserLookup;
 
 use super::{
     Command, CommandContext, ExecutionClass, is_admin, normalize_username,
@@ -26,6 +28,7 @@ pub mod msg {
         "Template darf keine Steuerzeichen (z.B. Zeilenumbrüche) enthalten";
     pub const INVALID_MEMBER: &str = "Mitglieder müssen gültige Twitch-Namen sein (a-z, 0-9, _)";
     pub const PERSIST_FAILED: &str = "Konnte Pings nicht speichern";
+    pub const LOOKUP_FAILED: &str = "Konnte den Twitch-Namen gerade nicht nachschlagen";
     pub const NO_PINGS: &str = "Keine Pings";
     pub const SELF_OP_DONE: &str = "Hab ich gemacht Okayge";
     pub const ALREADY_JOINED: &str = "Bist du schon";
@@ -38,6 +41,9 @@ pub mod msg {
 
     pub fn not_found(name: impl Display) -> String {
         format!("Ping \"{name}\" gibt es nicht")
+    }
+    pub fn unknown_user(user: impl Display) -> String {
+        format!("{user} gibt es auf Twitch nicht")
     }
     pub fn already_exists(name: impl Display) -> String {
         format!("Ping \"{name}\" gibt es schon")
@@ -113,17 +119,20 @@ fn chat_error(settings: &SettingsHandle, e: &PingError) -> String {
 pub struct PingAdminCommand {
     ping: PingHandle,
     settings: SettingsHandle,
+    /// Resolves the login a Mod types for `add`/`remove` (ADR-0021).
+    users: Arc<dyn UserLookup>,
     /// Throttles `!p join` / `!p leave`: each toggle rewrites pings.ron.
     membership_cooldown: PerUserCooldown,
 }
 
 impl PingAdminCommand {
-    pub fn new(ping: PingHandle, settings: SettingsHandle) -> Self {
+    pub fn new(ping: PingHandle, settings: SettingsHandle, users: Arc<dyn UserLookup>) -> Self {
         let membership_cooldown =
             PerUserCooldown::live(settings.clone(), membership_cooldown_duration);
         Self {
             ping,
             settings,
+            users,
             membership_cooldown,
         }
     }
@@ -203,14 +212,35 @@ where
             "add" | "remove" => match (args.get(1), args.get(2)) {
                 (Some(name), Some(user)) => {
                     let user = normalize_username(user);
-                    let (result, ok) = if subcommand == "add" {
-                        let result = self.ping.add_member(name.clone(), user.clone()).await;
-                        (result, msg::member_added(&user, name))
-                    } else {
-                        let result = self.ping.remove_member(name.clone(), user.clone()).await;
-                        (result, msg::member_removed(&user, name))
+                    let user_id = match self.users.user_id_by_login(&user).await {
+                        Ok(user_id) => user_id,
+                        Err(error) => {
+                            crate::log_handled!(warn, error, "Failed to resolve ping member login");
+                            let reply = error_reply(
+                                &self.settings,
+                                ReplyEmoteCategory::Failure,
+                                msg::LOOKUP_FAILED,
+                            );
+                            ctx.sender.reply(&ctx.privmsg, reply).await;
+                            return Ok(());
+                        }
                     };
-                    self.reply_result(&ctx, result, ok).await;
+                    if subcommand == "add" {
+                        let Some(user_id) = user_id else {
+                            self.usage(&ctx, msg::unknown_user(&user)).await;
+                            return Ok(());
+                        };
+                        let result = self.ping.add_member(name.clone(), user_id, user.clone());
+                        self.reply_result(&ctx, result.await, msg::member_added(&user, name))
+                            .await;
+                    } else {
+                        // An unknown login falls back to the stored snapshot,
+                        // so a Mod can still drop a renamed-away member.
+                        let result = self.ping.remove_member(name.clone(), user_id, user.clone());
+                        let result = result.await.map(drop);
+                        self.reply_result(&ctx, result, msg::member_removed(&user, name))
+                            .await;
+                    }
                 }
                 _ => self.usage(&ctx, msg::usage_member(subcommand)).await,
             },
@@ -219,10 +249,7 @@ where
                 None => self.usage(&ctx, msg::usage_self(subcommand)).await,
             },
             "list" => {
-                let pings = self
-                    .ping
-                    .list_for_user(ctx.privmsg.sender.login.clone())
-                    .await;
+                let pings = self.ping.list_for_user(ctx.privmsg.sender.id.clone()).await;
                 let response = if pings.is_empty() {
                     msg::NO_PINGS.to_string()
                 } else {
@@ -277,10 +304,16 @@ impl PingAdminCommand {
                 .await;
             return;
         }
+        let user_id = ctx.privmsg.sender.id.clone();
         let result = if join {
-            self.ping.add_member(name.to_owned(), user.clone()).await
+            self.ping
+                .add_member(name.to_owned(), user_id, user.clone())
+                .await
         } else {
-            self.ping.remove_member(name.to_owned(), user.clone()).await
+            self.ping
+                .remove_member(name.to_owned(), Some(user_id), user.clone())
+                .await
+                .map(drop)
         };
         let reply = match result {
             Ok(()) => msg::SELF_OP_DONE.to_owned(),

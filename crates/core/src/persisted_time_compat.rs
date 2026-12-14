@@ -95,7 +95,7 @@ fn schedule_runtime_ron() {
 fn ping_ron() {
     let fixture = r#"(
         template: "{mentions} hi",
-        members: [],
+        members: {"1": "bob"},
         cooldown: Some(300),
         created_by: "alice",
         last_fired_at: Some("2026-07-19T17:30:00Z"),
@@ -103,7 +103,7 @@ fn ping_ron() {
     )"#;
     assert_eq!(
         reserialize::<Ping>(fixture),
-        r#"(template:"{mentions} hi",members:[],cooldown:Some(300),created_by:"alice",last_fired_at:Some("2026-07-19T17:30:00Z"),fire_count:2)"#
+        r#"(template:"{mentions} hi",members:{"1":"bob"},cooldown:Some(300),created_by:"alice",last_fired_at:Some("2026-07-19T17:30:00Z"),fire_count:2)"#
     );
 }
 

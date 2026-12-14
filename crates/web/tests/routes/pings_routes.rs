@@ -14,7 +14,7 @@ use twitch_1337_web::build_router;
 
 use super::helpers;
 use helpers::{
-    FakeHelix, admin_helix, build_state_with_ping_dir, cookie_header, insert_session,
+    ALICE_ID, FakeHelix, admin_helix, build_state_with_ping_dir, cookie_header, insert_session,
     insert_session_as, install_crypto,
 };
 
@@ -195,7 +195,7 @@ async fn delete_via_htmx_returns_oob_counts() {
         .unwrap();
     state
         .ping_actor
-        .add_member("kept".into(), "alice".into())
+        .add_member("kept".into(), ALICE_ID.into(), "alice".into())
         .await
         .unwrap();
     let app = build_router(state.clone());
@@ -480,9 +480,9 @@ async fn add_member_round_trip() {
     assert!(
         state
             .ping_actor
-            .is_member("team".into(), "alice".into())
+            .is_member("team".into(), ALICE_ID.into())
             .await,
-        "alice lowercased + added"
+        "Alice lowercased, resolved to her user id and added"
     );
 }
 
@@ -494,22 +494,28 @@ async fn add_member_rejects_invalid_login() {
         .create_ping("team".into(), "{mentions}".into(), "admin".into())
         .await
         .unwrap();
-    let body = format!(
-        "_csrf={csrf}&username=bad+name%21",
-        csrf = urlencoding::encode(&bare_csrf),
-    );
-    let req = Request::builder()
-        .method("POST")
-        .uri("/pings/team/members")
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
-        .unwrap();
-    let app = build_router(state.clone());
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    // Not a login, and a login Helix does not know.
+    for username in ["bad+name%21", "ghost"] {
+        let body = format!(
+            "_csrf={csrf}&username={username}",
+            csrf = urlencoding::encode(&bare_csrf),
+        );
+        let req = Request::builder()
+            .method("POST")
+            .uri("/pings/team/members")
+            .header(header::COOKIE, cookie_header(&sid, &csrf))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(body))
+            .unwrap();
+        let app = build_router(state.clone());
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{username}");
+    }
     let view = state.ping_actor.get_one("team".into()).await.unwrap();
-    assert!(view.members.is_empty(), "invalid username must not persist");
+    assert!(
+        view.members.is_empty(),
+        "rejected usernames must not persist"
+    );
 }
 
 #[tokio::test]
@@ -520,16 +526,16 @@ async fn remove_member_via_htmx_returns_oob_member_count() {
         .create_ping("team".into(), "{mentions}".into(), "admin".into())
         .await
         .unwrap();
-    for m in ["alice", "bob"] {
+    for (id, login) in [(ALICE_ID, "alice"), ("2", "bob")] {
         state
             .ping_actor
-            .add_member("team".into(), m.into())
+            .add_member("team".into(), id.into(), login.into())
             .await
             .unwrap();
     }
     let req = Request::builder()
         .method("POST")
-        .uri("/pings/team/members/alice/delete")
+        .uri(format!("/pings/team/members/{ALICE_ID}/delete"))
         .header(header::COOKIE, cookie_header(&sid, &csrf))
         .header("X-Csrf-Token", bare_csrf.clone())
         .header("HX-Request", "true")
@@ -547,7 +553,7 @@ async fn remove_member_via_htmx_returns_oob_member_count() {
     assert!(
         !state
             .ping_actor
-            .is_member("team".into(), "alice".into())
+            .is_member("team".into(), ALICE_ID.into())
             .await,
         "alice must be removed"
     );
@@ -563,12 +569,12 @@ async fn remove_member_without_htmx_redirects_to_edit_page() {
         .unwrap();
     state
         .ping_actor
-        .add_member("team".into(), "alice".into())
+        .add_member("team".into(), ALICE_ID.into(), "alice".into())
         .await
         .unwrap();
     let req = Request::builder()
         .method("POST")
-        .uri("/pings/team/members/alice/delete")
+        .uri(format!("/pings/team/members/{ALICE_ID}/delete"))
         .header(header::COOKIE, cookie_header(&sid, &csrf))
         .header("X-Csrf-Token", bare_csrf.clone())
         .body(Body::empty())
@@ -580,7 +586,7 @@ async fn remove_member_without_htmx_redirects_to_edit_page() {
     assert!(
         !state
             .ping_actor
-            .is_member("team".into(), "alice".into())
+            .is_member("team".into(), ALICE_ID.into())
             .await,
         "alice must be removed"
     );

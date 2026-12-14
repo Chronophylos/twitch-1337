@@ -231,13 +231,13 @@ async fn ping_can_be_suspended() {
     // Both users join so !hi can fire (default `pings.public = false`
     // requires the triggering user to be a member) and has someone to
     // mention.
-    bot.send("alice", "!p join hi").await;
+    bot.send_privmsg_as("alice", "100", "!p join hi").await;
     let _ = bot.expect_say(Duration::from_secs(2)).await;
-    bot.send("bob", "!p join hi").await;
+    bot.send_privmsg_as("bob", "200", "!p join hi").await;
     let _ = bot.expect_say(Duration::from_secs(2)).await;
 
     // alice triggers !hi -> reply mentioning bob (not sender).
-    bot.send("alice", "!hi").await;
+    bot.send_privmsg_as("alice", "100", "!hi").await;
     let before = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
         before.contains("@bob"),
@@ -268,7 +268,7 @@ async fn ping_can_be_suspended() {
     // of silently dropping it, which proves the ping is no longer
     // suspended.
     tokio::time::sleep(RATE_LIMIT_DRAIN_DELAY).await;
-    bot.send("bob", "!hi").await;
+    bot.send_privmsg_as("bob", "200", "!hi").await;
     let after = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
         after.contains(COOLDOWN_PREFIX) || after.contains("@alice"),

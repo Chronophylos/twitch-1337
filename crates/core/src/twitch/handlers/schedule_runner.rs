@@ -45,7 +45,13 @@ impl SchedulePing {
         // `public = true`: the bot is not a member of the ping it fires.
         match self
             .handle
-            .try_record_trigger(ping_name.to_owned(), self.bot_login.clone(), cooldown, true)
+            .try_record_trigger(
+                ping_name.to_owned(),
+                None,
+                self.bot_login.clone(),
+                cooldown,
+                true,
+            )
             .await
         {
             TriggerDecision::Fire(lines) => {

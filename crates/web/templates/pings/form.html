@@ -52,16 +52,16 @@
     {% if members.is_empty() %}
       <div class="empty">No members yet — add the first one below.</div>
     {% else %}
-      {% for m in members %}
+      {% for (id, login) in members %}
       <div class="tr">
         <div class="td col-name">
           <span class="ping-bullet">@</span>
-          <span class="ping-name">{{ m }}</span>
+          <span class="ping-name">{{ login }}</span>
         </div>
         <div class="td col-act">
           <button type="button" class="row-act danger" title="Remove"
-                  hx-post="/pings/{{ name|urlencode_strict }}/members/{{ m|urlencode_strict }}/delete"
-                  hx-confirm="Remove {{ m }} from {{ name }}?"
+                  hx-post="/pings/{{ name|urlencode_strict }}/members/{{ id|urlencode_strict }}/delete"
+                  hx-confirm="Remove {{ login }} from {{ name }}?"
                   hx-target="closest .tr"
                   hx-swap="outerHTML"
                   hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'>✕</button>
