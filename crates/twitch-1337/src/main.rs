@@ -480,7 +480,7 @@ async fn prepare(
         parallel_api_key: config.parallel.as_ref().map(|p| p.api_key.clone()),
         whisper: Some(whisper),
         whisper_inbox: Some(whisper_inbox),
-        user_lookup: Some(user_lookup),
+        user_lookup,
         whisper_budget,
         data_dir: get_data_dir(),
         settings: settings_handle,

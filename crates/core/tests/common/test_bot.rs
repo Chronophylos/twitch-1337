@@ -129,9 +129,10 @@ pub struct TestBotBuilder {
     whisper_failure: bool,
     /// User ids whose whispers fail with Helix `400` (blocks strangers).
     whisper_blocked: HashSet<String>,
-    /// Login → user id known to the fake Helix user lookup; `Some` wires
-    /// the Rat (fake inbox + lookup).
-    rat_users: Option<HashMap<String, String>>,
+    /// Login → user id known to the fake Helix user lookup.
+    users: HashMap<String, String>,
+    /// Wire the Rat (fake EventSub inbox).
+    rat: bool,
     dhl_base_url: Option<String>,
     amp_base_url: Option<String>,
     finnhub_base_url: Option<String>,
@@ -156,7 +157,8 @@ impl TestBotBuilder {
             seeded_hall_of_shame: None,
             whisper_failure: false,
             whisper_blocked: HashSet::new(),
-            rat_users: None,
+            users: HashMap::new(),
+            rat: false,
             dhl_base_url: None,
             amp_base_url: None,
             finnhub_base_url: None,
@@ -249,17 +251,22 @@ impl TestBotBuilder {
         self
     }
 
+    /// Teach the fake Helix user lookup `users` (`(login, user_id)`).
+    pub fn with_users(mut self, users: &[(&str, &str)]) -> Self {
+        self.users.extend(
+            users
+                .iter()
+                .map(|(login, id)| (login.to_ascii_lowercase(), (*id).to_owned())),
+        );
+        self
+    }
+
     /// Wire the Rat: a channel-fed fake EventSub inbox and a fake Helix user
     /// lookup knowing `users` (`(login, user_id)`). Drive it with
     /// [`TestBot::whisper_to_bot`].
     pub fn with_rat(mut self, users: &[(&str, &str)]) -> Self {
-        self.rat_users = Some(
-            users
-                .iter()
-                .map(|(login, id)| (login.to_ascii_lowercase(), (*id).to_owned()))
-                .collect(),
-        );
-        self
+        self.rat = true;
+        self.with_users(users)
     }
 
     /// Whispers to `user_id` fail with Helix `400`, like a recipient who
@@ -430,18 +437,19 @@ impl TestBotBuilder {
                 self.whisper_failure,
                 std::mem::take(&mut self.whisper_blocked),
             ));
-            let (rat_inbox, whisper_inbox, user_lookup) = match self.rat_users.take() {
-                Some(users) => {
-                    let (tx, rx) = tokio::sync::mpsc::channel(16);
-                    (
-                        Some(tx),
-                        Some(Arc::new(FakeWhisperInbox {
-                            rx: Mutex::new(Some(rx)),
-                        }) as Arc<dyn WhisperInbox>),
-                        Some(Arc::new(FakeUserLookup { users }) as Arc<dyn UserLookup>),
-                    )
-                }
-                None => (None, None, None),
+            let user_lookup: Arc<dyn UserLookup> = Arc::new(FakeUserLookup {
+                users: std::mem::take(&mut self.users),
+            });
+            let (rat_inbox, whisper_inbox) = if self.rat {
+                let (tx, rx) = tokio::sync::mpsc::channel(16);
+                (
+                    Some(tx),
+                    Some(Arc::new(FakeWhisperInbox {
+                        rx: Mutex::new(Some(rx)),
+                    }) as Arc<dyn WhisperInbox>),
+                )
+            } else {
+                (None, None)
             };
             let clock = FakeClock::new(self.now);
             let channel = self.config.twitch.channel.clone();
@@ -1369,6 +1377,18 @@ impl UserLookup for FakeUserLookup {
         login: &str,
     ) -> std::result::Result<Option<String>, UserLookupError> {
         Ok(self.users.get(login).cloned())
+    }
+
+    async fn logins_by_ids(
+        &self,
+        ids: &[&str],
+    ) -> std::result::Result<HashMap<String, String>, UserLookupError> {
+        Ok(self
+            .users
+            .iter()
+            .filter(|(_, id)| ids.contains(&id.as_str()))
+            .map(|(login, id)| (id.clone(), login.clone()))
+            .collect())
     }
 }
 

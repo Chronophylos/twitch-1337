@@ -697,12 +697,10 @@ pub(crate) fn spawn_handlers<T, L>(
     }
 
     // The Rat: whispers to the bot from EventSub, handled one at a time.
-    // Without an inbox, a whisper sender or a user lookup it cannot work.
-    if let (Some(inbox), Some(whisper), Some(users)) = (
-        services.whisper_inbox.clone(),
-        services.whisper.clone(),
-        services.user_lookup.clone(),
-    ) {
+    // Without an inbox or a whisper sender it cannot work.
+    if let (Some(inbox), Some(whisper)) = (services.whisper_inbox.clone(), services.whisper.clone())
+    {
+        let users = services.user_lookup.clone();
         let (tx, rx) = mpsc::channel(crate::council::rat::INBOX_CAPACITY);
         let inbox_lifecycle = lifecycle.clone();
         register_lifecycle_loop(
