@@ -193,6 +193,7 @@ async fn build_state_inner_keep_settings(
     let memory_dir = TempDir::new().expect("memory tempdir");
     let settings_dir = TempDir::new().expect("settings tempdir");
     let state = WebState::for_tests(WebTestConfig {
+        users: Arc::new(twitch_1337_web::state::StubUserLookup(helix.clone())),
         helix,
         clock,
         ping_dir: pings_dir.path().to_path_buf(),

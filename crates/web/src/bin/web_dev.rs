@@ -75,6 +75,9 @@ async fn main() -> Result<()> {
 
     let mut state = WebState::for_tests(WebTestConfig {
         helix: Arc::new(StubHelix),
+        // Failing lookup: a legacy pings.ron stops web-dev instead of being
+        // migrated to made-up ids in the shared dev-data.
+        users: Arc::new(StubHelix),
         clock: Arc::new(SystemClock),
         ping_dir: data_dir.clone(),
         memory_dir: data_dir.clone(),

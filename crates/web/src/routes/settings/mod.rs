@@ -195,6 +195,28 @@ async fn resolve_user_ids(
     stored: &TwitchRuntime,
     patch: &mut TwitchOverrides,
 ) -> eyre::Result<Vec<FieldError>> {
+    // The page shows stored ids as their current logins, so name them in one
+    // batch first; only logins that are new to the lists cost a lookup each.
+    let stored_ids: Vec<&str> = [
+        &stored.hidden_admins,
+        &stored.viewer_allowlist,
+        &stored.emote_usage_deny_list,
+    ]
+    .into_iter()
+    .flatten()
+    .map(String::as_str)
+    .collect();
+    let known: std::collections::HashMap<String, String> = if stored_ids.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        helix
+            .fetch_users_by_ids(&stored_ids)
+            .await
+            .wrap_err("failed to name stored settings user ids")?
+            .into_iter()
+            .map(|user| (user.login, user.id))
+            .collect()
+    };
     let mut errors = Vec::new();
     for (name, posted, stored) in [
         (
@@ -215,6 +237,10 @@ async fn resolve_user_ids(
     ] {
         for (idx, entry) in posted.iter_mut().flatten().enumerate() {
             if stored.contains(entry) {
+                continue;
+            }
+            if let Some(id) = known.get(&entry.to_ascii_lowercase()) {
+                entry.clone_from(id);
                 continue;
             }
             match helix

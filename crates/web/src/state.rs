@@ -195,8 +195,7 @@ impl WebState {
     /// enabling `testing`, and the dev bin via `dev-login`.
     #[cfg(any(test, feature = "testing", feature = "dev-login"))]
     pub async fn for_tests(cfg: WebTestConfig) -> eyre::Result<WebState> {
-        let users = Arc::new(StubUserLookup(cfg.helix.clone()));
-        let ping_actor = twitch_1337_core::ping::PingHandle::load(&cfg.ping_dir, users)
+        let ping_actor = twitch_1337_core::ping::PingHandle::load(&cfg.ping_dir, cfg.users)
             .await
             .wrap_err("load pings")?;
 
@@ -284,6 +283,8 @@ impl WebState {
 #[cfg(any(test, feature = "testing", feature = "dev-login"))]
 pub struct WebTestConfig {
     pub helix: Arc<dyn HelixClient>,
+    /// Core user lookup for the ping store (legacy-file migration, mentions).
+    pub users: Arc<dyn twitch_1337_core::twitch::helix_users::UserLookup>,
     pub clock: Arc<dyn Clock>,
     /// Ping store dir; also hosts the schedule runtime store.
     pub ping_dir: std::path::PathBuf,
@@ -301,11 +302,10 @@ pub struct WebTestConfig {
     pub public_url: String,
 }
 
-/// Core user lookup over the stub [`HelixClient`] of [`WebTestConfig`], so
-/// the ping store a test or `web-dev` state loads resolves users the way its
-/// routes do.
+/// Core user lookup over a stub [`HelixClient`], so the ping store a test
+/// loads resolves users the way its routes do.
 #[cfg(any(test, feature = "testing", feature = "dev-login"))]
-struct StubUserLookup(Arc<dyn HelixClient>);
+pub struct StubUserLookup(pub Arc<dyn HelixClient>);
 
 #[cfg(any(test, feature = "testing", feature = "dev-login"))]
 #[async_trait::async_trait]
