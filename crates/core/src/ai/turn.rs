@@ -648,9 +648,7 @@ impl TurnRunner {
             chat_turn_tools()
         };
         tools.push(crate::ai::commands_tool::list_commands_tool());
-        let external = self.external.as_ref().filter(|_| {
-            agent == Agent::Aurora && super::external_commands::requested(&input.instruction)
-        });
+        let external = self.external.as_ref().filter(|_| agent == Agent::Aurora);
         if external.is_some() {
             tools.push(super::external_commands::definition());
         }
@@ -907,6 +905,20 @@ struct V2Executor<'a> {
 
 #[async_trait]
 impl ToolExecutor for V2Executor<'_> {
+    fn round_finished(&self, round: &llm::ToolCallRound) {
+        if round
+            .calls
+            .iter()
+            .zip(&round.results)
+            .any(|(call, result)| {
+                call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME
+                    && result.content.starts_with('{')
+            })
+        {
+            self.local_checked.store(true, Ordering::Relaxed);
+        }
+    }
+
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
         if self.cancellation.is_cancelled() {
             return ToolResultMessage::for_call(call, "cancelled".to_string());
@@ -916,7 +928,6 @@ impl ToolExecutor for V2Executor<'_> {
             return ToolResultMessage::for_call(call, "unknown_tool".to_string());
         }
         if call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
-            self.local_checked.store(true, Ordering::Relaxed);
             return crate::ai::commands_tool::execute_list_commands(self.command_catalog, call);
         }
         if call.name == super::external_commands::NAME
@@ -1142,6 +1153,7 @@ mod turn_tests {
     #[derive(Clone)]
     enum Answer {
         Text(String),
+        Discovery(Vec<Vec<(&'static str, &'static str)>>),
         Provider(u16),
         /// First round: `n` distinct calls to the named tool, each with a
         /// `query` argument (`AS3320`, `AS3321`, ...). Later rounds: text.
@@ -1164,8 +1176,25 @@ mod turn_tests {
             request: ToolChatCompletionRequest,
         ) -> llm::Result<ToolChatCompletionResponse> {
             let first_round = request.prior_rounds.is_empty();
+            let round = request.prior_rounds.len();
             self.calls.lock().unwrap().push(request);
             match &self.answer {
+                Answer::Discovery(rounds) => match rounds.get(round) {
+                    Some(batch) => Ok(ToolChatCompletionResponse::ToolCalls {
+                        calls: batch
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (name, query))| ToolCall {
+                                id: format!("{round}-{i}"),
+                                name: (*name).into(),
+                                arguments: serde_json::json!({"query":query}),
+                                arguments_parse_error: None,
+                            })
+                            .collect(),
+                        reasoning_content: None,
+                    }),
+                    None => Ok(ToolChatCompletionResponse::Message("fertig".into())),
+                },
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
                 Answer::Provider(status) => Err(LlmError::Provider {
                     status: *status,
@@ -1633,6 +1662,113 @@ mod turn_tests {
                 "{provider:?}"
             );
             assert!(calls[0].prior_rounds.is_empty(), "{provider:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_requires_a_previous_round_unless_provider_named() {
+        use crate::ai::external_commands::{NAME, msg};
+        use crate::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
+        use serde_json::json;
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+        struct Local;
+        impl CommandCatalog for Local {
+            fn catalog(&self) -> Vec<CommandInfo> {
+                vec![CommandInfo {
+                    name: "!lb".into(),
+                    aliases: vec![],
+                    kind: CommandKind::Command,
+                    permission: Permission::Everyone,
+                    description: "Leaderboard".into(),
+                    usage: "!lb".into(),
+                }]
+            }
+        }
+        let server = MockServer::start().await;
+        for (route, body) in [
+            (
+                "/command/list/",
+                json!({"data":[{"name":"remind"},{"name":"7tv"},{"name":"percent","aliases":["%"]}]}),
+            ),
+            (
+                "/command/detail/remind",
+                json!({"data":{"params":[{"name":"at"}]}}),
+            ),
+            ("/help", json!([{"name":"removeunused","aliases":["ru"]}])),
+        ] {
+            Mock::given(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(&server)
+                .await;
+        }
+        let local = (crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME, "");
+        let search = (NAME, "remind");
+        for (agent, text, rounds, expected) in [
+            (
+                Agent::Aurora,
+                "Wie kann ich nochmal auf ein bestimmtes Datum einen Reminder setzten?",
+                vec![vec![local, search], vec![search]],
+                "\"at\"",
+            ),
+            (
+                Agent::Aurora,
+                "Wie geht $7tv?",
+                vec![vec![(NAME, "7tv")]],
+                "$7tv",
+            ),
+            (
+                Agent::Aurora,
+                "Was macht $%?",
+                vec![vec![(NAME, "%")]],
+                "$percent",
+            ),
+            (
+                Agent::Aurora,
+                "Wie geht #ru?",
+                vec![vec![(NAME, "ru")]],
+                "#removeunused",
+            ),
+            (
+                Agent::Grok,
+                "Wie geht #ru?",
+                vec![vec![(NAME, "ru")]],
+                "unknown_tool",
+            ),
+            (
+                Agent::Aurora,
+                "Guten Morgen",
+                vec![vec![search]],
+                msg::LOCAL,
+            ),
+            (
+                Agent::Aurora,
+                "Welcher Befehl zeigt das Leaderboard?",
+                vec![vec![local, search]],
+                msg::LOCAL,
+            ),
+        ] {
+            let before = server.received_requests().await.unwrap().len();
+            let mut f = fixture(Answer::Discovery(rounds), 30).await;
+            assert!(f.runner.command_catalog.set(Arc::new(Local)).is_ok());
+            f.runner
+                .external
+                .as_mut()
+                .unwrap()
+                .use_server(&server.uri());
+            f.runner.run_turn(input(agent, text)).await.unwrap();
+            if expected == msg::LOCAL || agent == Agent::Grok {
+                assert_eq!(server.received_requests().await.unwrap().len(), before);
+            }
+            let calls = f.llm.calls.lock().unwrap();
+            let prior = &calls.last().unwrap().prior_rounds;
+            if text.contains("Leaderboard") {
+                assert!(prior[0].results[0].content.contains("!lb"));
+            }
+            if prior.len() > 1 {
+                assert!(prior[0].results[1].content.contains(msg::LOCAL));
+            }
+            let result = &prior.last().unwrap().results.last().unwrap().content;
+            assert!(result.contains(expected), "{text}: {result}");
         }
     }
 
