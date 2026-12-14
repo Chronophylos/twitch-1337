@@ -49,10 +49,11 @@ async fn seed(state: &WebState) {
         ("jan", 1000),
     ] {
         lb.insert(
-            login.to_owned(),
+            format!("id-{login}"),
             PersonalBest {
                 ms,
                 date: date(2026, 3, 7),
+                login: login.to_owned(),
             },
         );
     }

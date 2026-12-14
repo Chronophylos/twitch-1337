@@ -31,6 +31,7 @@ pub mod spoiler;
 pub mod suspend;
 pub mod tarot;
 pub mod twitch;
+pub mod user_ids;
 pub mod util;
 
 #[cfg(test)]
@@ -115,9 +116,9 @@ pub struct Services {
     /// Whispers to the bot (EventSub `user.whisper.message`, ADR-0019),
     /// feeding the Rat. `None` leaves the Rat unspawned.
     pub whisper_inbox: Option<Arc<dyn crate::twitch::eventsub::WhisperInbox>>,
-    /// Helix login → user id, resolving Rat recipients. `None` leaves the
-    /// Rat unspawned.
-    pub user_lookup: Option<Arc<dyn crate::twitch::helix_users::UserLookup>>,
+    /// Helix users: login → user id and user ids → current logins (Rat
+    /// recipients, ADR-0021 id-keyed stores).
+    pub user_lookup: Arc<dyn crate::twitch::helix_users::UserLookup>,
     /// Unique whisper recipients per Berlin day, shared by `!news` and the
     /// Rat (Twitch allows 40).
     pub whisper_budget: Arc<crate::twitch::whisper::WhisperBudget>,

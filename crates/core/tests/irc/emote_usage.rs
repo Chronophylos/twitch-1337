@@ -23,12 +23,13 @@ async fn flags_clanker_and_deny_list() {
     let bot = TestBotBuilder::new()
         .with_emote_catalog(&[("e1", "Kappa")])
         .with_settings(|s| {
-            s.twitch.emote_usage_deny_list = Some(vec!["custombot".into()]);
+            s.twitch.emote_usage_deny_list = Some(vec!["8".into()]);
         })
         .spawn()
         .await;
     bot.send_privmsg_as("supibot", "9", "Kappa").await;
-    bot.send_privmsg_as("custombot", "8", "Kappa").await;
+    // The deny list holds the user id, so a rename keeps the flag.
+    bot.send_privmsg_as("renamedbot", "8", "Kappa").await;
     bot.wait_usage_events(2, Duration::from_secs(3))
         .await
         .expect("flagged rows");

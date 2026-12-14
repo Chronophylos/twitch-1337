@@ -1,12 +1,24 @@
 //! Ping groups: named sets of chat members a viewer can mention at once with
 //! `!<name>`, persisted to `$DATA_DIR/pings.ron`.
 //!
+//! Members are keyed by Twitch user id (ADR-0021): a rename keeps the
+//! membership, and whoever takes a freed login inherits none. Each member
+//! keeps a login snapshot for display; a fire resolves current logins through
+//! Helix for its `@` mentions (falling back to the snapshot) and stores any
+//! renamed login. The creator is stored the same way (`created_by_id` plus
+//! the `created_by` login snapshot).
+//!
 //! [`PingHandle`] is the one shared entry point (chat commands, the scheduler,
 //! the dashboard). It serializes every read and write through one async mutex
-//! around the store, so a check-then-write such as a trigger's cooldown check
-//! and fire record is atomic. Cooldowns are in memory only (ADR-0017).
+//! around the store, so a check-then-write such as a trigger's membership and
+//! cooldown check and fire record is atomic; the Helix lookup for mentions
+//! runs after that step, outside the lock. Cooldowns are in memory only
+//! (ADR-0017).
+//!
+//! A `pings.ron` from before ADR-0021 (members as a set of logins) is
+//! migrated on load: see [`crate::user_ids`].
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,6 +28,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, watch};
 use tracing::{debug, info, warn};
+
+use crate::twitch::helix_users::UserLookup;
 
 const PINGS_FILENAME: &str = "pings.ron";
 
@@ -35,9 +49,9 @@ pub enum PingError {
     InvalidName,
     #[error("ping template contains control characters")]
     ControlChars,
-    /// Not a Twitch login: members end up in chat mentions and in dashboard
-    /// URL paths, so only the login charset is stored.
-    #[error("member {user:?} is not a valid Twitch login")]
+    /// Not a Twitch user id plus login: the login ends up in chat mentions
+    /// and the id in dashboard URL paths, so only those charsets are stored.
+    #[error("member {user:?} is not a valid Twitch user")]
     InvalidMember { user: String },
     #[error("{user} is already a member of ping {ping:?}")]
     AlreadyMember { ping: String, user: String },
@@ -56,14 +70,24 @@ pub fn is_valid_twitch_login(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// Twitch user id: a non-empty run of ASCII digits.
+fn is_user_id(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ping {
     pub template: String,
-    /// Sorted, so a fire that spans several messages splits in a stable order.
-    pub members: BTreeSet<String>,
+    /// User id → login snapshot. Sorted, so a fire that spans several
+    /// messages splits in a stable order.
+    pub members: BTreeMap<String, String>,
     /// Per-ping cooldown in seconds, overriding `pings.cooldown`. Read from
     /// `pings.ron` only; neither chat nor the dashboard sets it.
     pub cooldown: Option<u64>,
+    /// Creator's user id; empty for a legacy creator Helix no longer knows.
+    #[serde(default)]
+    pub created_by_id: String,
+    /// Creator's login at creation; display only.
     pub created_by: String,
     #[serde(default)]
     pub last_fired_at: Option<Timestamp>,
@@ -75,8 +99,10 @@ pub struct Ping {
 pub struct PingView {
     pub name: String,
     pub template: String,
-    pub members: BTreeSet<String>,
+    /// User id → login snapshot.
+    pub members: BTreeMap<String, String>,
     pub cooldown: Option<u64>,
+    pub created_by_id: String,
     pub created_by: String,
     pub last_fired_at: Option<Timestamp>,
     pub fire_count: u64,
@@ -89,6 +115,7 @@ impl PingView {
             template: p.template.clone(),
             members: p.members.clone(),
             cooldown: p.cooldown,
+            created_by_id: p.created_by_id.clone(),
             created_by: p.created_by.clone(),
             last_fired_at: p.last_fired_at,
             fire_count: p.fire_count,
@@ -113,18 +140,22 @@ pub struct PingHandle {
     /// `PingTriggerCommand::matches` (synchronous) can test a chat word
     /// without locking the store.
     names: Arc<watch::Sender<HashSet<String>>>,
+    /// Resolves members' current logins for `{mentions}`.
+    users: Arc<dyn UserLookup>,
 }
 
 impl PingHandle {
     /// Load `$DATA_DIR/pings.ron`. A missing file starts empty; an unreadable
     /// or unparseable one is an error, because starting empty would overwrite
-    /// every ping with the next save.
-    pub fn load(data_dir: &Path) -> Result<Self> {
-        let manager = PingManager::load(data_dir)?;
+    /// every ping with the next save. A legacy login-keyed file is migrated
+    /// through `users`; a Helix failure there is an error too.
+    pub async fn load(data_dir: &Path, users: Arc<dyn UserLookup>) -> Result<Self> {
+        let manager = PingManager::load(data_dir, users.as_ref()).await?;
         let (names, _) = watch::channel(manager.names());
         Ok(Self {
             manager: Arc::new(Mutex::new(manager)),
             names: Arc::new(names),
+            users,
         })
     }
 
@@ -137,10 +168,13 @@ impl PingHandle {
         &self,
         name: String,
         template: String,
+        created_by_id: String,
         created_by: String,
     ) -> Result<(), PingError> {
         let mut manager = self.manager.lock().await;
-        manager.create_ping(&name, template, created_by).await?;
+        manager
+            .create_ping(&name, template, created_by_id, created_by)
+            .await?;
         self.names.send_replace(manager.names());
         Ok(())
     }
@@ -160,38 +194,84 @@ impl PingHandle {
             .await
     }
 
-    pub async fn add_member(&self, ping_name: String, username: String) -> Result<(), PingError> {
-        self.manager
-            .lock()
-            .await
-            .add_member(&ping_name, &username)
-            .await
-    }
-
-    pub async fn remove_member(
+    /// Add the user `user_id`, shown as `login`.
+    pub async fn add_member(
         &self,
         ping_name: String,
-        username: String,
+        user_id: String,
+        login: String,
     ) -> Result<(), PingError> {
         self.manager
             .lock()
             .await
-            .remove_member(&ping_name, &username)
+            .add_member(&ping_name, &user_id, &login)
             .await
     }
 
-    pub async fn try_record_trigger(
+    /// Remove the member `user_id`, or without an id (a login Helix no
+    /// longer knows) the member whose login snapshot is `login`. Returns the
+    /// removed member's login snapshot.
+    pub async fn remove_member(
         &self,
         ping_name: String,
-        sender: String,
-        default_cooldown: Duration,
-        public: bool,
-    ) -> TriggerDecision {
+        user_id: Option<String>,
+        login: String,
+    ) -> Result<String, PingError> {
         self.manager
             .lock()
             .await
-            .try_record_trigger(&ping_name, &sender, default_cooldown, public)
+            .remove_member(&ping_name, user_id.as_deref(), &login)
             .await
+    }
+
+    /// Fire `ping_name` for the chatter `sender_id` (`None` for the bot's
+    /// scheduler, which is no member), shown as `sender_login`.
+    pub async fn try_record_trigger(
+        &self,
+        ping_name: String,
+        sender_id: Option<String>,
+        sender_login: String,
+        default_cooldown: Duration,
+        public: bool,
+    ) -> TriggerDecision {
+        let ping_name = ping_key(&ping_name);
+        let claim = self
+            .manager
+            .lock()
+            .await
+            .claim_trigger(&ping_name, sender_id.as_deref(), default_cooldown, public)
+            .await;
+        let (template, mut mentions) = match claim {
+            Ok(claimed) => claimed,
+            Err(decision) => return decision,
+        };
+
+        let ids: Vec<&str> = mentions.iter().map(|(id, _)| id.as_str()).collect();
+        let current = match self.users.logins_by_ids(&ids).await {
+            Ok(current) => current,
+            Err(error) => {
+                crate::log_handled!(warn, error, ping = %ping_name, "Failed to resolve member logins, mentioning snapshots");
+                HashMap::new()
+            }
+        };
+        let mut renamed = Vec::new();
+        for (id, login) in &mut mentions {
+            if let Some(now) = current.get(id.as_str())
+                && now != login
+            {
+                login.clone_from(now);
+                renamed.push((id.clone(), now.clone()));
+            }
+        }
+        if !renamed.is_empty() {
+            self.manager.lock().await.refresh_logins(&renamed).await;
+        }
+
+        let mentions: Vec<String> = mentions
+            .iter()
+            .map(|(_, login)| format!("@{login}"))
+            .collect();
+        TriggerDecision::Fire(render_lines(&template, &sender_login, &mentions))
     }
 
     pub async fn snapshot(&self) -> Vec<PingView> {
@@ -214,15 +294,15 @@ impl PingHandle {
             .map(|ping| PingView::new(&name, ping))
     }
 
-    pub async fn list_for_user(&self, username: String) -> Vec<String> {
-        self.manager.lock().await.list_pings_for_user(&username)
+    pub async fn list_for_user(&self, user_id: String) -> Vec<String> {
+        self.manager.lock().await.list_pings_for_user(&user_id)
     }
 
-    pub async fn is_member(&self, ping_name: String, username: String) -> bool {
+    pub async fn is_member(&self, ping_name: String, user_id: String) -> bool {
         self.manager
             .lock()
             .await
-            .is_member(&ping_key(&ping_name), &username)
+            .is_member(&ping_key(&ping_name), &user_id)
     }
 }
 
@@ -264,6 +344,67 @@ struct PingStore {
     pings: HashMap<String, Ping>,
 }
 
+// MIGRATION(user-ids): login-keyed pings.ron (members as a set of logins) — remove when every production store has been loaded once in the id format
+#[derive(Deserialize)]
+struct LegacyPingStore {
+    pings: HashMap<String, LegacyPing>,
+}
+
+// MIGRATION(user-ids): login-keyed ping record — remove when every production store has been loaded once in the id format
+#[derive(Deserialize)]
+struct LegacyPing {
+    template: String,
+    members: BTreeSet<String>,
+    cooldown: Option<u64>,
+    created_by: String,
+    #[serde(default)]
+    last_fired_at: Option<Timestamp>,
+    #[serde(default)]
+    fire_count: u64,
+}
+
+// MIGRATION(user-ids): resolve legacy member logins to user ids — remove when every production store has been loaded once in the id format
+async fn migrate_legacy(
+    legacy: LegacyPingStore,
+    users: &dyn UserLookup,
+) -> Result<HashMap<String, Ping>> {
+    let logins: BTreeSet<String> = legacy
+        .pings
+        .values()
+        .flat_map(|ping| ping.members.iter().chain([&ping.created_by]))
+        .map(|login| login.to_ascii_lowercase())
+        .collect();
+    let ids =
+        crate::user_ids::resolve_logins(users, "pings", logins.iter().map(String::as_str)).await?;
+    Ok(legacy
+        .pings
+        .into_iter()
+        .map(|(name, ping)| {
+            let members = ping
+                .members
+                .into_iter()
+                .filter_map(|login| {
+                    let login = login.to_ascii_lowercase();
+                    Some((ids.get(&login)?.clone(), login))
+                })
+                .collect();
+            let ping = Ping {
+                template: ping.template,
+                members,
+                cooldown: ping.cooldown,
+                created_by_id: ids
+                    .get(&ping.created_by.to_ascii_lowercase())
+                    .cloned()
+                    .unwrap_or_default(),
+                created_by: ping.created_by,
+                last_fired_at: ping.last_fired_at,
+                fire_count: ping.fire_count,
+            };
+            (name, ping)
+        })
+        .collect())
+}
+
 struct PingManager {
     store: PingStore,
     last_triggered: HashMap<String, Instant>,
@@ -271,29 +412,37 @@ struct PingManager {
 }
 
 impl PingManager {
-    fn load(data_dir: &Path) -> Result<Self> {
+    async fn load(data_dir: &Path, users: &dyn UserLookup) -> Result<Self> {
         let path = data_dir.join(PINGS_FILENAME);
-        let pings = match std::fs::read_to_string(&path) {
-            Ok(data) => {
-                ron::from_str::<PingStore>(&data)
-                    .wrap_err("Failed to parse pings.ron")?
-                    .pings
-            }
+        let (pings, migrated) = match std::fs::read_to_string(&path) {
+            Ok(data) => match ron::from_str::<PingStore>(&data) {
+                Ok(store) => (store.pings, false),
+                // MIGRATION(user-ids): detect the login-keyed format — remove when every production store has been loaded once in the id format
+                Err(error) => match ron::from_str::<LegacyPingStore>(&data) {
+                    Ok(legacy) => (migrate_legacy(legacy, users).await?, true),
+                    Err(_) => return Err(error).wrap_err("Failed to parse pings.ron"),
+                },
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 info!("No pings.ron found, starting with empty ping store");
-                HashMap::new()
+                (HashMap::new(), false)
             }
             Err(error) => return Err(error).wrap_err("Failed to read pings.ron"),
         };
-        let store = PingStore {
-            pings: sanitize_loaded(pings),
-        };
-        info!(count = store.pings.len(), "Loaded pings");
-        Ok(Self {
-            store,
+        let manager = Self {
+            store: PingStore {
+                pings: sanitize_loaded(pings),
+            },
             last_triggered: HashMap::new(),
             path,
-        })
+        };
+        if migrated {
+            let backup = crate::user_ids::backup_legacy(&manager.path)?;
+            manager.save().await?;
+            info!(backup = %backup.display(), "Migrated pings.ron to user ids");
+        }
+        info!(count = manager.store.pings.len(), "Loaded pings");
+        Ok(manager)
     }
 
     fn names(&self) -> HashSet<String> {
@@ -324,6 +473,7 @@ impl PingManager {
         &mut self,
         name: &str,
         template: String,
+        created_by_id: String,
         created_by: String,
     ) -> Result<(), PingError> {
         let before = self.store.clone();
@@ -344,8 +494,9 @@ impl PingManager {
             name,
             Ping {
                 template,
-                members: BTreeSet::new(),
+                members: BTreeMap::new(),
                 cooldown: None,
+                created_by_id,
                 created_by,
                 last_fired_at: None,
                 fire_count: 0,
@@ -377,7 +528,12 @@ impl PingManager {
         self.save_or_revert(before).await
     }
 
-    async fn add_member(&mut self, ping_name: &str, username: &str) -> Result<(), PingError> {
+    async fn add_member(
+        &mut self,
+        ping_name: &str,
+        user_id: &str,
+        login: &str,
+    ) -> Result<(), PingError> {
         let before = self.store.clone();
         let ping_name = ping_key(ping_name);
         let ping = self
@@ -385,22 +541,26 @@ impl PingManager {
             .pings
             .get_mut(&ping_name)
             .ok_or_else(|| not_found(&ping_name))?;
-        let login = username.to_lowercase();
-        if !is_valid_twitch_login(&login) {
-            return Err(PingError::InvalidMember {
-                user: username.to_owned(),
-            });
+        let login = login.to_ascii_lowercase();
+        if !is_user_id(user_id) || !is_valid_twitch_login(&login) {
+            return Err(PingError::InvalidMember { user: login });
         }
-        if !ping.members.insert(login) {
+        if ping.members.contains_key(user_id) {
             return Err(PingError::AlreadyMember {
                 ping: ping_name,
-                user: username.to_owned(),
+                user: login,
             });
         }
+        ping.members.insert(user_id.to_owned(), login);
         self.save_or_revert(before).await
     }
 
-    async fn remove_member(&mut self, ping_name: &str, username: &str) -> Result<(), PingError> {
+    async fn remove_member(
+        &mut self,
+        ping_name: &str,
+        user_id: Option<&str>,
+        login: &str,
+    ) -> Result<String, PingError> {
         let before = self.store.clone();
         let ping_name = ping_key(ping_name);
         let ping = self
@@ -408,28 +568,37 @@ impl PingManager {
             .pings
             .get_mut(&ping_name)
             .ok_or_else(|| not_found(&ping_name))?;
-        if !ping.members.remove(&username.to_lowercase()) {
+        let user_id = match user_id {
+            Some(id) => Some(id.to_owned()),
+            None => ping
+                .members
+                .iter()
+                .find(|(_, snapshot)| snapshot.eq_ignore_ascii_case(login))
+                .map(|(id, _)| id.clone()),
+        };
+        let Some(removed) = user_id.and_then(|id| ping.members.remove(&id)) else {
             return Err(PingError::NotMember {
                 ping: ping_name,
-                user: username.to_owned(),
+                user: login.to_owned(),
             });
-        }
-        self.save_or_revert(before).await
+        };
+        self.save_or_revert(before).await?;
+        Ok(removed)
     }
 
-    fn is_member(&self, ping_name: &str, username: &str) -> bool {
+    fn is_member(&self, ping_name: &str, user_id: &str) -> bool {
         self.store
             .pings
             .get(ping_name)
-            .is_some_and(|p| p.members.contains(username))
+            .is_some_and(|p| p.members.contains_key(user_id))
     }
 
-    fn list_pings_for_user(&self, username: &str) -> Vec<String> {
+    fn list_pings_for_user(&self, user_id: &str) -> Vec<String> {
         let mut names: Vec<String> = self
             .store
             .pings
             .iter()
-            .filter(|(_, p)| p.members.contains(username))
+            .filter(|(_, p)| p.members.contains_key(user_id))
             .map(|(name, _)| name.clone())
             .collect();
         names.sort_unstable();
@@ -454,64 +623,80 @@ impl PingManager {
         self.save().await
     }
 
-    /// Membership check (unless `public`), cooldown, render and record as one
-    /// step, so two concurrent triggers can never both fire.
-    async fn try_record_trigger(
+    /// Membership check (unless `public`), cooldown and record as one step,
+    /// so two concurrent triggers can never both fire. Returns the template
+    /// and the members to mention as `(user id, login snapshot)`; the sender
+    /// is left out when the template names them through `{sender}`.
+    async fn claim_trigger(
         &mut self,
         ping_name: &str,
-        sender: &str,
+        sender_id: Option<&str>,
         default_cooldown: Duration,
         public: bool,
-    ) -> TriggerDecision {
-        let ping_name = ping_key(ping_name);
-        if !public && !self.is_member(&ping_name, sender) {
-            return TriggerDecision::Skip;
+    ) -> Result<(String, Vec<(String, String)>), TriggerDecision> {
+        if !public && !sender_id.is_some_and(|id| self.is_member(ping_name, id)) {
+            return Err(TriggerDecision::Skip);
         }
-        if let Some(remaining) = self.remaining_cooldown(&ping_name, default_cooldown) {
-            return TriggerDecision::OnCooldown(remaining);
+        if let Some(remaining) = self.remaining_cooldown(ping_name, default_cooldown) {
+            return Err(TriggerDecision::OnCooldown(remaining));
         }
-        let Some(lines) = self.render_template(&ping_name, sender) else {
-            return TriggerDecision::Skip;
+        let Some(ping) = self.store.pings.get(ping_name) else {
+            return Err(TriggerDecision::Skip);
         };
-        if let Err(e) = self.record_trigger(&ping_name).await {
-            crate::log_handled!(warn, e, ping = %ping_name, "Failed to persist fire stats");
-        }
-        TriggerDecision::Fire(lines)
-    }
-
-    /// Chat lines for one fire: the template with as many mentions as fit one
-    /// message, then the remaining mentions on as many further lines as
-    /// needed. One line would be cut at the outbound limit, silently dropping
-    /// every member past it.
-    fn render_template(&self, ping_name: &str, sender: &str) -> Option<Vec<String>> {
-        let ping = self.store.pings.get(ping_name)?;
-        let sender_in_template = ping.template.contains("{sender}");
-        let mentions: Vec<String> = ping
+        let excluded = sender_id.filter(|_| ping.template.contains("{sender}"));
+        let mentions: Vec<(String, String)> = ping
             .members
             .iter()
-            .filter(|m| !sender_in_template || m.as_str() != sender)
-            .map(|m| format!("@{m}"))
+            .filter(|(id, _)| Some(id.as_str()) != excluded)
+            .map(|(id, login)| (id.clone(), login.clone()))
             .collect();
         if mentions.is_empty() {
-            return None;
+            return Err(TriggerDecision::Skip);
         }
-        let sender = format!("@{sender}");
-        let fill = |chunk: &str| {
-            ping.template
-                .replace("{mentions}", chunk)
-                .replace("{sender}", &sender)
-        };
-        let (first, mut rest) = take_fitting(&mentions, |chunk| {
-            crate::twitch::chat_sender::fits_outbound(&fill(chunk))
-        });
-        let mut lines = vec![fill(&first)];
-        while !rest.is_empty() {
-            let (chunk, tail) = take_fitting(rest, crate::twitch::chat_sender::fits_outbound);
-            lines.push(chunk);
-            rest = tail;
+        let template = ping.template.clone();
+        if let Err(e) = self.record_trigger(ping_name).await {
+            crate::log_handled!(warn, e, ping = %ping_name, "Failed to persist fire stats");
         }
-        Some(lines)
+        Ok((template, mentions))
     }
+
+    /// Store the current logins a fire saw, in every ping the renamed
+    /// members belong to.
+    async fn refresh_logins(&mut self, renamed: &[(String, String)]) {
+        for ping in self.store.pings.values_mut() {
+            for (id, login) in renamed {
+                if let Some(snapshot) = ping.members.get_mut(id) {
+                    snapshot.clone_from(login);
+                }
+            }
+        }
+        if let Err(e) = self.save().await {
+            crate::log_handled!(warn, e, "Failed to persist renamed ping members");
+        }
+    }
+}
+
+/// Chat lines for one fire: the template with as many mentions as fit one
+/// message, then the remaining mentions on as many further lines as needed.
+/// One line would be cut at the outbound limit, silently dropping every
+/// member past it.
+fn render_lines(template: &str, sender: &str, mentions: &[String]) -> Vec<String> {
+    let sender = format!("@{sender}");
+    let fill = |chunk: &str| {
+        template
+            .replace("{mentions}", chunk)
+            .replace("{sender}", &sender)
+    };
+    let (first, mut rest) = take_fitting(mentions, |chunk| {
+        crate::twitch::chat_sender::fits_outbound(&fill(chunk))
+    });
+    let mut lines = vec![fill(&first)];
+    while !rest.is_empty() {
+        let (chunk, tail) = take_fitting(rest, crate::twitch::chat_sender::fits_outbound);
+        lines.push(chunk);
+        rest = tail;
+    }
+    lines
 }
 
 /// The longest prefix of `mentions`, joined by spaces, that `fits`, and the
@@ -537,9 +722,9 @@ fn take_fitting(mentions: &[String], fits: impl Fn(&str) -> bool) -> (String, &[
 /// Apply the create/add rules to a file that may predate them: names are
 /// lowercased (the trigger lowercases before lookup, so an uppercase key
 /// never fired), and pings with an invalid name or template and members
-/// that are not Twitch logins (they end up in mentions and dashboard URL
-/// paths) are dropped with a warning. On a lowercase collision the key that
-/// was already lowercase wins.
+/// whose id is not a Twitch user id or whose snapshot is not a Twitch login
+/// (they end up in dashboard URL paths and mentions) are dropped with a
+/// warning. On a lowercase collision the key that was already lowercase wins.
 fn sanitize_loaded(pings: HashMap<String, Ping>) -> HashMap<String, Ping> {
     let mut entries: Vec<(String, Ping)> = pings.into_iter().collect();
     entries.sort_by_key(|(name, _)| *name != name.to_ascii_lowercase());
@@ -554,18 +739,14 @@ fn sanitize_loaded(pings: HashMap<String, Ping>) -> HashMap<String, Ping> {
             warn!(ping = %raw_name, "Dropping ping whose lowercased name is taken on load");
             continue;
         }
-        ping.members = std::mem::take(&mut ping.members)
-            .into_iter()
-            .filter_map(|member| {
-                let login = member.to_ascii_lowercase();
-                if is_valid_twitch_login(&login) {
-                    Some(login)
-                } else {
-                    warn!(ping = %name, member = %member, "Dropping invalid member on load");
-                    None
-                }
-            })
-            .collect();
+        ping.members.retain(|id, login| {
+            login.make_ascii_lowercase();
+            let valid = is_user_id(id) && is_valid_twitch_login(login);
+            if !valid {
+                warn!(ping = %name, user_id = %id, member = %login, "Dropping invalid member on load");
+            }
+            valid
+        });
         out.insert(name, ping);
     }
     out
@@ -576,8 +757,61 @@ fn sanitize_loaded(pings: HashMap<String, Ping>) -> HashMap<String, Ping> {
     clippy::disallowed_methods,
     reason = "test fixtures seed files directly"
 )]
-mod tests {
+pub(crate) mod tests {
+    use async_trait::async_trait;
+
     use super::*;
+    use crate::twitch::helix_users::UserLookupError;
+
+    /// Helix over a fixed `user id → login` table; `down` fails every call.
+    #[derive(Default)]
+    pub(crate) struct FakeUsers {
+        logins: HashMap<String, String>,
+        down: bool,
+    }
+
+    impl FakeUsers {
+        fn with(users: &[(&str, &str)]) -> Arc<Self> {
+            Arc::new(Self {
+                logins: users
+                    .iter()
+                    .map(|(id, login)| ((*id).to_owned(), (*login).to_owned()))
+                    .collect(),
+                down: false,
+            })
+        }
+    }
+
+    #[async_trait]
+    impl UserLookup for FakeUsers {
+        async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError> {
+            if self.down {
+                return Err(UserLookupError::MissingToken);
+            }
+            Ok(self
+                .logins
+                .iter()
+                .find(|(_, l)| *l == login)
+                .map(|(id, _)| id.clone()))
+        }
+
+        async fn logins_by_ids(
+            &self,
+            ids: &[&str],
+        ) -> Result<HashMap<String, String>, UserLookupError> {
+            if self.down {
+                return Err(UserLookupError::MissingToken);
+            }
+            Ok(ids
+                .iter()
+                .filter_map(|id| Some(((*id).to_owned(), self.logins.get(*id)?.clone())))
+                .collect())
+        }
+    }
+
+    async fn load(dir: &Path) -> Result<PingManager> {
+        PingManager::load(dir, &FakeUsers::default()).await
+    }
 
     fn empty_manager(dir: &Path) -> PingManager {
         PingManager {
@@ -591,10 +825,44 @@ mod tests {
 
     async fn test_manager(dir: &Path) -> PingManager {
         let mut mgr = empty_manager(dir);
-        mgr.create_ping("test", "Hey {mentions}!".into(), "admin".into())
+        mgr.create_ping("test", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .unwrap();
         mgr
+    }
+
+    /// A handle over `dir` with ping `grp` (`template`) whose members are
+    /// `(user id, login)`.
+    async fn handle_with(
+        dir: &Path,
+        users: Arc<FakeUsers>,
+        template: &str,
+        members: &[(&str, &str)],
+    ) -> PingHandle {
+        let handle = PingHandle::load(dir, users).await.unwrap();
+        handle
+            .create_ping("grp".into(), template.into(), "1".into(), "admin".into())
+            .await
+            .unwrap();
+        for (id, login) in members {
+            handle
+                .add_member("grp".into(), (*id).into(), (*login).into())
+                .await
+                .unwrap();
+        }
+        handle
+    }
+
+    async fn fire(handle: &PingHandle, sender: (&str, &str)) -> TriggerDecision {
+        handle
+            .try_record_trigger(
+                "grp".into(),
+                Some(sender.0.into()),
+                sender.1.into(),
+                Duration::ZERO,
+                false,
+            )
+            .await
     }
 
     #[tokio::test]
@@ -605,7 +873,7 @@ mod tests {
         // `!lb` is a registered command, so the dispatcher would always win
         // this word and the ping would never fire.
         let err = mgr
-            .create_ping("lb", "Hey {mentions}!".into(), "admin".into())
+            .create_ping("lb", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .expect_err("a built-in command name must be rejected");
         assert!(
@@ -615,13 +883,13 @@ mod tests {
 
         // The name is lowercased before the check, so casing is no escape.
         assert!(
-            mgr.create_ping("LB", "Hey {mentions}!".into(), "admin".into())
+            mgr.create_ping("LB", "Hey {mentions}!".into(), "1".into(), "admin".into())
                 .await
                 .is_err()
         );
 
         // A name that is not a command is still fine.
-        mgr.create_ping("uwu", "Hey {mentions}!".into(), "admin".into())
+        mgr.create_ping("uwu", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .unwrap();
     }
@@ -629,20 +897,33 @@ mod tests {
     #[tokio::test]
     async fn handle_normalizes_names_and_publishes_them() {
         let dir = tempfile::tempdir().unwrap();
-        let handle = PingHandle::load(dir.path()).unwrap();
+        let handle = PingHandle::load(dir.path(), Arc::new(FakeUsers::default()))
+            .await
+            .unwrap();
         let names = handle.names();
         handle
-            .create_ping(" Kaffee ".into(), "{mentions}".into(), "admin".into())
+            .create_ping(
+                " Kaffee ".into(),
+                "{mentions}".into(),
+                "1".into(),
+                "admin".into(),
+            )
             .await
             .unwrap();
         assert_eq!(*names.borrow(), HashSet::from(["kaffee".to_owned()]));
         handle
-            .add_member("KAFFEE".into(), "Alice".into())
+            .add_member("KAFFEE".into(), "1".into(), "Alice".into())
             .await
             .unwrap();
         assert!(matches!(
             handle
-                .try_record_trigger("Kaffee".into(), "alice".into(), Duration::ZERO, false)
+                .try_record_trigger(
+                    "Kaffee".into(),
+                    Some("1".into()),
+                    "alice".into(),
+                    Duration::ZERO,
+                    false
+                )
                 .await,
             TriggerDecision::Fire(_)
         ));
@@ -654,36 +935,70 @@ mod tests {
     async fn edit_template_preserves_members() {
         let dir = tempfile::tempdir().unwrap();
         let mut mgr = test_manager(dir.path()).await;
-        mgr.add_member("test", "alice").await.unwrap();
-        mgr.add_member("test", "bob").await.unwrap();
+        mgr.add_member("test", "1", "alice").await.unwrap();
+        mgr.add_member("test", "2", "bob").await.unwrap();
         mgr.edit_template("test", "Updated {mentions}".into())
             .await
             .unwrap();
         let ping = mgr.store.pings.get("test").unwrap();
-        assert!(ping.members.contains("alice"));
-        assert!(ping.members.contains("bob"));
+        assert!(ping.members.contains_key("1"));
+        assert!(ping.members.contains_key("2"));
         assert_eq!(ping.members.len(), 2);
     }
 
-    /// Members are rendered into dashboard URL paths (`/pings/<p>/members/<m>/delete`);
-    /// a path-shaped member once let a Mod's ✕ click POST somewhere else.
+    /// Logins are rendered into mentions and ids into dashboard URL paths
+    /// (`/pings/<p>/members/<id>/delete`); a path-shaped member once let a
+    /// Mod's ✕ click POST somewhere else.
     #[tokio::test]
-    async fn add_member_rejects_non_login_names() {
+    async fn add_member_rejects_non_login_names_and_non_numeric_ids() {
         let dir = tempfile::tempdir().unwrap();
         let mut mgr = test_manager(dir.path()).await;
         for bad in ["../../victim/delete?", "a b", "@alice", "", &"a".repeat(26)] {
             assert!(
                 matches!(
-                    mgr.add_member("test", bad).await,
+                    mgr.add_member("test", "1", bad).await,
                     Err(PingError::InvalidMember { .. })
                 ),
                 "{bad:?}"
             );
         }
-        mgr.add_member("test", "Alice_99").await.unwrap();
+        for bad_id in ["", "../1", "12a"] {
+            assert!(
+                matches!(
+                    mgr.add_member("test", bad_id, "alice").await,
+                    Err(PingError::InvalidMember { .. })
+                ),
+                "{bad_id:?}"
+            );
+        }
+        mgr.add_member("test", "99", "Alice_99").await.unwrap();
         let ping = mgr.store.pings.get("test").unwrap();
-        assert_eq!(ping.members.len(), 1);
-        assert!(ping.members.contains("alice_99"));
+        assert_eq!(
+            ping.members,
+            BTreeMap::from([("99".to_owned(), "alice_99".to_owned())])
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_member_falls_back_to_the_login_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut mgr = test_manager(dir.path()).await;
+        mgr.add_member("test", "1", "alice").await.unwrap();
+        mgr.add_member("test", "2", "bob").await.unwrap();
+        // A typed login that now resolves to someone else's id removes nobody.
+        assert!(matches!(
+            mgr.remove_member("test", Some("3"), "alice").await,
+            Err(PingError::NotMember { .. })
+        ));
+        assert_eq!(
+            mgr.remove_member("test", None, "Alice").await.unwrap(),
+            "alice"
+        );
+        assert_eq!(
+            mgr.remove_member("test", Some("2"), "bob").await.unwrap(),
+            "bob"
+        );
+        assert!(mgr.store.pings["test"].members.is_empty());
     }
 
     #[tokio::test]
@@ -702,6 +1017,7 @@ mod tests {
             .create_ping(
                 "bad",
                 "Hey {mentions}\r\nPRIVMSG #other :pwned".into(),
+                "1".into(),
                 "admin".into(),
             )
             .await;
@@ -729,17 +1045,17 @@ mod tests {
         mgr.path = dir.path().join("gone").join(PINGS_FILENAME);
 
         assert!(matches!(
-            mgr.create_ping("new", "Hi {mentions}".into(), "admin".into())
+            mgr.create_ping("new", "Hi {mentions}".into(), "1".into(), "admin".into())
                 .await,
             Err(PingError::Persist(_))
         ));
         assert!(!mgr.store.pings.contains_key("new"));
 
         assert!(matches!(
-            mgr.add_member("test", "alice").await,
+            mgr.add_member("test", "1", "alice").await,
             Err(PingError::Persist(_))
         ));
-        assert!(!mgr.is_member("test", "alice"));
+        assert!(!mgr.is_member("test", "1"));
 
         assert!(matches!(
             mgr.delete_ping("test").await,
@@ -748,13 +1064,13 @@ mod tests {
         assert!(mgr.store.pings.contains_key("test"));
     }
 
-    #[test]
-    fn load_drops_pings_with_invalid_template_on_disk() {
+    #[tokio::test]
+    async fn load_drops_pings_with_invalid_template_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(PINGS_FILENAME);
-        let raw = "(pings: {\n  \"good\": (template: \"Hey {mentions}!\", members: [], cooldown: None, created_by: \"admin\"),\n  \"bad\": (template: \"Hey {mentions}\\r\\nPRIVMSG #other :pwned\", members: [], cooldown: None, created_by: \"admin\"),\n})\n";
+        let raw = "(pings: {\n  \"good\": (template: \"Hey {mentions}!\", members: {}, cooldown: None, created_by: \"admin\"),\n  \"bad\": (template: \"Hey {mentions}\\r\\nPRIVMSG #other :pwned\", members: {}, cooldown: None, created_by: \"admin\"),\n})\n";
         std::fs::write(&path, raw).unwrap();
-        let mgr = PingManager::load(dir.path()).unwrap();
+        let mgr = load(dir.path()).await.unwrap();
         assert!(mgr.store.pings.contains_key("good"));
         assert!(
             !mgr.store.pings.contains_key("bad"),
@@ -762,40 +1078,91 @@ mod tests {
         );
     }
 
-    #[test]
-    fn load_lowercases_names_and_drops_invalid_members() {
+    #[tokio::test]
+    async fn load_lowercases_names_and_drops_invalid_members() {
         let dir = tempfile::tempdir().unwrap();
         let raw = r#"(pings: {
-            "Kaffee": (template: "{mentions}", members: ["Alice", "../../victim/delete?"], cooldown: None, created_by: "admin"),
-            "kaffee": (template: "{mentions}", members: ["bob"], cooldown: None, created_by: "admin"),
-            "bad name": (template: "{mentions}", members: ["carol"], cooldown: None, created_by: "admin"),
-            "Tee": (template: "{mentions}", members: ["Dora", "../x"], cooldown: None, created_by: "admin"),
+            "Kaffee": (template: "{mentions}", members: {"1": "Alice", "2": "../../victim/delete?"}, cooldown: None, created_by: "admin"),
+            "kaffee": (template: "{mentions}", members: {"3": "bob"}, cooldown: None, created_by: "admin"),
+            "bad name": (template: "{mentions}", members: {"4": "carol"}, cooldown: None, created_by: "admin"),
+            "Tee": (template: "{mentions}", members: {"5": "Dora", "../x": "eve"}, cooldown: None, created_by: "admin"),
         })"#;
         std::fs::write(dir.path().join(PINGS_FILENAME), raw).unwrap();
-        let mgr = PingManager::load(dir.path()).unwrap();
+        let mgr = load(dir.path()).await.unwrap();
         let mut names: Vec<&str> = mgr.store.pings.keys().map(String::as_str).collect();
         names.sort_unstable();
         assert_eq!(names, ["kaffee", "tee"]);
         assert!(
-            mgr.is_member("kaffee", "bob"),
+            mgr.is_member("kaffee", "3"),
             "the key that was already lowercase wins a collision"
         );
-        let tee: Vec<&str> = mgr.store.pings["tee"]
-            .members
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(tee, ["dora"]);
+        assert_eq!(
+            mgr.store.pings["tee"].members,
+            BTreeMap::from([("5".to_owned(), "dora".to_owned())])
+        );
     }
 
-    #[test]
-    fn unparseable_file_is_an_error_not_an_empty_store() {
+    #[tokio::test]
+    async fn unparseable_file_is_an_error_not_an_empty_store() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(PINGS_FILENAME), "not ron").unwrap();
         assert!(
-            PingManager::load(dir.path()).is_err(),
+            load(dir.path()).await.is_err(),
             "starting empty would overwrite every ping on the next save"
         );
+    }
+
+    const LEGACY: &str = r#"(pings: {
+        "kaffee": (template: "{mentions}", members: ["Alice", "ghost"], cooldown: Some(60), created_by: "admin", fire_count: 3),
+        "tee": (template: "{mentions}", members: [], cooldown: None, created_by: "admin"),
+    })"#;
+
+    #[tokio::test]
+    async fn legacy_login_file_migrates_to_user_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(PINGS_FILENAME);
+        std::fs::write(&path, LEGACY).unwrap();
+
+        let mgr = PingManager::load(
+            dir.path(),
+            &*FakeUsers::with(&[("100", "alice"), ("999", "admin")]),
+        )
+        .await
+        .unwrap();
+
+        let kaffee = &mgr.store.pings["kaffee"];
+        assert_eq!(
+            kaffee.members,
+            BTreeMap::from([("100".to_owned(), "alice".to_owned())]),
+            "known login keyed by id, unknown login dropped"
+        );
+        assert_eq!(kaffee.created_by_id, "999");
+        assert_eq!((kaffee.cooldown, kaffee.fire_count), (Some(60), 3));
+        assert!(mgr.store.pings["tee"].members.is_empty());
+        assert_eq!(mgr.store.pings["tee"].created_by_id, "999");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("pings.pre-user-ids.ron")).unwrap(),
+            LEGACY
+        );
+        let reloaded = load(dir.path()).await.unwrap();
+        assert!(
+            reloaded.is_member("kaffee", "100"),
+            "saved in the id format"
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_migration_with_helix_down_fails_and_keeps_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(PINGS_FILENAME);
+        std::fs::write(&path, LEGACY).unwrap();
+        let down = FakeUsers {
+            down: true,
+            ..FakeUsers::default()
+        };
+        assert!(PingManager::load(dir.path(), &down).await.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), LEGACY);
+        assert!(!dir.path().join("pings.pre-user-ids.ron").exists());
     }
 
     #[tokio::test]
@@ -805,7 +1172,7 @@ mod tests {
         mgr.edit_template("test", "Persisted {mentions}".into())
             .await
             .unwrap();
-        let mgr2 = PingManager::load(dir.path()).unwrap();
+        let mgr2 = load(dir.path()).await.unwrap();
         assert_eq!(
             mgr2.store.pings.get("test").unwrap().template,
             "Persisted {mentions}"
@@ -813,43 +1180,94 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn try_record_trigger_is_atomic_across_consecutive_calls() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.add_member("test", "alice").await.unwrap();
-        mgr.add_member("test", "bob").await.unwrap();
-        let first = mgr
-            .try_record_trigger("test", "bob", Duration::from_secs(300), false)
-            .await;
-        match first {
-            TriggerDecision::Fire(lines) => {
-                assert_eq!(lines, ["Hey @alice @bob!"]);
-            }
-            other => panic!("expected Fire on first call, got {other:?}"),
+    async fn try_record_trigger_claims_atomically_outside_the_helix_call() {
+        struct BlockingUsers {
+            entered: tokio::sync::Notify,
+            release: tokio::sync::Notify,
         }
-        let second = mgr
-            .try_record_trigger("test", "bob", Duration::from_secs(300), false)
-            .await;
-        match second {
-            TriggerDecision::OnCooldown(remaining) => {
-                assert!(remaining.as_secs() <= 300);
+
+        #[async_trait]
+        impl UserLookup for BlockingUsers {
+            async fn user_id_by_login(&self, _: &str) -> Result<Option<String>, UserLookupError> {
+                Ok(None)
             }
-            other => panic!("expected OnCooldown on second call, got {other:?}"),
+            async fn logins_by_ids(
+                &self,
+                _: &[&str],
+            ) -> Result<HashMap<String, String>, UserLookupError> {
+                self.entered.notify_one();
+                self.release.notified().await;
+                Ok(HashMap::from([("1".into(), "alice_now".into())]))
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let users = Arc::new(BlockingUsers {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        let handle = PingHandle::load(dir.path(), users.clone()).await.unwrap();
+        handle
+            .create_ping(
+                "grp".into(),
+                "Hey {mentions}!".into(),
+                "1".into(),
+                "admin".into(),
+            )
+            .await
+            .unwrap();
+        for (id, login) in [("1", "alice"), ("2", "bob")] {
+            handle
+                .add_member("grp".into(), id.into(), login.into())
+                .await
+                .unwrap();
+        }
+
+        let cooldown = Duration::from_secs(300);
+        let first_handle = handle.clone();
+        let first = tokio::spawn(async move {
+            first_handle
+                .try_record_trigger(
+                    "grp".into(),
+                    Some("2".into()),
+                    "bob".into(),
+                    cooldown,
+                    false,
+                )
+                .await
+        });
+
+        // Wait until the first trigger has claimed the fire and is blocked on Helix.
+        users.entered.notified().await;
+
+        // A second trigger must not block on Helix and must see the cooldown.
+        let second = handle
+            .try_record_trigger(
+                "grp".into(),
+                Some("2".into()),
+                "bob".into(),
+                cooldown,
+                false,
+            )
+            .await;
+        assert!(matches!(second, TriggerDecision::OnCooldown(r) if r.as_secs() <= 300));
+
+        users.release.notify_one();
+        match first.await.unwrap() {
+            TriggerDecision::Fire(lines) => assert_eq!(lines, ["Hey @alice_now @bob!"]),
+            other => panic!("expected Fire on first call, got {other:?}"),
         }
     }
 
     #[tokio::test]
     async fn try_record_trigger_respects_membership() {
         let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.add_member("test", "alice").await.unwrap();
-        let decision = mgr
-            .try_record_trigger("test", "stranger", Duration::from_secs(300), false)
-            .await;
-        assert!(matches!(decision, TriggerDecision::Skip));
-        let decision = mgr
-            .try_record_trigger("test", "alice", Duration::from_secs(300), false)
-            .await;
+        let handle = handle_with(dir.path(), Arc::default(), "{mentions}", &[("1", "alice")]).await;
+        assert!(matches!(
+            fire(&handle, ("2", "stranger")).await,
+            TriggerDecision::Skip
+        ));
+        let decision = fire(&handle, ("1", "alice")).await;
         assert!(
             matches!(decision, TriggerDecision::Fire(_)),
             "sole member with no {{sender}} in template should fire, got {decision:?}"
@@ -859,10 +1277,9 @@ mod tests {
     #[tokio::test]
     async fn try_record_trigger_public_allows_non_members() {
         let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.add_member("test", "alice").await.unwrap();
-        let decision = mgr
-            .try_record_trigger("test", "stranger", Duration::from_secs(300), true)
+        let handle = handle_with(dir.path(), Arc::default(), "{mentions}", &[("1", "alice")]).await;
+        let decision = handle
+            .try_record_trigger("grp".into(), None, "bot".into(), Duration::ZERO, true)
             .await;
         assert!(
             matches!(decision, TriggerDecision::Fire(_)),
@@ -871,59 +1288,83 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn render_template_includes_sender_when_no_sender_placeholder() {
+    async fn sender_is_mentioned_without_sender_placeholder() {
         let dir = tempfile::tempdir().unwrap();
-        let mut mgr = empty_manager(dir.path());
-        mgr.create_ping("grp", "{mentions}".into(), "admin".into())
-            .await
-            .unwrap();
-        mgr.add_member("grp", "alice").await.unwrap();
-        mgr.add_member("grp", "bob").await.unwrap();
-        let result = mgr.render_template("grp", "alice").unwrap();
-        assert_eq!(result, ["@alice @bob"]);
+        let members = [("1", "alice"), ("2", "bob")];
+        let handle = handle_with(dir.path(), Arc::default(), "{mentions}", &members).await;
+        let TriggerDecision::Fire(lines) = fire(&handle, ("1", "alice")).await else {
+            panic!("must fire");
+        };
+        assert_eq!(lines, ["@alice @bob"]);
     }
 
     #[tokio::test]
-    async fn render_template_excludes_sender_when_template_has_sender_placeholder() {
+    async fn sender_is_excluded_by_id_with_sender_placeholder() {
         let dir = tempfile::tempdir().unwrap();
-        let mut mgr = empty_manager(dir.path());
-        mgr.create_ping("grp", "{sender} pinged {mentions}".into(), "admin".into())
-            .await
-            .unwrap();
-        mgr.add_member("grp", "alice").await.unwrap();
-        mgr.add_member("grp", "bob").await.unwrap();
-        let result = mgr.render_template("grp", "alice").unwrap();
-        assert_eq!(result, ["@alice pinged @bob"]);
+        let members = [("1", "alice"), ("2", "bob")];
+        let template = "{sender} pinged {mentions}";
+        let handle = handle_with(dir.path(), Arc::default(), template, &members).await;
+        let TriggerDecision::Fire(lines) = fire(&handle, ("1", "alice")).await else {
+            panic!("must fire");
+        };
+        assert_eq!(lines, ["@alice pinged @bob"]);
     }
 
     #[tokio::test]
-    async fn render_template_skips_when_sender_is_sole_member_and_template_has_sender_placeholder()
-    {
+    async fn sole_member_with_sender_placeholder_skips() {
         let dir = tempfile::tempdir().unwrap();
-        let mut mgr = empty_manager(dir.path());
-        mgr.create_ping("grp", "{sender} pinged {mentions}".into(), "admin".into())
-            .await
-            .unwrap();
-        mgr.add_member("grp", "alice").await.unwrap();
-        let result = mgr.render_template("grp", "alice");
-        assert!(result.is_none());
+        let template = "{sender} pinged {mentions}";
+        let handle = handle_with(dir.path(), Arc::default(), template, &[("1", "alice")]).await;
+        assert!(matches!(
+            fire(&handle, ("1", "alice")).await,
+            TriggerDecision::Skip
+        ));
+    }
+
+    /// ADR-0021: a renamed member keeps the membership and is mentioned under
+    /// the new login; a different user who took the old login is no member.
+    #[tokio::test]
+    async fn renamed_member_stays_and_is_mentioned_by_new_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let users = FakeUsers::with(&[("1", "alice_new"), ("2", "bob")]);
+        let members = [("1", "alice"), ("2", "bob")];
+        let handle = handle_with(dir.path(), users, "{mentions}", &members).await;
+
+        assert!(
+            matches!(fire(&handle, ("3", "alice")).await, TriggerDecision::Skip),
+            "the old login's new owner is no member"
+        );
+        let TriggerDecision::Fire(lines) = fire(&handle, ("1", "alice_new")).await else {
+            panic!("the renamed member still fires");
+        };
+        assert_eq!(lines, ["@alice_new @bob"]);
+        let view = handle.get_one("grp".into()).await.unwrap();
+        assert_eq!(view.members["1"], "alice_new", "snapshot refreshed");
+        let reloaded = load(dir.path()).await.unwrap();
+        assert_eq!(reloaded.store.pings["grp"].members["1"], "alice_new");
     }
 
     #[tokio::test]
-    async fn large_group_spreads_over_messages_without_losing_anyone() {
+    async fn helix_failure_mentions_snapshots() {
         let dir = tempfile::tempdir().unwrap();
-        let mut mgr = empty_manager(dir.path());
-        mgr.create_ping("grp", "Raid {mentions}!".into(), "admin".into())
-            .await
-            .unwrap();
+        let down = Arc::new(FakeUsers {
+            down: true,
+            ..FakeUsers::default()
+        });
+        let handle = handle_with(dir.path(), down, "{mentions}", &[("1", "alice")]).await;
+        let TriggerDecision::Fire(lines) = fire(&handle, ("1", "alice")).await else {
+            panic!("must fire");
+        };
+        assert_eq!(lines, ["@alice"]);
+    }
+
+    #[test]
+    fn large_group_spreads_over_messages_without_losing_anyone() {
         // 25-char logins: about 18 fit one 480-byte line.
-        let members: Vec<String> = (0..60)
-            .map(|i| format!("viewer_{i:02}_{}", "x".repeat(15)))
+        let mentions: Vec<String> = (0..60)
+            .map(|i| format!("@viewer_{i:02}_{}", "x".repeat(15)))
             .collect();
-        for m in &members {
-            mgr.add_member("grp", m).await.unwrap();
-        }
-        let lines = mgr.render_template("grp", "someone").unwrap();
+        let lines = render_lines("Raid {mentions}!", "someone", &mentions);
         assert!(lines.len() > 1, "{lines:?}");
         assert!(lines[0].starts_with("Raid @viewer_00") && lines[0].ends_with('!'));
         assert!(
@@ -935,9 +1376,9 @@ mod tests {
         let mentioned: Vec<&str> = lines
             .iter()
             .flat_map(|l| l.split(' '))
-            .filter_map(|w| w.strip_prefix('@'))
+            .filter(|w| w.starts_with('@'))
             .map(|w| w.trim_end_matches('!'))
             .collect();
-        assert_eq!(mentioned, members, "every member once, in sorted order");
+        assert_eq!(mentioned, mentions, "every member once, in order");
     }
 }

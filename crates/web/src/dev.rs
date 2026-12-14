@@ -102,11 +102,37 @@ impl HelixClient for StubHelix {
         }))
     }
     async fn fetch_user_by_login(&self, login: &str) -> eyre::Result<Option<HelixUser>> {
+        // A stable id per login, so dashboard-added ping members stay distinct.
+        let id = login
+            .bytes()
+            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
         Ok(Some(HelixUser {
-            id: "0".to_owned(),
+            id: id.to_string(),
             login: login.to_owned(),
             display_name: login.to_owned(),
             profile_image_url: None,
         }))
+    }
+}
+
+/// Fails every lookup: `web-dev` has no Twitch token, and made-up ids would
+/// corrupt shared dev-data. A legacy login-keyed store there stops `web-dev`
+/// until the bot has run once and migrated it.
+#[async_trait]
+impl twitch_1337_core::twitch::helix_users::UserLookup for StubHelix {
+    async fn user_id_by_login(
+        &self,
+        _login: &str,
+    ) -> Result<Option<String>, twitch_1337_core::twitch::helix_users::UserLookupError> {
+        Err(twitch_1337_core::twitch::helix_users::UserLookupError::MissingToken)
+    }
+    async fn logins_by_ids(
+        &self,
+        _ids: &[&str],
+    ) -> Result<
+        std::collections::HashMap<String, String>,
+        twitch_1337_core::twitch::helix_users::UserLookupError,
+    > {
+        Err(twitch_1337_core::twitch::helix_users::UserLookupError::MissingToken)
     }
 }

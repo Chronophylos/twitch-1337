@@ -1,7 +1,8 @@
 //! Twitch runtime settings — formerly inline in `[twitch]` of config.toml.
 //!
 //! `expected_latency`, `hidden_admins`, `viewer_allowlist`,
-//! `emote_usage_deny_list` apply live.
+//! `emote_usage_deny_list` apply live. The three lists hold Twitch user ids
+//! (ADR-0021); the dashboard takes and shows logins and resolves them on save.
 //! `admin_channel` is read once at startup (IRC join + message routing);
 //! changes require a bot restart and the dashboard surfaces a "restart
 //! required" badge on that field.
@@ -19,7 +20,7 @@ pub struct TwitchRuntime {
     pub expected_latency: u32,
     pub hidden_admins: Vec<String>,
     pub viewer_allowlist: Vec<String>,
-    /// Twitch logins whose emote usage rows are stored with flagged = 1.
+    /// Twitch user ids whose emote usage rows are stored with flagged = 1.
     pub emote_usage_deny_list: Vec<String>,
     #[knob(restart)]
     pub admin_channel: Option<String>,

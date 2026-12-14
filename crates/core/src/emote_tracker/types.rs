@@ -413,14 +413,14 @@ pub struct UsageSample {
 }
 
 /// Which usage counts toward Emote Meaning context: unflagged, outside every
-/// try-out window, not by a deny-listed login, at or after `since_ms`.
+/// try-out window, not by a deny-listed user, at or after `since_ms`.
 #[derive(Debug, Clone, Default)]
 pub struct PostWindowFilter {
     pub since_ms: i64,
     /// Try-out window length after each `add` set event (ms).
     pub tryout_ms: i64,
-    /// Logins excluded regardless of the stored `flagged` bit (lowercase).
-    pub deny_logins: Vec<String>,
+    /// Twitch user ids excluded regardless of the stored `flagged` bit.
+    pub deny_user_ids: Vec<String>,
 }
 
 /// Input for inserting one `usage_events` chat-usage row.

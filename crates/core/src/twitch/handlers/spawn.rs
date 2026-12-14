@@ -71,6 +71,7 @@ where
         Arc::new(commands::ping_admin::PingAdminCommand::new(
             services.ping.clone(),
             services.settings.clone(),
+            services.user_lookup.clone(),
         )),
         Arc::new(commands::suspend::SuspendCommand::new(
             services.suspension.clone(),
@@ -92,8 +93,14 @@ where
         Arc::new(commands::hall_of_shame::HallOfShameCommand::new(
             services.hall_of_shame.clone(),
         )),
-        Arc::new(commands::pw::PwCommand::new(services.hall_of_shame.clone())),
-        Arc::new(commands::pb::PbCommand::new(services.leaderboard.clone())),
+        Arc::new(commands::pw::PwCommand::new(
+            services.hall_of_shame.clone(),
+            services.user_lookup.clone(),
+        )),
+        Arc::new(commands::pb::PbCommand::new(
+            services.leaderboard.clone(),
+            services.user_lookup.clone(),
+        )),
         Arc::new(commands::feedback::FeedbackCommand::new(
             services.feedback.clone(),
             services.settings.clone(),
@@ -435,6 +442,7 @@ pub(crate) fn spawn_handlers<T, L>(
                     aviation,
                     services.settings.clone(),
                     services.data_dir.clone(),
+                    services.user_lookup.clone(),
                     services.clock.clone(),
                     task_lifecycle,
                 )
@@ -697,12 +705,10 @@ pub(crate) fn spawn_handlers<T, L>(
     }
 
     // The Rat: whispers to the bot from EventSub, handled one at a time.
-    // Without an inbox, a whisper sender or a user lookup it cannot work.
-    if let (Some(inbox), Some(whisper), Some(users)) = (
-        services.whisper_inbox.clone(),
-        services.whisper.clone(),
-        services.user_lookup.clone(),
-    ) {
+    // Without an inbox or a whisper sender it cannot work.
+    if let (Some(inbox), Some(whisper)) = (services.whisper_inbox.clone(), services.whisper.clone())
+    {
+        let users = services.user_lookup.clone();
         let (tx, rx) = mpsc::channel(crate::council::rat::INBOX_CAPACITY);
         let inbox_lifecycle = lifecycle.clone();
         register_lifecycle_loop(

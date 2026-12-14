@@ -75,6 +75,9 @@ async fn main() -> Result<()> {
 
     let mut state = WebState::for_tests(WebTestConfig {
         helix: Arc::new(StubHelix),
+        // Failing lookup: a legacy pings.ron stops web-dev instead of being
+        // migrated to made-up ids in the shared dev-data.
+        users: Arc::new(StubHelix),
         clock: Arc::new(SystemClock),
         ping_dir: data_dir.clone(),
         memory_dir: data_dir.clone(),
@@ -139,7 +142,9 @@ async fn fill_bot_fed_pages(
 ) -> Result<mpsc::Receiver<TrackerCommand>> {
     fixtures::fill_commands_page(state);
 
-    let leaderboard = twitch_1337_core::load_leaderboard(data_dir).await;
+    let leaderboard = twitch_1337_core::load_leaderboard(data_dir, &StubHelix)
+        .await
+        .wrap_err("load dev-data leaderboard")?;
     if leaderboard.is_empty() {
         fixtures::seed_leaderboard(state).await;
     } else {

@@ -105,8 +105,8 @@ impl Settings {
                 });
             }
         }
-        for (idx, login) in self.twitch.emote_usage_deny_list.iter().enumerate() {
-            if login.trim().is_empty() {
+        for (idx, id) in self.twitch.emote_usage_deny_list.iter().enumerate() {
+            if id.trim().is_empty() {
                 errs.push(FieldError {
                     field: format!("twitch.emote_usage_deny_list[{idx}]"),
                     message: "must not be blank".into(),

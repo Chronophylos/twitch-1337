@@ -195,8 +195,9 @@ impl WebState {
     /// enabling `testing`, and the dev bin via `dev-login`.
     #[cfg(any(test, feature = "testing", feature = "dev-login"))]
     pub async fn for_tests(cfg: WebTestConfig) -> eyre::Result<WebState> {
-        let ping_actor =
-            twitch_1337_core::ping::PingHandle::load(&cfg.ping_dir).wrap_err("load pings")?;
+        let ping_actor = twitch_1337_core::ping::PingHandle::load(&cfg.ping_dir, cfg.users)
+            .await
+            .wrap_err("load pings")?;
 
         let sessions = Arc::new(SessionTable::new(cfg.clock.clone()));
         let oauth = Arc::new(
@@ -282,6 +283,8 @@ impl WebState {
 #[cfg(any(test, feature = "testing", feature = "dev-login"))]
 pub struct WebTestConfig {
     pub helix: Arc<dyn HelixClient>,
+    /// Core user lookup for the ping store (legacy-file migration, mentions).
+    pub users: Arc<dyn twitch_1337_core::twitch::helix_users::UserLookup>,
     pub clock: Arc<dyn Clock>,
     /// Ping store dir; also hosts the schedule runtime store.
     pub ping_dir: std::path::PathBuf,
@@ -297,6 +300,46 @@ pub struct WebTestConfig {
     pub bind_addr: String,
     /// Reported in `WebConfig.public_url` (base for OAuth redirect URIs).
     pub public_url: String,
+}
+
+/// Core user lookup over a stub [`HelixClient`], so the ping store a test
+/// loads resolves users the way its routes do.
+#[cfg(any(test, feature = "testing", feature = "dev-login"))]
+pub struct StubUserLookup(pub Arc<dyn HelixClient>);
+
+#[cfg(any(test, feature = "testing", feature = "dev-login"))]
+#[async_trait::async_trait]
+impl twitch_1337_core::twitch::helix_users::UserLookup for StubUserLookup {
+    async fn user_id_by_login(
+        &self,
+        login: &str,
+    ) -> Result<Option<String>, twitch_1337_core::twitch::helix_users::UserLookupError> {
+        let user = self
+            .0
+            .fetch_user_by_login(login)
+            .await
+            .map_err(stub_error)?;
+        Ok(user.map(|user| user.id))
+    }
+
+    async fn logins_by_ids(
+        &self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, String>, twitch_1337_core::twitch::helix_users::UserLookupError>
+    {
+        let users = self.0.fetch_users_by_ids(ids).await.map_err(stub_error)?;
+        Ok(users
+            .into_iter()
+            .map(|user| (user.id, user.login))
+            .collect())
+    }
+}
+
+/// Stub clients do not fail; should one, its error rides the only opaque
+/// variant.
+#[cfg(any(test, feature = "testing", feature = "dev-login"))]
+fn stub_error(error: eyre::Report) -> twitch_1337_core::twitch::helix_users::UserLookupError {
+    twitch_1337_core::twitch::helix_users::UserLookupError::Credentials(error.into())
 }
 
 /// Derive the signed-cookie [`Key`] from `[web].session_secret`.

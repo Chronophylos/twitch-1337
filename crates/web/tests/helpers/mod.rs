@@ -193,6 +193,7 @@ async fn build_state_inner_keep_settings(
     let memory_dir = TempDir::new().expect("memory tempdir");
     let settings_dir = TempDir::new().expect("settings tempdir");
     let state = WebState::for_tests(WebTestConfig {
+        users: Arc::new(twitch_1337_web::state::StubUserLookup(helix.clone())),
         helix,
         clock,
         ping_dir: pings_dir.path().to_path_buf(),
@@ -297,18 +298,24 @@ pub fn set_owner(state: &WebState, owner: Option<&str>) {
         .store(std::sync::Arc::new(owner.map(str::to_owned)));
 }
 
+/// User id of `alice` in [`admin_helix`].
+pub const ALICE_ID: &str = "4242";
+
 /// Returns a `FakeHelix` that knows `user_id` (login `admin`), for route
-/// tests that render the user's name or avatar.
+/// tests that render the user's name or avatar, and `alice` ([`ALICE_ID`]),
+/// a user a dashboard form can name.
 pub fn admin_helix(user_id: &str) -> Arc<dyn HelixClient> {
-    let mut users = HashMap::new();
-    users.insert(
-        user_id.to_owned(),
-        HelixUser {
-            id: user_id.to_owned(),
-            login: "admin".into(),
-            display_name: "admin".into(),
-            profile_image_url: None,
-        },
-    );
+    let users = [(user_id, "admin"), (ALICE_ID, "alice")]
+        .into_iter()
+        .map(|(id, login)| {
+            let user = HelixUser {
+                id: id.to_owned(),
+                login: login.into(),
+                display_name: login.into(),
+                profile_image_url: None,
+            };
+            (id.to_owned(), user)
+        })
+        .collect();
     Arc::new(FakeHelix { users })
 }

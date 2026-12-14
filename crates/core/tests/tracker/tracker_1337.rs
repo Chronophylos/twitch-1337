@@ -3,7 +3,7 @@ use super::common;
 use std::time::Duration;
 
 use common::TestBotBuilder;
-use common::irc_line::privmsg_at;
+use common::irc_line::privmsg_with;
 use jiff::{SignedDuration, Timestamp, civil};
 use twitch_1337_core::twitch::handlers::tracker_1337::msg;
 
@@ -19,6 +19,19 @@ fn berlin(y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> Timestamp {
         .in_tz("Europe/Berlin")
         .unwrap()
         .timestamp()
+}
+
+/// A PRIVMSG from `user` (user id [`common::user_id`]) stamped `tmi_ts_ms`.
+fn privmsg_at(channel: &str, user: &str, text: &str, tmi_ts_ms: i64) -> String {
+    privmsg_with(
+        channel,
+        user,
+        text,
+        &[
+            ("tmi-sent-ts", &tmi_ts_ms.to_string()),
+            ("user-id", &common::user_id(user)),
+        ],
+    )
 }
 
 async fn yield_a_bit() {

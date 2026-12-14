@@ -45,7 +45,13 @@ impl SchedulePing {
         // `public = true`: the bot is not a member of the ping it fires.
         match self
             .handle
-            .try_record_trigger(ping_name.to_owned(), self.bot_login.clone(), cooldown, true)
+            .try_record_trigger(
+                ping_name.to_owned(),
+                None,
+                self.bot_login.clone(),
+                cooldown,
+                true,
+            )
             .await
         {
             TriggerDecision::Fire(lines) => {
@@ -137,7 +143,16 @@ pub async fn run_scheduler<T, L>(
             if lifecycle.is_cancelled() {
                 break 'run;
             }
-            fire(schedule, &sender, &runtime, &channel, clock.as_ref(), &ping).await;
+            fire(
+                schedule,
+                &sender,
+                &runtime,
+                &channel,
+                clock.as_ref(),
+                &ping,
+                &lifecycle,
+            )
+            .await;
         }
         cursor = now;
     }
@@ -154,6 +169,7 @@ async fn fire<T, L>(
     channel: &str,
     clock: &dyn Clock,
     ping: &SchedulePing,
+    lifecycle: &Lifecycle,
 ) where
     T: Transport,
     L: LoginCredentials,
@@ -171,7 +187,11 @@ async fn fire<T, L>(
             .await;
         runtime.record_fire(&schedule.name, clock.now_utc()).await;
         if let Some(ping_name) = &schedule.ping {
-            ping.fire(sender, channel, ping_name).await;
+            tokio::select! {
+                biased;
+                _ = lifecycle.wait_for_cancellation() => {}
+                () = ping.fire(sender, channel, ping_name) => {}
+            }
         }
     }
     .instrument(span)

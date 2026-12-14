@@ -241,7 +241,12 @@ pub struct TrackedFlight {
     pub lon: Option<f64>,
     pub squawk: Option<String>,
 
+    /// Owner login at track time; display snapshot only (ADR-0021).
     pub tracked_by: String,
+    /// Owner user id; ownership and per-user caps compare this. Empty only in
+    /// a legacy `flights.ron` before the `user-ids` import.
+    #[serde(default)]
+    pub tracked_by_id: String,
     pub tracked_at: Timestamp,
     pub last_seen: Option<Timestamp>,
     /// Last poll in which the assigned aircraft was visible on ADS-B; drives the
@@ -361,11 +366,13 @@ pub enum TrackerCommand {
     Track {
         identifier: FlightIdentifier,
         requested_by: String,
+        requested_by_id: String,
         reply_to: PrivmsgMessage,
     },
     Untrack {
         identifier: String,
         requested_by: String,
+        requested_by_id: String,
         is_mod: bool,
         reply_to: PrivmsgMessage,
     },

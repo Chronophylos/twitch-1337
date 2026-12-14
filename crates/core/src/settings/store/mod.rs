@@ -11,15 +11,22 @@ mod load;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use eyre::WrapErr as _;
 use tokio::sync::{Mutex, Notify};
 use tracing::{info, warn};
 
 use super::audit::{AuditEntry, AuditLog, diff_changes};
 use super::knob::Knobs;
 use super::{SCHEMA_VERSION, Settings, SettingsError, SettingsHandle, SettingsOverrides};
+use crate::twitch::helix_users::UserLookup;
+use crate::user_ids::{backup_legacy, resolve_logins};
+use crate::util::persist::atomic_write_bytes_async;
 use load::{is_future_version, load_or_quarantine, load_overrides_async, quarantine};
 
 const FILE_NAME: &str = "settings.ron";
+/// Marks the one-shot `user-ids` import of `twitch.emote_usage_deny_list` as
+/// done (ADR-0009: the sentinel may outlive the importer).
+const USER_IDS_SENTINEL: &str = "user-ids-settings.migrated";
 
 #[derive(Debug, Clone)]
 pub struct Actor {
@@ -108,6 +115,51 @@ impl SettingsStore {
     ) -> Result<Settings, SettingsError> {
         self.apply_with(move |current| Settings::merge_knobs(current, &patch), actor)
             .await
+    }
+
+    // MIGRATION(user-ids): `twitch.emote_usage_deny_list` logins → user ids — remove when every production store has been loaded once in the id format
+    /// One-shot startup import: resolve the deny list's logins to user ids,
+    /// back up `settings.ron`, save the ids, then write the sentinel. A Helix
+    /// failure is an error and leaves the file untouched for the next start.
+    /// `hidden_admins` and `viewer_allowlist` always held ids.
+    pub async fn migrate_deny_list_to_user_ids(&self, lookup: &dyn UserLookup) -> eyre::Result<()> {
+        let sentinel = self.path.with_file_name(USER_IDS_SENTINEL);
+        if tokio::fs::try_exists(&sentinel)
+            .await
+            .wrap_err("failed to check the user-ids settings sentinel")?
+        {
+            return Ok(());
+        }
+        let logins = self.handle.load().twitch.emote_usage_deny_list.clone();
+        if !logins.is_empty() {
+            let ids = resolve_logins(
+                lookup,
+                "emote_usage_deny_list",
+                logins.iter().map(String::as_str),
+            )
+            .await?;
+            backup_legacy(&self.path)?;
+            let mut seen = std::collections::HashSet::new();
+            let migrated: Vec<String> = logins
+                .iter()
+                .filter_map(|login| ids.get(&login.to_ascii_lowercase()).cloned())
+                .filter(|id| seen.insert(id.clone()))
+                .collect();
+            let actor = Actor {
+                user_id: "system".into(),
+                user_login: "user-ids migration".into(),
+            };
+            self.apply_with(
+                move |o| o.twitch.emote_usage_deny_list = Some(migrated),
+                actor,
+            )
+            .await
+            .wrap_err("failed to save the migrated emote_usage_deny_list")?;
+        }
+        atomic_write_bytes_async(b"", &sentinel, "user_ids_sentinel")
+            .await
+            .wrap_err("failed to write the user-ids settings sentinel")?;
+        Ok(())
     }
 
     /// Shared tail of every mutating path: persist the overrides atomically,
@@ -579,5 +631,84 @@ mod tests {
         let body = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
         assert!(!body.contains("connection"), "{body}");
         assert!(!body.contains("ai_channel"), "{body}");
+    }
+
+    /// Knows `alice` → `42`; any lookup fails when `down`.
+    struct FakeLookup {
+        down: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl UserLookup for FakeLookup {
+        async fn user_id_by_login(
+            &self,
+            login: &str,
+        ) -> Result<Option<String>, crate::twitch::helix_users::UserLookupError> {
+            if self.down {
+                return Err(crate::twitch::helix_users::UserLookupError::MissingToken);
+            }
+            Ok((login == "alice").then(|| "42".to_owned()))
+        }
+
+        async fn logins_by_ids(
+            &self,
+            _ids: &[&str],
+        ) -> Result<
+            std::collections::HashMap<String, String>,
+            crate::twitch::helix_users::UserLookupError,
+        > {
+            Ok(std::collections::HashMap::new())
+        }
+    }
+
+    async fn seed_deny_list(store: &SettingsStore, list: &[&str]) {
+        let list: Vec<String> = list.iter().map(|s| (*s).to_owned()).collect();
+        store
+            .apply_with(|o| o.twitch.emote_usage_deny_list = Some(list), actor())
+            .await
+            .expect("seed");
+    }
+
+    #[tokio::test]
+    async fn deny_list_migrates_logins_to_ids_once() {
+        let (dir, store, handle, _log) = fixture();
+        seed_deny_list(&store, &["Alice", "ghost"]).await;
+
+        store
+            .migrate_deny_list_to_user_ids(&FakeLookup { down: false })
+            .await
+            .expect("migrate");
+        // `ghost` is unknown to Helix and dropped.
+        assert_eq!(handle.load().twitch.emote_usage_deny_list, vec!["42"]);
+        let backup = std::fs::read_to_string(dir.path().join("settings.pre-user-ids.ron"))
+            .expect("legacy backup");
+        assert!(backup.contains("ghost"), "{backup}");
+
+        // The sentinel stops a second run from reading ids as logins.
+        store
+            .migrate_deny_list_to_user_ids(&FakeLookup { down: true })
+            .await
+            .expect("second run is a no-op");
+        assert_eq!(handle.load().twitch.emote_usage_deny_list, vec!["42"]);
+    }
+
+    #[tokio::test]
+    async fn deny_list_migration_fails_and_keeps_file_when_helix_is_down() {
+        let (dir, store, handle, _log) = fixture();
+        seed_deny_list(&store, &["alice"]).await;
+        let before = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+
+        assert!(
+            store
+                .migrate_deny_list_to_user_ids(&FakeLookup { down: true })
+                .await
+                .is_err()
+        );
+        assert_eq!(handle.load().twitch.emote_usage_deny_list, vec!["alice"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap(),
+            before
+        );
+        assert!(!dir.path().join(USER_IDS_SENTINEL).exists());
     }
 }

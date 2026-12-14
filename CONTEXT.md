@@ -8,7 +8,8 @@ keep entries free of implementation detail.
 
 **Tracked Flight**:
 A flight the bot is actively following on behalf of a user, from the `!track`
-request until it lands or tracking is lost.
+request until it lands or tracking is lost. Its owner is the requester's user id; the
+login is kept only for display (ADR-0021).
 _Avoid_: target, plane, aircraft (reserve "aircraft" for what ADS-B reports).
 
 **Observation**:
@@ -285,7 +286,7 @@ _Avoid_: outage (reserve for infra), downtime.
 
 **Flagged Actor:**
 A Twitch user whose usage rows are stored with `flagged = 1` (bot / clankers /
-deny-list) and excluded from default queries.
+deny-list by user id) and excluded from default queries.
 _Avoid_: banned, ignored (1337 ignore is separate unless shared via `is_clanker`).
 
 ## Link corrections

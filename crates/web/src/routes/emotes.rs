@@ -630,7 +630,7 @@ async fn load_meaning_rows(
             .as_millisecond()
             .saturating_sub(30 * 86_400_000),
         tryout_ms: i64::from(snapshot.ai.emotes_agent.tryout_hours) * 3_600_000,
-        deny_logins: snapshot.twitch.emote_usage_deny_list.clone(),
+        deny_user_ids: snapshot.twitch.emote_usage_deny_list.clone(),
     };
     drop(snapshot);
     let active = tracker.list_active_emotes().await?;

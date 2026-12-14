@@ -2,12 +2,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use eyre::Result;
+use eyre::{Result, WrapErr as _};
 use tokio::sync::RwLock;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use super::{Command, CommandContext, ExecutionClass, normalize_username};
 use crate::twitch::handlers::tracker_1337::{PersonalWorst, format_remaining};
+use crate::twitch::helix_users::UserLookup;
 
 /// User-facing wording for this module.
 pub mod msg {
@@ -27,12 +28,20 @@ pub mod msg {
 }
 
 pub struct PwCommand {
+    /// Keyed by user id.
     hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>,
+    user_lookup: Arc<dyn UserLookup>,
 }
 
 impl PwCommand {
-    pub fn new(hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>) -> Self {
-        Self { hall_of_shame }
+    pub fn new(
+        hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>,
+        user_lookup: Arc<dyn UserLookup>,
+    ) -> Self {
+        Self {
+            hall_of_shame,
+            user_lookup,
+        }
     }
 }
 
@@ -69,8 +78,19 @@ where
             .map(|arg| normalize_username(arg))
             .unwrap_or_else(|| ctx.privmsg.sender.login.clone());
         let is_self = target == ctx.privmsg.sender.login;
+        let target_id = if is_self {
+            Some(ctx.privmsg.sender.id.clone())
+        } else {
+            self.user_lookup
+                .user_id_by_login(&target)
+                .await
+                .wrap_err("failed to resolve PwCommand target")?
+        };
 
-        let pw = self.hall_of_shame.read().await.get(&target).cloned();
+        let pw = match target_id {
+            Some(id) => self.hall_of_shame.read().await.get(&id).cloned(),
+            None => None,
+        };
 
         let response = match (pw, is_self) {
             (Some(pw), true) => msg::own(format_remaining(pw.ms), pw.date.strftime("%d.%m.%Y")),

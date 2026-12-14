@@ -38,6 +38,7 @@ fn pending_flight(tracked_at: Timestamp) -> TrackedFlight {
         lon: None,
         squawk: None,
         tracked_by: "alice".to_string(),
+        tracked_by_id: "1001".to_string(),
         tracked_at,
         last_seen: None,
         last_visible_at: None,

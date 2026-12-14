@@ -25,7 +25,7 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use tower_cookies::Cookies;
 use twitch_1337_core::commands::normalize_username;
-use twitch_1337_core::ping::PingView;
+use twitch_1337_core::ping::{PingView, is_valid_twitch_login};
 
 use crate::auth::csrf;
 use crate::auth::session::Session;
@@ -52,7 +52,7 @@ pub fn mod_router() -> Router<WebState> {
         .route("/pings/{name}/delete", post(delete))
         .route("/pings/{name}/members", post(add_member))
         .route(
-            "/pings/{name}/members/{username}/delete",
+            "/pings/{name}/members/{user_id}/delete",
             post(remove_member),
         )
 }
@@ -131,14 +131,12 @@ impl Filter {
         }
     }
 
-    fn matches(self, view: &PingView, login: &str) -> bool {
-        // Logins compare ignoring case. Known limit: `created_by` and
-        // `members` store Twitch logins, not user ids, so after a rename a
-        // user's older pings no longer show under Mine / Joined.
+    fn matches(self, view: &PingView, session: &Session) -> bool {
+        // Both creator and members are keyed by user id (ADR-0021).
         match self {
             Self::All => true,
-            Self::Mine => view.created_by.eq_ignore_ascii_case(login),
-            Self::Joined => view.members.iter().any(|m| m.eq_ignore_ascii_case(login)),
+            Self::Mine => view.created_by_id == session.user_id,
+            Self::Joined => view.members.contains_key(&session.user_id),
             Self::Fired => view.last_fired_at.is_some(),
         }
     }
@@ -243,12 +241,12 @@ struct CountsView {
 }
 
 impl CountsView {
-    fn new(views: &[PingView], login: &str) -> Self {
+    fn new(views: &[PingView], session: &Session) -> Self {
         let mut unique_members: HashSet<&str> = HashSet::new();
         let mut custom_cooldowns: usize = 0;
         for view in views {
-            for m in &view.members {
-                unique_members.insert(m.as_str());
+            for id in view.members.keys() {
+                unique_members.insert(id.as_str());
             }
             if view.cooldown.is_some() {
                 custom_cooldowns += 1;
@@ -264,7 +262,7 @@ impl CountsView {
                 .map(|f| {
                     (
                         f.key(),
-                        views.iter().filter(|v| f.matches(v, login)).count(),
+                        views.iter().filter(|v| f.matches(v, session)).count(),
                     )
                 })
                 .collect(),
@@ -321,18 +319,22 @@ struct FormTpl<'a> {
     is_mod: bool,
     is_broadcaster: bool,
     is_owner: bool,
-    /// Sorted lowercase logins. Empty on the create form.
-    members: Vec<String>,
+    /// `(user id, login snapshot)`, sorted by login. Empty on the create form.
+    members: Vec<(String, String)>,
     /// Inline error from a recent add/remove attempt, rendered above the
     /// member list. Independent of the template-edit `error` field.
     member_error: Option<String>,
 }
 
 /// Snapshot a ping view for the edit-form template: cloned template text + a
-/// sorted member list.
-fn ping_view_to_snapshot(view: &PingView) -> (String, Vec<String>) {
-    let mut members: Vec<String> = view.members.iter().cloned().collect();
-    members.sort();
+/// member list sorted by login.
+fn ping_view_to_snapshot(view: &PingView) -> (String, Vec<(String, String)>) {
+    let mut members: Vec<(String, String)> = view
+        .members
+        .iter()
+        .map(|(id, login)| (id.clone(), login.clone()))
+        .collect();
+    members.sort_by(|a, b| a.1.cmp(&b.1));
     (view.template.clone(), members)
 }
 
@@ -345,10 +347,9 @@ async fn list(
     let filter = Filter::parse(q.filter.as_deref());
     let explicit_sort = Sort::parse(q.sort.as_deref());
     let sort = explicit_sort.unwrap_or_else(|| filter.default_sort());
-    let login = session.user_login.as_str();
 
     let views = state.ping_actor.snapshot().await;
-    let counts = CountsView::new(&views, login);
+    let counts = CountsView::new(&views, &session);
 
     let filter_chips = Filter::CHIPS
         .into_iter()
@@ -373,7 +374,10 @@ async fn list(
         })
         .collect();
 
-    let mut shown: Vec<&PingView> = views.iter().filter(|v| filter.matches(v, login)).collect();
+    let mut shown: Vec<&PingView> = views
+        .iter()
+        .filter(|v| filter.matches(v, &session))
+        .collect();
     sort.apply(&mut shown);
     let now = jiff::Timestamp::now();
     let rows = shown
@@ -454,7 +458,12 @@ async fn create(
 
     if let Err(e) = state
         .ping_actor
-        .create_ping(name.clone(), template.clone(), session.user_login.clone())
+        .create_ping(
+            name.clone(),
+            template.clone(),
+            session.user_id.clone(),
+            session.user_login.clone(),
+        )
         .await
     {
         let msg = ping_error_for_form(e)?;
@@ -620,13 +629,25 @@ async fn add_member(
     }
     let username = normalize_username(form.username.trim());
     let csrf_hex = csrf::encode(&session.csrf_value);
-    let result = match state
-        .ping_actor
-        .add_member(name.clone(), username.clone())
-        .await
-    {
-        Ok(()) => Ok(()),
-        Err(e) => Err(ping_error_for_form(e)?),
+    // Resolve the typed login to its user id (ADR-0021); the charset check
+    // first keeps junk out of the Helix query.
+    let result = if !is_valid_twitch_login(&username) {
+        Err(ping_error_for_form(PingError::InvalidMember {
+            user: username.clone(),
+        })?)
+    } else {
+        match state.helix.fetch_user_by_login(&username).await {
+            Ok(Some(user)) => match state
+                .ping_actor
+                .add_member(name.clone(), user.id, user.login)
+                .await
+            {
+                Ok(()) => Ok(()),
+                Err(e) => Err(ping_error_for_form(e)?),
+            },
+            Ok(None) => Err(format!("no Twitch user `{username}`")),
+            Err(e) => return Err(WebError::Internal(e.wrap_err("resolve ping member login"))),
+        }
     };
 
     let view = state
@@ -688,7 +709,7 @@ async fn remove_member(
     State(state): State<WebState>,
     Extension(session): Extension<Session>,
     cookies: Cookies,
-    Path((name, username)): Path<(String, String)>,
+    Path((name, user_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, WebError> {
     let header_token = headers
@@ -701,14 +722,15 @@ async fn remove_member(
 
     // Idempotent: missing ping or non-member is a no-op so the row swap
     // succeeds without flashing an error to the user.
-    match state
+    let username = match state
         .ping_actor
-        .remove_member(name.clone(), username.clone())
+        .remove_member(name.clone(), Some(user_id.clone()), user_id.clone())
         .await
     {
-        Ok(()) | Err(PingError::NotFound { .. } | PingError::NotMember { .. }) => {}
+        Ok(login) => login,
+        Err(PingError::NotFound { .. } | PingError::NotMember { .. }) => user_id,
         Err(e) => return Err(WebError::Internal(eyre::Report::new(e))),
-    }
+    };
 
     tracing::info!(
         target: "twitch_1337_web",
@@ -772,6 +794,6 @@ async fn delete(
     // stat strip and chip badges update out of band.
     let views = state.ping_actor.snapshot().await;
     render(&CountsTpl {
-        counts: CountsView::new(&views, &session.user_login),
+        counts: CountsView::new(&views, &session),
     })
 }

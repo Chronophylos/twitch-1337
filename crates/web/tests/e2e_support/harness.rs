@@ -24,7 +24,7 @@ use twitch_1337_core::lifecycle::Lifecycle;
 use twitch_1337_web::{WebState, bind, build_router, serve_app};
 
 #[path = "../helpers/mod.rs"]
-mod helpers;
+pub mod helpers;
 
 /// Default WebDriver endpoint; override with `WEBDRIVER_URL`.
 fn webdriver_url() -> String {

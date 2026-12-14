@@ -100,12 +100,13 @@ where
         let Some(ping_name) = parse_ping_trigger(&ctx.trigger) else {
             return Ok(());
         };
-        let invoker = ctx.privmsg.sender.login.clone();
+        let sender = &ctx.privmsg.sender;
         let decision = self
             .ping
             .try_record_trigger(
                 ping_name.to_owned(),
-                invoker,
+                Some(sender.id.clone()),
+                sender.login.clone(),
                 self.current_cooldown(),
                 self.current_public(),
             )
@@ -134,6 +135,7 @@ where
 mod settings_live_tests {
     use super::*;
     use crate::ping::PingHandle;
+    use crate::ping::tests::FakeUsers;
     use crate::settings::Settings;
     use std::sync::Arc;
 
@@ -141,7 +143,9 @@ mod settings_live_tests {
     async fn reads_cooldown_and_public_from_handle_at_call_time() {
         let dir = tempfile::tempdir().unwrap();
         let handle = crate::settings::SettingsHandle::from_settings(Settings::compiled_defaults());
-        let ping = PingHandle::load(dir.path()).unwrap();
+        let ping = PingHandle::load(dir.path(), Arc::new(FakeUsers::default()))
+            .await
+            .unwrap();
         let cmd = PingTriggerCommand::new(ping, handle.clone());
         let before_cooldown = cmd.current_cooldown();
         let before_public = cmd.current_public();
@@ -161,9 +165,11 @@ mod settings_live_tests {
     async fn catalog_lists_public_pings_sorted_and_matches_any_case() {
         let dir = tempfile::tempdir().unwrap();
         let handle = crate::settings::SettingsHandle::from_settings(Settings::compiled_defaults());
-        let ping = PingHandle::load(dir.path()).unwrap();
+        let ping = PingHandle::load(dir.path(), Arc::new(FakeUsers::default()))
+            .await
+            .unwrap();
         for name in ["kaffee", "abend"] {
-            ping.create_ping(name.into(), "{mentions}".into(), "admin".into())
+            ping.create_ping(name.into(), "{mentions}".into(), "1".into(), "admin".into())
                 .await
                 .unwrap();
         }

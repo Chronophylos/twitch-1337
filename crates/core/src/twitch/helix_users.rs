@@ -1,8 +1,12 @@
-//! Login → user id through Helix `GET /users?login=`.
+//! Twitch users through Helix `GET /users`: login → user id, and user ids →
+//! current logins.
 //!
-//! The Rat resolves recipients with it (and caches the answers itself). The
+//! The Rat resolves recipients with it (and caches the answers itself); stores
+//! keyed by user id (ADR-0021) resolve typed logins and current `@` names. The
 //! URL carries the login, so transport errors are stored without it
 //! (ADR-0018: no recipient login in logs).
+
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use eyre::{Result, WrapErr as _};
@@ -28,10 +32,17 @@ pub enum UserLookupError {
     Http(#[source] reqwest::Error),
 }
 
+/// Helix accepts at most 100 `id` parameters per `/users` request.
+const MAX_IDS_PER_REQUEST: usize = 100;
+
 #[async_trait]
 pub trait UserLookup: Send + Sync {
     /// The user id of `login`, `None` when no such user exists.
     async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError>;
+
+    /// Current login per user id; ids Helix does not know are absent.
+    async fn logins_by_ids(&self, ids: &[&str])
+    -> Result<HashMap<String, String>, UserLookupError>;
 }
 
 pub struct HelixUserLookup<L>
@@ -51,6 +62,8 @@ where
     pub fn new(credentials: L, client_id: String) -> Result<Self> {
         let http = reqwest::Client::builder()
             .user_agent(APP_USER_AGENT)
+            .connect_timeout(std::time::Duration::from_secs(3))
+            .timeout(std::time::Duration::from_secs(5))
             .build()
             .wrap_err("failed to build Helix users HTTP client")?;
         Ok(Self {
@@ -76,15 +89,15 @@ struct UsersResponse {
 #[derive(Deserialize)]
 struct UserRow {
     id: String,
+    login: String,
 }
 
-#[async_trait]
-impl<L> UserLookup for HelixUserLookup<L>
+impl<L> HelixUserLookup<L>
 where
     L: LoginCredentials,
     L::Error: std::error::Error + Send + Sync + 'static,
 {
-    async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError> {
+    async fn get_users(&self, query: &[(&str, &str)]) -> Result<Vec<UserRow>, UserLookupError> {
         let credentials = self
             .credentials
             .get_credentials()
@@ -95,7 +108,7 @@ where
         let response = self
             .http
             .get(format!("{}/users", self.base))
-            .query(&[("login", login)])
+            .query(query)
             .header("Client-Id", &self.client_id)
             .bearer_auth(token)
             .send_traced()
@@ -103,9 +116,10 @@ where
             .map_err(|error| UserLookupError::Http(error.without_url()))?;
 
         let status = response.status();
-        // Helix answers 400 for a login it considers malformed: no such user.
+        // Helix answers 400 for a login or id it considers malformed: no such
+        // user.
         if status == StatusCode::BAD_REQUEST {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         if !status.is_success() {
             return Err(UserLookupError::Api { status });
@@ -114,7 +128,33 @@ where
             .json()
             .await
             .map_err(|error| UserLookupError::Http(error.without_url()))?;
-        Ok(users.data.into_iter().next().map(|user| user.id))
+        Ok(users.data)
+    }
+}
+
+#[async_trait]
+impl<L> UserLookup for HelixUserLookup<L>
+where
+    L: LoginCredentials,
+    L::Error: std::error::Error + Send + Sync + 'static,
+{
+    async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError> {
+        let users = self.get_users(&[("login", login)]).await?;
+        Ok(users.into_iter().next().map(|user| user.id))
+    }
+
+    async fn logins_by_ids(
+        &self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, String>, UserLookupError> {
+        let mut logins = HashMap::with_capacity(ids.len());
+        for chunk in ids.chunks(MAX_IDS_PER_REQUEST) {
+            let query: Vec<(&str, &str)> = chunk.iter().map(|id| ("id", *id)).collect();
+            for user in self.get_users(&query).await? {
+                logins.insert(user.id, user.login);
+            }
+        }
+        Ok(logins)
     }
 }
 
@@ -180,5 +220,38 @@ mod tests {
             .expect_err("503");
         assert!(matches!(error, UserLookupError::Api { .. }));
         assert!(!format!("{error:?}").contains("secretlogin"));
+    }
+
+    #[tokio::test]
+    async fn logins_by_ids_splits_requests_at_the_helix_limit() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/users"))
+            .and(query_param("id", "1"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({ "data": [{ "id": "1", "login": "first" }] }),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/users"))
+            .and(query_param("id", "101"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({ "data": [{ "id": "101", "login": "last" }] }),
+                ),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let ids: Vec<String> = (1..=101).map(|n| n.to_string()).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let logins = lookup(&server).logins_by_ids(&ids).await.expect("lookup");
+        assert_eq!(logins.get("1").map(String::as_str), Some("first"));
+        assert_eq!(logins.get("101").map(String::as_str), Some("last"));
     }
 }

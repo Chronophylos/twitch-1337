@@ -23,7 +23,13 @@ pub use test_bot::{EmoteMeaningSeed, TestBot, TestBotBuilder};
 // ponytail: one knob for every test wait deadline, not a per-call-site number.
 pub const GENEROUS_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Build a leaderboard fixture from `(user, ms, date)` tuples for
+/// The user id the 1337 fixtures give `login`: records are keyed by id.
+pub fn user_id(login: &str) -> String {
+    format!("id-{login}")
+}
+
+/// Build a leaderboard fixture from `(login, ms, date)` tuples, keyed by
+/// [`user_id`], for
 /// [`TestBotBuilder::with_seeded_leaderboard`]. Replaces the per-file
 /// hand-rolled `HashMap<String, PersonalBest>` seeds.
 pub fn seed_leaderboard(
@@ -33,10 +39,11 @@ pub fn seed_leaderboard(
         .iter()
         .map(|(user, ms, date)| {
             (
-                (*user).to_string(),
+                user_id(user),
                 twitch_1337_core::PersonalBest {
                     ms: *ms,
                     date: *date,
+                    login: (*user).to_string(),
                 },
             )
         })
@@ -52,10 +59,11 @@ pub fn seed_hall_of_shame(
         .iter()
         .map(|(user, ms, date)| {
             (
-                (*user).to_string(),
+                user_id(user),
                 twitch_1337_core::PersonalWorst {
                     ms: *ms,
                     date: *date,
+                    login: (*user).to_string(),
                 },
             )
         })

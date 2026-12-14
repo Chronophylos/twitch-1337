@@ -1,10 +1,13 @@
 use std::path::Path;
 
+use eyre::WrapErr as _;
 use tokio::fs;
 use tracing::info;
 
 use super::{FlightIdentifier, FlightTrackerState, HexSource, TargetConfirmation};
 use crate::aviation::tracker::metadata::seed_flight_aliases;
+use crate::twitch::helix_users::UserLookup;
+use crate::user_ids;
 
 const FLIGHTS_FILENAME: &str = "flights.ron";
 
@@ -66,7 +69,41 @@ fn backfill_visible_anchor(state: &mut FlightTrackerState) -> usize {
     backfilled
 }
 
-pub(crate) async fn load_tracker_state(data_dir: &Path) -> FlightTrackerState {
+// MIGRATION(user-ids): fill `tracked_by_id` from the owner login, dropping flights
+// whose owner Helix does not know — remove when every production store has been
+// loaded once in the id format
+async fn migrate_owner_ids(
+    state: &mut FlightTrackerState,
+    users: &dyn UserLookup,
+) -> eyre::Result<()> {
+    // Collected: a closure-adapter iterator held across `.await` breaks `Send`.
+    let legacy: Vec<&str> = state
+        .flights
+        .iter()
+        .filter(|f| f.tracked_by_id.is_empty())
+        .map(|f| f.tracked_by.as_str())
+        .collect();
+    let ids = user_ids::resolve_logins(users, "flights", legacy).await?;
+    state.flights.retain_mut(|f| {
+        if !f.tracked_by_id.is_empty() {
+            return true;
+        }
+        let Some(id) = ids.get(&f.tracked_by.to_ascii_lowercase()) else {
+            return false;
+        };
+        f.tracked_by_id.clone_from(id);
+        true
+    });
+    Ok(())
+}
+
+/// Loads `flights.ron`; an unreadable or unparsable file starts fresh. Errors
+/// only when the legacy login-owned format cannot be imported (Helix failure),
+/// leaving the file untouched.
+pub(crate) async fn load_tracker_state(
+    data_dir: &Path,
+    users: &dyn UserLookup,
+) -> eyre::Result<FlightTrackerState> {
     let path = data_dir.join(FLIGHTS_FILENAME);
     match fs::read_to_string(&path).await {
         Ok(contents) => match ron::from_str::<FlightTrackerState>(&contents) {
@@ -75,6 +112,15 @@ pub(crate) async fn load_tracker_state(data_dir: &Path) -> FlightTrackerState {
                 let migrated_target_confirmations = migrate_target_confirmations(&mut state);
                 seed_missing_aliases(&mut state);
                 let backfilled_visible_anchors = backfill_visible_anchor(&mut state);
+                // MIGRATION(user-ids): legacy owners carry only a login — remove when every
+                // production store has been loaded once in the id format
+                if state.flights.iter().any(|f| f.tracked_by_id.is_empty()) {
+                    migrate_owner_ids(&mut state, users).await?;
+                    user_ids::backup_legacy(&path)?;
+                    crate::util::persist::atomic_save_ron_async(&state, &path)
+                        .await
+                        .wrap_err("failed to save migrated flight tracker state")?;
+                }
                 info!(
                     flights = state.flights.len(),
                     cleared_pending_hexes,
@@ -83,7 +129,7 @@ pub(crate) async fn load_tracker_state(data_dir: &Path) -> FlightTrackerState {
                     "Loaded flight tracker state from {}",
                     path.display()
                 );
-                state
+                Ok(state)
             }
             Err(e) => {
                 crate::log_handled!(
@@ -91,12 +137,12 @@ pub(crate) async fn load_tracker_state(data_dir: &Path) -> FlightTrackerState {
                     e,
                     "Failed to parse flight tracker state, starting fresh"
                 );
-                FlightTrackerState::default()
+                Ok(FlightTrackerState::default())
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             info!("No flight tracker state file found, starting fresh");
-            FlightTrackerState::default()
+            Ok(FlightTrackerState::default())
         }
         Err(e) => {
             crate::log_handled!(
@@ -104,7 +150,7 @@ pub(crate) async fn load_tracker_state(data_dir: &Path) -> FlightTrackerState {
                 e,
                 "Failed to read flight tracker state, starting fresh"
             );
-            FlightTrackerState::default()
+            Ok(FlightTrackerState::default())
         }
     }
 }
@@ -125,6 +171,85 @@ pub(crate) async fn save_tracker_state(data_dir: &Path, state: &FlightTrackerSta
 mod tests {
     use super::*;
     use crate::aviation::tracker::test_support::{dt, tracked_flight};
+    use crate::twitch::helix_users::UserLookupError;
+    use std::collections::HashMap;
+
+    /// Knows `alice` → `1001`; `down` fails every call like an unreachable Helix.
+    struct Lookup {
+        down: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl UserLookup for Lookup {
+        async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError> {
+            if self.down {
+                return Err(UserLookupError::MissingToken);
+            }
+            Ok((login == "alice").then(|| "1001".to_owned()))
+        }
+
+        async fn logins_by_ids(
+            &self,
+            _ids: &[&str],
+        ) -> Result<HashMap<String, String>, UserLookupError> {
+            unreachable!("load never resolves ids")
+        }
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test fixtures seed files directly"
+    )]
+    fn write_legacy(dir: &Path) -> String {
+        let mut ghost = tracked_flight();
+        ghost.tracked_by = "ghost".to_owned();
+        let state = FlightTrackerState {
+            flights: vec![tracked_flight(), ghost],
+            flight_info_cache: Vec::new(),
+        };
+        let mut text = ron::to_string(&state).unwrap();
+        text = text.replace("tracked_by_id:\"1001\",", "");
+        assert!(!text.contains("tracked_by_id"));
+        std::fs::write(dir.join(FLIGHTS_FILENAME), &text).unwrap();
+        text
+    }
+
+    #[tokio::test]
+    async fn legacy_owners_migrate_to_ids_and_unknown_owner_is_dropped() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let legacy = write_legacy(dir.path());
+
+        let state = load_tracker_state(dir.path(), &Lookup { down: false })
+            .await
+            .unwrap();
+        assert_eq!(state.flights.len(), 1);
+        assert_eq!(state.flights[0].tracked_by, "alice");
+        assert_eq!(state.flights[0].tracked_by_id, "1001");
+
+        let backup = std::fs::read_to_string(dir.path().join("flights.pre-user-ids.ron")).unwrap();
+        assert_eq!(backup, legacy);
+        let reloaded = load_tracker_state(dir.path(), &Lookup { down: true })
+            .await
+            .unwrap();
+        assert_eq!(reloaded.flights[0].tracked_by_id, "1001");
+    }
+
+    #[tokio::test]
+    async fn legacy_load_fails_and_keeps_file_when_helix_is_down() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let legacy = write_legacy(dir.path());
+
+        assert!(
+            load_tracker_state(dir.path(), &Lookup { down: true })
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(FLIGHTS_FILENAME)).unwrap(),
+            legacy
+        );
+        assert!(!dir.path().join("flights.pre-user-ids.ron").exists());
+    }
 
     #[test]
     fn migrate_target_confirmations_preserves_visible_last_seen_anchor() {

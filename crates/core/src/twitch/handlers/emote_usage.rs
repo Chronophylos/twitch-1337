@@ -334,6 +334,7 @@ pub async fn run_emote_usage_handler(
                     let flagged = origin.flags_emote_usage()
                         || should_flag_usage(
                             &p.sender.login,
+                            user_id,
                             &bot_username,
                             &snapshot.twitch.emote_usage_deny_list,
                         );

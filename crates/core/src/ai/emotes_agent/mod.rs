@@ -178,7 +178,7 @@ impl EmotesAgent {
     pub async fn run_nightly_batch(&self) -> Result<usize> {
         let snapshot = self.settings.load();
         let config = snapshot.ai.emotes_agent.clone();
-        let deny_logins = snapshot.twitch.emote_usage_deny_list.clone();
+        let deny_user_ids = snapshot.twitch.emote_usage_deny_list.clone();
         drop(snapshot);
         if !config.enabled || self.lifecycle.is_cancelled() {
             return Ok(0);
@@ -187,7 +187,7 @@ impl EmotesAgent {
         let filter = PostWindowFilter {
             since_ms: now.saturating_sub(THIRTY_DAYS_MS),
             tryout_ms: i64::from(config.tryout_hours).saturating_mul(3_600_000),
-            deny_logins,
+            deny_user_ids,
         };
         let active = self.tracker.list_active_emotes().await?;
         let meanings = self.tracker.list_all_emote_meanings().await?;

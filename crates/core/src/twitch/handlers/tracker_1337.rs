@@ -1,8 +1,10 @@
 //! Daily 13:36–13:38 Berlin window monitor. Counts unique users who say
 //! "1337" or "DANKIES" during the 13:37 minute, posts contextual stats at 13:38,
 //! and persists the fastest sub-second times to the all-time leaderboard.
-//! Known bots (`clanker::is_clanker`) are ignored; users are deduped in a
-//! capped set.
+//! Known bots (`clanker::is_clanker`) are ignored; users are deduped by user
+//! id in a capped set. `leaderboard.ron` and `hall_of_shame.ron` key records
+//! by Twitch user id; each record keeps the login as a display snapshot,
+//! refreshed whenever the user sets a new entry (ADR-0021).
 
 use std::{
     collections::HashMap,
@@ -18,6 +20,7 @@ use eyre::WrapErr as _;
 use futures_util::FutureExt;
 use jiff::{SignedDuration, Timestamp, civil};
 use rand::seq::IndexedRandom as _;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::{
@@ -35,6 +38,7 @@ use twitch_irc::{
 
 use crate::{
     lifecycle::TaskGroup,
+    twitch::helix_users::UserLookup,
     twitch::{ChatSender, clanker::is_clanker, echo::ChatOrigin, handlers::Inbound},
     util::{clock::Clock, resolve_berlin_time, to_berlin},
 };
@@ -225,6 +229,8 @@ pub struct PersonalBest {
     pub ms: u64,
     /// The date (Europe/Berlin) when this record was set
     pub date: civil::Date,
+    /// Login when the record was set; display only, the map key is the user id.
+    pub login: String,
 }
 
 /// A user's personal worst (slowest) time for the 1337 challenge.
@@ -235,6 +241,15 @@ pub struct PersonalWorst {
     /// Milliseconds after 13:37:00.000 (elapsed; typically >= 50_000 when stored).
     pub ms: u64,
     pub date: civil::Date,
+    /// Login when the record was set; display only, the map key is the user id.
+    pub login: String,
+}
+
+/// MIGRATION(user-ids): login-keyed record of the legacy stores — remove when every production store has been loaded once in the id format
+#[derive(Deserialize)]
+struct LegacyRecord {
+    ms: u64,
+    date: civil::Date,
 }
 
 /// How a sub-second winning time ranks against the existing leaderboard.
@@ -255,7 +270,7 @@ pub(crate) enum Achievement {
 /// fastest is always also a personal best, so the stronger label wins. A tie
 /// (equal `ms`) never counts as beating anything.
 pub(crate) fn classify_achievement(
-    user: &str,
+    user_id: &str,
     ms: u64,
     leaderboard: &HashMap<String, PersonalBest>,
 ) -> Achievement {
@@ -266,19 +281,19 @@ pub(crate) fn classify_achievement(
         .is_none_or(|record| ms < record);
     if beats_record {
         Achievement::OverallRecord
-    } else if beats_own_best(user, ms, leaderboard) {
+    } else if beats_own_best(user_id, ms, leaderboard) {
         Achievement::PersonalBest
     } else {
         Achievement::None
     }
 }
 
-/// Whether `ms` improves on `user`'s own stored personal best — true when they
+/// Whether `ms` improves on `user_id`'s own stored personal best — true when they
 /// beat it, or have no entry yet. Shared by the announce path and the
 /// leaderboard-update loop so the two never disagree on what counts as a PB.
-fn beats_own_best(user: &str, ms: u64, leaderboard: &HashMap<String, PersonalBest>) -> bool {
+fn beats_own_best(user_id: &str, ms: u64, leaderboard: &HashMap<String, PersonalBest>) -> bool {
     leaderboard
-        .get(user)
+        .get(user_id)
         .map(|pb| pb.ms)
         .is_none_or(|own| ms < own)
 }
@@ -309,8 +324,8 @@ pub fn format_remaining(ms: u64) -> String {
     }
 }
 
-fn beats_own_worst(user: &str, ms: u64, map: &HashMap<String, PersonalWorst>) -> bool {
-    map.get(user).map(|pw| pw.ms).is_none_or(|own| ms > own)
+fn beats_own_worst(user_id: &str, ms: u64, map: &HashMap<String, PersonalWorst>) -> bool {
+    map.get(user_id).map(|pw| pw.ms).is_none_or(|own| ms > own)
 }
 
 /// Builds the Berlin wall-clock `date hour:minute:second` from `u32` parts.
@@ -422,35 +437,78 @@ pub(crate) fn one_of<const L: usize, T>(array: &[T; L]) -> &T {
         .expect("L > 0 asserted above")
 }
 
-/// Loads the all-time leaderboard from disk.
-///
-/// Returns an empty HashMap if the file doesn't exist or is corrupted.
-pub async fn load_leaderboard(data_dir: &std::path::Path) -> HashMap<String, PersonalBest> {
-    let path = data_dir.join(LEADERBOARD_FILENAME);
-    match fs::read_to_string(&path).await {
-        Ok(contents) => match ron::from_str::<HashMap<String, PersonalBest>>(&contents) {
-            Ok(leaderboard) => {
-                info!(
-                    entries = leaderboard.len(),
-                    "Loaded leaderboard from {}",
-                    path.display()
-                );
-                leaderboard
-            }
-            Err(e) => {
-                crate::log_handled!(warn, e, "Failed to parse leaderboard file, starting fresh");
-                HashMap::new()
-            }
-        },
+/// Loads the all-time leaderboard from disk, migrating a legacy
+/// login-keyed file (see [`load_records`]).
+pub async fn load_leaderboard(
+    data_dir: &std::path::Path,
+    lookup: &dyn UserLookup,
+) -> eyre::Result<HashMap<String, PersonalBest>> {
+    load_records(
+        &data_dir.join(LEADERBOARD_FILENAME),
+        "leaderboard",
+        lookup,
+        |LegacyRecord { ms, date }, login| PersonalBest { ms, date, login },
+    )
+    .await
+}
+
+/// Loads a user-id-keyed record store. A missing, unreadable or corrupt file
+/// starts empty; a legacy login-keyed file is migrated to user ids, and a
+/// Helix failure during that migration is an error.
+async fn load_records<R: Serialize + DeserializeOwned>(
+    path: &std::path::Path,
+    store: &'static str,
+    lookup: &dyn UserLookup,
+    upgrade: fn(LegacyRecord, String) -> R,
+) -> eyre::Result<HashMap<String, R>> {
+    let contents = match fs::read_to_string(path).await {
+        Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            info!("No leaderboard file found, starting fresh");
-            HashMap::new()
+            info!(store, "No file found, starting fresh");
+            return Ok(HashMap::new());
         }
         Err(e) => {
-            crate::log_handled!(warn, e, "Failed to read leaderboard file, starting fresh");
-            HashMap::new()
+            crate::log_handled!(warn, e, store, "Failed to read file, starting fresh");
+            return Ok(HashMap::new());
         }
-    }
+    };
+    let error = match ron::from_str::<HashMap<String, R>>(&contents) {
+        Ok(records) => {
+            info!(
+                store,
+                entries = records.len(),
+                "Loaded from {}",
+                path.display()
+            );
+            return Ok(records);
+        }
+        Err(error) => error,
+    };
+    // MIGRATION(user-ids): login-keyed leaderboard / hall of shame — remove when every production store has been loaded once in the id format
+    let Ok(legacy) = ron::from_str::<HashMap<String, LegacyRecord>>(&contents) else {
+        crate::log_handled!(warn, error, store, "Failed to parse file, starting fresh");
+        return Ok(HashMap::new());
+    };
+    let ids =
+        crate::user_ids::resolve_logins(lookup, store, legacy.keys().map(String::as_str)).await?;
+    let records: HashMap<String, R> = legacy
+        .into_iter()
+        .filter_map(|(login, record)| {
+            let login = login.to_ascii_lowercase();
+            Some((ids.get(&login)?.clone(), upgrade(record, login)))
+        })
+        .collect();
+    let backup = crate::user_ids::backup_legacy(path)?;
+    crate::util::persist::atomic_save_ron_async(&records, path)
+        .await
+        .wrap_err_with(|| format!("failed to save migrated {store}"))?;
+    info!(
+        store,
+        entries = records.len(),
+        backup = %backup.display(),
+        "Migrated login-keyed store to user ids"
+    );
+    Ok(records)
 }
 
 /// Saves the all-time leaderboard to disk using atomic write+rename.
@@ -471,39 +529,19 @@ pub(crate) async fn save_leaderboard(
     }
 }
 
-/// Loads the all-time hall of shame from disk.
-///
-/// Returns an empty HashMap if the file doesn't exist or is corrupted.
-pub async fn load_hall_of_shame(data_dir: &std::path::Path) -> HashMap<String, PersonalWorst> {
-    let path = data_dir.join(HALL_OF_SHAME_FILENAME);
-    match fs::read_to_string(&path).await {
-        Ok(contents) => match ron::from_str::<HashMap<String, PersonalWorst>>(&contents) {
-            Ok(hall_of_shame) => {
-                info!(
-                    entries = hall_of_shame.len(),
-                    "Loaded hall of shame from {}",
-                    path.display()
-                );
-                hall_of_shame
-            }
-            Err(e) => {
-                crate::log_handled!(
-                    warn,
-                    e,
-                    "Failed to parse hall of shame file, starting fresh"
-                );
-                HashMap::new()
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            info!("No hall of shame file found, starting fresh");
-            HashMap::new()
-        }
-        Err(e) => {
-            crate::log_handled!(warn, e, "Failed to read hall of shame file, starting fresh");
-            HashMap::new()
-        }
-    }
+/// Loads the all-time hall of shame from disk, migrating a legacy
+/// login-keyed file (see [`load_records`]).
+pub async fn load_hall_of_shame(
+    data_dir: &std::path::Path,
+    lookup: &dyn UserLookup,
+) -> eyre::Result<HashMap<String, PersonalWorst>> {
+    load_records(
+        &data_dir.join(HALL_OF_SHAME_FILENAME),
+        "hall_of_shame",
+        lookup,
+        |LegacyRecord { ms, date }, login| PersonalWorst { ms, date, login },
+    )
+    .await
 }
 
 /// Saves the all-time hall of shame to disk using atomic write+rename.
@@ -524,6 +562,9 @@ pub(crate) async fn save_hall_of_shame(
     }
 }
 
+/// Today's 1337 sayers: user id → (login, ms after 13:37:00).
+type DailyTally = HashMap<String, (String, u64)>;
+
 /// Monitors broadcast messages and tracks users who say 1337 during the target minute.
 ///
 /// Runs until the owner requests cancellation or the broadcast channel closes.
@@ -531,7 +572,7 @@ pub(crate) async fn save_hall_of_shame(
 /// from the primary channel.
 async fn monitor_1337_messages(
     mut broadcast_rx: broadcast::Receiver<Inbound>,
-    total_users: Arc<Mutex<HashMap<String, u64>>>,
+    total_users: Arc<Mutex<DailyTally>>,
     channel: String,
     cancellation: CancellationToken,
 ) -> MonitorCompletion {
@@ -567,7 +608,7 @@ async fn monitor_1337_messages(
                     let mut users = total_users.lock().await;
                     if users.len() >= MAX_USERS {
                         error!(max = MAX_USERS, "User limit reached");
-                    } else if !users.contains_key(privmsg.sender.login.as_str()) {
+                    } else if !users.contains_key(privmsg.sender.id.as_str()) {
                         let username = privmsg.sender.login.clone();
                         let ms_since_minute = u64::from(local.second().unsigned_abs()) * 1000
                             + u64::from(local.millisecond().unsigned_abs());
@@ -576,7 +617,7 @@ async fn monitor_1337_messages(
                         } else {
                             debug!(user = %username, ms = ms_since_minute, "User said 1337 at 13:37");
                         }
-                        users.insert(username, ms_since_minute);
+                        users.insert(privmsg.sender.id.clone(), (username, ms_since_minute));
                     }
                 }
                 .instrument(inbound.handler_span("tracker_1337"))
@@ -633,7 +674,7 @@ where
         let keep_running = async {
             info!("Starting daily 1337 monitoring session");
 
-            // Fresh HashMap for today's users (maps username -> ms_since_minute if sub-second)
+            // Fresh tally for today's users
             let total_users = Arc::new(Mutex::new(HashMap::with_capacity(MAX_USERS)));
 
             // The completion channel wakes the parent; TaskGroup ownership remains
@@ -744,30 +785,33 @@ where
             let (count, user_list, fastest, slowest) = {
                 let users = total_users.lock().await;
                 let count = users.len();
-                let mut user_vec: Vec<String> = users.keys().cloned().collect();
+                let mut user_vec: Vec<String> =
+                    users.values().map(|(login, _)| login.clone()).collect();
                 user_vec.sort();
 
-                let timed_users = users.iter().map(|(name, ms)| (name.clone(), *ms));
-                let fastest: Option<(String, u64)> = timed_users
+                let timed_users = users.iter().map(|(id, (login, ms))| (id, login, *ms));
+                let fastest = timed_users
                     .clone()
-                    .filter(|(_, ms)| *ms < 1000)
-                    .min_by_key(|(_, ms)| *ms);
-                let slowest: Option<(String, u64)> = timed_users
-                    .filter(|(_, ms)| *ms >= SLOWEST_CHATTER_MIN_MS)
-                    .max_by_key(|(_, ms)| *ms);
+                    .filter(|(_, _, ms)| *ms < 1000)
+                    .min_by_key(|(_, _, ms)| *ms)
+                    .map(|(id, login, ms)| (id.clone(), login.clone(), ms));
+                let slowest = timed_users
+                    .filter(|(_, _, ms)| *ms >= SLOWEST_CHATTER_MIN_MS)
+                    .max_by_key(|(_, _, ms)| *ms)
+                    .map(|(id, login, ms)| (id.clone(), login.clone(), ms));
 
                 (count, user_vec, fastest, slowest)
             };
 
             let mut message = msg::stats(count, &user_list);
 
-            if let Some((ref fastest_user, fastest_ms)) = fastest {
-                message.push_str(&msg::fastest(fastest_user, fastest_ms));
+            if let Some((ref fastest_id, ref fastest_login, fastest_ms)) = fastest {
+                message.push_str(&msg::fastest(fastest_login, fastest_ms));
 
                 if fastest_ms < 1000 {
                     let leaderboard_guard = leaderboard.read().await;
                     let achievement =
-                        classify_achievement(fastest_user, fastest_ms, &leaderboard_guard);
+                        classify_achievement(fastest_id, fastest_ms, &leaderboard_guard);
                     drop(leaderboard_guard);
 
                     match achievement {
@@ -778,13 +822,13 @@ where
                 }
             }
 
-            if let Some((slowest_user, slowest_ms)) = slowest
-                && fastest.as_ref().is_none_or(|(fastest_user, fastest_ms)| {
-                    slowest_user != *fastest_user || slowest_ms != *fastest_ms
+            if let Some((slowest_id, slowest_login, slowest_ms)) = slowest
+                && fastest.as_ref().is_none_or(|(fastest_id, _, fastest_ms)| {
+                    slowest_id != *fastest_id || slowest_ms != *fastest_ms
                 })
             {
                 let remaining = format_remaining(slowest_ms);
-                message.push_str(&msg::slowest(&slowest_user, remaining));
+                message.push_str(&msg::slowest(&slowest_login, remaining));
             }
 
             if lifecycle.is_cancelled() {
@@ -795,13 +839,14 @@ where
             {
                 let users = total_users.lock().await;
                 let mut leaderboard_guard = leaderboard.write().await;
-                for (username, ms) in users.iter() {
-                    if *ms < 1000 && beats_own_best(username, *ms, &leaderboard_guard) {
+                for (id, (login, ms)) in users.iter() {
+                    if *ms < 1000 && beats_own_best(id, *ms, &leaderboard_guard) {
                         leaderboard_guard.insert(
-                            username.clone(),
+                            id.clone(),
                             PersonalBest {
                                 ms: *ms,
                                 date: today,
+                                login: login.clone(),
                             },
                         );
                     }
@@ -815,13 +860,14 @@ where
             {
                 let users = total_users.lock().await;
                 let mut shame = hall_of_shame.write().await;
-                for (username, ms) in users.iter() {
-                    if *ms >= SLOWEST_CHATTER_MIN_MS && beats_own_worst(username, *ms, &shame) {
+                for (id, (login, ms)) in users.iter() {
+                    if *ms >= SLOWEST_CHATTER_MIN_MS && beats_own_worst(id, *ms, &shame) {
                         shame.insert(
-                            username.clone(),
+                            id.clone(),
                             PersonalWorst {
                                 ms: *ms,
                                 date: today,
+                                login: login.clone(),
                             },
                         );
                     }
@@ -937,7 +983,16 @@ mod tests {
         let date = civil::date(2026, 1, 1);
         entries
             .iter()
-            .map(|(user, ms)| ((*user).to_string(), PersonalBest { ms: *ms, date }))
+            .map(|(user, ms)| {
+                (
+                    (*user).to_string(),
+                    PersonalBest {
+                        ms: *ms,
+                        date,
+                        login: (*user).to_string(),
+                    },
+                )
+            })
             .collect()
     }
 
@@ -1017,11 +1072,76 @@ mod tests {
     fn beats_own_worst_when_absent_or_strictly_slower() {
         let date = civil::date(2026, 1, 1);
         let mut map = HashMap::new();
-        map.insert("alice".into(), PersonalWorst { ms: 55_000, date });
+        map.insert(
+            "alice".into(),
+            PersonalWorst {
+                ms: 55_000,
+                date,
+                login: "alice".into(),
+            },
+        );
         assert!(beats_own_worst("bob", 50_000, &map));
         assert!(beats_own_worst("alice", 56_000, &map));
         assert!(!beats_own_worst("alice", 55_000, &map));
         assert!(!beats_own_worst("alice", 54_000, &map));
+    }
+
+    /// Knows only `alice` → `111`.
+    struct AliceOnly;
+
+    #[async_trait::async_trait]
+    impl UserLookup for AliceOnly {
+        async fn user_id_by_login(
+            &self,
+            login: &str,
+        ) -> Result<Option<String>, crate::twitch::helix_users::UserLookupError> {
+            Ok((login == "alice").then(|| "111".to_owned()))
+        }
+        async fn logins_by_ids(
+            &self,
+            _ids: &[&str],
+        ) -> Result<HashMap<String, String>, crate::twitch::helix_users::UserLookupError> {
+            unreachable!("migration resolves logins only")
+        }
+    }
+
+    #[tokio::test]
+    #[expect(clippy::disallowed_methods, reason = "test seeds legacy files")]
+    async fn legacy_login_keyed_files_migrate_to_user_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy =
+            r#"{"alice": (ms: 234, date: "2026-04-17"), "ghost": (ms: 100, date: "2026-04-16")}"#;
+        for file in [LEADERBOARD_FILENAME, HALL_OF_SHAME_FILENAME] {
+            std::fs::write(dir.path().join(file), legacy).unwrap();
+        }
+
+        let lb = load_leaderboard(dir.path(), &AliceOnly).await.unwrap();
+        let shame = load_hall_of_shame(dir.path(), &AliceOnly).await.unwrap();
+
+        assert_eq!(lb.len(), 1, "unknown login dropped: {lb:?}");
+        assert_eq!((lb["111"].ms, lb["111"].login.as_str()), (234, "alice"));
+        assert_eq!(shame["111"].login, "alice");
+        assert_eq!(shame.len(), 1);
+        for (file, backup) in [
+            (LEADERBOARD_FILENAME, "leaderboard.pre-user-ids.ron"),
+            (HALL_OF_SHAME_FILENAME, "hall_of_shame.pre-user-ids.ron"),
+        ] {
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join(backup)).unwrap(),
+                legacy
+            );
+            let saved: HashMap<String, PersonalBest> =
+                ron::from_str(&std::fs::read_to_string(dir.path().join(file)).unwrap()).unwrap();
+            assert_eq!(saved.keys().collect::<Vec<_>>(), ["111"]);
+        }
+        // The migrated file loads as the id format without another lookup.
+        assert_eq!(
+            load_leaderboard(dir.path(), &AliceOnly)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[tokio::test]
