@@ -71,6 +71,7 @@ where
         let cmd = TrackerCommand::Untrack {
             identifier: input.trim().to_string(),
             requested_by: ctx.privmsg.sender.login.clone(),
+            requested_by_id: ctx.privmsg.sender.id.clone(),
             is_mod,
             reply_to: ctx.privmsg.clone(),
         };

@@ -435,6 +435,7 @@ pub(crate) fn spawn_handlers<T, L>(
                     aviation,
                     services.settings.clone(),
                     services.data_dir.clone(),
+                    services.user_lookup.clone(),
                     services.clock.clone(),
                     task_lifecycle,
                 )

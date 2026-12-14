@@ -870,6 +870,7 @@ async fn tracker_answers_dashboard_commands_while_polling() {
         aviation,
         SettingsHandle::from_settings(Settings::compiled_defaults()),
         data_dir.path().to_path_buf(),
+        std::sync::Arc::new(NoUsers),
         clock,
         lifecycle.clone(),
     ));
@@ -984,4 +985,54 @@ async fn track_iata_flight_number_enriches_via_resolved_icao_query() {
 
         bot.shutdown().await;
     }
+}
+
+/// Helix lookup for a tracker whose `flights.ron` is already in the id format.
+struct NoUsers;
+
+#[async_trait::async_trait]
+impl twitch_1337::twitch::helix_users::UserLookup for NoUsers {
+    async fn user_id_by_login(
+        &self,
+        _login: &str,
+    ) -> Result<Option<String>, twitch_1337::twitch::helix_users::UserLookupError> {
+        Ok(None)
+    }
+
+    async fn logins_by_ids(
+        &self,
+        _ids: &[&str],
+    ) -> Result<
+        std::collections::HashMap<String, String>,
+        twitch_1337::twitch::helix_users::UserLookupError,
+    > {
+        Ok(std::collections::HashMap::new())
+    }
+}
+
+#[tokio::test]
+async fn untrack_follows_owner_id_across_rename() {
+    let mut bot = TestBotBuilder::new().spawn().await;
+    get("/hex/3C6589", adsb(&[cruising("3C6589", "DLH1234")]))
+        .mount(&bot.adsb_mock)
+        .await;
+
+    bot.send_privmsg_as("alice", "1001", "!track 3C6589").await;
+    bot.expect_say(Duration::from_secs(5)).await;
+    assert_eq!(persisted_flight(&bot).await.tracked_by_id, "1001");
+
+    // Someone else now holds the old login.
+    bot.send_privmsg_as("alice", "2002", "!untrack DLH1234")
+        .await;
+    let denied = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(denied.contains(tracker_msg::UNTRACK_DENIED), "{denied}");
+
+    // The owner, renamed.
+    bot.send_privmsg_as("alice_renamed", "1001", "!untrack DLH1234")
+        .await;
+    let ok = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(!ok.contains(tracker_msg::UNTRACK_DENIED), "{ok}");
+    assert!(persisted(&bot).await.flights.is_empty());
+
+    bot.shutdown().await;
 }

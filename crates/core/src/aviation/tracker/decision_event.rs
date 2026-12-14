@@ -103,6 +103,7 @@ impl FlightTrackerDebugEvent {
             .target_confirmation(format!("{:?}", flight.target_confirmation))
             .payload(json!({
                 "tracked_by": flight.tracked_by,
+                "tracked_by_id": flight.tracked_by_id,
                 "route": route_summary(flight),
                 "scheduled_departure_at": flight.scheduled_departure_at.map(format_ts),
                 "aircraft_type": flight.aircraft_type,

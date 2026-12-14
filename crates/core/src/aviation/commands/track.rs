@@ -97,6 +97,7 @@ where
         let cmd = TrackerCommand::Track {
             identifier,
             requested_by: ctx.privmsg.sender.login.clone(),
+            requested_by_id: ctx.privmsg.sender.id.clone(),
             reply_to: ctx.privmsg.clone(),
         };
 

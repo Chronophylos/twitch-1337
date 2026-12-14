@@ -8,7 +8,8 @@ keep entries free of implementation detail.
 
 **Tracked Flight**:
 A flight the bot is actively following on behalf of a user, from the `!track`
-request until it lands or tracking is lost.
+request until it lands or tracking is lost. Its owner is the requester's user id; the
+login is kept only for display (ADR-0021).
 _Avoid_: target, plane, aircraft (reserve "aircraft" for what ADS-B reports).
 
 **Observation**:

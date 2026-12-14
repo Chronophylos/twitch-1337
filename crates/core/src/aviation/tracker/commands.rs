@@ -461,11 +461,13 @@ pub(crate) async fn process_command<T, L>(
         TrackerCommand::Track {
             identifier,
             requested_by,
+            requested_by_id,
             reply_to,
         } => {
             handle_track(
                 identifier,
                 &requested_by,
+                &requested_by_id,
                 &reply_to,
                 state,
                 sender,
@@ -479,12 +481,14 @@ pub(crate) async fn process_command<T, L>(
         TrackerCommand::Untrack {
             identifier,
             requested_by,
+            requested_by_id,
             is_mod,
             reply_to,
         } => {
             handle_untrack(
                 &identifier,
                 &requested_by,
+                &requested_by_id,
                 is_mod,
                 &reply_to,
                 state,
@@ -538,6 +542,7 @@ pub(crate) async fn process_command<T, L>(
 async fn handle_track<T, L>(
     identifier: FlightIdentifier,
     requested_by: &str,
+    requested_by_id: &str,
     reply_to: &PrivmsgMessage,
     state: &mut FlightTrackerState,
     sender: &Arc<ChatSender<T, L>>,
@@ -558,7 +563,7 @@ async fn handle_track<T, L>(
     let user_count = state
         .flights
         .iter()
-        .filter(|f| f.tracked_by == requested_by)
+        .filter(|f| f.tracked_by_id == requested_by_id)
         .count();
     if user_count >= MAX_FLIGHTS_PER_USER {
         let reply = error_reply(settings, ReplyEmoteCategory::Limit, msg::user_limit());
@@ -661,6 +666,7 @@ async fn handle_track<T, L>(
         lon: None,
         squawk: None,
         tracked_by: requested_by.to_string(),
+        tracked_by_id: requested_by_id.to_string(),
         tracked_at: now,
         last_seen: None,
         last_visible_at: None,
@@ -824,7 +830,7 @@ fn pending_unknown_rejection(
     let (mut total, mut by_user) = (0, 0);
     for f in state.flights.iter().filter(|f| is_pending_unknown(f)) {
         total += 1;
-        if f.tracked_by == flight.tracked_by {
+        if f.tracked_by_id == flight.tracked_by_id {
             by_user += 1;
         }
     }
@@ -852,6 +858,7 @@ fn pending_unknown_rejection(
 async fn handle_untrack<T, L>(
     identifier: &str,
     requested_by: &str,
+    requested_by_id: &str,
     is_mod: bool,
     reply_to: &PrivmsgMessage,
     state: &mut FlightTrackerState,
@@ -874,7 +881,7 @@ async fn handle_untrack<T, L>(
     };
 
     let flight = &state.flights[idx];
-    if flight.tracked_by != requested_by && !is_mod {
+    if flight.tracked_by_id != requested_by_id && !is_mod {
         sender
             .reply(
                 reply_to,
