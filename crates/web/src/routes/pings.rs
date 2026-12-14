@@ -132,12 +132,10 @@ impl Filter {
     }
 
     fn matches(self, view: &PingView, session: &Session) -> bool {
-        // `created_by` is a login snapshot (ADR-0021), so Mine compares
-        // logins ignoring case and misses pings created before a rename;
-        // members are keyed by user id.
+        // Both creator and members are keyed by user id (ADR-0021).
         match self {
             Self::All => true,
-            Self::Mine => view.created_by.eq_ignore_ascii_case(&session.user_login),
+            Self::Mine => view.created_by_id == session.user_id,
             Self::Joined => view.members.contains_key(&session.user_id),
             Self::Fired => view.last_fired_at.is_some(),
         }
@@ -460,7 +458,12 @@ async fn create(
 
     if let Err(e) = state
         .ping_actor
-        .create_ping(name.clone(), template.clone(), session.user_login.clone())
+        .create_ping(
+            name.clone(),
+            template.clone(),
+            session.user_id.clone(),
+            session.user_login.clone(),
+        )
         .await
     {
         let msg = ping_error_for_form(e)?;

@@ -497,14 +497,15 @@ async fn permissions_lists_store_ids_and_show_current_logins() {
         assert_eq!(attr(tag, "value"), Some(joined), "{name} ordered value");
     }
 
-    // Posting the page back as shown keeps the ids, raw one included.
+    // Posting the page back keeps the ids (raw one included) and deduplicates
+    // case variants and raw-id/login pairs that resolve to the same user.
     let current = state.settings.load();
     let res = owner
         .save(
             &state,
             &current,
             &[
-                ("twitch.hidden_admins", "alice_new\n222"),
+                ("twitch.hidden_admins", "alice_new\nALICE_NEW\n111\n222"),
                 ("twitch.viewer_allowlist", "222"),
                 ("twitch.emote_usage_deny_list", "evilbot"),
             ],

@@ -1,8 +1,7 @@
 //! `/pings?filter=…&sort=…` list filtering and ordering.
 //!
-//! Fixture (session login `Admin`, mixed case on purpose so the `created_by`
-//! comparison is exercised case-insensitively; members match by user id,
-//! `admin` being the session user):
+//! Fixture (session user id `9001`, login `Admin`; both creator and members
+//! match by user id, `admin` / `ADMIN` being the session user):
 //!
 //! | ping  | created_by | members                    | fired            |
 //! |-------|------------|----------------------------|------------------|
@@ -29,9 +28,19 @@ use super::helpers::{
 const USER_ID: &str = "9001";
 
 async fn create(state: &WebState, name: &str, created_by: &str, members: &[&str]) {
+    let creator_id = if created_by.eq_ignore_ascii_case("admin") {
+        USER_ID.to_owned()
+    } else {
+        created_by.bytes().map(|b| b.to_string()).collect()
+    };
     state
         .ping_actor
-        .create_ping(name.into(), "{mentions}".into(), created_by.into())
+        .create_ping(
+            name.into(),
+            "{mentions}".into(),
+            creator_id,
+            created_by.into(),
+        )
         .await
         .unwrap();
     for m in members {

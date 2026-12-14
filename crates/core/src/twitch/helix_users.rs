@@ -62,6 +62,8 @@ where
     pub fn new(credentials: L, client_id: String) -> Result<Self> {
         let http = reqwest::Client::builder()
             .user_agent(APP_USER_AGENT)
+            .connect_timeout(std::time::Duration::from_secs(3))
+            .timeout(std::time::Duration::from_secs(5))
             .build()
             .wrap_err("failed to build Helix users HTTP client")?;
         Ok(Self {

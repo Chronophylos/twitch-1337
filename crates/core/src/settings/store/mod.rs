@@ -139,9 +139,11 @@ impl SettingsStore {
             )
             .await?;
             backup_legacy(&self.path)?;
+            let mut seen = std::collections::HashSet::new();
             let migrated: Vec<String> = logins
                 .iter()
                 .filter_map(|login| ids.get(&login.to_ascii_lowercase()).cloned())
+                .filter(|id| seen.insert(id.clone()))
                 .collect();
             let actor = Actor {
                 user_id: "system".into(),

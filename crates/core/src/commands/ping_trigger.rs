@@ -169,7 +169,7 @@ mod settings_live_tests {
             .await
             .unwrap();
         for name in ["kaffee", "abend"] {
-            ping.create_ping(name.into(), "{mentions}".into(), "admin".into())
+            ping.create_ping(name.into(), "{mentions}".into(), "1".into(), "admin".into())
                 .await
                 .unwrap();
         }

@@ -62,7 +62,9 @@ pub fn backup_legacy(path: &Path) -> Result<PathBuf> {
         None => format!("{stem}.pre-user-ids"),
     };
     let backup = path.with_file_name(name);
-    std::fs::copy(path, &backup)
-        .wrap_err_with(|| format!("failed to back up {}", path.display()))?;
+    if !backup.exists() {
+        std::fs::copy(path, &backup)
+            .wrap_err_with(|| format!("failed to back up {}", path.display()))?;
+    }
     Ok(backup)
 }

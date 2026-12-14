@@ -255,6 +255,10 @@ async fn resolve_user_ids(
                 }),
             }
         }
+        if let Some(entries) = posted {
+            let mut seen = std::collections::HashSet::new();
+            entries.retain(|id| seen.insert(id.clone()));
+        }
     }
     Ok(errors)
 }

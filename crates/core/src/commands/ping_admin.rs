@@ -185,6 +185,7 @@ where
                         .create_ping(
                             name.clone(),
                             template.join(" "),
+                            ctx.privmsg.sender.id.clone(),
                             ctx.privmsg.sender.login.clone(),
                         )
                         .await;

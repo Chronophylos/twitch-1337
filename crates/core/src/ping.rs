@@ -5,7 +5,8 @@
 //! membership, and whoever takes a freed login inherits none. Each member
 //! keeps a login snapshot for display; a fire resolves current logins through
 //! Helix for its `@` mentions (falling back to the snapshot) and stores any
-//! renamed login. `created_by` is a display-only login snapshot.
+//! renamed login. The creator is stored the same way (`created_by_id` plus
+//! the `created_by` login snapshot).
 //!
 //! [`PingHandle`] is the one shared entry point (chat commands, the scheduler,
 //! the dashboard). It serializes every read and write through one async mutex
@@ -83,6 +84,9 @@ pub struct Ping {
     /// Per-ping cooldown in seconds, overriding `pings.cooldown`. Read from
     /// `pings.ron` only; neither chat nor the dashboard sets it.
     pub cooldown: Option<u64>,
+    /// Creator's user id; empty for a legacy creator Helix no longer knows.
+    #[serde(default)]
+    pub created_by_id: String,
     /// Creator's login at creation; display only.
     pub created_by: String,
     #[serde(default)]
@@ -98,6 +102,7 @@ pub struct PingView {
     /// User id → login snapshot.
     pub members: BTreeMap<String, String>,
     pub cooldown: Option<u64>,
+    pub created_by_id: String,
     pub created_by: String,
     pub last_fired_at: Option<Timestamp>,
     pub fire_count: u64,
@@ -110,6 +115,7 @@ impl PingView {
             template: p.template.clone(),
             members: p.members.clone(),
             cooldown: p.cooldown,
+            created_by_id: p.created_by_id.clone(),
             created_by: p.created_by.clone(),
             last_fired_at: p.last_fired_at,
             fire_count: p.fire_count,
@@ -162,10 +168,13 @@ impl PingHandle {
         &self,
         name: String,
         template: String,
+        created_by_id: String,
         created_by: String,
     ) -> Result<(), PingError> {
         let mut manager = self.manager.lock().await;
-        manager.create_ping(&name, template, created_by).await?;
+        manager
+            .create_ping(&name, template, created_by_id, created_by)
+            .await?;
         self.names.send_replace(manager.names());
         Ok(())
     }
@@ -362,7 +371,7 @@ async fn migrate_legacy(
     let logins: BTreeSet<String> = legacy
         .pings
         .values()
-        .flat_map(|ping| &ping.members)
+        .flat_map(|ping| ping.members.iter().chain([&ping.created_by]))
         .map(|login| login.to_ascii_lowercase())
         .collect();
     let ids =
@@ -383,6 +392,10 @@ async fn migrate_legacy(
                 template: ping.template,
                 members,
                 cooldown: ping.cooldown,
+                created_by_id: ids
+                    .get(&ping.created_by.to_ascii_lowercase())
+                    .cloned()
+                    .unwrap_or_default(),
                 created_by: ping.created_by,
                 last_fired_at: ping.last_fired_at,
                 fire_count: ping.fire_count,
@@ -460,6 +473,7 @@ impl PingManager {
         &mut self,
         name: &str,
         template: String,
+        created_by_id: String,
         created_by: String,
     ) -> Result<(), PingError> {
         let before = self.store.clone();
@@ -482,6 +496,7 @@ impl PingManager {
                 template,
                 members: BTreeMap::new(),
                 cooldown: None,
+                created_by_id,
                 created_by,
                 last_fired_at: None,
                 fire_count: 0,
@@ -810,7 +825,7 @@ pub(crate) mod tests {
 
     async fn test_manager(dir: &Path) -> PingManager {
         let mut mgr = empty_manager(dir);
-        mgr.create_ping("test", "Hey {mentions}!".into(), "admin".into())
+        mgr.create_ping("test", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .unwrap();
         mgr
@@ -826,7 +841,7 @@ pub(crate) mod tests {
     ) -> PingHandle {
         let handle = PingHandle::load(dir, users).await.unwrap();
         handle
-            .create_ping("grp".into(), template.into(), "admin".into())
+            .create_ping("grp".into(), template.into(), "1".into(), "admin".into())
             .await
             .unwrap();
         for (id, login) in members {
@@ -858,7 +873,7 @@ pub(crate) mod tests {
         // `!lb` is a registered command, so the dispatcher would always win
         // this word and the ping would never fire.
         let err = mgr
-            .create_ping("lb", "Hey {mentions}!".into(), "admin".into())
+            .create_ping("lb", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .expect_err("a built-in command name must be rejected");
         assert!(
@@ -868,13 +883,13 @@ pub(crate) mod tests {
 
         // The name is lowercased before the check, so casing is no escape.
         assert!(
-            mgr.create_ping("LB", "Hey {mentions}!".into(), "admin".into())
+            mgr.create_ping("LB", "Hey {mentions}!".into(), "1".into(), "admin".into())
                 .await
                 .is_err()
         );
 
         // A name that is not a command is still fine.
-        mgr.create_ping("uwu", "Hey {mentions}!".into(), "admin".into())
+        mgr.create_ping("uwu", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .unwrap();
     }
@@ -887,7 +902,12 @@ pub(crate) mod tests {
             .unwrap();
         let names = handle.names();
         handle
-            .create_ping(" Kaffee ".into(), "{mentions}".into(), "admin".into())
+            .create_ping(
+                " Kaffee ".into(),
+                "{mentions}".into(),
+                "1".into(),
+                "admin".into(),
+            )
             .await
             .unwrap();
         assert_eq!(*names.borrow(), HashSet::from(["kaffee".to_owned()]));
@@ -997,6 +1017,7 @@ pub(crate) mod tests {
             .create_ping(
                 "bad",
                 "Hey {mentions}\r\nPRIVMSG #other :pwned".into(),
+                "1".into(),
                 "admin".into(),
             )
             .await;
@@ -1024,7 +1045,7 @@ pub(crate) mod tests {
         mgr.path = dir.path().join("gone").join(PINGS_FILENAME);
 
         assert!(matches!(
-            mgr.create_ping("new", "Hi {mentions}".into(), "admin".into())
+            mgr.create_ping("new", "Hi {mentions}".into(), "1".into(), "admin".into())
                 .await,
             Err(PingError::Persist(_))
         ));
@@ -1102,9 +1123,12 @@ pub(crate) mod tests {
         let path = dir.path().join(PINGS_FILENAME);
         std::fs::write(&path, LEGACY).unwrap();
 
-        let mgr = PingManager::load(dir.path(), &*FakeUsers::with(&[("100", "alice")]))
-            .await
-            .unwrap();
+        let mgr = PingManager::load(
+            dir.path(),
+            &*FakeUsers::with(&[("100", "alice"), ("999", "admin")]),
+        )
+        .await
+        .unwrap();
 
         let kaffee = &mgr.store.pings["kaffee"];
         assert_eq!(
@@ -1112,8 +1136,10 @@ pub(crate) mod tests {
             BTreeMap::from([("100".to_owned(), "alice".to_owned())]),
             "known login keyed by id, unknown login dropped"
         );
+        assert_eq!(kaffee.created_by_id, "999");
         assert_eq!((kaffee.cooldown, kaffee.fire_count), (Some(60), 3));
         assert!(mgr.store.pings["tee"].members.is_empty());
+        assert_eq!(mgr.store.pings["tee"].created_by_id, "999");
         assert_eq!(
             std::fs::read_to_string(dir.path().join("pings.pre-user-ids.ron")).unwrap(),
             LEGACY
@@ -1154,32 +1180,82 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn try_record_trigger_is_atomic_across_consecutive_calls() {
+    async fn try_record_trigger_claims_atomically_outside_the_helix_call() {
+        struct BlockingUsers {
+            entered: tokio::sync::Notify,
+            release: tokio::sync::Notify,
+        }
+
+        #[async_trait]
+        impl UserLookup for BlockingUsers {
+            async fn user_id_by_login(&self, _: &str) -> Result<Option<String>, UserLookupError> {
+                Ok(None)
+            }
+            async fn logins_by_ids(
+                &self,
+                _: &[&str],
+            ) -> Result<HashMap<String, String>, UserLookupError> {
+                self.entered.notify_one();
+                self.release.notified().await;
+                Ok(HashMap::from([("1".into(), "alice_now".into())]))
+            }
+        }
+
         let dir = tempfile::tempdir().unwrap();
-        let handle = handle_with(
-            dir.path(),
-            Arc::default(),
-            "Hey {mentions}!",
-            &[("1", "alice"), ("2", "bob")],
-        )
-        .await;
+        let users = Arc::new(BlockingUsers {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        let handle = PingHandle::load(dir.path(), users.clone()).await.unwrap();
+        handle
+            .create_ping(
+                "grp".into(),
+                "Hey {mentions}!".into(),
+                "1".into(),
+                "admin".into(),
+            )
+            .await
+            .unwrap();
+        for (id, login) in [("1", "alice"), ("2", "bob")] {
+            handle
+                .add_member("grp".into(), id.into(), login.into())
+                .await
+                .unwrap();
+        }
+
         let cooldown = Duration::from_secs(300);
-        let trigger = || {
-            handle.try_record_trigger(
+        let first_handle = handle.clone();
+        let first = tokio::spawn(async move {
+            first_handle
+                .try_record_trigger(
+                    "grp".into(),
+                    Some("2".into()),
+                    "bob".into(),
+                    cooldown,
+                    false,
+                )
+                .await
+        });
+
+        // Wait until the first trigger has claimed the fire and is blocked on Helix.
+        users.entered.notified().await;
+
+        // A second trigger must not block on Helix and must see the cooldown.
+        let second = handle
+            .try_record_trigger(
                 "grp".into(),
                 Some("2".into()),
                 "bob".into(),
                 cooldown,
                 false,
             )
-        };
-        match trigger().await {
-            TriggerDecision::Fire(lines) => assert_eq!(lines, ["Hey @alice @bob!"]),
+            .await;
+        assert!(matches!(second, TriggerDecision::OnCooldown(r) if r.as_secs() <= 300));
+
+        users.release.notify_one();
+        match first.await.unwrap() {
+            TriggerDecision::Fire(lines) => assert_eq!(lines, ["Hey @alice_now @bob!"]),
             other => panic!("expected Fire on first call, got {other:?}"),
-        }
-        match trigger().await {
-            TriggerDecision::OnCooldown(remaining) => assert!(remaining.as_secs() <= 300),
-            other => panic!("expected OnCooldown on second call, got {other:?}"),
         }
     }
 
