@@ -673,7 +673,7 @@
 0FD9,,Joy Farms Airport,30.652099609375,-86.1093978881836
 0FL0,,Harper's Fly-In Ranch Airport,26.707834,-81.175549
 0FL1,,Tampa General Hospital South Helipad,27.93805,-82.460367
-0FL2,,Alligator Drink Seaplane Base,28.787799835205078,-81.16419982910156
+0FL2,,Alligator Drink Seaplane Base,28.7878,-81.1642
 0FL3,,Old Town Ems Heliport,29.602800369262695,-82.98169708251953
 0FL4,,Jackson Heliport,30.704999,-85.378304
 0FL5,,Lake Conway South Seaplane Base,28.458599,-81.349701
@@ -5566,7 +5566,7 @@
 56OR,,Mount Hood Medical Center Heliport,45.515936687,-122.406449318
 56PA,,Hoge Farm Airport,40.46950149536133,-75.08209991455078
 56PN,,Atlantic Refining & Marketing Corp Heliport,39.9197998046875,-75.19660186767578
-56S,,Seaside Municipal Airport,46.01649857,-123.9049988
+56S,,Seaside Municipal Airport,46.014705,-123.907712
 56TA,,Dallas/Fort Worth Medical Center Heliport,32.73210144042969,-97.04889678955078
 56TE,,Air Evac Lifeteam Base 57 Heliport,28.71335,-100.453981
 56TN,,THP District 1 Headquarters Heliport,35.997034,-83.784862
@@ -5590,7 +5590,7 @@
 57IN,,IU Health Bedford Hospital Heliport,38.858149,-86.512656
 57IS,,Dozier Airport,38.31669998168945,-88.27230072021484
 57KS,,Get Away Runway,39.315047,-95.993467
-57KY,,Belcher Regional Airport,37.36940002441406,-82.32420349121094
+57KY,,Belcher Regional Airport,37.3694,-82.324203
 57LA,,Acadia Saint Landry Hospital Heliport,30.395147,-92.210568
 57LS,,Prairie Creek Airport,31.205025,-93.277166
 57MA,,Nantucket Cottage Hospital Helipad,41.275778,-70.101833
@@ -11145,7 +11145,7 @@ AR91,,Circle S Farms Airport,36.22589874267578,-94.03209686279297
 AR92,,Unity Health Harris Medical Center Heliport,35.609766,-91.26446
 AR93,,Ark-Mo Airport,36.48613,-90.27755
 AR95,,Arkansas Methodist Hospital Heliport,36.050899505615234,-90.49819946289062
-AR97,,Chael Airport,35.22010040283203,-92.49649810791016
+AR97,,Chael Airport,35.21996,-92.498988
 ARP,ARP,Aragip Airport,-9.88333333333,149.483333333
 AS-0001,,Tau Airport,-14.23178,-169.51101
 AS04,,Hubbards Airport,34.566206,-90.998872
@@ -17231,7 +17231,7 @@ CA-0489,,Willowdale Airfield,43.765221,-79.423749
 CA-0490,,Aérodrome Saint-Louis,46.7707326713,-71.2854766846
 CA-0491,,Montréal / Boucherville Water Aerodrome,45.627778,-73.454722
 CA-0492,,Douro Airfield,44.383824,-78.157468
-CA-0493,,Foxden Farms,43.9686657666,-79.40330028530002
+CA-0493,,Foxden Farms,43.968666,-79.4033
 CA-0494,,L'escapade,48.428574,-74.518375
 CA-0495,,Selby - Howard's Airstrip,44.3151588418,-76.9580966234
 CA-0496,,Quasar Airfield,54.883618,-120.648594
@@ -17889,7 +17889,7 @@ CA-1150,,Victoria (BC Hydro) Heliport,48.490004,-123.390292
 CA-1151,,Grand Valley (Madill Field),43.861886,-80.266671
 CA-1152,,Mont-Tremblant / Lac Ouimet Water Aerodrome,46.162354,-74.585495
 CA-1153,,Caroline Airfield,52.104317,-114.77535
-CA-1154,,Tasu Water Aerodrome,52.7630555556,-132.04
+CA-1154,,Tasu Water Aerodrome,52.763056,-132.04
 CA-1155,,Canton Aerodrome,44.002807,-78.361816
 CA-1156,,Brabant Lodge Water Aerodrome,61.059,-116.6005
 CA-1157,,Fitzgerald Water Aerodrome,59.858,-111.597
@@ -18083,6 +18083,19 @@ CA-1345,,Laggan (West) Aerodrome,45.39793,-74.731611
 CA-1346,,Laggan (East) Aerodrome,45.399228,-74.726471
 CA-1347,,Saint-Benoît Aerodrome,45.543434,-74.052701
 CA-1348,,Vankleek Hill (East) Aerodrome,45.492299,-74.639955
+CA-1349,,Clarke Lake Water Aerodrome,45.535269,-78.268066
+CA-1350,,Clarke Lake Helipad,45.535213,-78.267669
+CA-1351,,Smoke Lake Water Aerodrome,45.5413,-78.695208
+CA-1352,,Smoke Lake Heliport,45.541675,-78.695176
+CA-1353,,Niagara Falls Airport,43.034031,-79.125989
+CA-1354,,Niagara Falls Airport,43.034031,-79.125989
+CA-1355,,Esnagami Lake Water Aerodrome,50.2943,-86.8932
+CA-1368,,St-Jean-de-Matha Aerodrome,46.261247,-73.517976
+CA-1369,,St-Leonard-de-Portneuf Aerodrome,46.852766,-71.921203
+CA-1370,,Mirabel Hélico Support Heliport,45.701717,-73.960891
+CA-1371,,Héli-Fix Heliport,45.715075,-73.93496
+CA-1372,,Verger des Cèdres Heliport,45.531131,-74.044326
+CA-1373,,Gogama Water Aerodrome,47.672,-81.713
 CA-CAB5,,Abbotsford (Regional Hospital & Cancer Centre) Heliport,49.0361500085,-122.314048558
 CA00,,Platform Hermosa Heliport,34.455299377441406,-120.64700317382812
 CA01,,Burney Sheriff's Station Heliport,40.885121,-121.669368
@@ -20113,6 +20126,7 @@ CN-0514,,Zayu Heliport,28.73011,96.778623
 CN-0515,,Suining Anju Airport,30.394385,105.424785
 CN-0516,,Hengyang Bajialing Airport / Airbase,26.90529,112.628038
 CN-0517,,Military Test Base,42.108419,87.151419
+CN-0518,,Huangpu GHM Heliport,23.05483,113.525254
 CN-JNZ,,Sanshilipu Air Base,39.289671,121.762195
 CN01,,Mendocino Coast District Hospital Heliport,39.431876,-123.799621
 CN02,,San Francisco VA Medical Center Heliport,37.783331,-122.506389
@@ -20169,9 +20183,9 @@ CNA5,,Uxbridge (Cottage Hospital) Heliport,44.1024562729,-79.1285777092
 CNA9,,Tomvale Airport,44.916528,-76.936655
 CNB2,,Bolton Heliport,43.8521607791,-79.6948215365
 CNB3,,North Bay Regional Health Centre Helipad,46.334854,-79.495869
-CNB4,,Cobourg (Northumberland Hills Hospital) Heliport,43.97719955444336,-78.19999694824219
-CNB5,,Arnprior Seaplane Base,45.407501,-76.359703
-CNB7,,Moosonee Seaplane Base,51.266701,-80.650002
+CNB4,,Northumberland Hills Hospital Heliport,43.977259,-78.199731
+CNB5,,Arnprior Seaplane Base,45.407781,-76.360664
+CNB7,,Moosonee Seaplane Base,51.259479,-80.655389
 CNB8,,Sudbury/Ramsey Lake Seaplane Base,46.48,-80.985298
 CNC2,,Cornwall (DEV Centre) Heliport,45.027671,-74.679447
 CNC3,,Brampton-Caledon Airport,43.7603,-79.875
@@ -20776,9 +20790,9 @@ CSS7,,Lac-à-Beauce Seaplane Base,47.321401,-72.764997
 CST2,,Montreal / Marina Venise,45.6322408462,-73.7810871005
 CST3,,Montreal / St-Lazare Airport,45.3903282887,-74.1340041161
 CST5,,Sable Island Heliport,43.933101654052734,-60.00559997558594
-CST6,,Clova/Lac Duchamp Seaplane Base,48.110001,-75.365799
-CST7,,St-Lambert-De-Lauzon Airport,46.560298919677734,-71.18250274658203
-CST8,,Montreal / Marina Venise Seaplane Base,45.632856,-73.782409
+CST6,,Clova/Lac Duchamp Seaplane Base,48.110144,-75.363938
+CST7,,St-Lambert-de-Lauzon Airport,46.560299,-71.182503
+CST8,,Marina Venise Water Aerudrome,45.632856,-73.782409
 CSU2,YKU,Chisasibi Airport,53.805599212646484,-78.91690063476562
 CSU3,,Saint-Hyacinthe Aerodrome,45.60687,-73.015146
 CSU4,,Shubenacadie Heliport,45.093228,-63.396957
@@ -23366,6 +23380,7 @@ DZ-0053,,Ouled Mahmoud Airport,28.61283,0.03651
 DZ-0054,,Skikda Airport,36.8641,6.9516
 DZ-0055,,Tinzaouten North Airport,20.056657,3.026991
 DZ-0056,,1st November University Hospital Heliport,35.701086,-0.582824
+DZ-0057,,Dr. Amir Mohamed Benaissa Military Hospital Heliport,35.670321,-0.670802
 E07,,Tatum Airport,33.2611999512,-103.277000427
 E20,,Lake Berryessa Seaplane Base,38.550979,-122.227682
 E32,,Lindrith Airpark,36.29140090942383,-107.05599975585938
@@ -24036,8 +24051,8 @@ EE-0006,,Piirissaar Airfield,58.378889,27.523333
 EE-0007,,Kagul Air Base,58.3121457,22.2644062
 EE-0008,,Lasnamäe Airfield,59.45,24.86333
 EE-0009,,Avaste Airfield,58.707634,24.221667
-EE-0010,,Kaavi Airfield,57.984603,22.195027
-EE-0011,,Piibe Airfield,59.40601,25.26657
+EE-0010,,Kaavi Airfield,57.985318,22.195017
+EE-0011,,Piibe Airfield,59.405552,25.267896
 EE-0012,,Tallinn Hospital Helipad,59.396414,24.702914
 EE-0013,,Kuressaare Hospital Helipad,58.252856,22.468708
 EE-0014,,Hiiumaa Hospital Helipad,58.999432,22.756878
@@ -24844,7 +24859,7 @@ ENFY,,Fyresdal Airfield,59.202784,8.087625
 ENGA,,Gullfaks A,61.17556,2.1875
 ENGC,,Gullfaks C Helipad,61.214063,2.270984
 ENGK,,"Arendal Airfield, Gullknapp",58.516701,8.7
-ENGM,OSL,Oslo-Gardermoen International Airport,60.193901,11.1004
+ENGM,OSL,Oslo Airport,60.193901,11.1004
 ENGN,,Folldal Grimsmoe Airfield,62.1175,10.1108
 ENGS,,Snåsa Airfield Grønøra,64.183586,12.171478
 ENHA,HMR,"Hamar Lufthavn, Stavsberg",60.8181,11.068
@@ -28524,7 +28539,7 @@ FYOM,,Omaruru Airport,-21.415000915527344,15.93809986114502
 FYON,,Okahandja Airstrip,-22.013900756835938,16.897499084472656
 FYOO,OKF,Okaukuejo Airport,-19.1492,15.9119
 FYOP,OPW,Opuwa Airport,-18.056022,13.852061
-FYOS,OHI,Oshakati Airport,-17.797,15.6993
+FYOS,,Oshakati Airport,-17.797,15.6993
 FYOU,,Operet Airport,-18.609399795532227,17.149700164794922
 FYOW,OTJ,Otjiwarongo Airport,-20.433012,16.660801
 FYPO,,Pokweni Glider Airport,-23.649999618530273,17.729999542236328
@@ -30649,6 +30664,7 @@ GR-0107,,Nea Roda (Ierissos) landing spot,40.377698,23.924441
 GR-0108,,Sani Resort Helicopter Landing Spot,40.100461,23.310443
 GR-0109,,(*)Kasteli Hellenic Air Force Base,35.191341,25.326588
 GR-0110,,Old Paros National Airport,37.010581,25.12879
+GR-0111,,Ano Poroia Heliport,41.26838,23.028099
 GRC,GRC,Grand Cess Airport,4.571,-8.2076
 GS-0001,,Grytviken Emergency Helipad,-54.2824,-36.5095
 GT-0001,CIQ,Chiquimula Airport,14.83092,-89.520938
@@ -32891,6 +32907,7 @@ IN94,,Dearborn County Hospital Heliport,39.111698150634766,-84.88410186767578
 IN96,,Memorial Hospital Heliport,40.76359939575195,-86.36109924316406
 IN99,,Donica Field,39.407019,-86.305697
 INE,,Chinde Airport,-18.59,36.4489
+IO90,,Needles Lighthouse Helipad,50.66228,-1.59181
 IOK,IOK,Iokea Airport,-8.401,146.277
 IOP,IOP,Ioma Airport,-8.3614,147.84
 IQ-0001,,Al Fathah Air Base,35.135398864746094,43.72520065307617
@@ -34315,6 +34332,7 @@ IT-1016,,Elisuperficie Cicengo,45.094505,8.164301
 IT-1017,,elisuperficie Lauriano,45.167152,7.984883
 IT-1018,,Ferrero Heliport,45.049308,7.773791
 IT-1019,,Elisuperficie Pininfarina,44.970521,7.765167
+IT-1020,,Aremogna,41.820455,14.03748
 IT-TQR,TQR,San Domino Island Heliport,42.117775,15.490655
 ITK,ITK,Itokama Airport,-9.201527,148.264261
 IVI,IVI,Viveros Island Airport,8.4693,-79.0016
@@ -34347,7 +34365,7 @@ JMB,JMB,Jamba Airport,-14.698193,16.070148
 JMC,,Commodore Center Heliport,37.87852,-122.51297
 JN6,,Bathurst Inlet Water Aerodrome,66.841445,-108.027088
 JN9,,Kenyon Lake Water Aerodrome,56.288,-104.903001
-JO-0001,,King Abdullah II Air Base,31.997999,36.219501
+JO-0001,,King Abdullah II Air Base,32.005455,36.22373
 JO-0002,,King Feisal Air Base,30.3435,36.147701
 JO-0003,,Al Jafr 2 Air Base,30.01919937133789,36.12590026855469
 JO-0004,,Azraq Highway Strip,32.0267062933,36.4086914062
@@ -48374,7 +48392,7 @@ MX-1205,,El Rocio Airstrip,22.505143,-98.525519
 MX-1206,,El Camaron Airstrip,23.060967,-97.871243
 MX-1207,,Rancho Maria 4 Airport,30.425085,-107.769184
 MX-1208,,La Mision Airport,23.831886,-99.180386
-MX-1209,,Helipuerto Francisco Garza,25.648708,-100.412148
+MX-1209,,Francisco Garza Airport/Heliport,25.650056,-100.414083
 MX-1210,,El Caimanero Airport,25.621944,-108.445278
 MX-1211,,Helipuerto Club de Golf Cuernavaca,18.910189,-99.237807
 MX-1212,,Hospital San Javier Helipad,20.687923,-103.389818
@@ -51726,7 +51744,7 @@ NZOP,,Opotiki Airport,-38.022499084472656,177.3070068359375
 NZOR,,Oamaru Hospital Heliport,-45.099344,170.967479
 NZOS,,Otehei Bay Helibarge,-35.22242,174.230833
 NZOT,,Otaki Airport,-40.785582,175.1513
-NZOU,OAM,Oamaru Airport,-44.970001,171.082001
+NZOU,,Oamaru Airport,-44.970001,171.082001
 NZOW,,Onetangi Heliport,-36.805277,175.07086
 NZOX,,Okiwi Station Airport,-36.1464,175.419006
 NZPA,,Paihia HEMS Heliport,-35.283742,174.090478
@@ -51746,7 +51764,7 @@ NZRC,SZS,Ryan's Creek Aerodrome,-46.8997,168.100998
 NZRD,,Rosedale Heliport,-36.742492,174.715866
 NZRI,,Rangitata Island Airport,-44.084999084472656,171.41600036621094
 NZRK,,Rangitaiki Airfield,-38.88639831542969,176.36399841308594
-NZRL,,Rotorua Lakes Water Aerodrome,-38.08330154418945,176.26699829101562
+NZRL,,Rotorua Lakes Water Aerodrome,-38.129,176.2531
 NZRN,,Ranfurly Medical Centre Heliport,-45.129662,170.110686
 NZRO,ROT,Rotorua Regional Airport,-38.1092,176.317001
 NZRR,,Ruatoria Airfield,-37.882951,178.289723
@@ -54920,6 +54938,7 @@ PT-0164,,Lisbon Luís de Camões Airport (Planned),38.766495,-8.797422
 PT-0165,,Pista Agricola de Azambuja,39.065756,-8.857362
 PT-0166,,Quinta do Tagus Helipad,38.672603,-9.215321
 PT-0167,,Setúbal Heliport,38.529507,-8.894976
+PT-0168,,Troia Naval Base Heliport,38.473402,-8.872302
 PTKK,TKK,Chuuk International Airport,7.46187,151.843002
 PTPN,PNI,Pohnpei International Airport,6.985082,158.20992
 PTRO,ROR,Roman Tmetuchl International Airport,7.366965,134.544085
@@ -57554,7 +57573,7 @@ SAVD,EMX,El Maitén Airport,-42.029202,-71.172501
 SAVE,EQS,Esquel Brigadier Antonio Parodi International Airport,-42.908001,-71.139503
 SAVH,LHS,Las Heras Airport,-46.538517,-68.965323
 SAVJ,IGB,Ingeniero Jacobacci - Captain H R Bordón Airport,-41.3209,-69.574898
-SAVM,OLN,Lago Musters Airport,-45.5752,-69.077
+SAVM,,Lago Musters Airport,-45.5752,-69.077
 SAVN,OES,Antoine de Saint Exupéry Airport,-40.7512,-65.0343
 SAVP,,Paso De Los Indios Airport,-43.8666992188,-69.05000305179999
 SAVQ,MQD,Maquinchao Airport,-41.2430992126,-68.7078018188
@@ -57629,7 +57648,7 @@ SBBE,BEL,Val de Cans/Júlio Cezar Ribeiro International Airport,-1.379279,-48.47
 SBBG,BGX,Comandante Gustavo Kraemer Airport,-31.390499,-54.112202
 SBBH,PLU,Pampulha - Carlos Drummond de Andrade Airport,-19.85074,-43.950316
 SBBI,BFH,Bacacheri Airport,-25.4051,-49.231998
-SBBP,BJP,Estadual Arthur Siqueira Airport,-22.978822,-46.537131
+SBBP,BJP,Arthur Siqueira State Airport,-22.978822,-46.537131
 SBBQ,,Major Brigadeiro Doorgal Borges Airport,-21.2672,-43.76101
 SBBR,BSB,Presidente Juscelino Kubitschek International Airport,-15.869167,-47.920834
 SBBT,BAT,Chafei Amsei Airport,-20.584631,-48.594125
@@ -57658,7 +57677,7 @@ SBCY,CGB,Várzea Grande–Marechal Rondon International Airport,-15.6529,-56.116
 SBCZ,CZS,Cruzeiro do Sul Airport,-7.59991,-72.769501
 SBDB,BYO,Bonito Airport,-21.2473,-56.452399
 SBDN,PPB,Presidente Prudente Airport,-22.1751,-51.424599
-SBDO,DOU,Dourados Airport,-22.2019,-54.926601
+SBDO,DOU,Dourados Airport,-22.203355,-54.928049
 SBEA,,DIRAD Heliport,-22.867886,-43.370934
 SBEG,MAO,Eduardo Gomes International Airport,-3.03861,-60.049702
 SBEI,,Plataforma Petrobrás PRA-1 Helipad,-22.171507,-40.122036
@@ -57669,7 +57688,7 @@ SBFI,IGU,Cataratas International Airport,-25.594167,-54.489444
 SBFL,FLN,Hercílio Luz International Airport,-27.670279,-48.552502
 SBFN,FEN,Fernando de Noronha Airport,-3.854534,-32.423017
 SBFS,,Farol de São Tomé Heliport,-22.030589,-41.068623
-SBFZ,FOR,Pinto Martins International Airport,-3.775833,-38.532222
+SBFZ,FOR,Pinto Martins International Airport,-3.776177,-38.533197
 SBGL,GIG,Rio de Janeiro Galeão – Tom Jobim International Airport,-22.809999,-43.250557
 SBGM,GJM,Guajará-Mirim Airport,-10.78641,-65.28486
 SBGO,GYN,Santa Genoveva International Airport,-16.632,-49.220699
@@ -58320,6 +58339,7 @@ SD-0027,,Kosti Airport,13.183,32.733002
 SD-0028,,Wad Medani Airport,14.383451,33.526679
 SD-0029,,Sennar Sugar Factory Airfield,13.76607,33.42155
 SD-0030,,Wad Madani Heliport,14.40665,33.53447
+SD-0031,,Jabal Awliya Heliport,15.210278,32.508846
 SD00,,MJ Aviation II Airport,42.679885,-96.699218
 SD01,,MJ Aviation Airport I,43.89971,-98.11102
 SD02,,Mogensmark Heliport,45.1843,-96.78121
@@ -60851,6 +60871,7 @@ SJ31,,ML3 Empreendimentos Heliport,-23.421846,-46.011276
 SJ32,,Fazenda Santa Marta Airstrip,-30.502993,-54.279663
 SJ33,,Fazenda Pica Pau Airstrip,-9.421111,-65.556111
 SJ34,,Fazenda Alta Vista Airport,-14.962778,-59.709167
+SJ35,,Fazenda Europa Airport,-3.690883,-43.164183
 SJ36,,Mekdessi Airport,-12.622778,-51.765833
 SJ37,,Fazenda Colina Verde Airstrip,-6.255833,-44.160278
 SJ39,,Aero Jerusalém Airport,-14.114444,-52.191667
@@ -60901,7 +60922,7 @@ SJ4L,,Governo Divaldo Suruagy Airport,-9.694444,-35.831667
 SJ4M,,Fazenda São Jorge,-28.872859,-53.914382
 SJ4N,,Aldeia Ananapiare Airport,0.62,-54.427222
 SJ4O,,Cofer Atacadista Heliport,-20.152848,-44.759408
-SJ4P,,Fazenda Agroprudente Airport,-10.901857,-56.613084
+SJ4P,,Fazenda Agroprudente Airport,-10.906123,-56.606334
 SJ4R,,Fazenda Santa Catarina Airport,-20.309371,-56.166923
 SJ4S,,Fazenda Candoara Airstrip,-25.678056,-52.258889
 SJ4T,,Anabela Airport,-15.688056,-51.486944
@@ -60911,6 +60932,8 @@ SJ4W,,Mato Verde Municipal Airport,-15.347287,-42.883896
 SJ4X,,Fazenda Caiçara Airstrip,-18.468611,-45.291944
 SJ4Z,,Paes Landim - Vale do Fidalgo Airport,-7.737562,-42.303877
 SJ51,,Marista Helistop,-16.692377,-49.266064
+SJ52,,CTA Centro Tático Aéreo Caxias Heliport,-4.869367,-43.351833
+SJ53,,Fazenda Vale do Imperador Airport,-4.723058,-48.582256
 SJ54,,Fazenda Aconchego Airport,-9.248953,-50.005819
 SJ56,,Helifor Heliport,-3.810593,-38.612253
 SJ57,,Grupo NSA Helipad,-7.204571,-48.216539
@@ -63040,6 +63063,7 @@ SNFU,,Frutal Airport,-20.0028,-48.958401
 SNFW,,Benjamin de Moura Leal Airport,-8.391481,-42.247088
 SNFX,SXX,São Félix do Xingu Airport,-6.6413,-51.9523
 SNFZ,,Fazenda Villa Terezinha Airport,-17.405837,-43.939852
+SNG1,,Rio dos Bois Airport,-17.681303,-49.983944
 SNG2,,Fazenda Nossa Senhora do Carmo II,-14.022742,-59.571329
 SNG3,,Estância Bahia Airport,-13.878284,-52.61457
 SNG4,,Fazenda Iguaçu Airport,-7.33462,-56.620045
@@ -63287,7 +63311,7 @@ SNQ9,,Fazenda Santa Rita Airport,-2.142919,-48.070794
 SNQA,,Fazenda Tracajá Airport,-2.6405560970306396,-47.862220764160156
 SNQC,,IGESP Heliport,-23.561111,-46.650833
 SNQD,,Sousa Airport,-6.78544,-38.233398
-SNQE,,Fazenda Serra Grande Airport,-6.068889141082764,-49.84000015258789
+SNQE,,Fazenda Serra Grande Airport,-6.068889,-49.84
 SNQG,FLB,Cangapara Airport,-6.84639,-43.077301
 SNQH,,Wheaton Heliport,-23.715128,-46.567035
 SNQI,,Fazenda Camagril Agropecuária Airport,-14.117619,-57.34145
@@ -63367,7 +63391,7 @@ SNTD,,Fazenda Mamoneira Airport,-16.586201,-46.501099
 SNTE,,Terras II Heliport,-23.342778,-47.306111
 SNTF,TXF,9 de Maio - Teixeira de Freitas Airport,-17.524392,-39.668499
 SNTH,,Fazenda São Francisco Heliport,-3.211666,-45.033333
-SNTI,OBI,Óbidos Municipal Airport,-1.867981,-55.514596
+SNTI,,Óbidos Municipal Airport,-1.867981,-55.514596
 SNTK,,Monte Carmelo Airport,-18.718712,-47.485187
 SNTL,,Brigadeiro Sampaio Airport,-4.857619,-40.37473
 SNTM,,Turmalina Regional Airport,-17.267198,-42.726794
@@ -64937,10 +64961,13 @@ SVYG,,El Yagual Airport,7.466667,-68.449997
 SVYI,,El Yavi Airport,5.4583330154418945,-65.89833068847656
 SVYP,,Yopita Airport,7.199999809265137,-69.31666564941406
 SVYT,,Yutaje Airport,5.60978,-66.110397
+SW19,,Fazenda Nossa Senhora Auxiliadora Airport,-14.986667,-59.2275
 SW1A,,Fazenda Água Limpa Airport,-10.788006,-47.495149
 SW1B,,Sítio Bela Vista Heliport,-22.670706,-45.881206
 SW1C,,Fazenda Rio Grande Airport,-14.310812,-60.273029
+SW1D,,Fazenda Paraíso Airport,-12.00162,-61.975635
 SW1E,,Santa Cruz Airport,-14.916533,-51.744884
+SW1F,,Fazenda Alvorada Airport,-12.287724,-61.711256
 SW1G,,Vila Galé Heliport,-20.365594,-43.659472
 SW1H,,Fazenda Belo Horizonte Airstrip,-15.396,-53.1566
 SW1L,,Fazenda São Lourenço Airstrip,-22.90979,-54.771556
@@ -66328,6 +66355,10 @@ TR-0360,,Anamur Air Radar Command Heliport,36.03047,32.78227
 TR-0361,,Bozyazi Port Helipad,36.097528,32.936774
 TR-0362,,Mut Ömerağa Firefighting Heliport,36.744381,33.3731
 TR-0363,,Kırklareli Helibase,41.716074,27.247145
+TR-0364,,Tofaş Helipad,40.262214,29.060869
+TR-0365,,Smnmez Airlines Inc. Helipad,40.257522,29.064673
+TR-0366,,Yıldırım Municipality Directorate of Technical Affairs Helipad,40.189178,29.160258
+TR-0367,,Bursa Acibadem Hospital Helipad,40.212666,28.976279
 TRPG,MNI,John A. Osborne Airport,16.791835,-62.193204
 TS00,,Fuller Airport,32.787314,-97.180499
 TS02,,One Sixty Four Place Airport,33.119598388671875,-98.23059844970703
@@ -71960,6 +71991,8 @@ US-13087,,Larson Restricted Landing Area,41.293928,-90.423955
 US-13088,,Serenity Field,30.389029,-98.57296
 US-13089,,Flying D & D Airport,40.8815,-80.579292
 US-1309,,Salome Emergency Airfield,33.58057,-113.58721
+US-13090,,Red Mill Ranch Airport,30.315235,-102.824295
+US-13091,,Ursone Airport,44.805757,-74.511616
 US-1310,,75E Airport,33.63726,-113.34238
 US-1311,,Gringo Pass Airfield,31.88181,-112.812
 US-1312,,US Border Patrol Ajo Station Helipad,32.27764,-112.73965
@@ -81119,6 +81152,7 @@ UZ-0165,,Jizzakh Government Heliport,40.13351,67.82186
 UZ-0166,,Jizzakh Military Heliport,40.08628,67.90183
 UZ-0167,,Karakalpakia Heliport,44.77798,56.19314
 UZ-0168,,NMMC Heliport,40.15125,65.342393
+UZ-0169,,Kunkhodzha Airport,43.071871,58.51909
 UZ-UT73,,Maymanak Airport,39.137798,65.165298
 UZ-UT77,,Kungirot Airport,43.082662,58.885077
 UZM,UZM,Hope Bay Aerodrome,68.156,-106.618
