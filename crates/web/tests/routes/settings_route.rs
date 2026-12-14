@@ -18,6 +18,7 @@ use twitch_1337_core::settings::{
 use twitch_1337_web::WebState;
 use twitch_1337_web::auth::Role;
 use twitch_1337_web::build_router;
+use twitch_1337_web::helix::HelixUser;
 
 use super::helpers;
 use helpers::{
@@ -45,12 +46,26 @@ const PILL_EDITOR_PATHS: [&str; 12] = [
 /// Fresh state owned by [`OWNER_ID`]; keep the tempdirs alive for the test.
 async fn owner_state() -> (WebState, (TempDir, TempDir, TempDir)) {
     install_crypto();
-    let helix = Arc::new(FakeHelix {
-        users: Default::default(),
-    });
-    let (state, td_p, td_m, td_s) = build_state_with_all_dirs(helix).await;
+    let (state, td_p, td_m, td_s) = build_state_with_all_dirs(fake_helix(&[])).await;
     set_owner(&state, Some(OWNER_ID));
     (state, (td_p, td_m, td_s))
+}
+
+/// A Helix that knows `users` as `(id, login)`.
+fn fake_helix(users: &[(&str, &str)]) -> Arc<FakeHelix> {
+    let users = users
+        .iter()
+        .map(|&(id, login)| {
+            let user = HelixUser {
+                id: id.to_owned(),
+                login: login.to_owned(),
+                display_name: login.to_owned(),
+                profile_image_url: None,
+            };
+            (id.to_owned(), user)
+        })
+        .collect();
+    Arc::new(FakeHelix { users })
 }
 
 /// Signed cookies and bare CSRF token of an owner session.
@@ -440,62 +455,76 @@ async fn post_settings_card_invisible_leaves_toggle_alone() {
     );
 }
 
+/// The three permission lists take and show logins but store user ids
+/// (ADR-0021): a rename shows the new name and keeps the stored id.
 #[tokio::test]
-async fn permissions_lists_render_saved_values_in_canonical_inputs() {
-    let (state, _dirs) = owner_state().await;
+async fn permissions_lists_store_ids_and_show_current_logins() {
+    let (mut state, _dirs) = owner_state().await;
+    state.helix = fake_helix(&[("111", "alice"), ("222", "bob"), ("333", "evilbot")]);
     let owner = Owner::login(&state);
 
-    // The parser remains deliberately semantic-free: nonnumeric IDs and
-    // differently cased entries persist in their posted order.
     let defaults = state.settings_store.defaults().clone();
     let res = owner
         .save(
             &state,
             &defaults,
             &[
-                ("twitch.hidden_admins", "not-a-number\nAdmin\nadmin"),
-                ("twitch.viewer_allowlist", "333\n444"),
-                ("twitch.emote_usage_deny_list", "evilbot\notherbot"),
+                ("twitch.hidden_admins", "alice\nbob"),
+                ("twitch.viewer_allowlist", "bob"),
+                ("twitch.emote_usage_deny_list", "evilbot"),
             ],
         )
         .await;
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     let s = state.settings.load();
-    assert_eq!(
-        s.twitch.hidden_admins,
-        vec![
-            "not-a-number".to_owned(),
-            "Admin".to_owned(),
-            "admin".to_owned()
-        ],
-        "hidden_admins must preserve nonnumeric, case-distinct entries in order",
-    );
-    assert_eq!(
-        s.twitch.viewer_allowlist,
-        vec!["333".to_owned(), "444".to_owned()],
-        "viewer_allowlist must persist from POST",
-    );
-    assert_eq!(
-        s.twitch.emote_usage_deny_list,
-        vec!["evilbot".to_owned(), "otherbot".to_owned()],
-        "emote_usage_deny_list must persist from POST"
-    );
+    assert_eq!(s.twitch.hidden_admins, ["111", "222"]);
+    assert_eq!(s.twitch.viewer_allowlist, ["222"]);
+    assert_eq!(s.twitch.emote_usage_deny_list, ["333"]);
 
-    // The old textareas are gone; each hidden input carries exactly the same
-    // newline-delimited value the settings parser already accepts.
+    // `alice` renamed; Helix no longer knows `bob`'s id, so it shows raw.
+    state.helix = fake_helix(&[("111", "alice_new"), ("333", "evilbot")]);
     let res = owner.get(&state, "/settings").await;
     assert_eq!(res.status(), StatusCode::OK);
     let html = body_string(res).await;
     for (name, joined) in [
-        ("twitch.hidden_admins", "not-a-number\nAdmin\nadmin"),
-        ("twitch.viewer_allowlist", "333\n444"),
-        ("twitch.emote_usage_deny_list", "evilbot\notherbot"),
+        ("twitch.hidden_admins", "alice_new\n222"),
+        ("twitch.viewer_allowlist", "222"),
+        ("twitch.emote_usage_deny_list", "evilbot"),
     ] {
         let tag = tag_with_name(&html, name);
         assert!(tag.starts_with("<input"), "{name} must be an input");
         assert_eq!(attr(tag, "type"), Some("hidden"), "{name} canonical input");
         assert_eq!(attr(tag, "value"), Some(joined), "{name} ordered value");
     }
+
+    // Posting the page back as shown keeps the ids, raw one included.
+    let current = state.settings.load();
+    let res = owner
+        .save(
+            &state,
+            &current,
+            &[
+                ("twitch.hidden_admins", "alice_new\n222"),
+                ("twitch.viewer_allowlist", "222"),
+                ("twitch.emote_usage_deny_list", "evilbot"),
+            ],
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let s = state.settings.load();
+    assert_eq!(s.twitch.hidden_admins, ["111", "222"]);
+    assert_eq!(s.twitch.viewer_allowlist, ["222"]);
+    assert_eq!(s.twitch.emote_usage_deny_list, ["333"]);
+}
+
+#[tokio::test]
+async fn permissions_list_rejects_unknown_login() {
+    let (mut state, _dirs) = owner_state().await;
+    state.helix = fake_helix(&[("111", "alice")]);
+    let res = post_settings(&state, &[("twitch.hidden_admins", "alice\nghost")]).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert!(body_string(res).await.contains("twitch.hidden_admins[1]"));
+    assert!(state.settings.load().twitch.hidden_admins.is_empty());
 }
 
 /// A validation error must re-render untouched cards from the *stored*

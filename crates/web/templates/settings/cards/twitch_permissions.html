@@ -13,13 +13,13 @@
   </header>
   <div class="settings-rows">
     {% call m::pill_row("twitch_permissions", self.knob("twitch.hidden_admins"),
-       "Twitch user IDs treated as mods for admin-only commands without requiring mod role. Press Enter or comma to add; paste multiple IDs separated by commas, whitespace, or newlines.",
+       "Twitch logins treated as mods for admin-only commands without requiring mod role. Stored by user ID, so a rename keeps the rights. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
        current.twitch.hidden_admins, defaults.twitch.hidden_admins) %}{% endcall %}
     {% call m::pill_row("twitch_permissions", self.knob("twitch.viewer_allowlist"),
-       "Twitch user IDs granted read-only dashboard access. Press Enter or comma to add; paste multiple IDs separated by commas, whitespace, or newlines.",
+       "Twitch logins granted read-only dashboard access. Stored by user ID, so a rename keeps the access. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
        current.twitch.viewer_allowlist, defaults.twitch.viewer_allowlist) %}{% endcall %}
     {% call m::pill_row("twitch_permissions", self.knob("twitch.emote_usage_deny_list"),
-       "Twitch logins whose emote usage is stored flagged and excluded from default usage queries. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
+       "Twitch logins whose emote usage is stored flagged and excluded from default usage queries. Stored by user ID, so a rename stays flagged. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
        current.twitch.emote_usage_deny_list, defaults.twitch.emote_usage_deny_list) %}{% endcall %}
   </div>
 </section>

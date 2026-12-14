@@ -207,7 +207,31 @@ async fn settings_save_cooldown() {
 async fn settings_pill_editor_add_paste_remove_save_reset_and_discard() {
     use thirtyfour::Key;
 
-    let s = E2eSession::start_as_owner().await;
+    // `hidden_admins` stores user ids (ADR-0021): Helix must know every login
+    // this test saves, and names them back on the next GET.
+    let s = E2eSession::start_as_owner_with(async |state| {
+        let users = [
+            ("9001", "admin"),
+            ("1", "Alpha"),
+            ("2", "alpha"),
+            ("3", "Delta"),
+            ("4", "Comma"),
+            ("5", "Pending"),
+        ]
+        .into_iter()
+        .map(|(id, login)| {
+            let user = twitch_1337_web::helix::HelixUser {
+                id: id.to_owned(),
+                login: login.to_owned(),
+                display_name: login.to_owned(),
+                profile_image_url: None,
+            };
+            (id.to_owned(), user)
+        })
+        .collect();
+        state.helix = Arc::new(harness::helpers::FakeHelix { users });
+    })
+    .await;
     s.goto("/settings").await;
 
     const PATH: &str = "twitch.hidden_admins";

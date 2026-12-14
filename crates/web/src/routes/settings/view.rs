@@ -8,13 +8,14 @@ use axum::extract::{Extension, State};
 use axum::response::Response;
 use tower_cookies::Cookies;
 use twitch_1337_core::settings::ai::{AiChatLogs, AiEmotes, AiWeb};
-use twitch_1337_core::settings::{FieldError, KnobMeta, Settings};
+use twitch_1337_core::settings::{FieldError, KnobMeta, Settings, TwitchRuntime};
 
 use crate::auth::Role;
 use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::WebError;
 use crate::flash;
+use crate::helix::HelixClient;
 use crate::routes::render;
 use crate::state::WebState;
 
@@ -186,12 +187,49 @@ pub(super) async fn recap_parked(state: &WebState) -> bool {
     }
 }
 
+/// Show the stored user ids of the `twitch` id lists as current logins
+/// (ADR-0021), keeping the raw id where Helix does not name it or fails.
+pub(super) async fn show_logins(helix: &dyn HelixClient, twitch: &mut TwitchRuntime) {
+    let ids: Vec<&str> = [
+        &twitch.hidden_admins,
+        &twitch.viewer_allowlist,
+        &twitch.emote_usage_deny_list,
+    ]
+    .into_iter()
+    .flatten()
+    .map(String::as_str)
+    .collect();
+    if ids.is_empty() {
+        return;
+    }
+    let users = match helix.fetch_users_by_ids(&ids).await {
+        Ok(users) => users,
+        Err(error) => {
+            tracing::warn!(?error, "Failed to name settings user ids, showing raw ids");
+            return;
+        }
+    };
+    for entry in [
+        &mut twitch.hidden_admins,
+        &mut twitch.viewer_allowlist,
+        &mut twitch.emote_usage_deny_list,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(user) = users.iter().find(|u| u.id == *entry) {
+            entry.clone_from(&user.login);
+        }
+    }
+}
+
 pub(super) async fn show(
     State(state): State<WebState>,
     Extension(session): Extension<Session>,
     cookies: Cookies,
 ) -> Result<Response, WebError> {
-    let current = (*state.settings.load()).clone();
+    let mut current = (*state.settings.load()).clone();
+    show_logins(state.helix.as_ref(), &mut current.twitch).await;
     let defaults = state.settings_store.defaults().clone();
     let recap_parked = recap_parked(&state).await;
     render(&ShowTpl {

@@ -257,6 +257,11 @@ async fn prepare(
         twitch_1337::twitch::helix_users::HelixUserLookup::new(credentials.clone(), client_id)
             .wrap_err("Failed to build Helix user lookup")?,
     );
+    // MIGRATION(user-ids): settings deny-list logins → user ids — remove when every production store has been loaded once in the id format
+    settings_store
+        .migrate_deny_list_to_user_ids(user_lookup.as_ref())
+        .await
+        .wrap_err("Failed to migrate the emote usage deny list to user ids")?;
     let clock: Arc<dyn twitch_1337::util::clock::Clock> = Arc::new(SystemClock);
     let whisper_budget = Arc::new(whisper::WhisperBudget::new(Arc::clone(&clock)));
     metrics::observe_whisper_budget(Arc::clone(&whisper_budget));

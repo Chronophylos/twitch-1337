@@ -195,7 +195,7 @@ pub fn list_emote_meanings_for_ids(
 }
 
 /// `WHERE` conditions over `usage_events u` shared by the post-window
-/// queries: unflagged, at or after `since_ms`, no deny-listed login, and
+/// queries: unflagged, at or after `since_ms`, no deny-listed user id, and
 /// outside the try-out window that follows every `add` of the emote (so a
 /// re-add restarts the window; a rename is not an add).
 fn push_post_window_conditions(
@@ -212,15 +212,13 @@ fn push_post_window_conditions(
     );
     params.push(Box::new(filter.since_ms));
     params.push(Box::new(filter.tryout_ms));
-    if !filter.deny_logins.is_empty() {
-        let placeholders = std::iter::repeat_n("?", filter.deny_logins.len())
+    if !filter.deny_user_ids.is_empty() {
+        let placeholders = std::iter::repeat_n("?", filter.deny_user_ids.len())
             .collect::<Vec<_>>()
             .join(", ");
-        sql.push_str(&format!(
-            " AND (u.login IS NULL OR lower(u.login) NOT IN ({placeholders}))"
-        ));
-        for login in &filter.deny_logins {
-            params.push(Box::new(login.to_lowercase()));
+        sql.push_str(&format!(" AND u.twitch_user_id NOT IN ({placeholders})"));
+        for id in &filter.deny_user_ids {
+            params.push(Box::new(id.clone()));
         }
     }
 }
@@ -1207,18 +1205,18 @@ mod tests {
         insert_usage_events(
             &conn,
             &[
-                use_at(H, "1", "alice", false),        // inside first window
-                use_at(100 * H, "1", "alice", false),  // post-window
-                use_at(100 * H, "1", "alice", false),  // same message, 2nd token
-                use_at(101 * H, "2", "bot", true),     // flagged
-                use_at(102 * H, "3", "Denied", false), // deny-listed login
+                use_at(H, "1", "alice", false),         // inside first window
+                use_at(100 * H, "1", "alice", false),   // post-window
+                use_at(100 * H, "1", "alice", false),   // same message, 2nd token
+                use_at(101 * H, "2", "bot", true),      // flagged
+                use_at(102 * H, "3", "renamed", false), // deny-listed user id
             ],
         )
         .unwrap();
         let filter = PostWindowFilter {
             since_ms: 0,
             tryout_ms: 72 * H,
-            deny_logins: vec!["denied".into()],
+            deny_user_ids: vec!["3".into()],
         };
         assert_eq!(post_window_usage_counts(&conn, &filter).unwrap()["e1"], 1);
 

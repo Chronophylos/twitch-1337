@@ -89,7 +89,7 @@ impl Generator {
     pub async fn generate(&self, emote_id: &str, name: &str) -> Result<bool> {
         let snapshot = self.settings.load();
         let config = snapshot.ai.emotes_agent.clone();
-        let deny_logins = snapshot.twitch.emote_usage_deny_list.clone();
+        let deny_user_ids = snapshot.twitch.emote_usage_deny_list.clone();
         let dreamer_run_at = if config.enabled && snapshot.ai.dreamer.enabled {
             Some(
                 Time::strptime("%H:%M", &snapshot.ai.dreamer.run_at)
@@ -119,7 +119,7 @@ impl Generator {
         let filter = PostWindowFilter {
             since_ms: now.saturating_sub(THIRTY_DAYS_MS),
             tryout_ms: i64::from(config.tryout_hours).saturating_mul(3_600_000),
-            deny_logins,
+            deny_user_ids,
         };
         let samples = self
             .tracker

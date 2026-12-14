@@ -286,7 +286,7 @@ _Avoid_: outage (reserve for infra), downtime.
 
 **Flagged Actor:**
 A Twitch user whose usage rows are stored with `flagged = 1` (bot / clankers /
-deny-list) and excluded from default queries.
+deny-list by user id) and excluded from default queries.
 _Avoid_: banned, ignored (1337 ignore is separate unless shared via `is_clanker`).
 
 ## Link corrections

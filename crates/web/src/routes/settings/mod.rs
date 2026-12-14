@@ -12,6 +12,12 @@
 //! lives in `view`. This module keeps the router, the `save` handler, and
 //! `restart`: a graceful stop of the whole bot, which Docker's
 //! `restart: always` turns into a restart (outside Docker it only stops).
+//!
+//! The `twitch` lists `hidden_admins`, `viewer_allowlist` and
+//! `emote_usage_deny_list` store user ids (ADR-0021) but the page shows and
+//! takes logins: `view` names stored ids, `save` resolves each posted login
+//! through Helix. An unknown login is a field error; a Helix failure fails
+//! the save.
 
 mod view;
 
@@ -20,16 +26,20 @@ use axum::Router;
 use axum::extract::{Extension, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use eyre::WrapErr as _;
 use serde::Deserialize;
 use tower_cookies::Cookies;
 use twitch_1337_core::settings::knob::Knobs;
-use twitch_1337_core::settings::{self, Actor, FieldError, Settings, SettingsError};
+use twitch_1337_core::settings::{
+    self, Actor, FieldError, Settings, SettingsError, TwitchOverrides, TwitchRuntime,
+};
 
 use crate::auth::Role;
 use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::WebError;
 use crate::flash;
+use crate::helix::HelixClient;
 use crate::routes::render_with;
 use crate::state::WebState;
 use view::{ShowTpl, show};
@@ -116,11 +126,26 @@ async fn save(
         return render_errors(&state, &session, submitted, parse_errors).await;
     }
 
+    let mut id_patch = patch.clone();
+    let unknown =
+        resolve_user_ids(state.helix.as_ref(), &before.twitch, &mut id_patch.twitch).await?;
+    if !unknown.is_empty() {
+        tracing::debug!(
+            target: "twitch_1337_web",
+            user_id = %session.user_id,
+            action = "settings_apply",
+            result = "unknown_login",
+            error_count = unknown.len(),
+        );
+        let submitted = Settings::resolve_knobs(&before, &patch);
+        return render_errors(&state, &session, submitted, unknown).await;
+    }
+
     let actor = Actor {
         user_id: session.user_id.clone(),
         user_login: session.user_login.clone(),
     };
-    match state.settings_store.apply(patch.clone(), actor).await {
+    match state.settings_store.apply(id_patch, actor).await {
         Ok(after) => {
             let restart = settings::restart_required(&before, &after);
             tracing::info!(
@@ -161,12 +186,60 @@ async fn save(
     }
 }
 
+/// Replace the logins posted for the `twitch` user-id lists with user ids.
+/// An entry equal to an id already stored in that list is kept, so a pill
+/// shown as a raw id (Helix could not name it) round-trips. Unknown logins
+/// come back as `twitch.<list>[idx]` field errors.
+async fn resolve_user_ids(
+    helix: &dyn HelixClient,
+    stored: &TwitchRuntime,
+    patch: &mut TwitchOverrides,
+) -> eyre::Result<Vec<FieldError>> {
+    let mut errors = Vec::new();
+    for (name, posted, stored) in [
+        (
+            "hidden_admins",
+            &mut patch.hidden_admins,
+            &stored.hidden_admins,
+        ),
+        (
+            "viewer_allowlist",
+            &mut patch.viewer_allowlist,
+            &stored.viewer_allowlist,
+        ),
+        (
+            "emote_usage_deny_list",
+            &mut patch.emote_usage_deny_list,
+            &stored.emote_usage_deny_list,
+        ),
+    ] {
+        for (idx, entry) in posted.iter_mut().flatten().enumerate() {
+            if stored.contains(entry) {
+                continue;
+            }
+            match helix
+                .fetch_user_by_login(entry)
+                .await
+                .wrap_err("failed to resolve a settings login to a user id")?
+            {
+                Some(user) => *entry = user.id,
+                None => errors.push(FieldError {
+                    field: format!("twitch.{name}[{idx}]"),
+                    message: "unknown Twitch login".into(),
+                }),
+            }
+        }
+    }
+    Ok(errors)
+}
+
 async fn render_errors(
     state: &WebState,
     session: &Session,
-    current: Settings,
+    mut current: Settings,
     errors: Vec<FieldError>,
 ) -> Result<Response, WebError> {
+    view::show_logins(state.helix.as_ref(), &mut current.twitch).await;
     let defaults = state.settings_store.defaults().clone();
     let recap_parked = view::recap_parked(state).await;
     render_with(
