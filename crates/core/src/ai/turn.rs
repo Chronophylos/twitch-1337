@@ -911,8 +911,14 @@ impl ToolExecutor for V2Executor<'_> {
             .iter()
             .zip(&round.results)
             .any(|(call, result)| {
-                call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME
-                    && result.content.starts_with('{')
+                if call.name != crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
+                    return false;
+                }
+                // A known outage permits fallback. Other errors do not complete discovery.
+                serde_json::from_str::<serde_json::Value>(&result.content).is_ok_and(|body| {
+                    body["commands"].is_array()
+                        || body["error"] == super::external_commands::msg::UNAVAILABLE
+                })
             })
         {
             self.local_checked.store(true, Ordering::Relaxed);
@@ -1685,6 +1691,22 @@ mod turn_tests {
             }
         }
         let server = MockServer::start().await;
+        let example = r#"<code>$remindme fireworks at:"July 4th 2027, 8pm"</code>"#;
+        let timezone = "Without a configured location, Supibot uses CET/CEST (UTC+1/+2).";
+        let mut docs = vec![
+            "<code>$remind (person) hello :)</code>",
+            "Reminds the target when they next type.",
+            "<code>$unset reminder last</code>",
+            "<code>$remindprivate (person) hello :)</code>",
+        ];
+        docs.extend(
+            [
+                "<code>$remind me check pasta in 5 minutes</code>",
+                "Use the keyword in followed by a time specification.",
+            ]
+            .repeat(20),
+        );
+        docs.extend([example, "Use a specific date and time.", timezone]);
         for (route, body) in [
             (
                 "/command/list/",
@@ -1692,7 +1714,7 @@ mod turn_tests {
             ),
             (
                 "/command/detail/remind",
-                json!({"data":{"params":[{"name":"at"}]}}),
+                json!({"data":{"params":[{"name":"at"}],"dynamicDescription":docs}}),
             ),
             ("/help", json!([{"name":"removeunused","aliases":["ru"]}])),
         ] {
@@ -1709,6 +1731,12 @@ mod turn_tests {
                 "Wie kann ich nochmal auf ein bestimmtes Datum einen Reminder setzten?",
                 vec![vec![local, search], vec![search]],
                 "\"at\"",
+            ),
+            (
+                Agent::Aurora,
+                "Reminder für #gamescom?",
+                vec![vec![local, search], vec![search]],
+                "$remind",
             ),
             (
                 Agent::Aurora,
@@ -1749,7 +1777,10 @@ mod turn_tests {
         ] {
             let before = server.received_requests().await.unwrap().len();
             let mut f = fixture(Answer::Discovery(rounds), 30).await;
-            assert!(f.runner.command_catalog.set(Arc::new(Local)).is_ok());
+            let outage = text.contains("#gamescom");
+            if !outage {
+                assert!(f.runner.command_catalog.set(Arc::new(Local)).is_ok());
+            }
             f.runner
                 .external
                 .as_mut()
@@ -1761,6 +1792,9 @@ mod turn_tests {
             }
             let calls = f.llm.calls.lock().unwrap();
             let prior = &calls.last().unwrap().prior_rounds;
+            if outage {
+                assert!(prior[0].results[0].content.contains(msg::UNAVAILABLE));
+            }
             if text.contains("Leaderboard") {
                 assert!(prior[0].results[0].content.contains("!lb"));
             }
@@ -1769,6 +1803,12 @@ mod turn_tests {
             }
             let result = &prior.last().unwrap().results.last().unwrap().content;
             assert!(result.contains(expected), "{text}: {result}");
+            if prior.len() > 1 {
+                let body: serde_json::Value = serde_json::from_str(result).unwrap();
+                let lines = body["Supibot"][0]["dynamicDescription"].as_array().unwrap();
+                assert!(lines.contains(&json!(example)));
+                assert!(lines.contains(&json!(timezone)));
+            }
         }
     }
 

@@ -28,18 +28,18 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|w| !w.is_empty())
 }
 
-fn providers(text: &str) -> (bool, bool) {
+fn providers(text: &str, query: &str) -> (bool, bool) {
     let mut supi = false;
     let mut potat = false;
     for word in words(text) {
         supi |= word.eq_ignore_ascii_case("supibot")
             || word
                 .strip_prefix('$')
-                .is_some_and(|w| w == "%" || w.contains(char::is_alphabetic));
+                .is_some_and(|w| w.eq_ignore_ascii_case(query));
         potat |= word.eq_ignore_ascii_case("potatbotat")
             || word
                 .strip_prefix('#')
-                .is_some_and(|w| w.contains(char::is_alphabetic));
+                .is_some_and(|w| w.eq_ignore_ascii_case(query));
     }
     (supi, potat)
 }
@@ -136,7 +136,7 @@ impl Catalogs {
         else {
             return json!({"error":"invalid_query"});
         };
-        let (s, p) = providers(text);
+        let (s, p) = providers(text, query);
         if !s && !p && !local_checked {
             return json!({"error":msg::LOCAL});
         }
@@ -227,7 +227,7 @@ impl Catalogs {
         }
         .await;
         let mut checks = checks.into_iter();
-        for (_, name, row) in hits {
+        for (rank, name, row) in hits {
             let explicit = words(text).any(|w| matches_name(row, w.trim_start_matches(['#', '$'])));
             let (blocked, detail) = if supi {
                 let Some(check) = checks.next() else { break };
@@ -260,7 +260,15 @@ impl Catalogs {
                     .or_else(|| row.get(key))
                     .filter(|v| !v.is_null())
                 {
-                    result[key] = bounded_doc(value, text, &mut result);
+                    // Supibot puts worked examples and timezone rules late in the detail array.
+                    let budget = if rank == 0
+                        && matches!(key, "dynamicDescription" | "description" | "usage")
+                    {
+                        8192
+                    } else {
+                        2000
+                    };
+                    result[key] = bounded_doc(value, text, &mut result, budget);
                 }
             }
             results.push(result);
@@ -304,21 +312,23 @@ impl Catalogs {
     }
 }
 
-fn bounded_doc(value: &Value, text: &str, result: &mut Value) -> Value {
-    if value.to_string().len() <= 2000 {
+fn bounded_doc(value: &Value, text: &str, result: &mut Value, budget: usize) -> Value {
+    if value.to_string().len() <= budget {
         return value.clone();
     }
     result["truncated"] = json!(true);
     if let Some(s) = value.as_str() {
-        return json!(&s[..s.floor_char_boundary(1997)]);
+        return json!(&s[..s.floor_char_boundary(budget - 3)]);
     }
     let Some(items) = value.as_array() else {
         return Value::Null;
     };
     let mut entries: Vec<_> = items.iter().collect();
-    entries.sort_by_key(|entry| !words(text).any(|w| matches_name(entry, w)));
+    if items.iter().any(Value::is_object) {
+        entries.sort_by_key(|entry| !words(text).any(|w| matches_name(entry, w)));
+    }
     let mut selected = Vec::new();
-    let mut remaining = 2000;
+    let mut remaining = budget - 1;
     for item in entries {
         let mut entry = item.clone();
         if let Some(s) = entry["description"].as_str().filter(|s| s.len() > 800) {
@@ -454,6 +464,12 @@ mod tests {
                 .await;
         }
         let q = json!({"query":"remind"});
+        for text in ["Reminder für #gamescom?", "Reminder zu $AAPL?"] {
+            assert_eq!(c.search(text, "here", false, &q).await["error"], msg::LOCAL);
+            let both = c.search(text, "here", true, &q).await;
+            assert_eq!(both["Supibot"][0]["trigger"], "$remind");
+            assert!(both.get("PotatBotat").is_some());
+        }
         let r = c
             .search("wie funktioniert $remind?", "here", false, &q)
             .await;
