@@ -26,6 +26,9 @@ use crate::util::{record_tool_arguments, record_tool_result};
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage;
+
+    /// Called once all results are ready for the next model request.
+    fn round_finished(&self, _round: &ToolCallRound) {}
 }
 
 /// Knobs for [`run_agent`].
@@ -169,11 +172,13 @@ pub async fn run_agent<E: ToolExecutor + ?Sized>(
                     };
                     results.push(result);
                 }
-                request.prior_rounds.push(ToolCallRound {
+                let completed = ToolCallRound {
                     calls,
                     results,
                     reasoning_content,
-                });
+                };
+                executor.round_finished(&completed);
+                request.prior_rounds.push(completed);
                 request.required_tool = None;
             }
         }
