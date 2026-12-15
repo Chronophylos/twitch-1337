@@ -73,6 +73,13 @@ where
             services.settings.clone(),
             services.user_lookup.clone(),
         )),
+        Arc::new(commands::remind::RemindCommand::new(
+            services.reminders.clone(),
+            services.user_lookup.clone(),
+            services.channel.clone(),
+            services.bot_username.clone(),
+            services.echo.clone(),
+        )),
         Arc::new(commands::suspend::SuspendCommand::new(
             services.suspension.clone(),
             services.settings.clone(),
@@ -267,6 +274,8 @@ where
             echo: services.echo.clone(),
             recap: services.recap.clone(),
             bash_permits: services.bash_permits.clone(),
+            reminders: services.reminders.clone(),
+            primary_channel: services.channel.clone(),
         })));
         command_list.push(Arc::new(commands::news::NewsCommand::new(
             services.llm.clone(),
@@ -422,6 +431,12 @@ pub(crate) fn spawn_handlers<T, L>(
     // One sanitizing chat sender shared by every PRIVMSG-emitting handler.
     // Tasks that need raw IRC framing (latency PING/PONG, JOINs) keep `client`.
     let chat_sender = ChatSender::new(client.clone());
+    register_lifecycle_loop(
+        supervisor,
+        lifecycle.clone(),
+        "reminders",
+        super::reminders::run_reminders(services.clone(), chat_sender.clone(), lifecycle.clone()),
+    );
 
     // Flight tracker. The channel is pre-created by the caller (production:
     // main.rs; tests: TestBotBuilder) so the sender Arc can be shared with

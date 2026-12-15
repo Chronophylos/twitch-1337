@@ -27,6 +27,7 @@ pub mod knob;
 pub mod link_correction;
 pub mod observability;
 pub mod provider;
+pub mod reminders;
 pub mod reply_emotes;
 mod resolve;
 pub mod reupload;
@@ -75,6 +76,7 @@ pub use observability::{
     ObservabilityOverrides, ObservabilitySettings, OtelOverrides, OtelSettings,
 };
 pub use provider::{AiProvider, Efforts, ModelListing, ProviderCaps};
+pub use reminders::{RemindersOverrides, RemindersSettings};
 pub use reply_emotes::{ReplyEmotesOverrides, ReplyEmotesSettings};
 pub use reupload::{ReuploadOverrides, ReuploadSettings};
 pub use schedules::Schedule;
@@ -199,6 +201,8 @@ pub struct Settings {
     pub reply_emotes: ReplyEmotesSettings,
     #[knob(nested)]
     pub pings: PingsSettings,
+    #[knob(nested)]
+    pub reminders: RemindersSettings,
     #[knob(nested)]
     pub ai: AiSettings,
     #[knob(nested)]
@@ -339,6 +343,7 @@ impl Settings {
                 cooldown: 300,
                 public: false,
             },
+            reminders: RemindersSettings::default(),
             ai: AiSettings::default(),
             twitch: TwitchRuntime::default(),
             aviationstack: AviationstackSettings::default(),

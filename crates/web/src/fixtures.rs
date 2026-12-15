@@ -58,6 +58,14 @@ impl CommandCatalog for FixtureCommandCatalog {
         use Permission::{Everyone, Moderator};
         vec![
             info(
+                "!remind",
+                &["!remindme"],
+                Command,
+                Everyone,
+                twitch_1337_core::reminders::msg::USAGE,
+                twitch_1337_core::reminders::msg::DESCRIPTION,
+            ),
+            info(
                 "!ai",
                 &["@aurora"],
                 Command,

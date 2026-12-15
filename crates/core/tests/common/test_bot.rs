@@ -105,6 +105,7 @@ pub struct TestBot {
     pub bash_permits: Arc<tokio::sync::Semaphore>,
     /// The Feedback Inbox `!fb` files into (`Services::feedback`).
     pub feedback: Arc<twitch_1337::feedback::FeedbackHub>,
+    pub reminders: twitch_1337::reminders::ReminderHandle,
     /// Address the dashboard listener actually bound (`with_web`), so a test
     /// can bind port 0 and still reach it.
     web_addr: Option<std::net::SocketAddr>,
@@ -131,6 +132,11 @@ pub struct TestBotBuilder {
     whisper_blocked: HashSet<String>,
     /// Login → user id known to the fake Helix user lookup.
     users: HashMap<String, String>,
+    user_lookup: Option<Arc<dyn UserLookup>>,
+    seeded_reminders: Option<(
+        u64,
+        std::collections::BTreeMap<u64, twitch_1337::reminders::Reminder>,
+    )>,
     /// Wire the Rat (fake EventSub inbox).
     rat: bool,
     dhl_base_url: Option<String>,
@@ -158,6 +164,8 @@ impl TestBotBuilder {
             whisper_failure: false,
             whisper_blocked: HashSet::new(),
             users: HashMap::new(),
+            user_lookup: None,
+            seeded_reminders: None,
             rat: false,
             dhl_base_url: None,
             amp_base_url: None,
@@ -258,6 +266,20 @@ impl TestBotBuilder {
                 .iter()
                 .map(|(login, id)| (login.to_ascii_lowercase(), (*id).to_owned())),
         );
+        self
+    }
+
+    pub fn with_user_lookup(mut self, users: Arc<dyn UserLookup>) -> Self {
+        self.user_lookup = Some(users);
+        self
+    }
+
+    pub fn with_seeded_reminders(
+        mut self,
+        next_id: u64,
+        entries: std::collections::BTreeMap<u64, twitch_1337::reminders::Reminder>,
+    ) -> Self {
+        self.seeded_reminders = Some((next_id, entries));
         self
     }
 
@@ -384,6 +406,24 @@ impl TestBotBuilder {
     pub fn spawn(mut self) -> std::pin::Pin<Box<impl std::future::Future<Output = TestBot>>> {
         Box::pin(async move {
             let data_dir = TempDir::new().expect("tempdir");
+            if let Some((next_id, reminders)) = &self.seeded_reminders {
+                #[derive(serde::Serialize)]
+                struct State<'a> {
+                    next_id: u64,
+                    reminders:
+                        &'a std::collections::BTreeMap<u64, twitch_1337::reminders::Reminder>,
+                }
+                let state = State {
+                    next_id: *next_id,
+                    reminders,
+                };
+                twitch_1337::util::persist::atomic_save_ron_async(
+                    &state,
+                    &data_dir.path().join("reminders.ron"),
+                )
+                .await
+                .expect("seed reminders");
+            }
 
             if let Some(entries) = &self.seeded_leaderboard {
                 let path = data_dir.path().join("leaderboard.ron");
@@ -437,8 +477,10 @@ impl TestBotBuilder {
                 self.whisper_failure,
                 std::mem::take(&mut self.whisper_blocked),
             ));
-            let user_lookup: Arc<dyn UserLookup> = Arc::new(FakeUserLookup {
-                users: std::mem::take(&mut self.users),
+            let user_lookup: Arc<dyn UserLookup> = self.user_lookup.take().unwrap_or_else(|| {
+                Arc::new(FakeUserLookup {
+                    users: std::mem::take(&mut self.users),
+                })
             });
             let leaderboard = load_leaderboard(data_dir.path(), user_lookup.as_ref())
                 .await
@@ -516,6 +558,13 @@ impl TestBotBuilder {
                 twitch_1337::ping::PingHandle::load(data_dir.path(), user_lookup.clone())
                     .await
                     .expect("load pings");
+            let reminders = twitch_1337::reminders::ReminderHandle::load(
+                data_dir.path(),
+                settings_handle.clone(),
+                clock.clone(),
+            )
+            .await
+            .expect("load reminders");
 
             let memory_store = twitch_1337::ai::memory::store::MemoryStore::open(
                 data_dir.path(),
@@ -694,6 +743,7 @@ impl TestBotBuilder {
                 ai_enabled: self.config.ai.is_some(),
                 started_at,
                 ping: ping_handle,
+                reminders: reminders.clone(),
                 command_catalog: Default::default(),
                 aurora_tools: Default::default(),
                 memory_store,
@@ -837,6 +887,7 @@ impl TestBotBuilder {
                 latency_value,
                 bash_permits,
                 feedback: feedback_hub,
+                reminders,
                 web_addr,
                 shutdown: Some(shutdown_tx),
                 bot_task: Some(bot_task),

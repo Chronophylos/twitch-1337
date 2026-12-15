@@ -97,6 +97,7 @@ const NAV: &[NavGroup] = &[
             item("link_correction", "Link corrections"),
             item("bash", "Bash"),
             item("pings", "Pings"),
+            item("reminders", "Reminders"),
             item("suspend", "Suspend"),
             item("spoiler", "Spoiler check"),
             item("reupload", "Reupload"),

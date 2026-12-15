@@ -23,6 +23,7 @@ pub mod llm_factory;
 pub mod ping;
 pub mod pronouns;
 pub mod rdap;
+pub mod reminders;
 pub mod repology;
 pub mod reupload;
 pub mod schedule;
@@ -156,6 +157,7 @@ pub struct Services {
     pub started_at: std::time::Instant,
     /// Shared ping store; also publishes the live ping name set.
     pub ping: crate::ping::PingHandle,
+    pub reminders: crate::reminders::ReminderHandle,
     /// Public command catalog for `/commands.json`. Filled by [`run_bot`]
     /// once the registry is built; the web state is composed earlier, so it
     /// shares this cell instead of the registry itself.

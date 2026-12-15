@@ -7,7 +7,7 @@
 //! prompt assembly is testable against a fake [`llm::LlmClient`] without a
 //! Twitch round-trip. `AiCommand` is the Twitch adapter around it.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -198,6 +198,8 @@ impl AiWeb {
 pub struct TurnDeps {
     pub registry: Arc<crate::llm_factory::LlmRegistry>,
     pub settings: SettingsHandle,
+    pub reminders: crate::reminders::ReminderHandle,
+    pub primary_channel: String,
     pub chat_ctx: Option<ChatContext>,
     pub memory: AiMemoryV2,
     pub web: Option<AiWeb>,
@@ -230,6 +232,8 @@ pub struct TurnDeps {
 pub struct TurnRunner {
     registry: Arc<crate::llm_factory::LlmRegistry>,
     settings: SettingsHandle,
+    reminders: crate::reminders::ReminderHandle,
+    primary_channel: String,
     chat_ctx: Option<ChatContext>,
     memory: AiMemoryV2,
     web: Option<AiWeb>,
@@ -275,6 +279,8 @@ impl TurnRunner {
             tool_catalog,
             registry: deps.registry,
             settings: deps.settings,
+            reminders: deps.reminders,
+            primary_channel: deps.primary_channel,
             chat_ctx: deps.chat_ctx,
             memory: deps.memory,
             web: deps.web,
@@ -424,7 +430,7 @@ impl TurnRunner {
         let mem = &self.memory;
         let cc = self.chat_ctx.as_ref();
         let role = input.speaker.role;
-        let now_berlin = crate::util::to_berlin(jiff::Timestamp::now())
+        let now_berlin = crate::util::to_berlin(self.reminders.now_utc())
             .strftime("%A, %Y-%m-%d %H:%M")
             .to_string();
 
@@ -518,7 +524,7 @@ impl TurnRunner {
         // Aurora gets bodies injected; grok gets an index and pulls what it
         // needs. Two agents, two memory postures.
         input.cancellation.check()?;
-        let (recent_chat, memory, scratch, readable_paths) = if grok_alias {
+        let (recent_chat, recent_users, memory, scratch, readable_paths) = if grok_alias {
             let g = inject::build_grok_turn_context(
                 &mem.store,
                 inject::ManifestOpts {
@@ -528,10 +534,22 @@ impl TurnRunner {
                 },
             )
             .await?;
-            (g.recent_chat, g.manifest, String::new(), g.readable_paths)
+            (
+                g.recent_chat,
+                BTreeMap::new(),
+                g.manifest,
+                String::new(),
+                g.readable_paths,
+            )
         } else {
             let c = inject::build_chat_turn_context(&mem.store, build_opts).await?;
-            (c.recent_chat, c.memory, c.scratch, BTreeSet::new())
+            (
+                c.recent_chat,
+                c.recent_users,
+                c.memory,
+                c.scratch,
+                BTreeSet::new(),
+            )
         };
 
         let preset = crate::ai::preset::preset();
@@ -725,6 +743,12 @@ impl TurnRunner {
 
                     let combined_exec = V2Executor {
                         chat: &exec,
+                        reminders: &self.reminders,
+                        speaker: &input.speaker,
+                        recent_users: &recent_users,
+                        bot_username: &self.bot_username,
+                        echo: &self.echo,
+                        is_primary_channel: input.channel_login == self.primary_channel,
                         registered_tools: &registered_tools,
                         web: self.web.as_ref().map(|w| w.executor.as_ref()),
                         emotes: self.emotes.as_deref(),
@@ -863,6 +887,12 @@ struct V2Executor<'a> {
     /// Names of the tool definitions sent with this turn's request.
     registered_tools: &'a HashSet<String>,
     chat: &'a ChatTurnExecutor,
+    reminders: &'a crate::reminders::ReminderHandle,
+    speaker: &'a TurnSpeaker,
+    recent_users: &'a BTreeMap<String, String>,
+    bot_username: &'a str,
+    echo: &'a crate::twitch::echo::EchoGuard,
+    is_primary_channel: bool,
     web: Option<&'a content::ContentToolExecutor>,
     emotes: Option<&'a SevenTvEmoteProvider>,
     repology: &'a crate::repology::RepologyClient,
@@ -932,6 +962,26 @@ impl ToolExecutor for V2Executor<'_> {
         if !self.registered_tools.contains(&call.name) {
             warn!(tool = %call.name, "model called a tool not offered this turn");
             return ToolResultMessage::for_call(call, "unknown_tool".to_string());
+        }
+        if call.name == super::reminder_tool::SET_REMINDER_TOOL_NAME {
+            if self.agent != Agent::Aurora {
+                return ToolResultMessage::for_call(call, "unknown_tool".to_owned());
+            }
+            let result = super::reminder_tool::execute_set_reminder(
+                self.reminders,
+                self.speaker,
+                self.recent_users,
+                self.bot_username,
+                self.echo,
+                self.is_primary_channel,
+                call,
+            )
+            .await;
+            return if self.cancellation.is_cancelled() {
+                ToolResultMessage::for_call(call, "cancelled".to_owned())
+            } else {
+                result
+            };
         }
         if call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
             return crate::ai::commands_tool::execute_list_commands(self.command_catalog, call);
@@ -1356,6 +1406,14 @@ mod turn_tests {
         let runner = TurnRunner::new(TurnDeps {
             registry,
             settings: settings.clone(),
+            reminders: crate::reminders::ReminderHandle::load(
+                dir.path(),
+                settings.clone(),
+                Arc::new(crate::util::clock::SystemClock),
+            )
+            .await
+            .unwrap(),
+            primary_channel: "testchan".into(),
             chat_ctx: None,
             memory: AiMemoryV2 { store, transcript },
             web,

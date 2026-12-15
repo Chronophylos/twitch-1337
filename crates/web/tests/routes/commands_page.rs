@@ -209,7 +209,7 @@ async fn commands_page_omits_tools_whose_integrations_are_unavailable() {
 
     let html = body(app.oneshot(get("/commands")).await.unwrap()).await;
 
-    assert_eq!(html.matches("class=\"tr aurora-tool\"").count(), 5);
+    assert_eq!(html.matches("class=\"tr aurora-tool\"").count(), 6);
     for tool in [
         ViewerTool::TrackShipment,
         ViewerTool::LookupStock,
@@ -230,6 +230,7 @@ async fn commands_page_omits_tools_whose_integrations_are_unavailable() {
         ViewerTool::SearchPackages,
         ViewerTool::LookupNetwork,
         ViewerTool::RunBash,
+        ViewerTool::SetReminder,
     ] {
         assert!(html.contains(tool.metadata().display_name));
     }

@@ -1,0 +1,212 @@
+//! Aurora-only Reminder creation for the speaker or ID-backed Recent Chat users.
+//! Main-channel requests share chat's persisted store, limits and German refusals.
+
+use std::collections::BTreeMap;
+
+use llm::{ToolCall, ToolDefinition, ToolResultMessage};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::ai::memory::types::Role;
+use crate::ai::turn::TurnSpeaker;
+use crate::reminders::{
+    ReminderError, ReminderHandle, format_due, is_bot_target, msg, parse_local,
+};
+use crate::twitch::echo::EchoGuard;
+
+pub const SET_REMINDER_TOOL_NAME: &str = "set_reminder";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReminderArgs {
+    pub target: String,
+    pub when: String,
+    pub text: String,
+}
+
+pub fn set_reminder_tool() -> ToolDefinition {
+    ToolDefinition {
+        name: SET_REMINDER_TOOL_NAME.into(),
+        description: "Setze eine ausdrücklich gewünschte einmalige Erinnerung mit diesem Tool, statt Scratch zu schreiben oder nur einen fremden Befehl zu empfehlen. target ist der Sprecher oder ein ID-gesicherter Nutzer aus dem Recent Chat dieses Turns, niemals ein Bot. when ist Berliner Zeit im Format YYYY-MM-DD HH:MM, mindestens 60 Sekunden in der Zukunft. Bei der Zeitumstellung wird eine Zeit in der Frühlingslücke eine Stunde nach vorn verschoben; bei doppelten Herbstzeiten gilt die nächste noch zukünftige Ausführung. text: 1–300 Zeichen, keine Steuerzeichen. Auflisten und Löschen gehen über !remind.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "target": {"type": "string"},
+                "when": {"type": "string", "description": "Berliner Zeit: YYYY-MM-DD HH:MM"},
+                "text": {"type": "string", "minLength": 1, "maxLength": 300}
+            },
+            "required": ["target", "when", "text"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+pub(crate) async fn execute_set_reminder(
+    handle: &ReminderHandle,
+    speaker: &TurnSpeaker,
+    recent_users: &BTreeMap<String, String>,
+    bot_username: &str,
+    echo: &EchoGuard,
+    is_primary_channel: bool,
+    call: &ToolCall,
+) -> ToolResultMessage {
+    let reject =
+        |message: &str| ToolResultMessage::for_call(call, json!({"error": message}).to_string());
+    if !is_primary_channel {
+        return reject(msg::WRONG_CHANNEL);
+    }
+    // A ritual has no viewer mandate and must never impersonate a chat user.
+    if speaker.role == Role::Dreamer {
+        return reject(msg::DENIED);
+    }
+    let Ok(args) = serde_json::from_value::<SetReminderArgs>(call.arguments.clone()) else {
+        return reject(msg::INVALID_ARGUMENTS);
+    };
+    if call.arguments_parse_error.is_some() {
+        return reject(msg::INVALID_ARGUMENTS);
+    }
+    let target = crate::commands::normalize_username(&args.target);
+    if !crate::ping::is_valid_twitch_login(&target) {
+        return reject(msg::INVALID_TARGET);
+    }
+    if is_bot_target("", &target, bot_username, echo) {
+        return reject(msg::BOT_TARGET);
+    }
+    let target_id = if target.eq_ignore_ascii_case(&speaker.login) {
+        &speaker.user_id
+    } else if let Some(id) = recent_users.get(&target) {
+        id
+    } else {
+        return reject(msg::RECENT_ONLY);
+    };
+    if target_id.is_empty()
+        || !target_id.bytes().all(|b| b.is_ascii_digit())
+        || speaker.user_id.is_empty()
+        || !speaker.user_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        return reject(msg::IDENTITY_UNAVAILABLE);
+    }
+    if is_bot_target(target_id, &target, bot_username, echo) {
+        return reject(msg::BOT_TARGET);
+    }
+    let Some(due_at) = parse_local(&args.when, handle.now_utc()) else {
+        return reject(msg::INVALID_LOCAL);
+    };
+    match handle
+        .add(
+            (&speaker.user_id, &speaker.login),
+            (target_id, &target),
+            due_at,
+            &args.text,
+        )
+        .await
+    {
+        Ok(id) => ToolResultMessage::for_call(
+            call,
+            json!({
+                "id": id,
+                "due_berlin": format_due(due_at),
+                "message": msg::confirmation(id, due_at)
+            })
+            .to_string(),
+        ),
+        Err(error) => reject(match error {
+            ReminderError::InvalidIdentity => msg::IDENTITY_UNAVAILABLE,
+            ReminderError::TooSoon => msg::TOO_SOON,
+            ReminderError::InvalidText => msg::INVALID_TEXT,
+            ReminderError::LimitReached => msg::LIMIT,
+            ReminderError::NotFound => msg::NOT_FOUND,
+            ReminderError::Denied => msg::DENIED,
+            ReminderError::IdExhausted => msg::ID_EXHAUSTED,
+            ReminderError::Persist(error) => {
+                crate::log_handled!(error, error, "reminder tool persistence failed");
+                msg::PERSIST_FAILED
+            }
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::twitch::{echo::MouthIdentities, mouth::Agent};
+    use crate::util::clock::Clock;
+    use jiff::Timestamp;
+    use std::sync::Arc;
+
+    struct FixedClock;
+    #[async_trait::async_trait]
+    impl Clock for FixedClock {
+        fn now_utc(&self) -> Timestamp {
+            "2026-12-15T11:00:00Z".parse().unwrap()
+        }
+        async fn sleep_until(&self, _: Timestamp) {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn reminders_reject_unsafe_identity_bot_and_ritual_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = ReminderHandle::load(
+            dir.path(),
+            crate::settings::test_handle(),
+            Arc::new(FixedClock),
+        )
+        .await
+        .unwrap();
+        let mut mouths = MouthIdentities::default();
+        mouths.register(Agent::Aurora, "aurorabot", Some("99"));
+        let echo = EchoGuard::new(mouths);
+        let recent = BTreeMap::from([
+            ("noid".into(), "".into()),
+            ("nonnumeric".into(), "abc".into()),
+            ("renamedbot".into(), "99".into()),
+        ]);
+        for (target, id, role, primary, expected) in [
+            ("utility", "11", Role::Regular, true, msg::BOT_TARGET),
+            ("aurorabot", "11", Role::Regular, true, msg::BOT_TARGET),
+            ("renamedbot", "11", Role::Regular, true, msg::BOT_TARGET),
+            ("noid", "11", Role::Regular, true, msg::IDENTITY_UNAVAILABLE),
+            (
+                "nonnumeric",
+                "11",
+                Role::Regular,
+                true,
+                msg::IDENTITY_UNAVAILABLE,
+            ),
+            ("alice", "", Role::Regular, true, msg::IDENTITY_UNAVAILABLE),
+            (
+                "alice",
+                "abc",
+                Role::Regular,
+                true,
+                msg::IDENTITY_UNAVAILABLE,
+            ),
+            ("alice", "11", Role::Dreamer, true, msg::DENIED),
+            ("alice", "11", Role::Regular, false, msg::WRONG_CHANNEL),
+            ("sheetonly", "11", Role::Regular, true, msg::RECENT_ONLY),
+        ] {
+            let speaker = TurnSpeaker {
+                login: "alice".into(),
+                display_name: "Alice".into(),
+                user_id: id.into(),
+                role,
+            };
+            let call = ToolCall {
+                id: "r".into(),
+                name: SET_REMINDER_TOOL_NAME.into(),
+                arguments: json!({"target": target, "when": "2026-12-15 12:02", "text": "x"}),
+                arguments_parse_error: None,
+            };
+            let result =
+                execute_set_reminder(&handle, &speaker, &recent, "utility", &echo, primary, &call)
+                    .await;
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&result.content).unwrap(),
+                json!({"error": expected})
+            );
+        }
+        assert!(handle.list("11").await.is_empty());
+    }
+}

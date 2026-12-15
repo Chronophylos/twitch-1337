@@ -334,6 +334,28 @@ mod tests {
         assert_eq!(*handle.load(), Settings::compiled_defaults());
     }
 
+    #[test]
+    fn reminders_missing_sparse_fields_keep_defaults_without_migration() {
+        for (fields, cap, cutoff) in [
+            ("", 20, 21_600),
+            ("reminders: (max_pending_per_setter: Some(7)),", 7, 21_600),
+            ("reminders: (late_cutoff_secs: Some(0)),", 20, 0),
+        ] {
+            let body =
+                format!("(schema_version: {SCHEMA_VERSION}, cooldowns: (ai: Some(15)), {fields})");
+            let (dir, _store, handle) = open_with_file(&body);
+            let settings = handle.load();
+            assert_eq!(settings.cooldowns.ai, 15);
+            assert_eq!(settings.reminders.max_pending_per_setter, cap);
+            assert_eq!(settings.reminders.late_cutoff_secs, cutoff);
+            assert!(!has_quarantine(dir.path()));
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap(),
+                body
+            );
+        }
+    }
+
     #[tokio::test]
     async fn apply_persists_writes_handle_and_audits() {
         let (_dir, store, handle, log) = fixture();

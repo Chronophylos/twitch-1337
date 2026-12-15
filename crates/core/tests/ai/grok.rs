@@ -412,6 +412,7 @@ async fn tools_are_registered_per_persona_when_configured() {
         ("emote_stats", true, true),
         ("write_file", false, true),
         ("run_bash", false, true),
+        ("set_reminder", false, true),
     ];
     for (tool, in_grok, in_aurora) in cases {
         assert_eq!(

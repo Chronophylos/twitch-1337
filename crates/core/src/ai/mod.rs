@@ -19,6 +19,7 @@ pub mod prefill;
 pub mod preset;
 pub mod recap;
 pub mod recap_batcher;
+pub mod reminder_tool;
 pub mod reply;
 pub mod session;
 pub mod stock_tool;
