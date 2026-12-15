@@ -1,8 +1,8 @@
 //! Rolling chat-history rendering for the `## Recent chat (#login)` section.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ai::chat_history::{ChatHistoryEntry, eligible, is_own, n_not_own};
+use crate::ai::chat_history::{ChatHistoryEntry, ChatHistorySource, eligible, is_own, n_not_own};
 use crate::twitch::mouth::Agent;
 
 use super::BuildOpts;
@@ -12,6 +12,7 @@ use super::BuildOpts;
 pub(super) struct RecentChat {
     pub(super) body: String,
     pub(super) mentioned: std::collections::BTreeSet<String>,
+    pub(super) users: BTreeMap<String, String>,
 }
 
 pub(super) async fn render_recent_chat(opts: &BuildOpts) -> RecentChat {
@@ -20,6 +21,7 @@ pub(super) async fn render_recent_chat(opts: &BuildOpts) -> RecentChat {
         .unwrap_or_else(|| RecentChat {
             body: String::new(),
             mentioned: BTreeSet::new(),
+            users: BTreeMap::new(),
         })
 }
 
@@ -98,15 +100,33 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     }
 
     let mut mentioned: BTreeSet<String> = BTreeSet::new();
+    let mut users: BTreeMap<String, String> = BTreeMap::new();
     let mut lines: Vec<String> = Vec::with_capacity(chosen.len());
     for entry in chosen {
         lines.push(format_entry_line(entry, current_agent, self_logins));
         mentioned.insert(entry.username.to_ascii_lowercase());
+        let login = entry.username.to_ascii_lowercase();
+        if entry.source == ChatHistorySource::User
+            && let Some(id) = entry.user_id.as_deref()
+            && !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_digit())
+            && crate::ping::is_valid_twitch_login(&login)
+            && !self_logins
+                .iter()
+                .any(|own| own.eq_ignore_ascii_case(&login))
+        {
+            users.retain(|_, previous_id| previous_id.as_str() != id);
+            users.insert(login, id.to_owned());
+        }
     }
 
     let mut body = format!("## Recent chat (#{})\n", opts.primary_login);
     body.push_str(&lines.join("\n"));
-    Some(RecentChat { body, mentioned })
+    Some(RecentChat {
+        body,
+        mentioned,
+        users,
+    })
 }
 
 pub(crate) fn format_entry_line(
@@ -132,4 +152,55 @@ pub(crate) fn format_entry_line(
         return format!("[{ts}] {name} (self): {}", entry.text);
     }
     format!("[{ts}] {name}: {}", entry.text)
+}
+
+#[cfg(test)]
+mod reminder_tests {
+    use super::*;
+    use crate::ai::chat_history::ChatHistoryBuffer;
+    use std::sync::Arc;
+    use tokio::sync::Mutex;
+
+    #[tokio::test]
+    async fn reminders_only_use_numeric_user_identities_in_the_rendered_window() {
+        let mut history = ChatHistoryBuffer::new(crate::settings::test_handle());
+        for (login, id) in [
+            ("oldname", Some("11")),
+            ("NewName", Some("11")),
+            ("reused", Some("12")),
+            ("Reused", Some("13")),
+            ("noid", None),
+            ("badid", Some("id")),
+            ("utility", Some("99")),
+            ("bad-name", Some("14")),
+        ] {
+            history.push_user_with_identity(login, None, id, "visible");
+        }
+        history.push_bot("bot", "bot line", Agent::Grok);
+        let mut opts = BuildOpts {
+            inject_byte_budget: 4096,
+            nonce: "test".into(),
+            primary_history: Some(Arc::new(Mutex::new(history))),
+            primary_login: "chan".into(),
+            current_agent: Agent::Aurora,
+            self_logins: vec!["utility".into()],
+            speaker_login: "speaker".into(),
+            recap_sheet_logins: BTreeSet::from(["recaponly".into()]),
+            n: 20,
+            batch_size: 1,
+            recap_through_seq: 0,
+            recap_enabled: false,
+        };
+        let recent = render_recent_chat(&opts).await;
+        assert_eq!(
+            recent.users,
+            BTreeMap::from([
+                ("newname".into(), "11".into()),
+                ("reused".into(), "13".into()),
+            ])
+        );
+        assert!(recent.body.contains("noid"));
+        opts.n = 1;
+        assert!(render_recent_chat(&opts).await.users.is_empty());
+    }
 }

@@ -89,6 +89,7 @@ pub enum ViewerTool {
     SearchPackages,
     LookupNetwork,
     RunBash,
+    SetReminder,
     TrackShipment,
     LookupStock,
     WebSearch,
@@ -100,12 +101,13 @@ pub enum ViewerTool {
 }
 
 impl ViewerTool {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::DrawTarot,
         Self::PlanFlight,
         Self::SearchPackages,
         Self::LookupNetwork,
         Self::RunBash,
+        Self::SetReminder,
         Self::TrackShipment,
         Self::LookupStock,
         Self::WebSearch,
@@ -125,6 +127,7 @@ impl ViewerTool {
             Self::SearchPackages => super::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
             Self::LookupNetwork => super::network_tool::LOOKUP_NETWORK_TOOL_NAME,
             Self::RunBash => super::bash_tool::RUN_BASH_TOOL_NAME,
+            Self::SetReminder => super::reminder_tool::SET_REMINDER_TOOL_NAME,
             Self::TrackShipment => super::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
             Self::LookupStock => super::stock_tool::LOOKUP_STOCK_TOOL_NAME,
             Self::WebSearch => super::content::tools::WEB_SEARCH_TOOL_NAME,
@@ -163,6 +166,11 @@ impl ViewerTool {
                 "Bash-Sandbox",
                 "Führt kleine Bash-Skripte ohne Netz- oder Host-Zugriff in einer wegwerfbaren Sandbox aus.",
                 "!ai Rechne mit der Bash-Sandbox die ersten zehn Fibonacci-Zahlen aus.",
+            ),
+            Self::SetReminder => (
+                "Erinnerungen",
+                "Setzt eine einmalige Erinnerung für dich oder jemanden aus dem aktuellen Chat.",
+                "!ai Erinnere mich morgen um 09:00 ans Trinken.",
             ),
             Self::TrackShipment => (
                 "DHL-Sendung",
@@ -227,7 +235,8 @@ impl ViewerTool {
             | Self::PlanFlight
             | Self::SearchPackages
             | Self::LookupNetwork
-            | Self::RunBash => true,
+            | Self::RunBash
+            | Self::SetReminder => true,
         }
     }
 
@@ -241,6 +250,7 @@ impl ViewerTool {
                 | Self::SearchPackages
                 | Self::LookupNetwork
                 | Self::RunBash
+                | Self::SetReminder
                 | Self::TrackShipment
                 | Self::LookupStock
         )
@@ -254,6 +264,7 @@ impl ViewerTool {
             Self::SearchPackages => super::packages_tool::search_packages_tool(),
             Self::LookupNetwork => super::network_tool::lookup_network_tool(),
             Self::RunBash => super::bash_tool::run_bash_tool(),
+            Self::SetReminder => super::reminder_tool::set_reminder_tool(),
             Self::TrackShipment => super::dhl_tool::track_shipment_tool(),
             Self::LookupStock => super::stock_tool::lookup_stock_tool(),
             Self::WebSearch => super::content::tools::web_search_tool(),
@@ -301,6 +312,7 @@ mod tests {
             "search_packages",
             "lookup_network",
             "run_bash",
+            "set_reminder",
         ];
         assert_eq!(ids(&catalog(AuroraToolAvailability::default())), baseline);
 

@@ -78,6 +78,12 @@ A Tracked Flight removed because its assigned aircraft never appeared on ADS-B
 within the pending window after tracking began.
 _Avoid_: gave up, abandoned.
 
+## Reminders
+
+**Reminder**:
+A one-shot chat line the setter asks Utility to post to a target (possibly themselves) at a given time. Schedules repeat and Alerts announce events. The Race-Week Reminder is an Alert.
+_Avoid_: timer, schedule, alarm.
+
 ## F1 alerts
 
 **Race Week**:

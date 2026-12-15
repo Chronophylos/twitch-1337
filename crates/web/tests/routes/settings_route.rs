@@ -327,6 +327,57 @@ async fn owner_can_save_cooldown_and_handle_reflects_change() {
 }
 
 #[tokio::test]
+async fn settings_reminders_save_live_validate_and_persist() {
+    let (state, (_p, _m, settings_dir)) = owner_state().await;
+    let handle = state.settings.clone();
+    for (cap, cutoff) in [("7", "120"), ("1", "0")] {
+        let res = post_settings(
+            &state,
+            &[
+                ("reminders.max_pending_per_setter", cap),
+                ("reminders.late_cutoff_secs", cutoff),
+            ],
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+        let flash = read_flash(&res).expect("save flash");
+        assert!(!flash.contains("Restart"), "{flash}");
+        assert!(!state.lifecycle.is_cancelled());
+        assert_eq!(
+            handle.load().reminders.max_pending_per_setter.to_string(),
+            cap
+        );
+        assert_eq!(handle.load().reminders.late_cutoff_secs.to_string(), cutoff);
+        let (_, reopened) = twitch_1337_core::settings::SettingsStore::open(
+            settings_dir.path(),
+            Arc::new(twitch_1337_core::settings::MemoryAuditLog::new()),
+            "test_chan",
+        )
+        .expect("reopen settings");
+        assert_eq!(reopened.load().reminders, handle.load().reminders);
+    }
+
+    let saved = std::fs::read(settings_dir.path().join("settings.ron")).unwrap();
+    for (path, value) in [
+        ("reminders.max_pending_per_setter", "0"),
+        ("reminders.late_cutoff_secs", "-1"),
+    ] {
+        let res = post_settings(&state, &[(path, value)]).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{path}");
+        assert!(body_string(res).await.contains(path));
+        assert_eq!(
+            std::fs::read(settings_dir.path().join("settings.ron")).unwrap(),
+            saved
+        );
+    }
+
+    let res = post_settings(&state, &[("cooldowns.ai", "99")]).await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(handle.load().reminders.max_pending_per_setter, 1);
+    assert_eq!(handle.load().reminders.late_cutoff_secs, 0);
+}
+
+#[tokio::test]
 async fn non_owner_get_settings_returns_403() {
     let (state, _dirs) = owner_state().await;
     // Owner is someone else; the mod session must NOT be admitted as owner.

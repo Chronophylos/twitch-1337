@@ -15,12 +15,19 @@
 
 use std::cell::RefCell;
 use std::fmt::{self, Debug};
+use std::pin::Pin;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::task::{Context, Poll};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use either::Either;
 use futures_util::sink::Sink;
 use futures_util::stream::FusedStream;
+use futures_util::task::AtomicWaker;
 use futures_util::{SinkExt, StreamExt, TryStreamExt, future};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 use tokio::sync::mpsc;
@@ -32,13 +39,71 @@ use twitch_irc::transport::Transport;
 thread_local! {
     // ponytail: one slot per thread, so one IRC connection per test. A client
     // that reconnects (rate-limit second connection) finds it empty.
-    static SLOT: RefCell<Option<DuplexStream>> = const { RefCell::new(None) };
+    static SLOT: RefCell<Option<(DuplexStream, Arc<SendGate>)>> = const { RefCell::new(None) };
 }
 
 /// Handle returned to the test for injecting incoming lines and capturing outgoing ones.
 pub struct TransportHandle {
     pub inject: mpsc::Sender<String>,
     pub capture: mpsc::Receiver<String>,
+    pub send_gate: Arc<SendGate>,
+}
+
+/// Test-only gate at PRIVMSG flush: the IRC client's send acknowledgement waits here.
+#[derive(Default)]
+pub struct SendGate {
+    blocked: AtomicBool,
+    waker: AtomicWaker,
+    entered: tokio::sync::Notify,
+}
+
+impl SendGate {
+    pub fn block(&self) {
+        self.blocked.store(true, Ordering::SeqCst);
+    }
+    pub async fn wait_until_blocked(&self) {
+        self.entered.notified().await;
+    }
+    pub fn release(&self) {
+        self.blocked.store(false, Ordering::SeqCst);
+        self.waker.wake();
+    }
+}
+
+struct GatedSink<S> {
+    inner: S,
+    gate: Arc<SendGate>,
+    privmsg_pending: bool,
+}
+
+impl<S: Sink<IRCMessage, Error = std::io::Error> + Unpin> Sink<IRCMessage> for GatedSink<S> {
+    type Error = std::io::Error;
+
+    fn poll_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Pin::new(&mut self.inner).poll_ready(cx)
+    }
+
+    fn start_send(mut self: Pin<&mut Self>, message: IRCMessage) -> Result<(), Self::Error> {
+        self.privmsg_pending |= message.command == "PRIVMSG";
+        Pin::new(&mut self.inner).start_send(message)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.gate.waker.register(cx.waker());
+        if self.privmsg_pending && self.gate.blocked.load(Ordering::SeqCst) {
+            self.gate.entered.notify_one();
+            return Poll::Pending;
+        }
+        let result = Pin::new(&mut self.inner).poll_flush(cx);
+        if matches!(result, Poll::Ready(Ok(()))) {
+            self.privmsg_pending = false;
+        }
+        result
+    }
+
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Pin::new(&mut self.inner).poll_close(cx)
+    }
 }
 
 /// Set up a fake transport pair. Call BEFORE constructing `TwitchIRCClient`.
@@ -98,11 +163,13 @@ pub async fn install() -> TransportHandle {
         tokio::join!(handshake_task, capture_task);
     });
 
-    SLOT.with(|slot| *slot.borrow_mut() = Some(client_side));
+    let send_gate = Arc::new(SendGate::default());
+    SLOT.with(|slot| *slot.borrow_mut() = Some((client_side, send_gate.clone())));
 
     TransportHandle {
         inject: inject_tx,
         capture: capture_rx,
+        send_gate,
     }
 }
 
@@ -152,7 +219,7 @@ impl Transport for FakeTransport {
     type Outgoing = Box<dyn Sink<IRCMessage, Error = std::io::Error> + Unpin + Send + Sync>;
 
     async fn new() -> Result<Self, FakeTransportConnectError> {
-        let stream = SLOT.with(|slot| slot.borrow_mut().take()).ok_or_else(|| {
+        let (stream, gate) = SLOT.with(|slot| slot.borrow_mut().take()).ok_or_else(|| {
             FakeTransportConnectError(
                 "no stream on this thread; call fake_transport::install() before building the \
                  client, from a current-thread runtime"
@@ -177,7 +244,11 @@ impl Transport for FakeTransport {
 
         Ok(FakeTransport {
             incoming: Box::new(message_stream),
-            outgoing: Box::new(message_sink),
+            outgoing: Box::new(GatedSink {
+                inner: message_sink,
+                gate,
+                privmsg_pending: false,
+            }),
         })
     }
 

@@ -21,6 +21,7 @@ pub mod ping_admin;
 pub mod ping_trigger;
 pub mod pw;
 pub mod registry;
+pub mod remind;
 pub mod reply_emotes;
 pub mod reupload;
 pub mod servers;
@@ -125,6 +126,8 @@ pub const RESERVED_PING_NAMES: &[&str] = &[
     "!p",
     "!pb",
     "!pw",
+    "!remind",
+    "!remindme",
     "!reupload",
     "!servers",
     "!sb",

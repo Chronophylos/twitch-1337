@@ -8,6 +8,7 @@ pub mod emote_usage;
 pub mod feedback;
 pub mod latency;
 pub mod link_correction;
+pub mod reminders;
 pub mod router;
 pub mod schedule_runner;
 pub mod spawn;

@@ -482,6 +482,13 @@ async fn prepare(
     metrics::observe_irc_latency(Arc::clone(&latency_value));
     // One interpreter semaphore for `!bash` and Aurora's `run_bash`.
     let bash_permits = twitch_1337_core::commands::bash::shared_permits(&settings_handle);
+    let reminders = twitch_1337_core::reminders::ReminderHandle::load(
+        &get_data_dir(),
+        settings_handle.clone(),
+        clock.clone(),
+    )
+    .await
+    .wrap_err("load reminders")?;
     let services = Services {
         clock,
         llm,
@@ -506,6 +513,7 @@ async fn prepare(
         ai_enabled: config.ai.is_some(),
         started_at,
         ping: ping_handle,
+        reminders,
         command_catalog: Default::default(),
         aurora_tools: Default::default(),
         memory_store,

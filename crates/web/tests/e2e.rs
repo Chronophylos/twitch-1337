@@ -722,6 +722,16 @@ async fn settings_controls_have_accessible_names() {
     // amount (its posted value lives in a hidden input), and a select.
     for (css, role, name) in [
         ("[id=\"cooldowns.ai\"]", "spinbutton", "ai"),
+        (
+            "[id=\"reminders.max_pending_per_setter\"]",
+            "spinbutton",
+            "max_pending_per_setter",
+        ),
+        (
+            "[id=\"reminders.late_cutoff_secs\"]",
+            "spinbutton",
+            "late_cutoff_secs",
+        ),
         ("[id=\"alerts.quake.enabled\"]", "switch", "enabled"),
         (
             "[id=\"ai.memory.soul_bytes_display\"]",

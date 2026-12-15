@@ -1,6 +1,6 @@
 //! Aurora chat-turn context: recent chat + nonce-fenced memory/scratch blocks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use eyre::Result;
@@ -63,6 +63,7 @@ pub struct BuildOpts {
 /// (dreamer) concatenate `memory` + `scratch` themselves.
 pub struct ChatTurnContext {
     pub recent_chat: String,
+    pub recent_users: BTreeMap<String, String>,
     pub memory: String,
     pub scratch: String,
     /// Ids of the user sheets whose body made it into `memory`.
@@ -190,6 +191,7 @@ pub async fn build_chat_turn_context(
     let recent_chat = recent.body;
     Ok(ChatTurnContext {
         recent_chat,
+        recent_users: recent.users,
         memory,
         scratch,
         packed_user_ids,

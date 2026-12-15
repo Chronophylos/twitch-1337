@@ -1,0 +1,21 @@
+{# crates/web/templates/settings/cards/reminders.html #}
+{% import "settings/_macros.html" as m %}
+
+<section id="sec-reminders" class="settings-card" data-section="reminders">
+  <header class="settings-card-head">
+    <div>
+      <h2>Reminders</h2>
+    </div>
+    <div class="settings-card-tag">
+      <span class="card-dirty" hidden>0 modified</span>
+    </div>
+  </header>
+  <div class="settings-rows">
+    {% call m::num_row("reminders", self.knob("reminders.max_pending_per_setter"),
+       "Maximum pending reminders set by one user.",
+       current.reminders.max_pending_per_setter, defaults.reminders.max_pending_per_setter, "") %}{% endcall %}
+    {% call m::num_row("reminders", self.knob("reminders.late_cutoff_secs"),
+       "Post missed reminders up to this many seconds after their due time.",
+       current.reminders.late_cutoff_secs, defaults.reminders.late_cutoff_secs, "s") %}{% endcall %}
+  </div>
+</section>
