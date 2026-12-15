@@ -789,6 +789,16 @@ pub(crate) fn spawn_handlers<T, L>(
     let command_cancellation =
         commands::CommandCancellation::from_token(lifecycle.cancellation_token());
     let (command_admission, command_receiver) = commands::command_admission_channel();
+    let (next_chat, next_chat_rx) = mpsc::channel(100);
+    supervisor.spawn_result(
+        "next-chat reminders",
+        super::reminders::run_next_chat(
+            services.clone(),
+            chat_sender.clone(),
+            next_chat_rx,
+            command_cancellation.clone(),
+        ),
+    );
     let command_manager = commands::CommandExecutionManager::new(
         command_receiver,
         Arc::clone(&command_registry),
@@ -818,6 +828,7 @@ pub(crate) fn spawn_handlers<T, L>(
                 registry: command_registry,
                 admission: command_admission,
                 cancellation: command_cancellation,
+                next_chat,
             }),
         );
     }

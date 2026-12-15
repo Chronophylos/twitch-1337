@@ -1,6 +1,6 @@
 //! Twitch command ingress. Filters PRIVMSGs from the broadcast channel,
 //! resolves commands in registry order, executes bounded commands inline, and
-//! hands background invocations to the bounded execution manager.
+//! hands background invocations and ordered next-chat receipts to bounded queues.
 
 use std::sync::Arc;
 
@@ -44,6 +44,7 @@ pub struct CommandConfig<T: Transport, L: LoginCredentials> {
     pub admission: CommandAdmissionSender<T, L>,
     /// Candidate 08-derived cancellation shared by ingress and execution.
     pub cancellation: CommandCancellation,
+    pub(crate) next_chat: tokio::sync::mpsc::Sender<super::reminders::NextChat>,
 }
 
 /// Handler for generic text commands that start with `!`.
@@ -61,6 +62,7 @@ where
         registry,
         admission,
         cancellation,
+        next_chat,
     } = cfg;
 
     // Snapshot of the dashboard-managed settings at startup. Reads below use
@@ -92,7 +94,7 @@ where
         registry,
         admission,
         cancellation,
-        Some(services.clone()),
+        Some(next_chat),
     )
     .await
 }
@@ -191,7 +193,9 @@ where
     cancellation: &'a CommandCancellation,
 }
 
-async fn dispatch_command<T, L>(request: CommandDispatch<'_, T, L>) -> Result<()>
+async fn dispatch_command<T, L>(
+    request: CommandDispatch<'_, T, L>,
+) -> Result<Option<tokio::sync::oneshot::Receiver<()>>>
 where
     T: Transport,
     L: LoginCredentials,
@@ -221,13 +225,13 @@ where
         .is_some()
     {
         debug!(command = %trigger, "Skipping suspended command");
-        return Ok(());
+        return Ok(None);
     }
 
     // Lifecycle may be cancelled while the suspension lookup is in flight.
     // No new invocation may cross either execution boundary after that point.
     if cancellation.is_cancelled() {
-        return Ok(());
+        return Ok(None);
     }
 
     // Runs inside the handler span, so this is its child. `CommandId` is the
@@ -251,7 +255,7 @@ where
         Ok(invocation) => invocation,
         Err(e) => {
             crate::log_handled!(error, e, "Skipping command without a stable user key");
-            return Ok(());
+            return Ok(None);
         }
     };
     let completion = if command.id() == "remind" {
@@ -311,15 +315,30 @@ where
             }
         },
     }
-    if let Some(completion) = completion {
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => {},
-            _ = completion => {},
-        }
-    }
 
-    Ok(())
+    Ok(completion)
+}
+
+fn queue_next_chat(
+    sender: &Option<tokio::sync::mpsc::Sender<super::reminders::NextChat>>,
+    message: &twitch_irc::message::PrivmsgMessage,
+    sequence: u64,
+    completion: Option<tokio::sync::oneshot::Receiver<()>>,
+) {
+    if let Some(sender) = sender
+        && let Err(error) = sender.try_send(super::reminders::NextChat {
+            target_id: message.sender.id.clone(),
+            login: message.sender.login.clone(),
+            channel: message.channel_login.clone(),
+            sequence,
+            completion,
+        })
+    {
+        tracing::warn!(
+            closed = matches!(error, tokio::sync::mpsc::error::TrySendError::Closed(_)),
+            "Next-chat delivery queue unavailable; reminder remains pending"
+        );
+    }
 }
 
 /// Main dispatch loop for trait-based commands. In `admin_channel` only the
@@ -339,7 +358,7 @@ pub(crate) async fn run_command_dispatcher<T, L>(
     registry: Arc<CommandRegistry<T, L>>,
     admission: CommandAdmissionSender<T, L>,
     cancellation: CommandCancellation,
-    reminder_services: Option<Arc<Services>>,
+    next_chat: Option<tokio::sync::mpsc::Sender<super::reminders::NextChat>>,
 ) -> Result<()>
 where
     T: Transport,
@@ -400,7 +419,7 @@ where
 
                 let words: Vec<&str> = privmsg.message_text.split_whitespace().collect();
                 if let Some((command_id, entry, inv)) = find_enabled_command(&registry, &words) {
-                    dispatch_command(CommandDispatch {
+                    let completion = dispatch_command(CommandDispatch {
                         command_id,
                         entry,
                         privmsg: privmsg.clone(),
@@ -414,16 +433,7 @@ where
                     })
                     .instrument(inbound.handler_span(HANDLER))
                     .await?;
-                    if let Some(services) = &reminder_services {
-                        super::reminders::deliver_next_chat(
-                            services,
-                            &sender,
-                            privmsg,
-                            inbound.sequence,
-                            &cancellation,
-                        )
-                        .await;
-                    }
+                    queue_next_chat(&next_chat, privmsg, inbound.sequence, completion);
                     continue;
                 }
 
@@ -435,7 +445,7 @@ where
                     && rest.len() != words.len()
                     && let Some((command_id, entry, inv)) = find_enabled_command(&registry, rest)
                 {
-                    dispatch_command(CommandDispatch {
+                    let completion = dispatch_command(CommandDispatch {
                         command_id,
                         entry,
                         privmsg: privmsg.clone(),
@@ -449,29 +459,11 @@ where
                     })
                     .instrument(inbound.handler_span(HANDLER))
                     .await?;
-                    if let Some(services) = &reminder_services {
-                        super::reminders::deliver_next_chat(
-                            services,
-                            &sender,
-                            privmsg,
-                            inbound.sequence,
-                            &cancellation,
-                        )
-                        .await;
-                    }
+                    queue_next_chat(&next_chat, privmsg, inbound.sequence, completion);
                     continue;
                 }
 
-                if let Some(services) = &reminder_services {
-                    super::reminders::deliver_next_chat(
-                        services,
-                        &sender,
-                        privmsg,
-                        inbound.sequence,
-                        &cancellation,
-                    )
-                    .await;
-                }
+                queue_next_chat(&next_chat, privmsg, inbound.sequence, None);
                 // No command matched. A reply whose direct parent is a Mouth
                 // starts a Follow-up Turn for that agent.
                 let Some(parent) = privmsg.reply_parent.as_ref() else {
@@ -502,7 +494,7 @@ where
                         "Mouth-parent reply starting Follow-up Turn"
                     );
                 });
-                dispatch_command(CommandDispatch {
+                let _completion = dispatch_command(CommandDispatch {
                     command_id: *command_id,
                     entry,
                     privmsg: privmsg.clone(),

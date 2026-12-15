@@ -7,6 +7,8 @@
 //! 60 seconds ahead and use Berlin civil time (date-only defaults to 09:00).
 //! Both modes share ownership, 1–300 non-control characters and pending limits.
 //! Aurora can set notes for the speaker or ID-backed Recent Chat users only.
+//! Next-chat delivery runs in a separate supervised worker; a saturated receipt
+//! queue leaves notes pending for a later message rather than blocking commands.
 //!
 //! Mutations persist before becoming visible. Delivery removes first: a crash or
 //! failed send can lose a line, but never replays it after restart.

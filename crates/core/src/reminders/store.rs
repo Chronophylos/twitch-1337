@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,7 +6,7 @@ use eyre::WrapErr as _;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, MutexGuard, Notify};
 
 use crate::settings::SettingsHandle;
 use crate::util::clock::Clock;
@@ -124,7 +124,14 @@ impl ReminderHandle {
         &self,
         edit: impl FnOnce(&mut ReminderState, &Self) -> Result<(R, bool), ReminderError>,
     ) -> Result<R, ReminderError> {
-        let mut state = self.state.lock().await;
+        self.transaction_locked(self.state.lock().await, edit).await
+    }
+
+    async fn transaction_locked<R>(
+        &self,
+        mut state: MutexGuard<'_, ReminderState>,
+        edit: impl FnOnce(&mut ReminderState, &Self) -> Result<(R, bool), ReminderError>,
+    ) -> Result<R, ReminderError> {
         let mut candidate = state.clone();
         let (result, changed) = edit(&mut candidate, self)?;
         if changed {
@@ -280,22 +287,42 @@ impl ReminderHandle {
         target_id: &str,
         sequence: u64,
     ) -> Result<Option<(u64, Reminder)>, ReminderError> {
-        self.transaction(|state, _| {
-            let id = state
-                .reminders
-                .iter()
-                .filter(|(_, reminder)| {
-                    reminder.next_chat
-                        && reminder.target_id == target_id
-                        && sequence > reminder.created_sequence
-                })
-                .min_by_key(|(id, _)| **id)
-                .map(|(&id, _)| id);
-            let result =
-                id.and_then(|id| state.reminders.remove(&id).map(|reminder| (id, reminder)));
-            Ok((result, id.is_some()))
+        let state = self.state.lock().await;
+        let Some(id) = state
+            .reminders
+            .iter()
+            .find(|(_, reminder)| {
+                reminder.next_chat
+                    && reminder.target_id == target_id
+                    && sequence > reminder.created_sequence
+            })
+            .map(|(&id, _)| id)
+        else {
+            return Ok(None);
+        };
+        self.transaction_locked(state, move |state, _| {
+            let reminder = state.reminders.remove(&id).map(|reminder| (id, reminder));
+            Ok((reminder, true))
         })
         .await
+    }
+
+    pub(crate) async fn next_chat_setters(&self, target_id: &str, sequence: u64) -> Vec<String> {
+        let state = self.state.lock().await;
+        state
+            .reminders
+            .values()
+            .filter(|reminder| {
+                reminder.next_chat
+                    && reminder.target_id == target_id
+                    && reminder.setter_id != target_id
+                    && sequence > reminder.created_sequence
+            })
+            .map(|reminder| reminder.setter_id.as_str())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
     }
     pub(crate) fn now_utc(&self) -> Timestamp {
         self.clock.now_utc()
@@ -402,6 +429,50 @@ mod tests {
             Err(ReminderError::Persist(_))
         ));
         assert_eq!(handle.list("1").await[0].0, id);
+    }
+
+    #[tokio::test]
+    async fn next_chat_setters_filter_deduplicate_and_preserve_receipt_fences() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = open(dir.path()).await;
+        for (setter, target, text) in [
+            (("1", "alice"), ("2", "bob"), "first"),
+            (("1", "alice"), ("2", "bob"), "duplicate setter"),
+            (("2", "bob"), ("2", "bob"), "self"),
+            (("3", "carol"), ("2", "bob"), "another setter"),
+            (("4", "dave"), ("3", "carol"), "other target"),
+        ] {
+            handle.add_next_chat(setter, target, text).await.unwrap();
+        }
+        handle
+            .add(
+                ("5", "eve"),
+                ("2", "bob"),
+                now() + SignedDuration::from_secs(60),
+                "scheduled",
+            )
+            .await
+            .unwrap();
+        let sequence = crate::twitch::handlers::router::receipt_sequence();
+        handle
+            .add_next_chat(("6", "frank"), ("2", "bob"), "newer than receipt")
+            .await
+            .unwrap();
+        let creation = handle.list("6").await[0].1.created_sequence;
+
+        assert_eq!(handle.next_chat_setters("2", sequence).await, ["1", "3"]);
+        assert_eq!(handle.next_chat_setters("2", creation).await, ["1", "3"]);
+        assert_eq!(
+            handle.next_chat_setters("2", creation + 1).await,
+            ["1", "3", "6"]
+        );
+        assert!(handle.next_chat_setters("2", 0).await.is_empty());
+        assert!(handle.next_chat_setters("7", sequence).await.is_empty());
+        assert_eq!(handle.list("1").await[0].1.text, "first");
+        assert_eq!(
+            open(dir.path()).await.list("6").await[0].1.text,
+            "newer than receipt"
+        );
     }
 
     use crate::settings::audit::MemoryAuditLog;

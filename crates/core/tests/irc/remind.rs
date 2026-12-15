@@ -67,6 +67,8 @@ struct Lookup {
     backwards: HashMap<String, String>,
     fail: bool,
     calls: AtomicUsize,
+    forward_entered: Option<Arc<Semaphore>>,
+    forward_blocked: Option<Arc<Semaphore>>,
     entered: Option<Arc<Semaphore>>,
     blocked: Option<Arc<Semaphore>>,
 }
@@ -74,6 +76,12 @@ struct Lookup {
 impl UserLookup for Lookup {
     async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(entered) = &self.forward_entered {
+            entered.add_permits(1);
+        }
+        if let Some(blocked) = &self.forward_blocked {
+            blocked.acquire().await.unwrap().forget();
+        }
         if self.fail {
             return Err(UserLookupError::MissingToken);
         }
@@ -83,9 +91,8 @@ impl UserLookup for Lookup {
         &self,
         ids: &[&str],
     ) -> Result<HashMap<String, String>, UserLookupError> {
-        assert!(ids.len() <= 2);
-        if ids.len() == 2 {
-            assert_ne!(ids[0], ids[1]);
+        for (index, id) in ids.iter().enumerate() {
+            assert!(!ids[..index].contains(id));
         }
         if let Some(entered) = &self.entered {
             entered.add_permits(1);
@@ -1023,5 +1030,104 @@ async fn remind_next_chat_other_identity_all_oldest_first_and_no_expiry() {
         "@renamed Erinnerung von @alice: restored"
     );
     restored.shutdown().await;
+    bot.shutdown().await;
+}
+
+async fn expect_help_during_lookup(bot: &mut TestBot, entered: &Semaphore) {
+    tokio::time::timeout(WAIT, entered.acquire())
+        .await
+        .expect("lookup never started")
+        .unwrap()
+        .forget();
+    bot.send_privmsg_as("viewer", "99", "!help remindme").await;
+    assert!(bot.expect_reply(WAIT).await.contains("!remind"));
+}
+
+#[tokio::test]
+async fn remind_target_lookup_does_not_block_unrelated_help() {
+    let entered = Arc::new(Semaphore::new(0));
+    let blocked = Arc::new(Semaphore::new(0));
+    let mut bot = TestBotBuilder::new()
+        .at(now())
+        .with_user_lookup(Arc::new(Lookup {
+            forwards: [("someuser".into(), "22".into())].into(),
+            forward_entered: Some(entered.clone()),
+            forward_blocked: Some(blocked.clone()),
+            ..Default::default()
+        }))
+        .spawn()
+        .await;
+    bot.send_privmsg_as("alice", "11", "!remind someuser water")
+        .await;
+    expect_help_during_lookup(&mut bot, &entered).await;
+    blocked.add_permits(1);
+    assert_eq!(bot.expect_reply(WAIT).await, msg::next_chat_confirmation(1));
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn remind_next_chat_batches_setters_without_blocking_unrelated_help() {
+    let entered = Arc::new(Semaphore::new(0));
+    let blocked = Arc::new(Semaphore::new(0));
+    let entries = [(1, "11", "one"), (2, "33", "two"), (3, "11", "three")]
+        .into_iter()
+        .map(|(id, setter, text)| {
+            let mut entry = reminder(now(), text);
+            entry.next_chat = true;
+            entry.setter_id = setter.into();
+            entry.created_at = now() - SignedDuration::from_secs(5 - id as i64);
+            (id, entry)
+        })
+        .collect();
+    let mut bot = TestBotBuilder::new()
+        .at(now())
+        .with_seeded_reminders(4, entries)
+        .with_user_lookup(Arc::new(Lookup {
+            backwards: [
+                ("11".into(), "first".into()),
+                ("33".into(), "second".into()),
+            ]
+            .into(),
+            entered: Some(entered.clone()),
+            blocked: Some(blocked.clone()),
+            ..Default::default()
+        }))
+        .spawn()
+        .await;
+    bot.send_privmsg_as("renamed", "22", "hello").await;
+    expect_help_during_lookup(&mut bot, &entered).await;
+    let persisted = reopen(&bot).await;
+    assert_eq!(persisted.list("11").await.len(), 2);
+    assert_eq!(persisted.list("33").await.len(), 1);
+    blocked.add_permits(1);
+    for (setter, text) in [("first", "one"), ("second", "two"), ("first", "three")] {
+        assert_eq!(
+            bot.expect_reply(WAIT).await,
+            format!("@renamed Erinnerung von @{setter}: {text}")
+        );
+    }
+    assert_eq!(entered.available_permits(), 0);
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn remind_next_chat_self_uses_current_login_without_lookup() {
+    let entered = Arc::new(Semaphore::new(0));
+    let mut bot = TestBotBuilder::new()
+        .at(now())
+        .with_user_lookup(Arc::new(Lookup {
+            entered: Some(entered.clone()),
+            blocked: Some(Arc::new(Semaphore::new(0))),
+            ..Default::default()
+        }))
+        .spawn()
+        .await;
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remindme water").await,
+        msg::next_chat_confirmation(1)
+    );
+    bot.send_privmsg_as("renamed", "11", "hello").await;
+    assert_eq!(bot.expect_reply(WAIT).await, "@renamed Erinnerung: water");
+    assert_eq!(entered.available_permits(), 0);
     bot.shutdown().await;
 }

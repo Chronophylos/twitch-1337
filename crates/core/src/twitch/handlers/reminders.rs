@@ -113,23 +113,83 @@ pub async fn run_reminders<T, L>(
     }
 }
 
+pub(crate) struct NextChat {
+    pub target_id: String,
+    pub login: String,
+    pub channel: String,
+    pub sequence: u64,
+    pub completion: Option<tokio::sync::oneshot::Receiver<()>>,
+}
+
+/// Bounded delivery work never waits on the command ingress path.
+pub(crate) async fn run_next_chat<T: Transport, L: LoginCredentials>(
+    services: Arc<Services>,
+    sender: Arc<ChatSender<T, L>>,
+    mut messages: tokio::sync::mpsc::Receiver<NextChat>,
+    cancellation: crate::commands::CommandCancellation,
+) -> eyre::Result<()> {
+    loop {
+        let request = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Ok(()),
+            request = messages.recv() => match request {
+                Some(request) => request,
+                None => return Ok(()),
+            },
+        };
+        if request.channel != services.channel {
+            continue;
+        }
+        if let Some(completion) = request.completion {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return Ok(()),
+                _ = completion => {},
+            }
+        }
+        deliver_next_chat(
+            &services,
+            &sender,
+            &request.target_id,
+            &request.login,
+            request.sequence,
+            &cancellation,
+        )
+        .await;
+    }
+}
+
 /// Each removal is durable before its send; never remove a whole batch in advance.
-pub(crate) async fn deliver_next_chat<T: Transport, L: LoginCredentials>(
+async fn deliver_next_chat<T: Transport, L: LoginCredentials>(
     services: &Services,
     sender: &ChatSender<T, L>,
-    message: &twitch_irc::message::PrivmsgMessage,
+    target_id: &str,
+    login: &str,
     sequence: u64,
     cancellation: &crate::commands::CommandCancellation,
 ) {
-    if message.channel_login != services.channel {
-        return;
-    }
+    let ids = services
+        .reminders
+        .next_chat_setters(target_id, sequence)
+        .await;
+    let names = if ids.is_empty() {
+        Default::default()
+    } else {
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return,
+            result = services.user_lookup.logins_by_ids(&ids) => match result {
+                Ok(names) => names,
+                Err(error) => {
+                    crate::log_handled!(warn, error, "Failed to resolve reminder setters");
+                    Default::default()
+                }
+            },
+        }
+    };
     while !cancellation.is_cancelled() {
-        let reminder = match services
-            .reminders
-            .take_next_chat(&message.sender.id, sequence)
-            .await
-        {
+        let reminder = match services.reminders.take_next_chat(target_id, sequence).await {
             Ok(Some((_, reminder))) => reminder,
             Ok(None) => return,
             Err(error) => {
@@ -137,23 +197,15 @@ pub(crate) async fn deliver_next_chat<T: Transport, L: LoginCredentials>(
                 return;
             }
         };
-        let ids = [reminder.setter_id.as_str()];
-        let names = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => return,
-            result = services.user_lookup.logins_by_ids(&ids) => match result {
-                Ok(names) => names,
-                Err(error) => {
-                    crate::log_handled!(warn, error, "Failed to resolve reminder setter");
-                    Default::default()
-                }
-            },
+        let setter = if reminder.setter_id == target_id {
+            login
+        } else {
+            names
+                .get(&reminder.setter_id)
+                .filter(|login| is_valid_twitch_login(login))
+                .unwrap_or(&reminder.setter_login)
         };
-        let setter = names
-            .get(&reminder.setter_id)
-            .filter(|login| is_valid_twitch_login(login))
-            .unwrap_or(&reminder.setter_login);
-        let line = msg::delivery(&reminder, setter, &message.sender.login, false);
+        let line = msg::delivery(&reminder, setter, login, false);
         tokio::select! {
             biased;
             _ = cancellation.cancelled() => return,
