@@ -93,8 +93,9 @@ _Avoid_: F1 command, schedule
 **Memory**:
 The durable, curated record the bot keeps of itself and its chat — the Soul, the
 Lore, and one Character Sheet per user. The Dreamer may rewrite all of it; in a
-Turn only Aurora writes it, and only within the speaker's Role (see Soul, Lore,
-Character Sheet). Grok never writes. Memory is meant to last indefinitely. Scratch and Transcripts are *not* Memory.
+Turn only Aurora writes it, within the invoking viewer's role or as Autonomous
+Aurora. Grok never writes. Memory is meant to last indefinitely. Scratch and
+Transcripts are *not* Memory.
 _Avoid_: durable memory (redundant), long-term memory, memories.
 
 **Soul**:
@@ -132,6 +133,12 @@ created. Not Memory: the Dreamer drains whatever is worth
 keeping and deletes the rest.
 _Avoid_: state (reserved for the persisted flight record), volatile state,
 working memory, cache.
+
+**Watchlist**:
+A bounded Scratch note describing what Aurora currently wants to notice in chat.
+Aurora owns it and can revise or clear it in any of her Turns. The Dreamer
+curates it during the Ritual. It never overrides Hard Policy.
+_Avoid_: interest profile, trigger list, policy.
 
 **Transcript**:
 The raw verbatim log of one day's channel messages. Not Memory: nobody curates
@@ -197,6 +204,22 @@ transcript. Lives in `crates/core/src/ai/turn.rs` (`TurnRunner::run_turn`);
 `AiCommand` is the Twitch adapter around it.
 _Avoid_: thread, session (the per-call `session_id` is a tracing nonce),
 conversation.
+
+**Proactive Turn**:
+A Turn Aurora initiates without a viewer request, prompted by one message in
+context. She may post a standalone message or stay silent.
+_Avoid_: Follow-up, automatic reply.
+
+**Autonomous Aurora**:
+Aurora acting on her own behalf in a Proactive Turn, without inheriting any
+viewer's permissions. She may update existing Character Sheets and manage her
+own Scratch, but cannot write Lore, Soul or viewer-owned Scratch.
+_Avoid_: acting as the selected viewer, Dreamer.
+
+**Hard Policy**:
+The dashboard-controlled rules limiting when Aurora may consider or post a
+proactive message. Aurora cannot change them.
+_Avoid_: preferences, Watchlist.
 
 **Follow-up**:
 A Twitch reply whose parent is an agent line. It starts a new Turn for that
