@@ -266,7 +266,9 @@ fn subtitle_for_kind(kind: &FileKind) -> &'static str {
         FileKind::Soul => "The bot's stable self-description. Read on every `!ai` turn.",
         FileKind::Lore => "Channel-wide history and running threads.",
         FileKind::User { .. } => "One user's Character Sheet.",
-        FileKind::Scratch { .. } => "A scratch note stored in Memory.",
+        FileKind::Scratch { .. } => {
+            "Scratch notes are short-lived. The Dreamer moves useful details into Memory."
+        }
     }
 }
 
@@ -301,7 +303,7 @@ fn note_excerpt(body: &str) -> String {
     line.chars().take(140).collect()
 }
 
-const SLUG_VALIDATION_MSG: &str = "must be 1-64 chars, [a-zA-Z0-9._-], not `new`/`delete`, no `..`";
+const SLUG_VALIDATION_MSG: &str = "Use 1–64 characters for the slug. Start with a lowercase letter (a–z) or digit (0–9). After that, hyphens are also allowed. Don’t use a reserved name such as new or delete, or end the slug with -YYYY-MM-DD.";
 
 /// `..` is the security-critical case: without it a `/memory/scratch/..` URL would
 /// reach `read_kind` and could escape `memories/scratch/` to leak SOUL.md or
@@ -1227,7 +1229,7 @@ fn render_scratch_create(
         status,
         &EditorTpl {
             title: "new scratch note",
-            subtitle: "The slug becomes part of the note’s filename.",
+            subtitle: "Scratch notes are short-lived. The slug becomes part of the note’s filename.",
             meta_path: "memories/scratch/<slug>.md".to_owned(),
             body,
             csrf: csrf_hex,

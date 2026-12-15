@@ -44,7 +44,7 @@ pub mod msg {
     /// Sent to the invoking viewer when a round exceeds the profile timeout.
     pub const TIMEOUT: &str = "Die KI hat nicht rechtzeitig geantwortet";
     pub const PROVIDER_PAYMENT: &str = "Der KI-Anbieter verlangt eine Zahlung";
-    pub const PROVIDER_RATE_LIMITED: &str = "Zu viele KI-Anfragen auf einmal";
+    pub const PROVIDER_RATE_LIMITED: &str = "Beim KI-Anbieter ist ein Anfragelimit erreicht";
     pub const PROVIDER_AUTH: &str = "Der KI-Anbieter hat den Zugriff verweigert";
 }
 

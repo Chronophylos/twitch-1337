@@ -33,7 +33,7 @@
        "How many memory writes the model may issue per turn.",
        current.ai.aurora.max_writes_per_turn, defaults.ai.aurora.max_writes_per_turn, "") %}{% endcall %}
     {% call m::num_row("ai_aurora", self.knob("ai.aurora.min_response_delay_ms"),
-       "Minimum time from the start of a turn until Aurora replies (ms). Set to 0 to disable the delay.",
+       "Minimum time from the start of a turn until Aurora or Grok replies (ms). Set to 0 to disable the delay.",
        current.ai.aurora.min_response_delay_ms, defaults.ai.aurora.min_response_delay_ms, "") %}{% endcall %}
     {% call m::num_row("ai_aurora", self.knob("ai.aurora.reply_target_chars"),
        "Target reply length in characters. Must not exceed reply_soft_chars.",

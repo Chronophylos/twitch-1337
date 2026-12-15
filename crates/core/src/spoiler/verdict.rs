@@ -11,7 +11,7 @@ use twitch_1337_data::prompts::SPOILER_QUESTION;
 pub mod msg {
     use std::fmt::Display;
 
-    pub const INSUFFICIENT: &str = "⬜ Zu wenig Informationen für eine Einschätzung";
+    pub const INSUFFICIENT: &str = "⬜ Ich kann nicht einschätzen, ob das ein Spoiler ist";
 
     pub fn unrelated(game: impl Display) -> String {
         format!("⬜ Hier geht es wohl nicht um {game}")

@@ -341,7 +341,7 @@ impl<'a> Catalog<'a> {
                 stern,
             ),
             Reject::RecipientBlocks { login } => trail(
-                &format!("@{login} nimmt keine Flüsternachrichten von uns an."),
+                &format!("Twitch hat die Flüsternachricht an @{login} abgelehnt."),
                 stern,
             ),
             Reject::TwitchError => trail(
@@ -401,7 +401,7 @@ mod tests {
         let r3 = c.reject(&Reject::TooLong { room: 12 });
         assert!(r3.contains(" 12 ") && r3.ends_with(" T"), "{r3}");
         let r14 = c.reject(&Reject::RecipientBlocks { login: "x" });
-        assert!(r14.starts_with("@x ") && r14.ends_with(" T"), "{r14}");
+        assert!(r14.contains("@x") && r14.ends_with(" T"), "{r14}");
     }
 
     #[test]

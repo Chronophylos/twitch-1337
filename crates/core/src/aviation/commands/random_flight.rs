@@ -19,7 +19,7 @@ pub mod msg {
 
     pub const USAGE: &str = "Nutze !fl <ICAO-Typ> <dauer>, z. B. !fl A20N 1h";
     pub const UNKNOWN_AIRCRAFT: &str = "Unbekannter ICAO-Flugzeugtyp";
-    pub const TIMED_OUT: &str = "Routensuche nach 10 Sekunden abgebrochen";
+    pub const TIMED_OUT: &str = "Nach 10 Sekunden lag noch kein Ergebnis der Routensuche vor";
     pub const NO_ROUTE: &str = "Keine passende Route gefunden. Versuch eine andere Dauer";
 
     pub fn block_time_too_long(aircraft: impl Display, max: impl Display) -> String {

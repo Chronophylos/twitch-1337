@@ -11,7 +11,7 @@
   </header>
   <div class="settings-rows">
     {% call m::num_row("ai_history", self.knob("ai.history.length"),
-       "Chat lines to keep. Allow room for n recent lines plus one Recap batch when Recap is on.",
+       "Keep at least n + batch_size chat lines, even when Recap is off. Set to 0 to disable history when Chat logs are off.",
        current.ai.history.length, defaults.ai.history.length, "msgs") %}{% endcall %}
     {% call m::num_row("ai_history", self.knob("ai.history.n"),
        "Recent chat lines to include word for word in each prompt.",

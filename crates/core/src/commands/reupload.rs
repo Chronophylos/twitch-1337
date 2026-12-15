@@ -29,7 +29,7 @@ pub mod msg {
     pub const EMPTY: &str = "Die Datei ist leer";
     pub const FETCH_TIMEOUT: &str = "Das Laden der Datei hat zu lange gedauert";
     pub const FETCH_FAILED: &str = "Die Datei konnte nicht geladen werden";
-    pub const UPLOAD_FAILED: &str = "Die Datei konnte nicht hochgeladen werden";
+    pub const UPLOAD_FAILED: &str = "Vom Upload-Dienst kam kein brauchbarer Link zurück";
 }
 
 pub struct ReuploadCommand {
@@ -103,7 +103,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Lädt eine Datei erneut hoch. Als Antwort nutzt der Befehl den Link aus der Nachricht"
+        "Lädt eine Datei erneut hoch. Nur wenn du keinen Link angibst, nutzt !reupload den ersten Link aus der Nachricht, auf die du antwortest"
     }
 
     fn usage(&self) -> &str {

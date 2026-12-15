@@ -157,6 +157,14 @@ mod tests {
     #[test]
     fn verb_matrix_and_speed() {
         let out = parse(FIXTURE).unwrap();
+        let at = out[0].at;
+        let direct = format_line(false, false, at, None);
+        let glancing = format_line(true, false, at, None);
+        let weak = format_line(false, true, at, None);
+        assert_ne!(direct, glancing);
+        assert_ne!(direct, weak);
+        assert_ne!(glancing, weak);
+
         // 06:00Z on Friday 2026-08-28 is 08:00 Berlin (CEST)
         for (index, glancing, minor, speed) in [
             (0, false, false, Some(650)),

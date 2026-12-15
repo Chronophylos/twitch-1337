@@ -377,7 +377,7 @@ fn entry_view(hub: &FeedbackHub, e: &FeedbackEntry, now: Timestamp) -> EntryView
         EntryState::PromoteUnknown { failed_at, by } => (
             "promote_unknown",
             Some(format!(
-                "{by} tried to create an issue at {}. Check GitHub and link the issue if it exists.",
+                "{by} tried to create an issue at {}. Check GitHub for the issue, then reload this page. If you found the issue and Link is available, use it to link this entry.",
                 berlin(*failed_at)
             )),
         ),
@@ -404,7 +404,7 @@ fn entry_view(hub: &FeedbackHub, e: &FeedbackEntry, now: Timestamp) -> EntryView
             (
                 "attach_unknown",
                 Some(format!(
-                    "{by} tried to attach this feedback to #{n} at {}. Check GitHub and link the issue if the feedback is there.",
+                    "{by} tried to add a comment to #{n} at {}. Check GitHub for the comment, then reload this page. If you found the comment and Link is available, use it to link this entry to #{n}.",
                     berlin(*failed_at)
                 )),
             )
@@ -469,12 +469,6 @@ fn entry_view(hub: &FeedbackHub, e: &FeedbackEntry, now: Timestamp) -> EntryView
 /// English reason for a rejected action. `issue` names the target issue of
 /// attach/link, for `IssueNotFound`.
 fn describe(err: &ActionError, issue: Option<u64>) -> (StatusCode, String) {
-    let ambiguous = || {
-        (
-            StatusCode::GATEWAY_TIMEOUT,
-            "The result is unknown. Check GitHub before trying again. If the feedback is already there, link the issue.".to_owned(),
-        )
-    };
     match err {
         ActionError::NotFound => (
             StatusCode::NOT_FOUND,
@@ -507,20 +501,26 @@ fn describe(err: &ActionError, issue: Option<u64>) -> (StatusCode, String) {
         }
         ActionError::StillChecking => (
             StatusCode::CONFLICT,
-            "GitHub is still indexing; try again in a moment.".to_owned(),
+            "The earlier attempt hasn’t shown up in GitHub search yet. Check GitHub, then reload this page before taking any further action.".to_owned(),
         ),
-        ActionError::Ambiguous => ambiguous(),
+        ActionError::Ambiguous => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "We can’t confirm whether GitHub saved the issue or comment. Check GitHub, then reload this page. Use Link only if the feedback is already there and the option is available.".to_owned(),
+        ),
         ActionError::IssueNotFound => (
             StatusCode::BAD_REQUEST,
             match issue {
-                Some(n) => format!("Issue #{n} does not exist."),
-                None => "That issue does not exist.".to_owned(),
+                Some(n) => format!("GitHub couldn’t find issue #{n}."),
+                None => "GitHub couldn’t find that issue.".to_owned(),
             },
         ),
-        ActionError::Github(GithubError::Ambiguous(..)) => ambiguous(),
+        ActionError::Github(GithubError::Ambiguous(..)) => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "The GitHub lookup failed. This attempt didn’t create an issue or post a comment. Check GitHub, then reload this page.".to_owned(),
+        ),
         ActionError::Github(GithubError::Auth(..)) => (
             StatusCode::BAD_GATEWAY,
-            "GitHub refused the bot's credentials or rate-limited it. Nothing was created; try again later.".to_owned(),
+            "The bot couldn’t authenticate with GitHub or hit a rate limit.".to_owned(),
         ),
         ActionError::Github(GithubError::NotFound) => (
             StatusCode::BAD_GATEWAY,

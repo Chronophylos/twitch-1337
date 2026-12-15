@@ -46,8 +46,9 @@
     {% if title == "new scratch note" %}
     <label class="editor-field">
       <span class="editor-field-label">slug</span>
-      <input type="text" class="editor-input" name="slug" placeholder="1–64 characters: A–Z, a–z, 0–9, ._-" required autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="slug" placeholder="quiz-score" aria-describedby="slug-hint" required autocomplete="off" spellcheck="false">
     </label>
+    <p class="muted" id="slug-hint">Use 1–64 characters from a–z, 0–9 and hyphens. Start with a letter or digit. Avoid reserved names such as <code>new</code> and <code>delete</code>. Don’t end the slug with <code>-YYYY-MM-DD</code>.</p>
     {% endif %}
     <textarea name="body" aria-label="{{ title }} text" rows="22" spellcheck="false" data-byte-cap="{{ byte_cap }}">{{ body }}</textarea>
     <div class="editor-foot">

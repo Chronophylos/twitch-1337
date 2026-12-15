@@ -846,7 +846,7 @@ async fn unlock_meaning(
     if tracker.unlock_meaning_field(&emote_id, field).await? {
         flash::set(
             &cookies,
-            "Automatic updates are enabled for this field again.",
+            "Field unlocked. The Emotes agent can update it when enabled. Unlocking doesn’t enable the agent.",
         );
     }
     Ok(Redirect::to("/emotes/meanings").into_response())
