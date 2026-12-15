@@ -24,7 +24,7 @@
        "Dose rate at or above which a station is announced; 500 nSv/h = 0.5 µSv/h.",
        current.alerts.radiation.threshold_nsv, defaults.alerts.radiation.threshold_nsv, "nSv/h") %}{% endcall %}
     {% call m::num_row("alerts_radiation", self.knob("alerts.radiation.poll_secs"),
-       "How often both feeds are polled.",
+       "How often to check both feeds. Use an interval shorter than alerts.max_age_secs under Solar flares.",
        current.alerts.radiation.poll_secs, defaults.alerts.radiation.poll_secs, "s") %}{% endcall %}
   </div>
 </section>

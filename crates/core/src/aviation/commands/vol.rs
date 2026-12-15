@@ -25,9 +25,9 @@ pub mod msg {
 
     pub const USAGE: &str = "Nutzung: !vol [pilot] | !vol track <pilot> | !vol untrack <pilot>";
     pub const DISABLED: &str = "Volanta-Tracking ist aus";
-    pub const NO_DATA: &str = "Noch keine Volanta-Daten, gleich nochmal";
-    pub const NOBODY_FLYING: &str = "Gerade ist niemand von der Volanta-Liste unterwegs";
-    pub const NO_FLIGHT_PLAN: &str = "ohne Flugplan";
+    pub const NO_DATA: &str = "Noch keine Daten von Volanta";
+    pub const NOBODY_FLYING: &str = "Volanta zeigt gerade keine Flüge aus der Liste";
+    pub const NO_FLIGHT_PLAN: &str = "Route unbekannt";
     pub const ON_GROUND: &str = "am Boden";
     pub const AIRBORNE: &str = "in der Luft";
 
@@ -44,19 +44,19 @@ pub mod msg {
         format!("{name} ist nicht auf der Volanta-Liste")
     }
     pub fn unresolved(pilot: impl Display) -> String {
-        format!("{pilot} kenne ich bei Volanta noch nicht")
+        format!("{pilot} konnte bei Volanta noch nicht zugeordnet werden")
     }
     pub fn no_signal(pilot: impl Display, minutes: impl Display) -> String {
         format!("{pilot}: seit {minutes} min kein Signal")
     }
     pub fn not_flying(pilot: impl Display) -> String {
-        format!("{pilot} fliegt gerade nicht")
+        format!("Volanta zeigt gerade keinen Flug für {pilot}")
     }
     pub fn tracking(pilot: impl Display, route: impl Display) -> String {
         format!("Verfolge {pilot} ({route})")
     }
     pub fn armed(pilot: impl Display) -> String {
-        format!("{pilot} fliegt gerade nicht, ich verfolge den nächsten Flug (24 h)")
+        format!("{pilot}: Ich warte bis zu 24 h auf den nächsten Flug")
     }
     pub fn already_tracked(pilot: impl Display, by: impl Display) -> String {
         format!("{pilot} wird schon verfolgt (von {by})")
@@ -68,7 +68,7 @@ pub mod msg {
         format!("{pilot} wird nicht verfolgt")
     }
     pub fn untrack_denied(by: impl Display) -> String {
-        format!("Nur {by} oder Mods können das beenden")
+        format!("Nur {by} oder Mods können das Tracking beenden")
     }
 }
 
@@ -190,7 +190,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Volanta-Piloten: wer fliegt gerade, Flug im Chat verfolgen"
+        "Zeigt Flüge der Volanta-Liste. Mit track verfolgst du den aktuellen oder nächsten Flug"
     }
 
     fn usage(&self) -> &str {

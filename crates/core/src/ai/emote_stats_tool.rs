@@ -20,7 +20,7 @@ pub mod msg {
     pub const APPROX_TIME: &str = "Zeitpunkt ungefähr, beim Abgleich erkannt";
     pub const SET_EMPTY: &str = "Keine Emotes im Set erfasst.";
     pub const LAST_NOT_IN_WINDOW: &str = "nicht im Zeitraum";
-    pub const LAST_NEVER: &str = "nie";
+    pub const LAST_NEVER: &str = "nicht erfasst";
     pub const SINCE_TRACKING_START: &str = "seit Tracking-Start";
     pub const SINCE_UNKNOWN: &str = "seit unbekannt";
     pub const UNKNOWN_EMOTE: &str = "Unbekanntes Emote — prüfe den Code.";
@@ -29,7 +29,7 @@ pub mod msg {
     pub const EMOTE_REQUIRED: &str = "kind=usage_of_emote braucht emote";
 
     pub fn window_days(days: u32) -> String {
-        format!("letzte {days} Tage")
+        format!("Zeitraum in Tagen: {days}")
     }
 
     pub fn bad_args(error: impl Display) -> String {
@@ -61,7 +61,7 @@ pub mod msg {
 
     pub fn least_used_header(unused: impl Display, label: impl Display) -> String {
         format!(
-            "{unused} Emotes im Set ohne Nutzung ({label}, gezählt ab Tracking-Start). \
+            "Emotes im Set ohne erfasste Nutzung: {unused} ({label}, gezählt ab Tracking-Start). \
              Am wenigsten genutzt:\n"
         )
     }
@@ -97,11 +97,11 @@ pub mod msg {
     }
 
     pub fn by_user_header(user: impl Display, total: impl Display, label: impl Display) -> String {
-        format!("{user}: {total} Emote-Nutzungen ({label}):\n")
+        format!("{user}: {total}x Emotes genutzt ({label}):\n")
     }
 
     pub fn emote_unused(name: impl Display, marker: &str, label: impl Display) -> String {
-        format!("\"{name}\"{marker} wurde nicht genutzt ({label}).")
+        format!("\"{name}\"{marker}: keine Nutzung erfasst ({label}).")
     }
 
     pub fn of_emote_header(
@@ -111,7 +111,7 @@ pub mod msg {
         n: usize,
         label: impl Display,
     ) -> String {
-        format!("\"{name}\"{marker}: {total} Nutzung(en) ({label}), Top {n} Viewer:\n")
+        format!("\"{name}\"{marker}: {total}x genutzt ({label}), Top {n} Viewer:\n")
     }
 
     pub fn no_set_changes(label: impl Display) -> String {

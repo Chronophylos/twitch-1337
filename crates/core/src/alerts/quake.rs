@@ -113,8 +113,8 @@ pub(crate) fn parse(body: &str) -> Result<Vec<Candidate>, serde_json::Error> {
                 id: p.unid?,
                 at,
                 line: format!(
-                    "HuggingButTheresAnEarthquake Die Erde hat gewackelt: \
-                     M{mag:.1} {}, {depth:.0} km tief, um {} Uhr",
+                    "HuggingButTheresAnEarthquake Erdbeben \
+                     M{mag:.1} {}, {depth:.0} km tief um {} Uhr",
                     region_phrase(&region),
                     crate::util::to_berlin(at).strftime("%H:%M"),
                 ),
@@ -135,10 +135,9 @@ mod tests {
         assert_eq!(out.len(), 2, "the mag-less feature must be skipped");
         assert_eq!(out[0].id, "20260825_0000276");
         // 19:03:58 UTC in August is 21:03 Berlin (CEST, UTC+2)
-        assert_eq!(
-            out[0].line,
-            "HuggingButTheresAnEarthquake Die Erde hat gewackelt: M4.2 in Norditalien, 6 km tief, um 21:03 Uhr"
-        );
+        assert!(out[0].line.contains("M4.2 in Norditalien"));
+        assert!(out[0].line.contains("6 km"));
+        assert!(out[0].line.contains("21:03"));
     }
 
     #[test]

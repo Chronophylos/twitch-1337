@@ -133,7 +133,7 @@ impl Settings {
             if self.aviationstack.timeout_secs == 0 {
                 errs.push(FieldError {
                     field: "aviationstack.timeout_secs".into(),
-                    message: "must be > 0".into(),
+                    message: "must be greater than 0".into(),
                 });
             }
         }
@@ -169,7 +169,7 @@ fn validate_admin_channel_login(admin_channel: Option<&str>, errs: &mut Vec<Fiel
     if twitch_irc::validate::validate_login(v).is_err() {
         errs.push(FieldError {
             field: "twitch.admin_channel".into(),
-            message: "must be a Twitch login: 1-25 of a-z, 0-9, _ (no #, no uppercase)".into(),
+            message: "use 1–25 lowercase letters (a–z), digits or underscores without #".into(),
         });
     }
 }
@@ -279,7 +279,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             errs,
             "ai.aurora.reply_target_chars",
             format!(
-                "must be <= reply_soft_chars ({} > {})",
+                "must not exceed reply_soft_chars ({} > {})",
                 ai.aurora.reply_target_chars, ai.aurora.reply_soft_chars
             ),
         );
@@ -289,7 +289,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             errs,
             "ai.aurora.reply_soft_chars",
             format!(
-                "must be <= reply_hard_chars ({} > {})",
+                "must not exceed reply_hard_chars ({} > {})",
                 ai.aurora.reply_soft_chars, ai.aurora.reply_hard_chars
             ),
         );
@@ -299,7 +299,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             errs,
             "ai.recap.merge_width",
             format!(
-                "must be 2..=max_notes (got {} vs max_notes {})",
+                "must be between 2 and max_notes (got {}, maximum {})",
                 ai.recap.merge_width, ai.recap.max_notes
             ),
         );
@@ -310,7 +310,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             errs,
             "ai.history.length",
             format!(
-                "must be >= n + batch_size ({} < {} + {})",
+                "must be at least n + batch_size ({} < {} + {})",
                 ai.history.length, ai.history.n, ai.recap.batch_size
             ),
         );
@@ -319,7 +319,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
         err(
             errs,
             "ai.memory.inject_byte_budget",
-            "must be >= soul_bytes + lore_bytes".into(),
+            "must be at least soul_bytes + lore_bytes".into(),
         );
     }
     for (field, value) in [
@@ -507,7 +507,10 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             err(
                 errs,
                 "ai.chat_logs.prefill_threshold",
-                format!("must be 0.0..=1.0 (got {})", chat_logs.prefill_threshold),
+                format!(
+                    "must be between 0.0 and 1.0 (got {})",
+                    chat_logs.prefill_threshold
+                ),
             );
         }
         if ai.history.length == 0 {
@@ -532,7 +535,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             err(
                 errs,
                 "ai.emotes.min_baseline_emotes",
-                "must be <= max_prompt_emotes".into(),
+                "must not exceed max_prompt_emotes".into(),
             );
         }
         // Pinned core is injected before scoring/baseline; if it alone exceeds
@@ -544,7 +547,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
                 errs,
                 "ai.emotes.pinned_emotes",
                 format!(
-                    "must have <= max_prompt_emotes entries (got {}, max {})",
+                    "too many entries (got {}, max_prompt_emotes is {})",
                     em.pinned_emotes.len(),
                     em.max_prompt_emotes
                 ),
@@ -629,8 +632,8 @@ fn validate_alert_poll_intervals(a: &crate::settings::AlertsSettings, errs: &mut
             errs.push(FieldError {
                 field: field.into(),
                 message: format!(
-                    "must be below alerts.max_age_secs ({} s), or events are absorbed \
-                     as stale before they are announced (got {poll_secs})",
+                    "must be shorter than alerts.max_age_secs ({} s) \
+                     (got {poll_secs} s)",
                     a.max_age_secs
                 ),
             });
@@ -718,7 +721,7 @@ fn validate_command_execution(
             errs.push(FieldError {
                 field: format!("commands.execution.{field}"),
                 message: format!(
-                    "must be <= commands.execution.{global_field} ({global}) (got {value})"
+                    "must not exceed commands.execution.{global_field} ({global}, got {value})"
                 ),
             });
         }

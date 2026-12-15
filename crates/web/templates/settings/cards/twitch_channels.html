@@ -5,7 +5,7 @@
   <header class="settings-card-head">
     <div>
       <h2>Twitch · Channels</h2>
-      <p>IRC channel configuration. Channel changes require a bot restart.</p>
+      <p>Latency changes apply immediately. Restart the bot after changing the admin channel.</p>
     </div>
     <div class="settings-card-tag">
       <span class="card-dirty" hidden>0 modified</span>
@@ -18,7 +18,7 @@
     {% let admin_channel_val = current.twitch.admin_channel.as_deref().unwrap_or("") %}
     {% let admin_channel_default = defaults.twitch.admin_channel.as_deref().unwrap_or("") %}
     {% call m::text_row("twitch_channels", self.knob("twitch.admin_channel"),
-       "Optional separate IRC channel for admin-only commands. Empty to disable.",
+       "Separate IRC channel for admin-only commands. Leave blank to disable it. Use a different channel from the main chat.",
        admin_channel_val, admin_channel_default, "#channel") %}{% endcall %}
   </div>
 </section>

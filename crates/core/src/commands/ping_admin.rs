@@ -22,34 +22,34 @@ pub mod msg {
 
     pub use crate::commands::msg::ADMIN_DENIED;
 
-    pub const EMPTY_NAME: &str = "Ping-Name darf nicht leer sein";
-    pub const INVALID_NAME: &str = "Ping-Name darf nur Buchstaben, Zahlen, - und _ enthalten";
+    pub const EMPTY_NAME: &str = "Gib einen Namen für den Ping an";
+    pub const INVALID_NAME: &str = "Erlaubt im Ping-Namen sind a–z, 0–9, - und _";
     pub const CONTROL_CHARS: &str =
-        "Template darf keine Steuerzeichen (z.B. Zeilenumbrüche) enthalten";
+        "Die Vorlage darf keine Steuerzeichen wie Zeilenumbrüche enthalten";
     pub const INVALID_MEMBER: &str = "Mitglieder müssen gültige Twitch-Namen sein (a-z, 0-9, _)";
-    pub const PERSIST_FAILED: &str = "Konnte Pings nicht speichern";
-    pub const LOOKUP_FAILED: &str = "Konnte den Twitch-Namen gerade nicht nachschlagen";
-    pub const NO_PINGS: &str = "Keine Pings";
-    pub const SELF_OP_DONE: &str = "Hab ich gemacht Okayge";
-    pub const ALREADY_JOINED: &str = "Bist du schon";
-    pub const NOT_JOINED: &str = "Bist du nicht drin";
-    pub const USAGE_CREATE: &str = "Nutze: !p create <name> <template>";
-    pub const USAGE_DELETE: &str = "Nutze: !p delete <name>";
-    pub const USAGE_EDIT: &str = "Nutze: !p edit <name> <template>";
+    pub const PERSIST_FAILED: &str = "Die Änderung am Ping konnte nicht gespeichert werden";
+    pub const LOOKUP_FAILED: &str = "Ich konnte den Twitch-Namen nicht prüfen";
+    pub const NO_PINGS: &str = "Du bist in keiner Ping-Gruppe";
+    pub const SELF_OP_DONE: &str = "Mitgliedschaft geändert";
+    pub const ALREADY_JOINED: &str = "Du bist schon in dieser Ping-Gruppe";
+    pub const NOT_JOINED: &str = "Du bist nicht in dieser Ping-Gruppe";
+    pub const USAGE_CREATE: &str = "Nutze !p create <name> <vorlage>";
+    pub const USAGE_DELETE: &str = "Nutze !p delete <name>";
+    pub const USAGE_EDIT: &str = "Nutze !p edit <name> <vorlage>";
     pub const USAGE: &str =
-        "Nutze: join, leave, list (oder create, delete, edit, add, remove als Mod)";
+        "Nutze !p join <name>, !p leave <name> oder !p list. Weitere Optionen mit !help p";
 
     pub fn not_found(name: impl Display) -> String {
         format!("Ping \"{name}\" gibt es nicht")
     }
     pub fn unknown_user(user: impl Display) -> String {
-        format!("{user} gibt es auf Twitch nicht")
+        format!("Twitch-Namen {user} nicht gefunden")
     }
     pub fn already_exists(name: impl Display) -> String {
         format!("Ping \"{name}\" gibt es schon")
     }
     pub fn reserved_command(name: impl Display) -> String {
-        format!("Ping \"{name}\" ist schon ein Befehl")
+        format!("Der Name \"{name}\" ist für einen Befehl reserviert")
     }
     pub fn already_member(user: impl Display, ping: impl Display) -> String {
         format!("{user} ist schon in \"{ping}\"")
@@ -58,27 +58,27 @@ pub mod msg {
         format!("{user} ist nicht in \"{ping}\"")
     }
     pub fn created(name: impl Display) -> String {
-        format!("Ping \"{name}\" erstellt Okayge")
+        format!("Ping \"{name}\" erstellt")
     }
     pub fn deleted(name: impl Display) -> String {
-        format!("Ping \"{name}\" gelöscht Okayge")
+        format!("Ping \"{name}\" gelöscht")
     }
     pub fn updated(name: impl Display) -> String {
-        format!("Ping \"{name}\" aktualisiert Okayge")
+        format!("Ping \"{name}\" aktualisiert")
     }
     pub fn member_added(user: impl Display, name: impl Display) -> String {
-        format!("{user} zu \"{name}\" hinzugefügt Okayge")
+        format!("{user} zu \"{name}\" hinzugefügt")
     }
     pub fn member_removed(user: impl Display, name: impl Display) -> String {
-        format!("{user} aus \"{name}\" entfernt Okayge")
+        format!("{user} aus \"{name}\" entfernt")
     }
     /// Usage for `add`/`remove`.
     pub fn usage_member(subcommand: impl Display) -> String {
-        format!("Nutze: !p {subcommand} <name> <user>")
+        format!("Nutze !p {subcommand} <name> <user>")
     }
     /// Usage for `join`/`leave`.
     pub fn usage_self(subcommand: impl Display) -> String {
-        format!("Nutze: !p {subcommand} <name>")
+        format!("Nutze !p {subcommand} <name>")
     }
 }
 
@@ -153,11 +153,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Ping-Gruppen: join, leave, list; create, edit, delete, add, remove nur für Mods"
+        "Tritt einer Ping-Gruppe bei, verlasse sie oder zeige deine Gruppen an"
     }
 
     fn usage(&self) -> &str {
-        "!p <join|leave> <name> | !p list"
+        "!p join <name> | !p leave <name> | !p list · Nur Mods: !p create <name> <vorlage> | !p edit <name> <vorlage> | !p delete <name> | !p add <name> <user> | !p remove <name> <user>"
     }
 
     fn execution_policy(&self) -> ExecutionClass {

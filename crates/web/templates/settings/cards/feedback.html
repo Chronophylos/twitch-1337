@@ -15,14 +15,14 @@
   </header>
   <div class="settings-rows">
     {% call m::toggle_row("feedback", self.knob("feedback.enabled"),
-       "Accept new entries. Off answers that feedback is switched off; the inbox stays usable.",
+       "Accept new entries. When disabled, !fb tells viewers feedback is off. Mods can still use the inbox.",
        current.feedback.enabled, defaults.feedback.enabled) %}{% endcall %}
     {% call m::num_row("feedback", self.knob("feedback.per_user_daily"),
-       "Entries one viewer may file per Berlin day. 0 means unlimited.",
+       "Entries per viewer per calendar day in Berlin. Set to 0 for no limit.",
        current.feedback.per_user_daily, defaults.feedback.per_user_daily, "/day") %}{% endcall %}
     {% let feedback_profile = current.feedback.profile.as_str() %}
     <div class="settings-row" data-section="feedback">
-      {% call m::row_head(self.knob("feedback.profile").label(), "Decision profile that classifies each entry (kind and system). Only decision-kind profiles are listed; empty turns the classifier off.", "feedback.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("feedback.profile").label(), "Choose a Decision Profile to classify entries by kind and system, or (off) to disable classification.", "feedback.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="feedback.profile" name="feedback.profile" data-key="feedback.profile" data-default="{{ defaults.feedback.profile }}">
           <option value="">(off)</option>

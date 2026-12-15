@@ -12,7 +12,7 @@
   <div class="settings-rows">
     {% let media_profile = current.ai.media.profile.as_str() %}
     <div class="settings-row" data-section="ai_media">
-      {% call m::row_head("profile", "Which provider profile this agent runs on.", "ai.media.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.media.profile").label(), "Profile that supplies the model for this agent.", "ai.media.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="ai.media.profile" name="ai.media.profile" data-key="ai.media.profile" data-default="{{ defaults.ai.media.profile }}" required>
           {% for p in current.ai.profiles %}

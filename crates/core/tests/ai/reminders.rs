@@ -57,7 +57,7 @@ async fn reminders_self_without_history_uses_clock_and_delivers_through_utility(
         json!({
             "id": 1,
             "due_berlin": "15.12.2026 12:02:00 CET",
-            "message": "Erinnerung #1 für 15.12.2026 12:02:00 CET gesetzt."
+            "message": msg::confirmation(1, now() + SignedDuration::from_mins(2))
         })
     );
     let calls = bot.llm.tool_calls();

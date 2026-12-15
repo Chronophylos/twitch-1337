@@ -4,32 +4,32 @@
 <section id="sec-reply_emotes" class="settings-card" data-section="reply_emotes">
   <header class="settings-card-head">
     <div>
-      <h2>Chat · Error-Emotes</h2>
+      <h2>Chat · Error emotes</h2>
       <p>Add emote tokens to each category. Replies pick a random entry at send time; an empty pool sends no emote. Maximum 20 entries, 25 characters each, no duplicates.</p>
     </div>
     <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
   </header>
   <div class="settings-rows">
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.invalid"),
-       "Wrong usage, invalid values, and not-found results. Random pick; order does not matter.",
+       "Wrong usage, invalid values, and not-found results.",
        current.reply_emotes.invalid, defaults.reply_emotes.invalid) %}{% endcall %}
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.denied"),
-       "Permission refusals and locked commands. Random pick; order does not matter.",
+       "Permission refusals and locked commands.",
        current.reply_emotes.denied, defaults.reply_emotes.denied) %}{% endcall %}
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.cooldown"),
-       "Per-user cooldown rejections. Random pick; order does not matter.",
+       "Per-user cooldown rejections.",
        current.reply_emotes.cooldown, defaults.reply_emotes.cooldown) %}{% endcall %}
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.timeout"),
-       "Operations that exceeded their time limit. Random pick; order does not matter.",
+       "Operations that exceeded their time limit.",
        current.reply_emotes.timeout, defaults.reply_emotes.timeout) %}{% endcall %}
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.limit"),
-       "Resource, capacity, and quota limits. Random pick; order does not matter.",
+       "Resource, capacity, and quota limits.",
        current.reply_emotes.limit, defaults.reply_emotes.limit) %}{% endcall %}
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.failure"),
-       "Generic, upstream, persistence, and execution failures. Random pick; order does not matter.",
+       "Generic, upstream, persistence, and execution failures.",
        current.reply_emotes.failure, defaults.reply_emotes.failure) %}{% endcall %}
     {% call m::pill_row("reply_emotes", self.knob("reply_emotes.unavailable"),
-       "Features or accounts that are temporarily unavailable. Random pick; order does not matter.",
+       "Features or accounts that are temporarily unavailable.",
        current.reply_emotes.unavailable, defaults.reply_emotes.unavailable) %}{% endcall %}
   </div>
 </section>

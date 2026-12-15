@@ -17,10 +17,10 @@ pub mod msg {
     pub const NONE_SELF: &str = "Du hast noch keinen PW";
 
     pub fn own(remaining: impl Display, date: impl Display) -> String {
-        format!("Dein PW ist {remaining} übrig am {date}")
+        format!("Dein PW vom {date}: {remaining} Restzeit")
     }
     pub fn other(target: impl Display, remaining: impl Display, date: impl Display) -> String {
-        format!("PW von {target}: {remaining} übrig am {date}")
+        format!("PW von {target} vom {date}: {remaining} Restzeit")
     }
     pub fn none_other(target: impl Display) -> String {
         format!("{target} hat noch keinen PW")

@@ -43,29 +43,31 @@ pub mod msg {
 
     pub use crate::commands::msg::ADMIN_DENIED;
 
-    pub const SUSPEND_USAGE: &str = "Nutze: !suspend <command> [dauer]";
-    pub const UNSUSPEND_USAGE: &str = "Nutze: !unsuspend <command>";
-    pub const EXEMPT: &str = "Das kann nicht gesperrt werden";
+    pub const SUSPEND_USAGE: &str = "Nutze !suspend <befehl> [dauer]";
+    pub const UNSUSPEND_USAGE: &str = "Nutze !unsuspend <befehl>";
+    pub const EXEMPT: &str = "Diesen Befehl kannst du nicht pausieren";
 
     /// Map a [`ParseDurationError`] to a user-facing German message.
     pub fn duration_error(err: &ParseDurationError) -> &'static str {
         match err {
-            ParseDurationError::Empty => "Dauer fehlt. Nutze z.B. 30s, 10m, 2h, 1d",
-            ParseDurationError::InvalidNumber => "Ungültige Zahl. Nutze z.B. 30s, 10m, 2h, 1d",
-            ParseDurationError::UnknownUnit => "Unbekannte Einheit. Erlaubt: s, m, h, d",
-            ParseDurationError::Zero => "Dauer muss größer als 0 sein",
-            ParseDurationError::TooLong => "Dauer zu lang (max 7 Tage)",
+            ParseDurationError::Empty => "Die Dauer fehlt. Gib zum Beispiel 10m an",
+            ParseDurationError::InvalidNumber => {
+                "Gib eine ganze Zahl an, zum Beispiel 30s, 10m, 2h oder 1d"
+            }
+            ParseDurationError::UnknownUnit => "Unbekannte Einheit. Nutze s, m, h oder d",
+            ParseDurationError::Zero => "Die Dauer muss größer als 0 sein",
+            ParseDurationError::TooLong => "Die Dauer darf höchstens 7 Tage betragen",
         }
     }
 
     pub fn suspended(cmd: impl Display, duration: impl Display) -> String {
-        format!("!{cmd} gesperrt für {duration}")
+        format!("!{cmd} für {duration} pausiert")
     }
     pub fn unsuspended(cmd: impl Display) -> String {
-        format!("!{cmd} entsperrt Okayge")
+        format!("Pause für !{cmd} aufgehoben")
     }
     pub fn not_suspended(cmd: impl Display) -> String {
-        format!("!{cmd} war nicht gesperrt")
+        format!("!{cmd} war nicht pausiert")
     }
 }
 
@@ -103,11 +105,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Command zeitweise stummschalten"
+        "Pausiert einen Befehl für bis zu 7 Tage. Gib die Dauer in Sekunden oder etwa als 10m, 2h oder 1d an"
     }
 
     fn usage(&self) -> &str {
-        "!suspend <command> [dauer]"
+        "!suspend <befehl> [dauer]"
     }
 
     fn permission(&self) -> Permission {
@@ -230,11 +232,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Stummschaltung eines Commands aufheben"
+        "Hebt die Pause für einen Befehl vorzeitig auf"
     }
 
     fn usage(&self) -> &str {
-        "!unsuspend <command>"
+        "!unsuspend <befehl>"
     }
 
     fn permission(&self) -> Permission {

@@ -164,12 +164,12 @@ impl ViewerTool {
             ),
             Self::RunBash => (
                 "Bash-Sandbox",
-                "Führt kleine Bash-Skripte ohne Netz- oder Host-Zugriff in einer wegwerfbaren Sandbox aus.",
+                "Führt kurze Bash-Skripte in einer isolierten Sandbox ohne Zugriff auf Netzwerk oder Host aus.",
                 "!ai Rechne mit der Bash-Sandbox die ersten zehn Fibonacci-Zahlen aus.",
             ),
             Self::SetReminder => (
                 "Erinnerungen",
-                "Setzt eine einmalige Erinnerung zu einer Zeit oder beim nächsten Chat der Zielperson; ohne Zeit gilt nächster Chat.",
+                "Erinnert dich oder andere einmalig zur angegebenen Zeit (Berliner Zeit). Ohne Zeitangabe kommt die Erinnerung, sobald die Person wieder im Hauptchat schreibt.",
                 "!ai Erinnere mich morgen um 09:00 ans Trinken.",
             ),
             Self::TrackShipment => (
@@ -179,7 +179,7 @@ impl ViewerTool {
             ),
             Self::LookupStock => (
                 "Aktienkurs",
-                "Zeigt Tageskurs und Veränderung einer an einer US-Börse notierten Aktie oder ADR.",
+                "Zeigt Tageskurs und Kursänderung für Aktien und ADRs an US-Börsen.",
                 "!ai Wie steht die Nvidia-Aktie heute?",
             ),
             Self::WebSearch => (
@@ -209,8 +209,8 @@ impl ViewerTool {
             ),
             Self::SearchChatArchive => (
                 "Chat-Archiv",
-                "Durchsucht die Nachrichten einer Person im Archiv oder liest den Chat eines Tages.",
-                "!ai Was hat @alice letztes Jahr über Snus geschrieben?",
+                "Durchsucht die Nachrichten einer Person aus den letzten 12 Monaten oder liest den Chat eines bestimmten Tages.",
+                "!ai Was hat @alice in den letzten 12 Monaten über Snus geschrieben?",
             ),
         };
         ViewerToolInfo {

@@ -8,8 +8,8 @@ use crate::dhl::{DhlClient, DhlError, TrackedShipment};
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const NOT_FOUND: &str = "noch nicht im System erfasst oder kein DHL-Paket";
-    pub const RATE_LIMITED_SPIKE: &str = "zu schnell hintereinander — in ein paar Sekunden nochmal";
+    pub const NOT_FOUND: &str = "DHL hat zu dieser Sendungsnummer keine Sendung gefunden";
+    pub const RATE_LIMITED_SPIKE: &str = "zu viele Abfragen in kurzer Zeit";
     pub const RATE_LIMITED_DAILY: &str = "Tageskontingent aufgebraucht, heute keine Abfragen mehr";
     pub const BAD_TRACKING_NUMBER: &str =
         "tracking_number must be 8-39 alphanumeric characters and include at least one digit";

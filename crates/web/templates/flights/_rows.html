@@ -3,7 +3,7 @@
 {% if aviation_disabled %}
   <div class="empty">Aviation tracking is disabled.</div>
 {% else if tracker_busy %}
-  <div class="empty">Flight tracker busy — refresh to retry.</div>
+  <div class="empty">The flight tracker is busy. This list refreshes automatically.</div>
 {% else if flights.is_empty() %}
   <div class="empty">No flights tracked right now.</div>
 {% else %}
@@ -22,7 +22,7 @@
         <form method="post" action="/flights/delete" class="inline-form" data-confirm="Untrack {{ f.identifier }}?">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
           <input type="hidden" name="identifier" value="{{ f.identifier }}">
-          <button type="submit" class="row-act danger" title="Untrack">✕</button>
+          <button type="submit" class="row-act danger" title="Untrack" aria-label="Untrack {{ f.identifier }}">✕</button>
         </form>
       </div>
       {% endif %}

@@ -79,7 +79,7 @@ impl CommandCatalog for FixtureCommandCatalog {
                 Command,
                 Everyone,
                 "!help [befehl]",
-                "Zeigt die Beschreibung und Nutzung eines Befehls oder verlinkt diese Seite",
+                "Erklärt einen Befehl oder verlinkt die Befehlsliste",
             ),
             info(
                 "!flight",
@@ -103,7 +103,7 @@ impl CommandCatalog for FixtureCommandCatalog {
                 Command,
                 Moderator,
                 "!suspend <command> [dauer]",
-                "Command zeitweise stummschalten",
+                "Schaltet einen Befehl vorübergehend stumm",
             ),
             info(
                 "!unsuspend",
@@ -111,7 +111,7 @@ impl CommandCatalog for FixtureCommandCatalog {
                 Command,
                 Moderator,
                 "!unsuspend <command>",
-                "Stummschaltung eines Commands aufheben",
+                "Hebt die Stummschaltung eines Befehls auf",
             ),
             info(
                 "!kaffee",

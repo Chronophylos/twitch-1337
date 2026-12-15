@@ -24,15 +24,15 @@ pub mod msg {
     use std::fmt::Display;
 
     pub const USAGE: &str = "Benutzung: !up <PLZ/ICAO/IATA/Ort>";
-    pub const UNKNOWN_PLZ: &str = "Kenne ich nicht die PLZ";
-    pub const UNKNOWN_LOCATION: &str = "Kenne ich nicht";
-    pub const FAILED: &str = "Da ist was schiefgelaufen";
+    pub const UNKNOWN_PLZ: &str = "PLZ nicht gefunden";
+    pub const UNKNOWN_LOCATION: &str = "Ort nicht gefunden";
+    pub const FAILED: &str = "Die Abfrage für !up ist fehlgeschlagen";
 
     pub fn nothing_above(place: impl Display) -> String {
-        format!("Nix los über {place}")
+        format!("Über {place} sind keine Flugzeuge im ADS-B sichtbar")
     }
     pub fn aircraft_above(total: usize, place: impl Display, list: impl Display) -> String {
-        format!("✈ {total} Flieger über {place}: {list}")
+        format!("✈ Über {place} im ADS-B ({total}): {list}")
     }
 }
 

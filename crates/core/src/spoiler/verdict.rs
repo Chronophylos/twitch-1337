@@ -11,10 +11,10 @@ use twitch_1337_data::prompts::SPOILER_QUESTION;
 pub mod msg {
     use std::fmt::Display;
 
-    pub const INSUFFICIENT: &str = "⬜ kann ich nicht beurteilen";
+    pub const INSUFFICIENT: &str = "⬜ Zu wenig Informationen für eine Einschätzung";
 
     pub fn unrelated(game: impl Display) -> String {
-        format!("⬜ scheint nicht über {game} zu sein")
+        format!("⬜ Hier geht es wohl nicht um {game}")
     }
 
     pub fn marketing(game: impl Display, pct: u8) -> String {
@@ -22,7 +22,7 @@ pub mod msg {
     }
 
     pub fn news(game: impl Display, pct: u8) -> String {
-        format!("🟩 nur News/Gerede ({game}, {pct}%)")
+        format!("🟩 Nachrichten oder Diskussionen ({game}, {pct}%)")
     }
 
     pub fn gameplay(game: impl Display, pct: u8) -> String {

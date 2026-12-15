@@ -338,9 +338,11 @@ pub fn check_range<T: PartialOrd + Display + Copy>(
     errs: &mut Vec<FieldError>,
 ) {
     let message = match (min, max) {
-        (Some(lo), Some(hi)) if v < lo || v > hi => format!("must be {lo}..={hi} (got {v})"),
-        (Some(lo), None) if v < lo => format!("must be >= {lo} (got {v})"),
-        (None, Some(hi)) if v > hi => format!("must be <= {hi} (got {v})"),
+        (Some(lo), Some(hi)) if v < lo || v > hi => {
+            format!("must be between {lo} and {hi} (got {v})")
+        }
+        (Some(lo), None) if v < lo => format!("must be at least {lo} (got {v})"),
+        (None, Some(hi)) if v > hi => format!("must be at most {hi} (got {v})"),
         _ => return,
     };
     errs.push(FieldError {

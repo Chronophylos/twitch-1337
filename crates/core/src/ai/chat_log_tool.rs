@@ -47,17 +47,17 @@ pub mod msg {
     pub fn recent_header(count: usize, before_seq: Option<u64>) -> String {
         match before_seq {
             Some(seq) => {
-                format!("{count} Nachrichten, älteste zuerst. Ältere Treffer: before_seq={seq}")
+                format!("Treffer: {count}, älteste zuerst. Ältere Treffer: before_seq={seq}")
             }
-            None => format!("{count} Nachrichten, älteste zuerst. Keine älteren Treffer."),
+            None => format!("Treffer: {count}, älteste zuerst. Keine älteren Treffer."),
         }
     }
 
     /// Header above an archive page; `next_offset` pages further.
     pub fn archive_header(count: usize, order: &str, next_offset: Option<usize>) -> String {
         match next_offset {
-            Some(offset) => format!("{count} Nachrichten, {order}. Weitere: offset={offset}"),
-            None => format!("{count} Nachrichten, {order}. Keine weiteren."),
+            Some(offset) => format!("Treffer: {count}, {order}. Weitere: offset={offset}"),
+            None => format!("Treffer: {count}, {order}. Keine weiteren."),
         }
     }
 

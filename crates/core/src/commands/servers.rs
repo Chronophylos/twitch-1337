@@ -26,7 +26,7 @@ pub mod msg {
     pub const NOT_FOUND: &str = "Kein Server gefunden";
     pub const NONE_ONLINE: &str = "Kein Server online";
     pub const AMP_AUTH: &str = "AMP-Login fehlgeschlagen";
-    pub const AMP_PERMISSION: &str = "AMP-Rechte fehlen";
+    pub const AMP_PERMISSION: &str = "Dem Bot fehlen die nötigen AMP-Rechte";
     pub const AMP_UNAVAILABLE: &str = "AMP gerade nicht erreichbar";
 
     pub fn online(list: impl Display) -> String {
@@ -148,7 +148,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Gameserver auf dem AMP-Panel"
+        "Zeigt die Gameserver an, die online sind, oder Details zu einem Server"
     }
 
     fn usage(&self) -> &str {

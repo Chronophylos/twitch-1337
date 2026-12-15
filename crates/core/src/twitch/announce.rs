@@ -15,18 +15,18 @@ pub mod msg {
     use std::fmt::Display;
 
     /// Graceful-shutdown announce body.
-    pub const SHUTDOWN: &str = "Bravo 6 going dark RatgeNV";
+    pub const SHUTDOWN: &str = "Bravo 6 meldet sich ab RatgeNV";
     /// Crash/fault announce body — used when a handler exited unexpectedly,
     /// so operators don't read the graceful [`SHUTDOWN`] as an intentional stop.
-    pub const CRASH: &str = "Mayday — Bravo 6 is down PANIC";
+    pub const CRASH: &str = "Mayday – Bravo 6 ist ausgefallen PANIC";
 
     /// Startup announce body.
     pub fn startup(version: impl Display) -> String {
-        format!("I'm up KOK · {version}")
+        format!("Bin online KOK · {version}")
     }
     /// `!v` reply body.
     pub fn version_reply(version: impl Display, uptime: impl Display) -> String {
-        format!("billyReady · {version} · up {uptime}")
+        format!("billyReady · {version} · läuft seit {uptime}")
     }
 }
 

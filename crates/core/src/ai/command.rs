@@ -21,8 +21,8 @@ use crate::twitch::mouth::{Agent, SpeakError};
 pub mod msg {
     pub const USAGE_AI: &str = "Benutzung: !ai <anweisung>";
     pub const USAGE_GROK: &str = "Benutzung: @grok <anweisung>";
-    pub const REPLY_DROPPED: &str = "Twitch hat die Antwort verschluckt";
-    pub const MOUTH_UNAVAILABLE: &str = "KI-Account kann gerade nicht reden";
+    pub const REPLY_DROPPED: &str = "Twitch hat die Antwort nicht veröffentlicht";
+    pub const MOUTH_UNAVAILABLE: &str = "Die KI-Antwort konnte nicht gesendet werden";
 }
 
 /// Classify the speaker role from Twitch IRC badge list.

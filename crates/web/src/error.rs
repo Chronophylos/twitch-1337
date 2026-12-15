@@ -173,7 +173,11 @@ fn render<T: Template>(status: StatusCode, tpl: &T) -> Response {
         Ok(body) => (status, Html(body)).into_response(),
         Err(err) => {
             tracing::error!(target: "twitch_1337_web", ?err, "template render failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not load the page.",
+            )
+                .into_response()
         }
     }
 }
@@ -256,21 +260,21 @@ impl IntoResponse for WebError {
             ),
             WebError::TierTooLow => error_page(
                 StatusCode::FORBIDDEN,
-                "Not available",
-                "This page needs a higher dashboard tier than your account has.",
-                "Not available for your dashboard tier".to_owned(),
+                "Access denied",
+                "Your account doesn’t have permission to use this part of the dashboard.",
+                "You don’t have permission to do that.".to_owned(),
             ),
             WebError::CsrfMismatch => error_page(
                 StatusCode::FORBIDDEN,
-                "Session expired",
-                "The form's security token no longer matches your session. Go back, reload the page and submit again.",
+                "Form expired",
+                "This form no longer matches your session. Go back and reload the page before submitting it again.",
                 "Session expired, reload and try again".to_owned(),
             ),
             WebError::Validation { field, msg } => error_page(
                 StatusCode::BAD_REQUEST,
-                "Invalid input",
+                "Check your entries",
                 &format!("{field}: {msg}"),
-                format!("validation: {field}: {msg}"),
+                format!("{field}: {msg}"),
             ),
             WebError::Conflict(payload) => render(
                 StatusCode::CONFLICT,
@@ -307,9 +311,11 @@ impl IntoResponse for WebError {
                 // Almost always a stale/reused auth code (refresh, double-tab); offer retry instead of bare 502.
                 render(StatusCode::BAD_GATEWAY, &OAuthFailedTpl)
             }
-            WebError::MethodNotAllowed => {
-                (StatusCode::METHOD_NOT_ALLOWED, "method not allowed").into_response()
-            }
+            WebError::MethodNotAllowed => (
+                StatusCode::METHOD_NOT_ALLOWED,
+                "This page doesn’t support that action.",
+            )
+                .into_response(),
             WebError::Internal(err) => {
                 twitch_1337_core::util::observability::mark_span_error(&err);
                 tracing::error!(
@@ -319,9 +325,9 @@ impl IntoResponse for WebError {
                 );
                 error_page(
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "Something went wrong",
-                    "The server hit an internal error. The details are in the bot's log.",
-                    "internal error".to_owned(),
+                    "Request failed",
+                    "The dashboard couldn’t complete the request. Check for changes before trying again.",
+                    "Request failed. Check for changes before trying again.".to_owned(),
                 )
             }
         }

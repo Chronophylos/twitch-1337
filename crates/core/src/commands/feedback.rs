@@ -19,13 +19,13 @@ use crate::settings::{Settings, SettingsHandle};
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const USAGE: &str = "Benutzung: !fb <nachricht>";
-    pub const DISABLED: &str = "Feedback ist gerade aus";
-    pub const CAPPED: &str = "Heute schon genug Feedback, morgen wieder";
-    pub const FAILED: &str = "Da ist was schiefgelaufen";
+    pub const USAGE: &str = "Nutze !fb <nachricht>";
+    pub const DISABLED: &str = "Feedback ist gerade deaktiviert";
+    pub const CAPPED: &str = "Das Tageslimit für Feedback ist erreicht";
+    pub const FAILED: &str = "Dein Feedback konnte nicht gespeichert werden";
 
     pub fn filed(id: impl std::fmt::Display) -> String {
-        format!("Danke, notiert (#F{id})")
+        format!("Feedback gespeichert (#F{id})")
     }
 }
 
@@ -64,7 +64,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Feedback an die Mods, wird ggf. ein GitHub-Issue"
+        "Speichert deine Nachricht zur Prüfung durch die Mods"
     }
 
     fn usage(&self) -> &str {

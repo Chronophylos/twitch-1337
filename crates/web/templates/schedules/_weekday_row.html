@@ -1,7 +1,7 @@
 {# Weekday checkbox row shared by the interval and calendar variants.
    `prefix` names the field (`<prefix>_days`); `selected` is the checked set. #}
 {% macro weekday_row(prefix, selected) %}
-<div class="row">Days (empty = every day):</div>
+<div class="row">Days (select none for every day)</div>
 <div class="row weekday-row">
   {% for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
   <label class="weekday-chip"><input type="checkbox" name="{{ prefix }}_days" value="{{ day }}" {% if selected.contains(**day) %}checked{% endif %}> {{ day }}</label>

@@ -186,7 +186,6 @@ async fn remind_refusals_and_reserved_tokens_do_not_lookup() {
         ("!remind @LIST extra extra", msg::USAGE),
         ("!remindme --", msg::INVALID_TEXT),
         ("!remind @DEL 0", msg::USAGE),
-        ("!remind @ME in 2m text", "gesetzt."),
         ("!remind bot in 2m text", msg::BOT_TARGET),
         ("!remind aurora in 2m text", msg::BOT_TARGET),
         ("!remind bad-name in 2m text", msg::INVALID_TARGET),
@@ -201,17 +200,22 @@ async fn remind_refusals_and_reserved_tokens_do_not_lookup() {
             "{command}"
         );
     }
-    assert_eq!(lookup.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remind @ME in 2m text").await,
+        msg::confirmation(1, now() + SignedDuration::from_mins(2))
+    );
     assert!(
         reply(&mut bot, "alice", "notnumeric", "!remind list")
             .await
             .contains(msg::IDENTITY_UNAVAILABLE)
     );
+    assert_eq!(lookup.calls.load(Ordering::SeqCst), 0);
     assert!(
         reply(&mut bot, "alice", "11", "!remind unknown in 2m text")
             .await
             .contains(msg::UNKNOWN_TARGET)
     );
+    assert_eq!(lookup.calls.load(Ordering::SeqCst), 1);
     bot.shutdown().await;
 }
 
@@ -230,10 +234,9 @@ async fn remind_lookup_failure_still_allows_self_and_rejects_mouth_id() {
             .await
             .contains(msg::LOOKUP_UNAVAILABLE)
     );
-    assert!(
-        reply(&mut bot, "alice", "11", "!remind me in 2m x")
-            .await
-            .contains("gesetzt.")
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remind me in 2m x").await,
+        msg::confirmation(1, now() + SignedDuration::from_mins(2))
     );
     bot.shutdown().await;
     let mut bot = TestBotBuilder::new()

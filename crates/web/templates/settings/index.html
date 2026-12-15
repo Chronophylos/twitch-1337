@@ -7,9 +7,9 @@
 <div class="page-head">
   <div>
     <h1>Settings</h1>
-    <p class="page-sub">Tune how the bot behaves in chat. Most changes apply immediately; rows marked <em>restart required</em> need a bot restart.</p>
+    <p class="page-sub">Most changes take effect when you save. Restart the bot to apply changes marked <em>restart required</em>. Resetting a field only changes the form until you save.</p>
   </div>
-  <form method="post" action="/settings/restart" data-confirm="Restart the bot? It drops off chat for a few seconds.">
+  <form method="post" action="/settings/restart" data-confirm="Restart the bot? It will disconnect from chat. Without automatic restarts, it will stay offline until you start it again.">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <button type="submit" class="btn danger">Restart bot</button>
   </form>
@@ -19,7 +19,7 @@
 
 {% if !errors.is_empty() %}
 <div class="flash error">
-  <strong>Validation failed:</strong>
+  <strong>Settings weren’t saved. Check these fields.</strong>
   <ul>
   {% for e in errors %}
     <li><code>{{ e.field }}</code>: {{ e.message }}</li>

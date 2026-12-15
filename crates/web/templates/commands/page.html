@@ -43,7 +43,7 @@
     <div class="page-head">
       <div>
         <h1 id="commands"><a class="heading-link" href="#commands">Befehle</a> <span class="count">({{ commands.len() }})</span></h1>
-        <p class="page-sub">Chat-Befehle des Bots in #{{ channel }}. <code>&lt;x&gt;</code> ist Pflicht, <code>[x]</code> optional. <span class="badge-mod">Mod</span> heißt nur für Broadcaster und Mods. Im Chat hilft <code>!help &lt;befehl&gt;</code>.</p>
+        <p class="page-sub">Nutze diese Befehle im Chat von #{{ channel }}. Ersetze <code>&lt;x&gt;</code> durch eine Angabe. <code>[x]</code> kannst du weglassen. Befehle mit dem Hinweis <span class="badge-mod">Mod</span> können nur Mods und der Broadcaster nutzen. Mit <code>!help &lt;befehl&gt;</code> bekommst du Hilfe im Chat.</p>
       </div>
     </div>
     {% call list(commands) %}{% endcall %}
@@ -60,7 +60,7 @@
       <div class="page-head sub-head">
         <div>
           <h2 class="sub-title" id="aurora-tools-title"><a class="heading-link" href="#aurora-tools">Aurora-Werkzeuge</a> <span class="count">({{ aurora_tools.len() }})</span></h2>
-          <p class="page-sub">Diese Fähigkeiten nutzt Aurora auf Anfrage über <code>!ai</code>. Sie sind keine eigenen Chat-Befehle.</p>
+          <p class="page-sub">Bitte Aurora mit <code>!ai</code>, eines dieser Werkzeuge zu nutzen. Die Werkzeuge haben keine eigenen Chat-Befehle.</p>
         </div>
       </div>
       <div class="table commands">
@@ -87,7 +87,7 @@
       <div class="page-head sub-head">
         <div>
           <h2 class="sub-title" id="rat-title"><a class="heading-link" href="#rat">Der Rat (nur per Flüstern)</a></h2>
-          <p class="page-sub">Flüstere dem Bot, und der Rat überbringt deine Nachricht. Absender bleiben anonym. Nachrichten in den Chat prüft vorher ein Modell. Empfänger können sich nicht abmelden und nicht antworten.</p>
+          <p class="page-sub">Flüstere dem Bot deine Nachricht. Der Rat gibt sie ohne deinen Namen weiter. Vor der Veröffentlichung im Chat prüft ein Modell den Text. Wer die Nachricht erhält, kann über den Rat weder antworten noch den Empfang abstellen.</p>
         </div>
       </div>
       <div class="table commands">

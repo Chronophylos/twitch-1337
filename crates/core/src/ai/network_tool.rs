@@ -23,9 +23,8 @@ use crate::util::net::is_non_public_ip;
 /// User-facing wording for this module.
 pub mod msg {
     pub const NOT_PUBLIC: &str =
-        "privater, lokaler oder reservierter Bereich, dazu gibt es keinen öffentlichen Eintrag";
-    pub const NOT_FOUND: &str =
-        "kein RDAP-Eintrag: nicht registriert, oder die Registry bietet kein RDAP an";
+        "privater, lokaler oder reservierter Bereich, keine öffentliche Abfrage durchgeführt";
+    pub const NOT_FOUND: &str = "kein RDAP-Eintrag gefunden. Der Registrierungsstatus ist unklar.";
     pub const EMPTY_QUERY: &str = "query must not be empty";
     pub const ASN_OUT_OF_RANGE: &str = "AS number out of range";
     pub const BARE_NUMBER: &str =

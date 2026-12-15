@@ -5,16 +5,16 @@
   <header class="settings-card-head">
     <div>
       <h2>AI · History</h2>
-      <p>Rolling raw retention and verbatim prompt windows shared by the agents.</p>
+      <p>Agents share a rolling chat history. Only the most recent lines appear verbatim in prompts.</p>
     </div>
     <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
   </header>
   <div class="settings-rows">
     {% call m::num_row("ai_history", self.knob("ai.history.length"),
-       "Rolling chat history kept for the channel.",
+       "Chat lines to keep. Allow room for n recent lines plus one Recap batch when Recap is on.",
        current.ai.history.length, defaults.ai.history.length, "msgs") %}{% endcall %}
     {% call m::num_row("ai_history", self.knob("ai.history.n"),
-       "Verbatim lines injected from chat history.",
+       "Recent chat lines to include word for word in each prompt.",
        current.ai.history.n, defaults.ai.history.n, "lines") %}{% endcall %}
   </div>
 </section>

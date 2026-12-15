@@ -16,7 +16,7 @@
     <output class="char-count" data-char-count-for>0 / 500</output>
   </div>
   <div class="row">
-    <label>Ping (optional, sent as a second message, respects its cooldown)
+    <label>Ping (optional, sent separately if its cooldown has expired)
       <input type="text" name="ping" value="{{ form.ping }}" placeholder="e.g. raid">
     </label>
   </div>
@@ -27,7 +27,7 @@
     <label class="kind-radio">
       <input type="radio" name="kind" value="interval"
         {% if form.kind == "interval" || form.kind.is_empty() %}checked{% endif %}>
-      Interval — fires every N minutes/hours
+      Interval — repeat at regular intervals
     </label>
     <div class="trigger-fields" data-for="interval">
       <div class="row">
@@ -59,7 +59,7 @@
     <label class="kind-radio">
       <input type="radio" name="kind" value="calendar"
         {% if form.kind == "calendar" %}checked{% endif %}>
-      Calendar — fires at a fixed time
+      Calendar — post at a fixed time
     </label>
     <div class="trigger-fields" data-for="calendar">
       <div class="row">

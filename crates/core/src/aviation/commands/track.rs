@@ -52,7 +52,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Flug im Chat live verfolgen"
+        "Startet die Flugverfolgung im Chat per Flugnummer, Callsign oder ICAO24-Hexcode"
     }
 
     fn usage(&self) -> &str {

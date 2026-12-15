@@ -9,23 +9,23 @@ use super::TrackedFlight;
 pub mod msg {
     use std::fmt::Display;
 
-    pub const FLIGHT_TIME_UNKNOWN: &str = "unbekannt (Takeoff nicht beobachtet)";
-    pub const NO_FLIGHTS: &str = "Keine Fl\u{00fc}ge getrackt";
+    pub const FLIGHT_TIME_UNKNOWN: &str = "unbekannt (Startzeit fehlt)";
+    pub const NO_FLIGHTS: &str = "Derzeit wird kein Flug verfolgt";
 
     pub fn track_started(prefix: impl Display, adsb_link: impl Display) -> String {
-        format!("Tracke {prefix} Okayge{adsb_link}")
+        format!("Tracking gestartet: {prefix}{adsb_link}")
     }
     pub fn takeoff(prefix: impl Display) -> String {
         format!("{prefix} ist gestartet! \u{2708}")
     }
     pub fn cruise(prefix: impl Display, alt: impl Display) -> String {
-        format!("{prefix} cruist auf {alt}")
+        format!("{prefix} fliegt auf Reisehöhe {alt}")
     }
     pub fn descent(prefix: impl Display) -> String {
-        format!("{prefix} hat Descent eingeleitet")
+        format!("{prefix} geht in den Sinkflug")
     }
     pub fn approach(prefix: impl Display) -> String {
-        format!("{prefix} ist im Approach")
+        format!("{prefix} ist im Landeanflug")
     }
     pub fn instead_of(dest: impl Display) -> String {
         format!(" statt in {dest}")
@@ -42,22 +42,22 @@ pub mod msg {
         format!("{prefix} ist gelandet! Flugzeit: {flight_time}")
     }
     pub fn squawk_emergency(prefix: impl Display, code: &str, meaning: &str) -> String {
-        format!("\u{26a0} {prefix} squawkt {code}! ({meaning})")
+        format!("\u{26a0} {prefix} sendet Squawk {code} ({meaning})")
     }
     pub fn possible_divert(prefix: impl Display) -> String {
-        format!("\u{26a0} {prefix} scheint zu diverten!")
+        format!("\u{26a0} {prefix} weicht möglicherweise auf einen anderen Flughafen aus")
     }
     pub fn tracking_lost(name: impl Display) -> String {
-        format!("{name} Signal verloren, wird nicht mehr getrackt")
+        format!("{name}: ADS-B-Signal verloren, Tracking beendet")
     }
     pub fn adsb_visible(prefix: impl Display) -> String {
         format!("{prefix} ist jetzt im ADS-B sichtbar")
     }
     pub fn pending_expired(prefix: impl Display) -> String {
-        format!("{prefix} ist nicht im ADS-B aufgetaucht, wird nicht mehr getrackt")
+        format!("{prefix}: Kein ADS-B-Signal empfangen, Tracking beendet")
     }
     pub fn observed_callsign(callsign: impl Display) -> String {
-        format!(" | ADS-B aktuell {callsign}")
+        format!(" | ADS-B-Callsign: {callsign}")
     }
     pub fn status_unconfirmed(
         prefix: impl Display,
@@ -66,14 +66,14 @@ pub mod msg {
         adsb_link: impl Display,
     ) -> String {
         format!(
-            "{prefix} | Aircraft sichtbar, Zielflug noch nicht bestätigt{observed} | seit {elapsed} getrackt{adsb_link}"
+            "{prefix} | Flugzeug sichtbar, Flug noch nicht bestätigt{observed} | Tracking seit {elapsed}{adsb_link}"
         )
     }
     pub fn tracking_since(elapsed: impl Display) -> String {
-        format!("seit {elapsed} getrackt")
+        format!("Tracking seit {elapsed}")
     }
     pub fn flights_list(parts: impl Display) -> String {
-        format!("Getrackte Fl\u{00fc}ge: {parts}")
+        format!("Verfolgte Flüge: {parts}")
     }
 }
 
@@ -149,7 +149,7 @@ fn format_airport(
 fn delay_part(label: &str, delay: Option<i64>) -> Option<String> {
     let delay = delay?;
     if delay > 0 {
-        Some(format!("{label} delay: {delay}m"))
+        Some(format!("Verspätung {label}: {delay}m"))
     } else {
         None
     }
@@ -164,7 +164,7 @@ pub(crate) fn msg_aviationstack_info(
         metadata.flight_icao.as_deref(),
         metadata.flight_number.as_deref(),
     ])
-    .unwrap_or("Flight");
+    .unwrap_or("Flug");
     let airline = present(metadata.airline_name.as_deref())
         .map(|name| format!(" {name}"))
         .unwrap_or_default();
@@ -202,7 +202,7 @@ pub(crate) fn msg_aviationstack_info(
             .or(metadata.departure_scheduled),
         metadata.departure_timezone.as_deref(),
     ) {
-        parts.push(format!("Dep: {dep_time}"));
+        parts.push(format!("Abflug: {dep_time}"));
     }
     if let Some(arr_time) = format_time(
         metadata
@@ -211,15 +211,15 @@ pub(crate) fn msg_aviationstack_info(
             .or(metadata.arrival_scheduled),
         metadata.arrival_timezone.as_deref(),
     ) {
-        parts.push(format!("Arr: {arr_time}"));
+        parts.push(format!("Ankunft: {arr_time}"));
     }
     if let Some(baggage) = present(metadata.arrival_baggage.as_deref()) {
-        parts.push(format!("Baggage: {baggage}"));
+        parts.push(format!("Gepäckband: {baggage}"));
     }
-    if let Some(part) = delay_part("Dep", metadata.departure_delay_minutes) {
+    if let Some(part) = delay_part("Abflug", metadata.departure_delay_minutes) {
         parts.push(part);
     }
-    if let Some(part) = delay_part("Arr", metadata.arrival_delay_minutes) {
+    if let Some(part) = delay_part("Ankunft", metadata.arrival_delay_minutes) {
         parts.push(part);
     }
     if let Some(status) = present(metadata.effective_flight_status(now)) {
@@ -234,7 +234,7 @@ pub(crate) fn msg_aviationstack_info(
         aircraft.push(registration.to_string());
     }
     if !aircraft.is_empty() {
-        parts.push(format!("Aircraft: {}", aircraft.join(" ")));
+        parts.push(format!("Flugzeug: {}", aircraft.join(" ")));
     }
     if let Some(icao24) = present(metadata.aircraft_icao24.as_deref()) {
         parts.push(format!("ICAO24: {}", icao24.to_uppercase()));

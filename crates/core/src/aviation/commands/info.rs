@@ -16,7 +16,7 @@ use crate::settings::{Settings, SettingsHandle};
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const USAGE: &str = "Benutzung: !info <flight number>";
+    pub const USAGE: &str = "Benutzung: !info <flugnummer>";
 }
 
 fn info_cooldown_duration(s: &Settings) -> Duration {
@@ -52,11 +52,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Infos zu einer Flugnummer"
+        "Zeigt Flugdaten von AviationStack"
     }
 
     fn usage(&self) -> &str {
-        "!info <flight number>"
+        "!info <flugnummer>"
     }
 
     fn execution_policy(&self) -> ExecutionClass {

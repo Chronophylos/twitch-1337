@@ -36,8 +36,8 @@ use crate::{cooldown::PerUserCooldown, settings::SettingsHandle};
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const USAGE: &str = "Nutzung: !bash <script>";
-    pub const BUSY: &str = "zu viel zu tun";
+    pub const USAGE: &str = "Nutze !bash <skript>";
+    pub const BUSY: &str = "Die Bash-Sandbox ist gerade belegt";
     pub const SYNTAX_ERROR: &str = "Syntaxfehler";
     pub const TIMEOUT: &str = "Zeitlimit erreicht";
     pub const RESOURCE_LIMIT: &str = "Ressourcenlimit erreicht";
@@ -277,11 +277,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Führt ein Skript in einer wegwerfbaren Bash-Sandbox aus"
+        "Führt dein Skript in einer eigenen Bash-Sandbox aus"
     }
 
     fn usage(&self) -> &str {
-        "!bash <script>"
+        "!bash <skript>"
     }
 
     fn execution_policy(&self) -> ExecutionClass {

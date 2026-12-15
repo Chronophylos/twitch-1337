@@ -39,7 +39,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Alle verfolgten Flüge"
+        "Listet alle Flüge im Tracking auf"
     }
 
     fn usage(&self) -> &str {
@@ -89,7 +89,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Status eines verfolgten Flugs"
+        "Zeigt den letzten bekannten Status eines verfolgten Flugs"
     }
 
     fn usage(&self) -> &str {

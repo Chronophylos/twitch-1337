@@ -20,13 +20,13 @@
        "Hard cap on each Character Sheet.",
        current.ai.memory.user_bytes, defaults.ai.memory.user_bytes) %}{% endcall %}
     {% call m::bytesize_row("ai_memory", self.knob("ai.memory.scratch_bytes"),
-       "Hard cap on each per-scratch file.",
+       "Maximum size of each Scratch file.",
        current.ai.memory.scratch_bytes, defaults.ai.memory.scratch_bytes) %}{% endcall %}
     {% call m::bytesize_row("ai_memory", self.knob("ai.memory.inject_byte_budget"),
-       "Total memory bytes injected into a single !ai prompt.",
+       "Memory budget per !ai prompt. Allow at least soul_bytes plus lore_bytes.",
        current.ai.memory.inject_byte_budget, defaults.ai.memory.inject_byte_budget) %}{% endcall %}
     {% call m::num_row("ai_memory", self.knob("ai.memory.max_scratch_files"),
-       "Max per-scratch files kept on disk.",
+       "Maximum number of Scratch files to keep on disk.",
        current.ai.memory.max_scratch_files, defaults.ai.memory.max_scratch_files, "") %}{% endcall %}
   </div>
 </section>

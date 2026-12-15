@@ -221,9 +221,9 @@ impl EntryView {
     /// Dismissed only: when the hub prunes the entry.
     fn deletion_label(&self) -> Option<String> {
         self.days_left.map(|d| match d {
-            0 => "Deleted today".to_owned(),
-            1 => "Deleted in 1 day".to_owned(),
-            d => format!("Deleted in {d} days"),
+            0 => "Scheduled for deletion today".to_owned(),
+            1 => "Scheduled for deletion in 1 day".to_owned(),
+            d => format!("Scheduled for deletion in {d} days"),
         })
     }
 
@@ -377,7 +377,7 @@ fn entry_view(hub: &FeedbackHub, e: &FeedbackEntry, now: Timestamp) -> EntryView
         EntryState::PromoteUnknown { failed_at, by } => (
             "promote_unknown",
             Some(format!(
-                "Promote by {by} at {} ended with an unknown result; GitHub may have created the issue. Promote again (it checks GitHub first) or link the issue.",
+                "{by} tried to create an issue at {}. Check GitHub and link the issue if it exists.",
                 berlin(*failed_at)
             )),
         ),
@@ -404,7 +404,7 @@ fn entry_view(hub: &FeedbackHub, e: &FeedbackEntry, now: Timestamp) -> EntryView
             (
                 "attach_unknown",
                 Some(format!(
-                    "Attaching to #{n} by {by} at {} ended with an unknown result. Attach again (it checks GitHub first) or link it.",
+                    "{by} tried to attach this feedback to #{n} at {}. Check GitHub and link the issue if the feedback is there.",
                     berlin(*failed_at)
                 )),
             )
@@ -472,7 +472,7 @@ fn describe(err: &ActionError, issue: Option<u64>) -> (StatusCode, String) {
     let ambiguous = || {
         (
             StatusCode::GATEWAY_TIMEOUT,
-            "GitHub did not answer in time, so the result is unknown. The next attempt checks GitHub first and will not create a duplicate.".to_owned(),
+            "The result is unknown. Check GitHub before trying again. If the feedback is already there, link the issue.".to_owned(),
         )
     };
     match err {
@@ -526,9 +526,9 @@ fn describe(err: &ActionError, issue: Option<u64>) -> (StatusCode, String) {
             StatusCode::BAD_GATEWAY,
             "GitHub could not find the repository or issue.".to_owned(),
         ),
-        ActionError::Github(GithubError::Rejected { message, .. }) => (
+        ActionError::Github(GithubError::Rejected { .. }) => (
             StatusCode::BAD_GATEWAY,
-            format!("GitHub rejected the request: {message}"),
+            "GitHub rejected the request. Check the issue details.".to_owned(),
         ),
     }
 }
@@ -779,7 +779,7 @@ async fn promote(
                 .await;
             log_outcome(&session, "feedback_promote", id, result.as_ref().err());
             result
-                .map(|link| format!("F{id} is now issue #{}.", link.number))
+                .map(|link| format!("F{id} is linked to GitHub issue #{}.", link.number))
                 .map_err(|e| failure(&e, None, submitted))
         }
     };

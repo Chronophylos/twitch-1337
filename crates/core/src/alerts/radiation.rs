@@ -24,14 +24,14 @@ use super::Candidate;
 pub mod msg {
     /// One new station over the threshold. `reading` is a candidate line.
     pub fn single(reading: &str, source: &str) -> String {
-        format!("☢️ Erhöhte Strahlung: {reading} ({source}, normal ≈ 0.1)")
+        format!("☢️ Erhöhte Strahlung: {reading} ({source}, Hintergrund ca. 0,1 µSv/h)")
     }
 
     /// Several new stations; `peak` is the highest one's candidate line.
     pub fn summary(stations: usize, threshold_nsv: u32, peak: &str, source: &str) -> String {
         format!(
-            "☢️ Erhöhte Strahlung an {stations} Stationen ≥ {:.2} µSv/h, Spitze {peak} \
-             ({source}, normal ≈ 0.1)",
+            "☢️ {stations} Stationen melden ≥ {:.2} µSv/h, Höchstwert: {peak} \
+             ({source}, Hintergrund ca. 0,1 µSv/h)",
             f64::from(threshold_nsv) / 1000.0
         )
     }

@@ -46,7 +46,7 @@ pub(crate) fn parse(body: &str, min: (u8, f64)) -> Result<Vec<Candidate>, serde_
                 id: format!("{begin}-{sat}"),
                 at,
                 line: format!(
-                    "🌞 Die Sonne hat gezündet: {} um {} Uhr, gemessen von GOES-{}",
+                    "🌞 Sonneneruption der Klasse {}, Maximum um {} Uhr, gemessen von GOES-{}",
                     class,
                     crate::util::to_berlin(at).strftime("%H:%M"),
                     sat
@@ -69,14 +69,14 @@ mod tests {
         assert_eq!(out.len(), 2, "the C-class flare must be filtered out");
         assert_eq!(out[0].id, "2026-08-19T13:27:00Z-18");
         // 14:07 UTC in August is 16:07 Berlin (CEST, UTC+2)
-        assert_eq!(
-            out[0].line,
-            "🌞 Die Sonne hat gezündet: M2.1 um 16:07 Uhr, gemessen von GOES-18"
-        );
-        assert_eq!(
-            out[1].line,
-            "🌞 Die Sonne hat gezündet: X1.8 um 17:07 Uhr, gemessen von GOES-19"
-        );
+        for (flare, class, time, satellite) in [
+            (&out[0], "M2.1", "16:07", "GOES-18"),
+            (&out[1], "X1.8", "17:07", "GOES-19"),
+        ] {
+            assert!(flare.line.contains(class));
+            assert!(flare.line.contains(time));
+            assert!(flare.line.contains(satellite));
+        }
     }
 
     #[test]

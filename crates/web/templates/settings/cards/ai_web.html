@@ -14,7 +14,7 @@
   <input type="hidden" name="ai.web.__shown" value="1">
   <div class="settings-rows">
     <div class="settings-row" data-section="ai_web">
-      {% call m::row_head("enabled", "Let the model search the web. Enabling or disabling requires a restart.", "ai.web.enabled") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.web.enabled").label(), "Let the model search the web. Enabling or disabling requires a restart.", "ai.web.enabled") %}{% endcall %}
       <div class="row-control-cell">
         <label class="toggle">
           <input type="checkbox" id="ai.web.enabled" name="ai.web.enabled" data-card-toggle value="1" role="switch"
@@ -35,7 +35,7 @@
        "Results returned to the model per query.",
        w.cur.max_results, w.def.max_results, "", "ai.web.enabled") %}{% endcall %}
     {% call m::num_row("ai_web", self.knob("ai.web.max_rounds"),
-       "Maximum web_search + read_url calls per !ai / @grok turn.",
+       "Combined limit on web_search and read_url calls per !ai or @grok turn.",
        w.cur.max_rounds, w.def.max_rounds, "", "ai.web.enabled") %}{% endcall %}
     {% call m::num_row("ai_web", self.knob("ai.web.cache_ttl_secs"),
        "How long a cached search is reused.",

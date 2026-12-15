@@ -12,7 +12,7 @@
   <div class="settings-rows">
     {% let aurora_profile = current.ai.aurora.profile.as_str() %}
     <div class="settings-row" data-section="ai_aurora">
-      {% call m::row_head(self.knob("ai.aurora.profile").label(), "Which provider profile the !ai agent runs on.", "ai.aurora.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.aurora.profile").label(), "Profile that supplies Aurora’s model for !ai.", "ai.aurora.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="ai.aurora.profile" name="ai.aurora.profile" data-key="ai.aurora.profile" data-default="{{ defaults.ai.aurora.profile }}" required>
           {% for p in current.ai.profiles %}
@@ -33,16 +33,16 @@
        "How many memory writes the model may issue per turn.",
        current.ai.aurora.max_writes_per_turn, defaults.ai.aurora.max_writes_per_turn, "") %}{% endcall %}
     {% call m::num_row("ai_aurora", self.knob("ai.aurora.min_response_delay_ms"),
-       "Minimum wall time (ms) a turn takes before the reply is spoken. 0 = off.",
+       "Minimum time from the start of a turn until Aurora replies (ms). Set to 0 to disable the delay.",
        current.ai.aurora.min_response_delay_ms, defaults.ai.aurora.min_response_delay_ms, "") %}{% endcall %}
     {% call m::num_row("ai_aurora", self.knob("ai.aurora.reply_target_chars"),
-       "What Aurora is told to aim for (characters).",
+       "Target reply length in characters. Must not exceed reply_soft_chars.",
        current.ai.aurora.reply_target_chars, defaults.ai.aurora.reply_target_chars, "") %}{% endcall %}
     {% call m::num_row("ai_aurora", self.knob("ai.aurora.reply_soft_chars"),
-       "Reword once if the reply is longer than this.",
+       "Ask Aurora to rewrite longer replies once. Must not exceed reply_hard_chars.",
        current.ai.aurora.reply_soft_chars, defaults.ai.aurora.reply_soft_chars, "") %}{% endcall %}
     {% call m::num_row("ai_aurora", self.knob("ai.aurora.reply_hard_chars"),
-       "Trim with an ellipsis if still longer after reword.",
+       "If the rewritten reply still exceeds this limit, shorten it and add an ellipsis.",
        current.ai.aurora.reply_hard_chars, defaults.ai.aurora.reply_hard_chars, "") %}{% endcall %}
     {% call m::text_row("ai_aurora", self.knob("ai.aurora.persona_name"),
        "Bot persona name used in chat-history identity and rendered chat lines.",

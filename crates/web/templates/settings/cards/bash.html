@@ -15,10 +15,10 @@
   </header>
   <div class="settings-rows">
     {% call m::num_row("bash", self.knob("bash.max_concurrent"),
-       "Scripts allowed to run at once. Sizing the slot pool happens at startup, so a change needs a restart.",
+       "Maximum scripts running at once. Restart the bot to change this limit.",
        current.bash.max_concurrent, defaults.bash.max_concurrent, "") %}{% endcall %}
     {% call m::num_row("bash", self.knob("bash.timeout_ms"),
-       "Wall-clock ceiling per script, applied to execution and parsing.",
+       "Time limit for parsing and running each script.",
        current.bash.timeout_ms, defaults.bash.timeout_ms, "ms") %}{% endcall %}
     {% call m::num_row("bash", self.knob("bash.max_stdout_bytes"),
        "Bytes of stdout the interpreter captures and may send back to chat.",

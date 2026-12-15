@@ -11,14 +11,14 @@ use super::types::{EmoteRow, SetEventKind, SetEventRow};
 pub mod msg {
     use std::fmt::Display;
 
-    pub const USAGE: &str = "Benutzung: !e <Name, ID oder https://7tv.app/emotes/…>";
+    pub const USAGE: &str = "Benutzung: !e <Name, ID oder 7TV-Link>";
     pub const NOT_FOUND: &str = "Emote nicht gefunden";
 
     pub fn no_history(name: impl Display, id: impl Display) -> String {
-        format!("{name} ({id}) noch keine Set-History")
+        format!("{name} ({id}): Kein Eintrag im Verlauf des 7TV-Sets")
     }
     pub fn bootstrap(name: impl Display, id: impl Display, when: impl Display) -> String {
-        format!("{name} ({id}) war schon da als Tracking anfing ({when})")
+        format!("{name} ({id}) war beim ersten Abgleich schon im 7TV-Set ({when})")
     }
     /// `verb` is one of the lifecycle verbs in `format::msg`.
     pub fn change(
@@ -28,7 +28,7 @@ pub mod msg {
         by: impl Display,
         when: impl Display,
     ) -> String {
-        format!("{name} ({id}) {verb} von {by} am {when}")
+        format!("{name} ({id}): am {when} von {by} {verb}")
     }
 }
 

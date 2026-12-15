@@ -55,10 +55,10 @@ pub mod msg {
     pub const NEW_PB: &str = " - neue PB!";
 
     pub fn fastest(user: impl Display, ms: impl Display) -> String {
-        format!(" | {user} war mass schnellste mit {ms}ms")
+        format!(" | Am schnellsten war {user} mit {ms} ms")
     }
     pub fn slowest(user: impl Display, remaining: impl Display) -> String {
-        format!(" | Am langsamsten war {user} mit {remaining} übrig")
+        format!(" | {user} war zuletzt dran – noch {remaining} bis 13:38 Uhr")
     }
 
     /// Probability of a meme override firing when the count qualifies.
@@ -82,7 +82,7 @@ pub mod msg {
                 // gracefully if a caller ever passes (1, []) instead of panicking.
                 match user_list.first() {
                     Some(user) => one_of(&[
-                        format!("@{user} zumindest einer {}", one_of(&["fuh", "uhh"])),
+                        format!("Wenigstens du, @{user} {}", one_of(&["fuh", "uhh"])),
                         zu_viel,
                     ])
                     .clone(),
@@ -92,7 +92,7 @@ pub mod msg {
             2..=3 if !user_list.iter().any(|u| u == "gargoyletec") => {
                 format!(
                     "{count}{} gnocci {}",
-                    one_of(&[" und nichtmal", ", aber wo", " und ohne"]),
+                    one_of(&[" und nicht mal", ", aber wo", " und ohne"]),
                     one_of(&["Sadding", "Sadge", "Sadeg", "SadgeCry", "Saddies"])
                 )
             }

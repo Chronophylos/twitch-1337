@@ -827,7 +827,7 @@ const showToast = (function toast() {
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'toast-close';
-    close.setAttribute('aria-label', 'Dismiss');
+    close.setAttribute('aria-label', 'Dismiss notification');
     close.textContent = '✕';
     close.addEventListener('click', hide);
     card.append(msg, close);
@@ -839,10 +839,10 @@ const showToast = (function toast() {
     const xhr = evt.detail.xhr;
     const isText = (xhr.getResponseHeader('Content-Type') || '').startsWith('text/plain');
     const text = isText ? xhr.responseText.trim() : '';
-    show(text && text.length <= 300 ? text : `Request failed (${xhr.status})`);
+    show(text && text.length <= 300 ? text : `The dashboard couldn’t complete the request (${xhr.status}).`);
   });
   document.body.addEventListener('htmx:sendError', () => {
-    show('Request failed (network error)');
+    show('The connection failed. Check whether your changes took effect.');
   });
   return show;
 })();

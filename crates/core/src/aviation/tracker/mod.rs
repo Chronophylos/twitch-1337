@@ -29,8 +29,10 @@ pub use loop_run::run_flight_tracker;
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const EMPTY_IDENTIFIER: &str = "Identifier darf nicht leer sein";
-    pub const INVALID_IDENTIFIER: &str = "Ungültiges callsign/hex";
+    pub const EMPTY_IDENTIFIER: &str =
+        "Gib eine Flugnummer, ein Callsign oder einen ICAO24-Hexcode an";
+    pub const INVALID_IDENTIFIER: &str =
+        "Ungültige Kennung. Nutze 1 bis 8 Buchstaben (A–Z) oder Ziffern";
 }
 
 /// Maximum number of simultaneously tracked flights.

@@ -18,17 +18,17 @@ impl UserFacing for WriteError {
     fn user_message(&self) -> String {
         match self {
             WriteError::Full { limit, actual } => {
-                format!("exceeds byte cap ({actual} bytes, cap {limit})")
+                format!("Size in bytes: {actual}. The limit is {limit}.")
             }
-            WriteError::ScratchFull => "scratch collection full".to_owned(),
-            WriteError::InvalidSlug => "invalid slug".to_owned(),
-            WriteError::ReservedSlug => "reserved slug".to_owned(),
-            WriteError::NotOwner => "scratch file belongs to someone else".to_owned(),
+            WriteError::ScratchFull => "Scratch is full.".to_owned(),
+            WriteError::InvalidSlug => "Enter a valid slug.".to_owned(),
+            WriteError::ReservedSlug => "This slug is reserved. Choose another.".to_owned(),
+            WriteError::NotOwner => "This scratch file belongs to someone else.".to_owned(),
             WriteError::InvalidField { field } => {
-                format!("{field} must be a single line without control characters")
+                format!("{field} must fit on one line and contain no control characters.")
             }
             // `Io` should bubble via [`write_error_for_form`], not display.
-            WriteError::Io(e) => format!("{e:#}"),
+            WriteError::Io(_) => "Could not save the file.".to_owned(),
         }
     }
 }
@@ -36,22 +36,23 @@ impl UserFacing for WriteError {
 impl UserFacing for PingError {
     fn user_message(&self) -> String {
         match self {
-            PingError::NotFound { name } => format!("ping `{name}` does not exist"),
-            PingError::AlreadyExists { name } => format!("ping `{name}` already exists"),
-            PingError::ReservedCommand { name } => format!("`{name}` is a built-in command"),
-            PingError::EmptyName => "name must not be empty".to_owned(),
-            PingError::InvalidName => "name may only contain letters, digits, - and _".to_owned(),
+            PingError::NotFound { name } => format!("The ping “{name}” doesn’t exist."),
+            PingError::AlreadyExists { name } => format!("The ping “{name}” already exists."),
+            PingError::ReservedCommand { name } => format!("“{name}” is a built-in command."),
+            PingError::EmptyName => "Enter a ping name.".to_owned(),
+            PingError::InvalidName => {
+                "Use only letters, digits, hyphens and underscores in the ping name.".to_owned()
+            }
             PingError::ControlChars => {
-                "template must not contain control characters (e.g. line breaks)".to_owned()
+                "Remove line breaks and other control characters from the template.".to_owned()
             }
             PingError::InvalidMember { .. } => {
-                "username must be 1\u{2013}25 chars: lowercase letters, digits, underscore"
-                    .to_owned()
+                "Use 1–25 lowercase letters, digits or underscores for the username.".to_owned()
             }
-            PingError::AlreadyMember { user, .. } => format!("`{user}` is already a member"),
-            PingError::NotMember { user, .. } => format!("`{user}` is not a member"),
+            PingError::AlreadyMember { user, .. } => format!("{user} is already a member."),
+            PingError::NotMember { user, .. } => format!("{user} is not a member."),
             // Internal failures bubble via [`ping_error_for_form`], not display.
-            PingError::Persist(_) => "internal error".to_owned(),
+            PingError::Persist(_) => "Could not save the ping changes.".to_owned(),
         }
     }
 }

@@ -15,7 +15,7 @@
   </header>
   <div class="settings-rows">
     {% call m::toggle_row("volanta", self.knob("volanta.enabled"),
-       "Poll the Volanta live feed. Off, or an empty watchlist, means no requests at all.",
+       "Check the Volanta live feed. The bot makes no requests when this is off or the watchlist is empty.",
        current.volanta.enabled, defaults.volanta.enabled) %}{% endcall %}
     {% call m::pill_row("volanta", self.knob("volanta.pilots"),
        "Volanta usernames, at most 20. A pilot who renames keeps matching by user id until the name here is updated.",

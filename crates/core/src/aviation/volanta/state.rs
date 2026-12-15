@@ -48,10 +48,10 @@ pub mod msg {
         format!("🅿️ {pilot} ist angekommen{at}")
     }
     pub fn ended_without_landing(pilot: impl Display) -> String {
-        format!("{pilot}: Flug ohne Landung beendet")
+        format!("{pilot}: Flug beendet, keine Landung erfasst")
     }
     pub fn lost(pilot: impl Display) -> String {
-        format!("📡 Verbindung zu {pilot} verloren, Tracking beendet")
+        format!("📡 {pilot}: Kein Signal mehr, Tracking beendet")
     }
 }
 

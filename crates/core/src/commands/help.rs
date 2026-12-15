@@ -30,7 +30,7 @@ pub mod msg {
     pub const MOD_MARKER: &str = " (nur Mods)";
 
     pub fn page(url: impl Display) -> String {
-        format!("Alle Befehle: {url} · Details mit !help <befehl>")
+        format!("Befehlsliste: {url} · Details mit !help <befehl>")
     }
     /// `marker` is [`MOD_MARKER`] or empty.
     pub fn entry(
@@ -147,7 +147,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Hilfe zu einem Befehl, ohne Befehl der Link zur Befehlsliste"
+        "Erklärt einen Befehl oder Alias und verlinkt ohne Angabe die Befehlsliste, falls verfügbar"
     }
 
     fn usage(&self) -> &str {

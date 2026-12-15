@@ -39,7 +39,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Flug-Tracking beenden"
+        "Beendet dein Tracking. Mods können auch das Tracking anderer beenden"
     }
 
     fn usage(&self) -> &str {

@@ -4,12 +4,12 @@
 <div class="page-head">
   <div>
     <h1>Emote Meanings <span class="count">({{ rows.len() }})</span></h1>
-    <p class="page-sub">Automatic German annotations from 7TV images and post-try-out channel usage. Saving a changed field marks it curated; automation never overwrites curated fields.</p>
+    <p class="page-sub">The bot generates German descriptions from 7TV images and chat usage after the trial period. Saving a change protects that field from automatic updates. Unlock it to allow updates again.</p>
   </div>
   {% if is_owner %}
   <form method="post" action="/emotes/meanings/run">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button class="btn primary" type="submit">Run now</button>
+    <button class="btn primary" type="submit">Queue batch</button>
   </form>
   {% endif %}
 </div>
@@ -21,7 +21,7 @@
   <label>Filter
     <select name="filter">
       <option value=""{% if filter.is_empty() %} selected{% endif %}>All</option>
-      <option value="no_row"{% if filter == "no_row" %} selected{% endif %}>No row</option>
+      <option value="no_row"{% if filter == "no_row" %} selected{% endif %}>No meaning yet</option>
       <option value="no_context"{% if filter == "no_context" %} selected{% endif %}>No chat context yet</option>
       <option value="curated"{% if filter == "curated" %} selected{% endif %}>Curated</option>
     </select>
@@ -46,8 +46,8 @@
         <p class="mono">{{ row.emote_id }}</p>
       </div>
     </header>
-    <p>Last generated: {{ row.generated_at }} · Post-window usage (30 days): {{ row.usage_count }}</p>
-    {% if !row.has_row %}<p class="badge">no row</p>{% endif %}
+    <p>Last generated: {{ row.generated_at }} · Uses after the trial period (30 days): {{ row.usage_count }}</p>
+    {% if !row.has_row %}<p class="badge">no meaning yet</p>{% endif %}
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/edit">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {% for field in row.fields %}
@@ -75,7 +75,7 @@
     {% if row.can_regenerate %}
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/regenerate">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="btn" type="submit">Regenerate uncurated fields</button>
+      <button class="btn" type="submit">Queue regeneration of uncurated fields</button>
     </form>
     {% endif %}
   </article>

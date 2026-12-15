@@ -507,7 +507,10 @@ async fn usage(
             until = q.until.as_deref(),
             "invalid since/until datetime filter; ignoring time bounds"
         );
-        flash_msg = merge_flash(flash_msg, "Invalid since/until time; filter ignored.");
+        flash_msg = merge_flash(
+            flash_msg,
+            "Invalid Berlin time. The affected time limit was ignored.",
+        );
     }
     let csrf = csrf::encode(&session.csrf_value);
     let is_mod = session.is_mod();
@@ -841,7 +844,10 @@ async fn unlock_meaning(
             msg: "is disabled".into(),
         })?;
     if tracker.unlock_meaning_field(&emote_id, field).await? {
-        flash::set(&cookies, "Field unlocked for automation.");
+        flash::set(
+            &cookies,
+            "Automatic updates are enabled for this field again.",
+        );
     }
     Ok(Redirect::to("/emotes/meanings").into_response())
 }
@@ -900,7 +906,7 @@ async fn run_meanings_now(
         return Err(WebError::CsrfMismatch);
     }
     let message = if state.emotes_agent.run_now() {
-        "Nightly-priority batch queued."
+        "Queued a batch with the same priority as the nightly run."
     } else {
         "Generation queue is unavailable or full; try again later."
     };

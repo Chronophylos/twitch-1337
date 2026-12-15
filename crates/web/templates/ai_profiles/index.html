@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>AI Profiles <span class="count">({{ total }})</span></h1>
-    <p class="page-sub">Provider configurations assigned to AI agents — no restart required.</p>
+    <p class="page-sub">Profiles set the provider and model for chat and decision tasks. Changes apply without a restart.</p>
   </div>
   <a class="btn primary" href="/ai-profiles?new=true" data-palette>+ New profile</a>
 </div>
@@ -17,7 +17,7 @@
 {% if form_errors.any() || !global_errors.is_empty() %}
   <div class="flash error" data-error-summary>
     <strong>Validation failed.</strong>
-    {% if form_errors.any() %}Fix the highlighted fields.{% endif %}
+    {% if form_errors.any() %}Review the errors beside the fields.{% endif %}
     {% if !global_errors.is_empty() %}
       <ul>
         {% for msg in global_errors %}

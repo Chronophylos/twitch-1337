@@ -106,7 +106,11 @@ fn page(
         Ok(body) => ([(header::CACHE_CONTROL, CACHE_CONTROL)], Html(body)).into_response(),
         Err(error) => {
             tracing::error!(target: "twitch_1337_web", ?error, "commands page render failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Die Befehlsliste konnte nicht geladen werden.",
+            )
+                .into_response()
         }
     }
 }

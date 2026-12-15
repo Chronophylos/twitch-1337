@@ -5,14 +5,14 @@
   <header class="settings-card-head">
     <div>
       <h2>Emotes</h2>
-      <p>Generates German Emote Meanings from a static 7TV image, the name and real post-try-out chat usage. The selected Chat profile must support image input.</p>
+      <p>Generates German Emote Meanings from a static 7TV image, the emote name and chat usage after the trial period. The selected Chat profile must support image input.</p>
     </div>
     <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
   </header>
   <input type="hidden" name="ai.emotes_agent.__shown" value="1">
   <div class="settings-rows">
     <div class="settings-row" data-section="ai_emotes_agent">
-      {% call m::row_head("enabled", "Generate on add, nightly and on dashboard requests.", "ai.emotes_agent.enabled") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.emotes_agent.enabled").label(), "Generate meanings when emotes are added, during nightly runs and on request from the dashboard.", "ai.emotes_agent.enabled") %}{% endcall %}
       <div class="row-control-cell">
         <label class="toggle">
           <input type="checkbox" id="ai.emotes_agent.enabled" name="ai.emotes_agent.enabled" data-card-toggle value="1" role="switch"
@@ -26,7 +26,7 @@
 
     {% let emotes_profile = current.ai.emotes_agent.profile.as_str() %}
     <div class="settings-row" data-section="ai_emotes_agent" data-card-enabled-by="ai.emotes_agent.enabled">
-      {% call m::row_head("profile", "Vision-capable Chat profile used for every generation.", "ai.emotes_agent.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.emotes_agent.profile").label(), "Vision-capable Chat profile used for every generation.", "ai.emotes_agent.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="ai.emotes_agent.profile" name="ai.emotes_agent.profile" data-key="ai.emotes_agent.profile" data-default="{{ defaults.ai.emotes_agent.profile }}" required>
           {% for p in current.ai.profiles %}
@@ -42,16 +42,16 @@
     </div>
 
     {% call m::time_row("ai_emotes_agent", self.knob("ai.emotes_agent.run_at"),
-       "Berlin-local wallclock for the capped priority batch (HH:MM).",
+       "Start time for the nightly priority batch in Berlin (HH:MM).",
        current.ai.emotes_agent.run_at, defaults.ai.emotes_agent.run_at, "ai.emotes_agent.enabled") %}{% endcall %}
     {% call m::num_row("ai_emotes_agent", self.knob("ai.emotes_agent.batch_size"),
-       "Maximum emotes per nightly or Run now batch.",
+       "Maximum emotes per batch, including batches started with Run now.",
        current.ai.emotes_agent.batch_size, defaults.ai.emotes_agent.batch_size, "", "ai.emotes_agent.enabled") %}{% endcall %}
     {% call m::num_row("ai_emotes_agent", self.knob("ai.emotes_agent.min_usages"),
-       "Post-window transcript lines needed for normal context refreshes and used globals.",
+       "Minimum transcript lines after the trial period for routine context updates and global emotes used in chat.",
        current.ai.emotes_agent.min_usages, defaults.ai.emotes_agent.min_usages, "", "ai.emotes_agent.enabled") %}{% endcall %}
     {% call m::num_row("ai_emotes_agent", self.knob("ai.emotes_agent.tryout_hours"),
-       "Hours after the latest add whose usage is excluded. A re-add restarts this window.",
+       "Ignore usage for this many hours after adding an emote. Adding it again restarts the trial period.",
        current.ai.emotes_agent.tryout_hours, defaults.ai.emotes_agent.tryout_hours, "h", "ai.emotes_agent.enabled") %}{% endcall %}
   </div>
 </section>

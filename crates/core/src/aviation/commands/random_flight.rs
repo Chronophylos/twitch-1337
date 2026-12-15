@@ -17,13 +17,13 @@ use crate::util::parse_flight_duration;
 pub mod msg {
     use std::fmt::Display;
 
-    pub const USAGE: &str = "Gib mir nen Flugzeug und ne Zeit, z.B. !fl A20N 1h";
-    pub const UNKNOWN_AIRCRAFT: &str = "Das Flugzeug kenn ich nich";
-    pub const TIMED_OUT: &str = "Hab in 10 Sekunden keine Route gefunden, versuch's nochmal";
-    pub const NO_ROUTE: &str = "Hab keine Route gefunden, versuch mal ne andere Zeit";
+    pub const USAGE: &str = "Nutze !fl <ICAO-Typ> <dauer>, z. B. !fl A20N 1h";
+    pub const UNKNOWN_AIRCRAFT: &str = "Unbekannter ICAO-Flugzeugtyp";
+    pub const TIMED_OUT: &str = "Routensuche nach 10 Sekunden abgebrochen";
+    pub const NO_ROUTE: &str = "Keine passende Route gefunden. Versuch eine andere Dauer";
 
     pub fn block_time_too_long(aircraft: impl Display, max: impl Display) -> String {
-        format!("Mit dem {aircraft} schaffste maximal {max}, da geht keine Minute mehr")
+        format!("{aircraft}: Die maximale Blockzeit beträgt {max}")
     }
 }
 
@@ -67,7 +67,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Zufälliger Flugplan für Flugzeugtyp und Dauer"
+        "Erstellt einen zufälligen Flugplan für Flugzeugtyp und Blockzeit"
     }
 
     fn usage(&self) -> &str {

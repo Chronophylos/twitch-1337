@@ -13,7 +13,7 @@ pub mod msg {
     use std::fmt::Display;
 
     pub fn promoted(login: impl Display, id: impl Display, url: impl Display) -> String {
-        format!("@{login} dein Feedback F{id} ist jetzt ein Issue: {url}")
+        format!("@{login}, zu deinem Feedback F{id} gibt es jetzt ein neues GitHub-Issue: {url}")
     }
     pub fn attached(
         login: impl Display,
@@ -21,17 +21,21 @@ pub mod msg {
         issue: impl Display,
         url: impl Display,
     ) -> String {
-        format!("@{login} dein Feedback F{id} hängt jetzt an #{issue}: {url}")
+        format!(
+            "@{login}, dein Feedback F{id} steht jetzt als Kommentar im GitHub-Issue #{issue}: {url}"
+        )
     }
-    /// `mentions` is the space-joined `@login` list; `single` picks dein/euer.
+    /// `mentions` is the space-joined `@login` list; `single` picks deinem/eurem.
     pub fn closed(
         mentions: impl Display,
         single: bool,
         issue: impl Display,
         url: impl Display,
     ) -> String {
-        let whose = if single { "dein" } else { "euer" };
-        format!("{mentions} {whose} Feedback zu #{issue} ist erledigt: {url}")
+        let whose = if single { "deinem" } else { "eurem" };
+        format!(
+            "{mentions}, das GitHub-Issue #{issue} zu {whose} Feedback wurde als erledigt geschlossen: {url}"
+        )
     }
 }
 

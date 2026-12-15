@@ -42,7 +42,7 @@ where
     }
 
     fn description(&self) -> &str {
-        "Flugzeuge über einem Ort"
+        "Zeigt Flugzeuge, die über einem Ort im ADS-B sichtbar sind"
     }
 
     fn usage(&self) -> &str {

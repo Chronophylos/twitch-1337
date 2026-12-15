@@ -6,7 +6,7 @@
   <header class="settings-card-head">
     <div>
       <h2>AI · Emotes</h2>
-      <p>Inject channel + global emote names into the system prompt. Enabling or disabling requires a restart.</p>
+      <p>Choose which emote names appear in the system prompt.</p>
     </div>
     <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
   </header>
@@ -14,7 +14,7 @@
   <input type="hidden" name="ai.emotes.__shown" value="1">
   <div class="settings-rows">
     <div class="settings-row" data-section="ai_emotes">
-      {% call m::row_head("enabled", "Inject channel + global emote names into the system prompt. Enabling or disabling requires a restart.", "ai.emotes.enabled") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.emotes.enabled").label(), "Include emote names in the system prompt. Enabling or disabling requires a restart.", "ai.emotes.enabled") %}{% endcall %}
       <div class="row-control-cell">
         <label class="toggle">
           <input type="checkbox" id="ai.emotes.enabled" name="ai.emotes.enabled" data-card-toggle value="1" role="switch"
@@ -26,7 +26,7 @@
       <div class="row-right">{% call m::restart_badge(self.knob("ai.emotes.enabled")) %}{% endcall %}</div>
     </div>
     <div class="settings-row" data-section="ai_emotes" data-card-enabled-by="ai.emotes.enabled">
-      {% call m::row_head("include_global", "Include Twitch/3rd-party global emotes (not just channel-specific).", "ai.emotes.include_global") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.emotes.include_global").label(), "Include global emotes from Twitch and other providers alongside channel emotes.", "ai.emotes.include_global") %}{% endcall %}
       <div class="row-control-cell">
         <label class="toggle">
           <input type="checkbox" id="ai.emotes.include_global" name="ai.emotes.include_global" value="1"
@@ -43,16 +43,16 @@
       </div>
     </div>
     {% call m::num_row("ai_emotes", self.knob("ai.emotes.refresh_interval_secs"),
-       "How often the bot re-pulls the emote list.",
+       "How often the bot refreshes the emote list.",
        e.cur.refresh_interval_secs, e.def.refresh_interval_secs, "s", "ai.emotes.enabled") %}{% endcall %}
     {% call m::num_row("ai_emotes", self.knob("ai.emotes.max_prompt_emotes"),
-       "Max emotes injected into a single prompt.",
+       "Maximum emote names per prompt, including pinned emotes.",
        e.cur.max_prompt_emotes, e.def.max_prompt_emotes, "", "ai.emotes.enabled") %}{% endcall %}
     {% call m::num_row("ai_emotes", self.knob("ai.emotes.min_baseline_emotes"),
        "Minimum baseline emotes retained even when filtering by recency.",
        e.cur.min_baseline_emotes, e.def.min_baseline_emotes, "", "ai.emotes.enabled") %}{% endcall %}
     {% call m::pill_row("ai_emotes", self.knob("ai.emotes.pinned_emotes"),
-       "Emote codes always injected into the prompt — the persona's reflex emotes. Press Enter or comma to add; drag pills or use the move controls to set their order. Names not in the glossary are dropped; total must not exceed max_prompt_emotes.",
+       "Pin these emote codes in every prompt. Press Enter or comma to add; drag pills or use the move controls to set their order. Names not in the glossary are dropped; total must not exceed max_prompt_emotes.",
        e.cur.pinned_emotes, e.def.pinned_emotes, "ai.emotes.enabled", true) %}{% endcall %}
     {% let emotes_base_url = e.cur.base_url.as_deref().unwrap_or("") %}
     {% let emotes_base_url_default = e.def.base_url.as_deref().unwrap_or("") %}

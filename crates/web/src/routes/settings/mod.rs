@@ -159,7 +159,7 @@ async fn save(
                 "Settings saved.".to_string()
             } else {
                 format!(
-                    "Settings saved. Restart bot to apply: {}",
+                    "Settings saved. Restart the bot to apply changes to {}",
                     restart.join(", ")
                 )
             };
@@ -251,7 +251,7 @@ async fn resolve_user_ids(
                 Some(user) => *entry = user.id,
                 None => errors.push(FieldError {
                     field: format!("twitch.{name}[{idx}]"),
-                    message: "unknown Twitch login".into(),
+                    message: "check the spelling of this Twitch login".into(),
                 }),
             }
         }

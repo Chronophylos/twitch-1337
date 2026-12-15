@@ -183,10 +183,10 @@ async fn delete(
         },
     );
     let msg = match delete_result {
-        TrackerResult::Ok(Some(label)) => format!("Untracked `{label}`."),
-        TrackerResult::Ok(None) => format!("`{identifier}` not found."),
+        TrackerResult::Ok(Some(label)) => format!("Stopped tracking {label}."),
+        TrackerResult::Ok(None) => format!("No tracked flight matches {identifier}."),
         TrackerResult::Timeout => {
-            "Flight tracker busy — refresh to check whether the delete applied.".to_owned()
+            "The tracker is busy. Refresh the list to see whether tracking stopped.".to_owned()
         }
         TrackerResult::Unavailable => "Aviation tracking disabled.".to_owned(),
     };

@@ -21,15 +21,15 @@ use super::{
 /// User-facing wording for this module.
 pub mod msg {
     pub const USAGE: &str =
-        "Nutzung: !reupload <link>, oder als Antwort auf eine Nachricht mit Link";
+        "Nutze !reupload <link> oder antworte mit !reupload auf eine Nachricht mit Link";
     pub const NO_LINK_IN_PARENT: &str = "In der Nachricht ist kein Link";
-    pub const REFUSED: &str = "Den Link fass ich nicht an";
-    pub const TOO_LARGE: &str = "Datei ist zu groß";
-    pub const NO_DIRECT_LINK: &str = "Kein direkter Link gefunden, da ist kein Bild oder Video";
-    pub const EMPTY: &str = "Da ist nichts zum Hochladen";
-    pub const FETCH_TIMEOUT: &str = "Der Link antwortet nicht";
-    pub const FETCH_FAILED: &str = "Komm an den Link nicht ran";
-    pub const UPLOAD_FAILED: &str = "Der Upload-Host will gerade nicht";
+    pub const REFUSED: &str = "Dieser Link ist für den Upload nicht erlaubt";
+    pub const TOO_LARGE: &str = "Die Datei ist zu groß";
+    pub const NO_DIRECT_LINK: &str = "Kein direkter Link zu einem Bild oder Video gefunden";
+    pub const EMPTY: &str = "Die Datei ist leer";
+    pub const FETCH_TIMEOUT: &str = "Das Laden der Datei hat zu lange gedauert";
+    pub const FETCH_FAILED: &str = "Die Datei konnte nicht geladen werden";
+    pub const UPLOAD_FAILED: &str = "Die Datei konnte nicht hochgeladen werden";
 }
 
 pub struct ReuploadCommand {
@@ -103,11 +103,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Lädt ein Bild, Video oder eine Datei neu hoch, wenn der Link bei manchen nicht geht"
+        "Lädt eine Datei erneut hoch. Als Antwort nutzt der Befehl den Link aus der Nachricht"
     }
 
     fn usage(&self) -> &str {
-        "!reupload <link>"
+        "!reupload <link> | als Antwort: !reupload"
     }
 
     fn execution_policy(&self) -> ExecutionClass {

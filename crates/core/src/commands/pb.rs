@@ -17,7 +17,7 @@ pub mod msg {
     pub const NONE_SELF: &str = "Du hast noch keinen PB";
 
     pub fn own(ms: impl Display, date: impl Display) -> String {
-        format!("Dein PB ist {ms}ms am {date}")
+        format!("Dein PB vom {date}: {ms}ms")
     }
     pub fn other(target: impl Display, ms: impl Display, date: impl Display) -> String {
         format!("PB von {target}: {ms}ms am {date}")

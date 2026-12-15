@@ -22,11 +22,11 @@ use super::{
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const USAGE: &str = "Nutzung: !spoiler <link> [spiel]";
-    pub const BAD_GAME: &str = "ungültiger Spielname";
-    pub const UNREADABLE: &str = "⬜ kann den Link nicht lesen";
-    pub const BROKEN: &str = "⬜ Spoiler-Check gerade kaputt";
-    pub const NOT_CONFIGURED: &str = "⬜ Spoiler-Check nicht konfiguriert";
+    pub const USAGE: &str = "Nutze !spoiler <link> [spiel] oder antworte mit !spoiler [spiel] auf eine Nachricht mit Link";
+    pub const BAD_GAME: &str = "Ungültiger Spielname";
+    pub const UNREADABLE: &str = "⬜ Ich konnte den verlinkten Inhalt nicht lesen";
+    pub const BROKEN: &str = "⬜ Der Spoiler-Check ist fehlgeschlagen";
+    pub const NOT_CONFIGURED: &str = "⬜ Der Spoiler-Check ist nicht eingerichtet";
 }
 
 pub struct SpoilerCommand {
@@ -86,11 +86,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Prüft, ob ein Link ein Spiel spoilert"
+        "Prüft den verlinkten Inhalt auf Spoiler. Ohne Spiel gilt das voreingestellte Spiel"
     }
 
     fn usage(&self) -> &str {
-        "!spoiler <link> [spiel]"
+        "!spoiler <link> [spiel] | als Antwort: !spoiler [spiel]"
     }
 
     fn execution_policy(&self) -> ExecutionClass {

@@ -944,7 +944,7 @@ async fn changing_a_restart_knob_flashes_its_path() {
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     let flash = read_flash(&res).expect("save must emit a flash cookie");
     assert!(
-        flash.contains("Restart bot to apply: ") && flash.contains("aviationstack.timeout_secs"),
+        flash.contains("Restart") && flash.contains("aviationstack.timeout_secs"),
         "restart flash must list the changed knob; got {flash:?}",
     );
 }

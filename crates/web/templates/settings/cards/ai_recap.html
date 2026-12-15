@@ -16,7 +16,7 @@
     {% let recap_profile = current.ai.recap.profile.as_deref().unwrap_or("") %}
     {% let recap_default = defaults.ai.recap.profile.as_deref().unwrap_or("") %}
     <div class="settings-row" data-section="ai_recap">
-      {% call m::row_head(self.knob("ai.recap.profile").label(), "Which provider profile Recap uses. Empty turns Recap off; it never inherits another agent's profile.", "ai.recap.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.recap.profile").label(), "Select a profile or choose (off). Recap never uses another agent’s profile as a fallback.", "ai.recap.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="ai.recap.profile" name="ai.recap.profile" data-key="ai.recap.profile" data-default="{{ recap_default }}">
           <option value="">(off)</option>
@@ -38,7 +38,7 @@
        "Max Recap note paragraphs injected into the prompt.",
        current.ai.recap.max_notes, defaults.ai.recap.max_notes, "notes") %}{% endcall %}
     {% call m::num_row("ai_recap", self.knob("ai.recap.merge_width"),
-       "Existing notes merged per Recap pass when coarsening (2 up to max_notes).",
+       "Number of existing notes to combine in one pass (2 to max_notes).",
        current.ai.recap.merge_width, defaults.ai.recap.merge_width, "notes") %}{% endcall %}
   </div>
 </section>

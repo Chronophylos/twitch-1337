@@ -266,7 +266,7 @@ fn subtitle_for_kind(kind: &FileKind) -> &'static str {
         FileKind::Soul => "The bot's stable self-description. Read on every `!ai` turn.",
         FileKind::Lore => "Channel-wide history and running threads.",
         FileKind::User { .. } => "One user's Character Sheet.",
-        FileKind::Scratch { .. } => "Ephemeral scratch note.",
+        FileKind::Scratch { .. } => "A scratch note stored in Memory.",
     }
 }
 
@@ -1162,7 +1162,7 @@ async fn create_scratch(
                 None,
                 Some(form.body.len()),
             );
-            flash::set(&cookies, &format!("scratch `{slug}` created"));
+            flash::set(&cookies, &format!("Created scratch note “{slug}”."));
             Ok(Redirect::to(&format!("/memory/scratch/{slug}")).into_response())
         }
         Err(err) => {
@@ -1227,7 +1227,7 @@ fn render_scratch_create(
         status,
         &EditorTpl {
             title: "new scratch note",
-            subtitle: "A persistent note keyed by slug.",
+            subtitle: "The slug becomes part of the note’s filename.",
             meta_path: "memories/scratch/<slug>.md".to_owned(),
             body,
             csrf: csrf_hex,
@@ -1298,7 +1298,7 @@ async fn delete_scratch(
         None,
         None,
     );
-    flash::set(&cookies, &format!("scratch `{slug}` deleted"));
+    flash::set(&cookies, &format!("Deleted scratch note “{slug}”."));
     Ok(Redirect::to("/memory/scratch").into_response())
 }
 
@@ -1371,9 +1371,9 @@ async fn forget_user(
         .await;
     }
     let msg = if name == user_id {
-        format!("Forgot the Character Sheet of user {user_id}.")
+        format!("Deleted the Character Sheet for user {user_id}.")
     } else {
-        format!("Forgot the Character Sheet of {name} ({user_id}).")
+        format!("Deleted the Character Sheet for {name} ({user_id}).")
     };
     flash::set(&cookies, &msg);
     Ok(Redirect::to("/memory/users").into_response())

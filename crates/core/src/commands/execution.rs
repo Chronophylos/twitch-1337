@@ -2,7 +2,7 @@
 //!
 //! An invocation starts when the global, per-user and per-command active
 //! counts are all below their limits; otherwise it joins one pending queue,
-//! and a full queue (any of the three) answers `zu viel zu tun`. Refill starts
+//! and a full queue (any of the three) rejects the command. Refill starts
 //! the oldest queued invocation that may start now, so an entry held back by
 //! its own user's or command's limit never stalls the others behind it. A
 //! pending limit of 0 means no queue.
@@ -37,10 +37,10 @@ use crate::twitch::ChatSender;
 /// User-facing wording for this module.
 pub mod msg {
     /// Generic capacity response emitted by the execution layer.
-    pub const CAPACITY_REJECTION: &str = "zu viel zu tun";
+    pub const CAPACITY_REJECTION: &str = "Zu viele Befehle auf einmal. Versuch es später noch mal";
     /// Chat fallback for a command whose `execute` returned a non-cancellation
     /// `Err` (ADR-0012 rule 7).
-    pub const COMMAND_FAILURE: &str = "Da ist was schiefgelaufen";
+    pub const COMMAND_FAILURE: &str = "Der Befehl ist fehlgeschlagen";
 }
 
 /// Capacity of the task-to-task admission handoff.

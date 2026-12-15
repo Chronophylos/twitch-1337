@@ -271,7 +271,7 @@ async fn login_landing(Query(params): Query<LoginParams>) -> Response {
             tracing::error!(target: "twitch_1337_web", ?err, "login template render failed");
             (
                 axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                "internal error",
+                "Could not load the sign-in page.",
             )
                 .into_response()
         }

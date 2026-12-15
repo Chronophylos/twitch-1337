@@ -401,8 +401,8 @@ async fn followup_honors_ai_suspend() {
         .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        confirm.contains(&twitch_1337_core::commands::suspend::msg::suspended(
-            "ai", ""
+        confirm.ends_with(&twitch_1337_core::commands::suspend::msg::suspended(
+            "ai", "1m"
         )),
         "expected suspend confirmation, got: {confirm}"
     );

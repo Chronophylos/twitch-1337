@@ -48,38 +48,39 @@ pub mod msg {
 
     use super::{MAX_FLIGHTS_PER_USER, MAX_PENDING_UNKNOWN_FLIGHTS, MAX_TRACKED_FLIGHTS};
 
-    pub const AVIATIONSTACK_FALLBACK: &str = " | AviationStack nix, ADS-B-only";
-    pub const ADSB_FAILED: &str = "ADS-B Anfrage fehlgeschlagen";
-    pub const ADSB_TIMEOUT: &str = "ADS-B Anfrage Timeout";
-    pub const UNTRACK_DENIED: &str = "Nur der Tracker oder Mods können das untracking machen";
-    pub const AVIATIONSTACK_FAILED: &str = "AviationStack Anfrage fehlgeschlagen";
+    pub const AVIATIONSTACK_FALLBACK: &str = " | Keine Daten von AviationStack, nur ADS-B";
+    pub const ADSB_FAILED: &str = "ADS-B-Abfrage fehlgeschlagen";
+    pub const ADSB_TIMEOUT: &str = "Zeitüberschreitung bei der ADS-B-Abfrage";
+    pub const UNTRACK_DENIED: &str =
+        "Nur Mods und die Person, die das Tracking gestartet hat, können es beenden";
+    pub const AVIATIONSTACK_FAILED: &str = "Abfrage bei AviationStack fehlgeschlagen";
     pub const AVIATIONSTACK_NOT_CONFIGURED: &str = "AviationStack nicht konfiguriert";
 
     pub fn global_limit() -> String {
         format!("Maximal {MAX_TRACKED_FLIGHTS} Flüge gleichzeitig")
     }
     pub fn user_limit() -> String {
-        format!("Du trackst schon {MAX_FLIGHTS_PER_USER} Flüge")
+        format!("Du verfolgst schon {MAX_FLIGHTS_PER_USER} Flüge")
     }
     pub fn already_tracked(id: impl Display) -> String {
-        format!("{id} wird schon getrackt")
+        format!("{id} wird bereits verfolgt")
     }
     pub fn not_found_in_adsb(id: impl Display) -> String {
-        format!("{id} nicht gefunden im ADS-B")
+        format!("{id} ist im ADS-B nicht sichtbar")
     }
     pub fn pending_user_limit(id: impl Display) -> String {
-        format!("{id} nicht gefunden und du wartest schon auf einen unbekannten Flug")
+        format!("{id} nicht gefunden. Du wartest schon auf ein anderes ADS-B-Signal")
     }
     pub fn pending_global_limit(id: impl Display) -> String {
         format!(
-            "{id} nicht gefunden und schon {MAX_PENDING_UNKNOWN_FLIGHTS} unbekannte Flüge warten auf ADS-B"
+            "{id} nicht gefunden. Für {MAX_PENDING_UNKNOWN_FLIGHTS} Flüge steht das erste ADS-B-Signal noch aus"
         )
     }
     pub fn not_found(id: impl Display) -> String {
-        format!("{id} nicht gefunden")
+        format!("{id} wird nicht verfolgt")
     }
     pub fn untracked(name: impl Display) -> String {
-        format!("{name} wird nicht mehr getrackt Okayge")
+        format!("Tracking für {name} beendet")
     }
     pub fn not_on_aviationstack(id: impl Display) -> String {
         format!("{id} nicht bei AviationStack gefunden")
@@ -1409,7 +1410,8 @@ mod tests {
     fn append_consumed_emits_swallows_adsb_visible_and_appends_takeoff() {
         let flight = tracked_flight();
         let now = dt("2026-04-18T12:00:00Z");
-        let mut response = "Tracke DLH1929 Okayge".to_string();
+        let mut response = msg_track_started(&flight);
+        let start_len = response.len();
         append_consumed_emits(
             &mut response,
             &flight,
@@ -1424,7 +1426,7 @@ mod tests {
             response.contains(&crate::aviation::tracker::format::msg::takeoff("")),
             "Takeoff must be appended: {response}"
         );
-        assert!(response.starts_with("Tracke DLH1929 Okayge | "));
+        assert!(response[start_len..].starts_with(" | "));
     }
 
     /// `!track` rejects a codeshare alias of a tracked flight before spending

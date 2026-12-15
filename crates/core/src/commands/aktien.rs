@@ -37,9 +37,9 @@ use crate::{
 pub mod msg {
     use std::fmt::Display;
 
-    pub const UPSTREAM_ERROR: &str = "Die Börse geht gerade nicht ran, keine Tipps heute";
-    pub const TOO_FEW_QUOTES: &str = "Zu wenige Kurse gerade, der Markt pennt wohl";
-    pub const UNKNOWN: &str = "Kenn ich nicht, die Aktie. Ticker probiert?";
+    pub const UPSTREAM_ERROR: &str = "Die Aktienkurse konnten nicht geladen werden";
+    pub const TOO_FEW_QUOTES: &str = "Für drei Tipps liegen zu wenige Kurse vor";
+    pub const UNKNOWN: &str = "Kein passender Kurs gefunden. Versuch es mit dem Börsenkürzel";
 
     pub fn picks(
         a: impl Display,
@@ -386,11 +386,11 @@ where
     }
 
     fn description(&self) -> &str {
-        "Drei heiße Aktien-Tipps (Tagesgewinner und größter Verlierer), oder Kurs und Profi-Urteil zu einer Aktie"
+        "Zeigt drei Aktien aus einer festen Auswahl oder den Kurs einer Aktie mit scherzhaftem Kauftipp"
     }
 
     fn usage(&self) -> &str {
-        "!aktien [Aktie]"
+        "!aktien [Name oder Börsenkürzel]"
     }
 
     fn execution_policy(&self) -> ExecutionClass {

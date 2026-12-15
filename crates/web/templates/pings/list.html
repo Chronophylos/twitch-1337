@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Pings <span class="count" id="pings-total">({{ counts.total_pings }})</span></h1>
-    <p class="page-sub">Template-based community shouts. Members can <code>!&lt;name&gt;</code> to fire.</p>
+    <p class="page-sub">Use <code>!&lt;name&gt;</code> in chat to trigger a ping for its members.</p>
   </div>
   <div class="page-actions">
     {% if is_mod %}
@@ -40,9 +40,9 @@
     <div class="th col-act"></div>
   </div>
   {% if counts.total_pings == 0 %}
-    <div class="empty">No pings yet — create the first one.</div>
+    <div class="empty">No pings yet.{% if is_mod %} Select New ping to create one.{% endif %}</div>
   {% else if rows.is_empty() %}
-    <div class="empty">No pings match this filter.</div>
+    <div class="empty">No pings match this filter. Try another filter.</div>
   {% else %}
     <div class="tbody">
     {% for row in rows %}
@@ -79,10 +79,10 @@
         </div>
         <div class="td col-act">
           {% if is_mod %}
-          <a class="row-act" href="/pings/{{ row.name }}" title="Edit">✎</a>
-          <button type="button" class="row-act danger" title="Delete"
+          <a class="row-act" href="/pings/{{ row.name }}" title="Edit" aria-label="Edit ping !{{ row.name }}">✎</a>
+          <button type="button" class="row-act danger" title="Delete" aria-label="Delete ping !{{ row.name }}"
                   hx-post="/pings/{{ row.name }}/delete"
-                  hx-confirm="Delete ping {{ row.name }}?"
+                  hx-confirm="Delete ping !{{ row.name }} and its member list?"
                   hx-target="closest .tr"
                   hx-swap="outerHTML"
                   hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'>✕</button>

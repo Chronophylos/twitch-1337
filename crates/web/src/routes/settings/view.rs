@@ -93,7 +93,7 @@ const NAV: &[NavGroup] = &[
         items: &[
             item("cooldowns", "Cooldowns"),
             item("commands_execution", "Execution"),
-            item("reply_emotes", "Error-Emotes"),
+            item("reply_emotes", "Error emotes"),
             item("link_correction", "Link corrections"),
             item("bash", "Bash"),
             item("pings", "Pings"),

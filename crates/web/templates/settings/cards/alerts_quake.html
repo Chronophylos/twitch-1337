@@ -21,7 +21,7 @@
        "How often the EMSC feed is polled.",
        current.alerts.quake.poll_secs, defaults.alerts.quake.poll_secs, "s") %}{% endcall %}
     <div class="settings-row" data-section="alerts_quake" data-mag-row>
-      {% call m::row_head("min_mag_tenths", "Minimum magnitude — 2.5 means M2.5 and above.", "alerts.quake.min_mag_tenths_display") %}{% endcall %}
+      {% call m::row_head(self.knob("alerts.quake.min_mag_tenths").label(), "Minimum magnitude — 2.5 means M2.5 and above.", "alerts.quake.min_mag_tenths_display") %}{% endcall %}
       <div class="row-control-cell">
         <div class="num-wrap">
           <input

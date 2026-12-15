@@ -24,12 +24,13 @@ use super::{
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const EMPTY_HISTORY: &str = "Ich habe noch keine Chat-Historie für eine Zusammenfassung";
+    pub const EMPTY_HISTORY: &str = "Für die Zusammenfassung fehlt mir der Chatverlauf";
     pub const NO_NEW_MESSAGES: &str =
-        "Seit deiner letzten Nachricht ist noch nichts Neues passiert";
-    pub const NO_TLDR_MESSAGES: &str = "chat dead no tldr";
-    pub const LLM_ERROR: &str = "Da ist was schiefgelaufen";
-    pub const LLM_TIMEOUT: &str = "Das hat zu lange gedauert";
+        "Seit deiner letzten Nachricht gibt es keine neuen Chatnachrichten";
+    pub const NO_TLDR_MESSAGES: &str =
+        "Mir liegen keine Chatnachrichten aus den letzten 24 Stunden vor";
+    pub const LLM_ERROR: &str = "Ich konnte den Chat nicht zusammenfassen";
+    pub const LLM_TIMEOUT: &str = "Die Zusammenfassung hat zu lange gedauert";
 }
 
 const NEWS_PREFIX: &str = "ICYMI:";
@@ -226,8 +227,10 @@ where
 
     fn description(&self) -> &str {
         match self.mode {
-            NewsMode::News => "Chat-News: was zuletzt im Chat passiert ist",
-            NewsMode::Tldr => "TL;DR vom Chat",
+            NewsMode::News => "Fasst die letzten Chatnachrichten für dich zusammen",
+            NewsMode::Tldr => {
+                "Fasst die verfügbaren Chatnachrichten der letzten 24 Stunden zusammen"
+            }
         }
     }
 

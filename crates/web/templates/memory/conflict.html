@@ -6,19 +6,19 @@
 <div class="page-head">
   <div>
     <h1>Edit conflict — {{ kind }}{% if !id.is_empty() %} / {{ id }}{% endif %}</h1>
-    <p class="page-sub">File changed on disk while you were editing — likely the dreamer ritual or an AI tool wrote in between. Your draft is preserved on the right; the hidden mtime token has been refreshed so resubmitting will overwrite the current contents.</p>
+    <p class="page-sub">The file changed while you were editing. Your draft hasn’t been saved.</p>
   </div>
 </div>
 
-<div class="error">File changed since you opened it. Copy what you need from the left into the textarea on the right and resubmit.</div>
+<div class="error">Copy any changes you want to keep from the current version into your draft. Saving replaces the current version.</div>
 
 <div class="conflict-grid">
   <div>
-    <h3 title="mtime {{ current_mtime }}">Current on-disk ({{ current_mtime_display }})</h3>
+    <h3 title="mtime {{ current_mtime }}">Current version ({{ current_mtime_display }})</h3>
     <pre class="conflict-pre">{{ current_body }}</pre>
   </div>
   <form method="post" action="">
-    <h3>Your draft (resubmit)</h3>
+    <h3>Your draft</h3>
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <input type="hidden" name="mtime" value="{{ current_mtime }}">
     {% if show_user_fm %}
@@ -41,9 +41,9 @@
       <input type="text" class="editor-input" name="fm_created_by" value="{{ fm_created_by }}" placeholder="Twitch user id — leave empty to preserve" autocomplete="off" spellcheck="false">
     </label>
     {% endif %}
-    <textarea class="input" name="body" rows="24" spellcheck="false">{{ draft }}</textarea>
+    <textarea class="input" name="body" aria-label="Your draft" rows="24" spellcheck="false">{{ draft }}</textarea>
     <div class="form-actions">
-      <button type="submit" class="btn primary">Save (overwrite current)</button>
+      <button type="submit" class="btn primary">Overwrite current version</button>
       <a href="{{ cancel_url }}" class="btn ghost">Cancel</a>
     </div>
   </form>

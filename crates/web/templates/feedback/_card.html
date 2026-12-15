@@ -106,7 +106,7 @@
     </details>
 
     <details class="profile-advanced"{% if card.form.open == "attach" %} open{% endif %}>
-      <summary>Attach to an existing issue</summary>
+      <summary>Attach feedback as a comment on an existing issue</summary>
       <form method="post" action="/feedback/{{ card.id }}/attach" class="schedule-form feedback-form"
             hx-post="/feedback/{{ card.id }}/attach" hx-target="closest .feedback-card" hx-swap="outerHTML">
         <input type="hidden" name="_csrf" value="{{ csrf }}">

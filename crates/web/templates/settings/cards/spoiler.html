@@ -5,7 +5,7 @@
   <header class="settings-card-head">
     <div>
       <h2>Spoiler check</h2>
-      <p>Vibe-checks a linked page for spoilers via a decision profile. Empty profile turns <code>!spoiler</code> off.</p>
+      <p><code>!spoiler</code> checks a linked page for spoilers using a Decision Profile.</p>
     </div>
     <div class="settings-card-tag">
       <span class="card-dirty" hidden>0 modified</span>
@@ -14,7 +14,7 @@
   <div class="settings-rows">
     {% let spoiler_profile = current.spoiler.profile.as_str() %}
     <div class="settings-row" data-section="spoiler">
-      {% call m::row_head(self.knob("spoiler.profile").label(), "Decision profile used for the check. Only decision-kind profiles are listed; empty turns it off.", "spoiler.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("spoiler.profile").label(), "Choose a Decision Profile or select (off) to disable !spoiler.", "spoiler.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="spoiler.profile" name="spoiler.profile" data-key="spoiler.profile" data-default="{{ defaults.spoiler.profile }}">
           <option value="">(off)</option>
@@ -33,7 +33,7 @@
        "Game assumed when <code>!spoiler</code> is called without one. Letters, digits, spaces, : - ' (max 40).",
        current.spoiler.default_game, defaults.spoiler.default_game, "GTA 6") %}{% endcall %}
     {% call m::num_row("spoiler", self.knob("spoiler.confidence_floor"),
-       "Minimum probability (percent) the model must give its chosen category before the verdict is shown; below it the bot answers unsure.",
+       "Minimum confidence (%) needed to show a verdict. Below this threshold, the bot says it is unsure.",
        current.spoiler.confidence_floor, defaults.spoiler.confidence_floor, "%") %}{% endcall %}
   </div>
 </section>

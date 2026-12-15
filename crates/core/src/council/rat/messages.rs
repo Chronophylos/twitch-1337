@@ -285,20 +285,23 @@ impl<'a> Catalog<'a> {
     pub fn whisper_confirmed(&self) -> String {
         lead(
             &self.emotes.working,
-            "Unterwegs, wir quetschen uns durch den Gully…",
+            "Twitch hat die Flüsternachricht angenommen. Ob sie ankommt, erfahren wir nicht.",
         )
     }
 
-    /// C2: posted in chat.
+    /// C2: chat send attempted, with no delivery receipt.
     pub fn chat_confirmed(&self) -> String {
-        lead(&self.emotes.working, "Zugestellt. Lang lebe Ratannia.")
+        lead(
+            &self.emotes.working,
+            "Wir haben versucht, deine Nachricht im Chat zu posten.",
+        )
     }
 
-    /// H: the Rat King's plan; step 3 is the syntax.
+    /// H: private and public delivery syntax.
     pub fn help(&self) -> String {
         trail(
-            "Hof von Ratannia. Der Plan: 1. Long Island nehmen. 2. Ratannia ausrufen. \
-             3. Post zustellen: !rat @wer text (Flüstern) oder !rat chat @wer text (Chat).",
+            "Flüstere uns !rat @user <text> für eine private Nachricht oder !rat chat @user <text> für den öffentlichen Chat. \
+             Wir geben deinen Namen nicht weiter. Antworten sind nicht möglich.",
             &self.emotes.shake,
         )
     }
@@ -310,10 +313,12 @@ impl<'a> Catalog<'a> {
             Reject::Disabled => trail("Der Rattenkönig schläft.", sleeping),
             Reject::EmptyText => trail("Und was sollen wir tragen?", stern),
             Reject::TooLong { room } => trail(
-                &format!("Zu schwer. Mehr als {room} Zeichen schleppen wir nicht."),
+                &format!(
+                    "Zu schwer für die Ratten. Limit: {room} (im Chat in Bytes, beim Flüstern in Zeichen)."
+                ),
                 stern,
             ),
-            Reject::Multiline => trail("Eine Zeile reicht.", stern),
+            Reject::Multiline => trail("Schreib die Nachricht in eine einzige Zeile.", stern),
             Reject::SenderInterval => trail("Wir sind noch aus der Puste.", sleeping),
             Reject::SenderDaily => trail("Für heute reicht's.", sleeping),
             Reject::RecipientHourly { login } => {
@@ -321,15 +326,28 @@ impl<'a> Catalog<'a> {
             }
             Reject::ChatGlobal => trail("Der Chat hat erstmal genug von uns.", stern),
             Reject::Budget => trail("Alle drei Millionen sind unterwegs.", stern),
-            Reject::UnknownRecipient { login } => trail(&format!("Wer soll @{login} sein?"), stern),
-            Reject::ToSelf => trail("An dich selbst?", stern),
-            Reject::Excluded => trail("Nö, Topsider.", stern),
-            Reject::GuardBlocked => trail("Königliches Dekret: nein, Crumbum.", stern),
-            Reject::GuardUnavailable => trail("Im Chat streiken wir gerade.", stern),
-            Reject::RecipientBlocks { login } => {
-                trail(&format!("@{login} macht nicht auf."), stern)
-            }
-            Reject::TwitchError => trail("Fairfax hat eine Ratte erwischt. Vermizid.", stern),
+            Reject::UnknownRecipient { login } => trail(
+                &format!("Wir haben @{login} auf Twitch nicht gefunden."),
+                stern,
+            ),
+            Reject::ToSelf => trail("Dir selbst kannst du keine Ratte schicken.", stern),
+            Reject::Excluded => trail("An diesen Account liefern wir keine Rattenpost.", stern),
+            Reject::GuardBlocked => trail(
+                "Der Rattenkönig lässt diesen Text nicht in den Chat.",
+                stern,
+            ),
+            Reject::GuardUnavailable => trail(
+                "Wir können den Text gerade nicht prüfen und posten ihn deshalb nicht.",
+                stern,
+            ),
+            Reject::RecipientBlocks { login } => trail(
+                &format!("@{login} nimmt keine Flüsternachrichten von uns an."),
+                stern,
+            ),
+            Reject::TwitchError => trail(
+                "Twitch-Fehler. Wir können den Versand nicht bestätigen.",
+                stern,
+            ),
         }
     }
 }

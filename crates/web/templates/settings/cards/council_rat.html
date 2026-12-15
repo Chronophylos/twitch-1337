@@ -15,12 +15,12 @@
   </header>
   <div class="settings-rows">
     {% call m::toggle_row("council_rat", self.knob("council.rat.enabled"),
-       "Accept !rat whispers. Off, the rat answers that it sleeps.",
+       "Accept !rat whispers. When disabled, the bot tells senders the rat is asleep.",
        current.council.rat.enabled, defaults.council.rat.enabled) %}{% endcall %}
     {% let guard_profile = current.council.rat.guard_profile.as_str() %}
     {% let guard_default = defaults.council.rat.guard_profile.as_str() %}
     <div class="settings-row" data-section="council_rat">
-      {% call m::row_head(self.knob("council.rat.guard_profile").label(), "Chat profile that checks chat deliveries. Empty turns chat delivery off.", "council.rat.guard_profile") %}{% endcall %}
+      {% call m::row_head(self.knob("council.rat.guard_profile").label(), "Chat profile that checks chat deliveries. Choose (off) to disable chat delivery.", "council.rat.guard_profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="council.rat.guard_profile" name="council.rat.guard_profile" data-key="council.rat.guard_profile" data-default="{{ guard_default }}">
           <option value="">(off)</option>
@@ -63,7 +63,7 @@
        "Deliveries and sender confirmations.",
        current.council.rat.emotes.working, defaults.council.rat.emotes.working, "") %}{% endcall %}
     {% call m::text_row("council_rat", self.knob("council.rat.emotes.sleeping"),
-       "Rat off, or a sender interval/daily limit hit.",
+       "Replies when the rat is asleep or the sender hits a cooldown or daily limit.",
        current.council.rat.emotes.sleeping, defaults.council.rat.emotes.sleeping, "") %}{% endcall %}
     {% call m::text_row("council_rat", self.knob("council.rat.emotes.stern"),
        "Every other refusal.",

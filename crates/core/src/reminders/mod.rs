@@ -27,40 +27,42 @@ pub mod msg {
     use super::format_due;
     use jiff::Timestamp;
 
-    pub const DESCRIPTION: &str = "Einmalige Erinnerungen zu einer Zeit oder beim nächsten Chat setzen, auflisten und löschen";
-    pub const USAGE: &str = "!remind <user|me> [wann] <text> | !remindme [wann] <text> | -- <text>: nächster Chat | !remind list [user] | !remind del <id>";
+    pub const DESCRIPTION: &str = "Einmalige Erinnerungen setzen, anzeigen und löschen. Ohne Zeitangabe zählt die nächste Nachricht der angesprochenen Person im Hauptkanal.";
+    pub const USAGE: &str = "!remind <user|me> [wann] <text> | !remindme [wann] <text> | !remindme -- <text> (ohne Zeitangabe) | !remind list [user] | !remind del <id>";
     pub const TOO_SOON: &str = "Die Erinnerung muss mindestens 60 Sekunden in der Zukunft liegen.";
     pub const INVALID_TEXT: &str =
         "Der Text muss 1–300 Zeichen lang sein und darf keine Steuerzeichen enthalten.";
-    pub const INVALID_TARGET: &str = "Bitte gib einen gültigen Twitch-Namen an.";
-    pub const UNKNOWN_TARGET: &str = "Diesen Twitch-Nutzer gibt es nicht.";
-    pub const LOOKUP_UNAVAILABLE: &str =
-        "Ich kann den Twitch-Namen gerade nicht prüfen. Für dich selbst geht !remind me.";
+    pub const INVALID_TARGET: &str = "Gib einen gültigen Twitch-Namen an.";
+    pub const UNKNOWN_TARGET: &str = "Unter diesem Namen habe ich keinen Twitch-Account gefunden.";
+    pub const LOOKUP_UNAVAILABLE: &str = "Ich kann den Twitch-Namen gerade nicht prüfen. Für dich selbst nutze !remindme [wann] <text>.";
     pub const BOT_TARGET: &str = "Für meine eigenen Bot-Accounts setze ich keine Erinnerung.";
-    pub const RECENT_ONLY: &str = "Ich kann nur dich oder Nutzer aus diesem Recent Chat erinnern.";
-    pub const IDENTITY_UNAVAILABLE: &str = "Für diese Person fehlt mir eine sichere Twitch-ID.";
+    pub const RECENT_ONLY: &str =
+        "Ich kann nur dich und Leute erinnern, die hier vor Kurzem geschrieben haben.";
+    pub const IDENTITY_UNAVAILABLE: &str =
+        "Ich kann die Twitch-ID dieser Person nicht eindeutig bestimmen.";
     pub const WRONG_CHANNEL: &str = "Erinnerungen kannst du nur im Hauptkanal setzen.";
     pub const LIMIT: &str = "Du hast die maximale Zahl offener Erinnerungen erreicht.";
     pub const NOT_FOUND: &str = "Diese Erinnerung gibt es nicht.";
     pub const DENIED: &str = "Diese Erinnerung darfst du nicht löschen.";
-    pub const PERSIST_FAILED: &str =
-        "Die Erinnerung konnte nicht gespeichert werden. Versuch es später erneut.";
-    pub const EMPTY: &str = "Du hast keine offenen Erinnerungen.";
+    pub const PERSIST_FAILED: &str = "Ich konnte die Änderung an der Erinnerung nicht speichern.";
+    pub const EMPTY: &str = "Keine offenen Erinnerungen.";
     pub const ID_EXHAUSTED: &str = "Es können keine weiteren Erinnerungen angelegt werden.";
-    pub const INVALID_ARGUMENTS: &str = "Bitte gib target und text als Zeichenketten sowie mode (scheduled oder next_chat) und bei scheduled eine Berliner when-Zeit an.";
+    pub const INVALID_ARGUMENTS: &str = "Gib target und text als Zeichenketten an. Setze mode auf next_chat oder scheduled. Bei scheduled ist auch when in Berliner Zeit erforderlich.";
     pub const INVALID_LOCAL: &str = "Bitte gib die Berliner Zeit als YYYY-MM-DD HH:MM an.";
-    pub const INVALID_WHEN: &str = "Bitte nutze in 2h30m, HH:MM, morgen [HH:MM], übermorgen [HH:MM], montag … sonntag [HH:MM], dd.mm. [HH:MM] oder dd.mm.yyyy [HH:MM]. Ohne Uhrzeit gilt 09:00.";
+    pub const INVALID_WHEN: &str = "Nutze z. B. in 2h30m, HH:MM, morgen, übermorgen, einen Wochentag oder TT.MM. bzw. TT.MM.JJJJ. Ohne Uhrzeit gilt 09:00 Uhr Berliner Zeit.";
 
     pub fn confirmation(id: u64, due: Timestamp) -> String {
-        format!("Erinnerung #{id} für {} gesetzt.", format_due(due))
+        format!("Erinnerung #{id} für {} gespeichert.", format_due(due))
     }
 
     pub fn next_chat_confirmation(id: u64) -> String {
-        format!("Erinnerung #{id} gesetzt: sobald die Zielperson das nächste Mal im Chat schreibt.")
+        format!(
+            "Erinnerung #{id} gespeichert. Sie wird fällig, wenn die angesprochene Person wieder im Hauptkanal schreibt."
+        )
     }
 
     pub fn next_chat_entry(id: u64) -> String {
-        format!("#{id} beim nächsten Chat")
+        format!("#{id} bei der nächsten Nachricht der angesprochenen Person")
     }
 
     pub fn deletion(id: u64) -> String {

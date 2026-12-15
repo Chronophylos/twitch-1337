@@ -77,7 +77,7 @@ impl Schedule {
                 if every.as_secs() < 60 {
                     errs.push(FieldError {
                         field: format!("{prefix}.trigger.every"),
-                        message: format!("must be ≥ 1 minute (got {}s)", every.as_secs()),
+                        message: format!("must be at least 1 minute (got {}s)", every.as_secs()),
                     });
                 }
                 match (active_from, active_to) {
@@ -99,7 +99,7 @@ impl Schedule {
         {
             errs.push(FieldError {
                 field: format!("{prefix}.end_date"),
-                message: format!("must be ≥ start_date (start={s}, end={e})"),
+                message: format!("must be on or after start_date (start={s}, end={e})"),
             });
         }
         errs

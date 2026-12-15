@@ -13,7 +13,7 @@
   </header>
   <div class="settings-rows">
     {% call m::num_row("web_runtime", self.knob("web.session_ttl_secs"),
-       "How long a login session stays valid (3 600 s – 30 days).",
+       "How long a login session stays valid (3,600 s – 30 days).",
        current.web.session_ttl_secs, defaults.web.session_ttl_secs, "s") %}{% endcall %}
     {% call m::num_row("web_runtime", self.knob("web.mod_check_refresh_secs"),
        "How often the dashboard re-checks whether a logged-in user is still a moderator (30 s – 1 h).",

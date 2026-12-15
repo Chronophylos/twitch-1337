@@ -14,7 +14,7 @@
 </div>
 
 {% if items.is_empty() %}
-  <div class="empty">No Character Sheets yet.</div>
+  <div class="empty">No Character Sheets yet. Select New Character Sheet to create one.</div>
 {% else %}
 {% include "row_filter.html" %}
 <div class="user-grid">
@@ -36,7 +36,7 @@
     <div class="user-note">{% if u.note.is_empty() %}<span class="muted">(empty)</span>{% else %}{{ u.note }}{% endif %}</div>
     <div class="user-card-foot">
       <a class="link" href="/memory/users/{{ u.user_id }}">Open</a>
-      <form method="post" action="/memory/users/{{ u.user_id }}/forget" class="inline-form" data-confirm="Forget {% if u.display_name.is_empty() %}user {{ u.user_id }}{% else %}{{ u.display_name }} ({{ u.user_id }}){% endif %}? This deletes their Character Sheet. Mentions in the Lore, other sheets and Transcripts stay.">
+      <form method="post" action="/memory/users/{{ u.user_id }}/forget" class="inline-form" data-confirm="Forget {% if u.display_name.is_empty() %}user {{ u.user_id }}{% else %}{{ u.display_name }} ({{ u.user_id }}){% endif %}? This deletes only their Character Sheet. Mentions in Lore, other sheets and Transcripts stay.">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <button type="submit" class="link danger">Forget</button>
       </form>

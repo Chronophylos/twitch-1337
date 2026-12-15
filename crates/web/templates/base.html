@@ -22,9 +22,9 @@
     <div class="drawer-scrim" data-drawer-close aria-hidden="true"></div>
     <div class="main">
       <header class="topbar">
-        <button type="button" class="nav-toggle" data-drawer-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Menu">☰</button>
+        <button type="button" class="nav-toggle" data-drawer-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">☰</button>
         <nav class="crumbs" aria-label="Breadcrumb">
-          <a class="crumb-root" href="/" aria-label="Home">~</a>
+          <a class="crumb-root" href="/" aria-label="Dashboard home">~</a>
           {% block crumbs %}{% call cr::trail(current_page) %}{% endcall %}{% endblock %}
         </nav>
         <div class="topbar-right">
@@ -53,13 +53,13 @@
     <div class="palette-box">
       <div class="palette-field">
         <span class="search-icon" aria-hidden="true">⌕</span>
-        <input id="palette-input" type="text" role="combobox" aria-label="Jump to" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" placeholder="Jump to page, section or action…" autocomplete="off" spellcheck="false">
+        <input id="palette-input" type="text" role="combobox" aria-label="Jump to" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" placeholder="Search pages, sections and actions…" autocomplete="off" spellcheck="false">
       </div>
       <ul id="palette-list" class="palette-list" role="listbox" aria-label="Results"></ul>
-      <p class="palette-empty" data-palette-empty hidden>No matches</p>
+      <p class="palette-empty" data-palette-empty hidden>No matches. Try a different search.</p>
       <div class="palette-foot" aria-hidden="true">
         <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-        <span><kbd>↵</kbd> go</span>
+        <span><kbd>↵</kbd> select</span>
         <span><kbd>esc</kbd> close</span>
       </div>
     </div>

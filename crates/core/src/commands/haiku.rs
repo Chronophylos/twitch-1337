@@ -21,9 +21,9 @@ use super::{
 
 /// User-facing wording for this module.
 pub mod msg {
-    pub const EMPTY_HISTORY: &str = "Ich habe noch keinen Chat-Verlauf für ein Haiku";
-    pub const LLM_ERROR: &str = "Da ist was schiefgelaufen";
-    pub const LLM_TIMEOUT: &str = "Das hat zu lange gedauert";
+    pub const EMPTY_HISTORY: &str = "Für ein Haiku fehlt mir der Chatverlauf";
+    pub const LLM_ERROR: &str = "Ich konnte kein Haiku schreiben";
+    pub const LLM_TIMEOUT: &str = "Das Schreiben des Haikus hat zu lange gedauert";
 }
 
 const HAIKU_CONTEXT_MESSAGES: usize = 80;

@@ -16,7 +16,7 @@ pub mod msg {
     pub const EMPTY: &str = "Noch keine Einträge vorhanden";
 
     pub fn slowest(user: impl Display, remaining: impl Display, date: impl Display) -> String {
-        format!("Der langsamste 1337 ist {user} mit {remaining} übrig am {date}")
+        format!("Langsamster 1337 am {date} von {user} mit {remaining} Restzeit")
     }
 }
 

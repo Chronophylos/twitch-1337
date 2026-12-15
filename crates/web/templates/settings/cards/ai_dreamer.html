@@ -5,7 +5,7 @@
   <header class="settings-card-head">
     <div>
       <h2>Dreamer</h2>
-      <p>Nightly ritual that rewrites memory from yesterday's transcript. Model, effort and tier come from the selected profile.</p>
+      <p>Dreamer updates memory each night using the previous day’s transcript. The profile sets the model, reasoning effort and service tier.</p>
     </div>
     <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
   </header>
@@ -13,7 +13,7 @@
   <input type="hidden" name="ai.dreamer.__shown" value="1">
   <div class="settings-rows">
     <div class="settings-row" data-section="ai_dreamer">
-      {% call m::row_head("enabled", "Run the nightly ritual. Model, effort and tier come from the selected profile.", "ai.dreamer.enabled") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.dreamer.enabled").label(), "Run Dreamer once a night.", "ai.dreamer.enabled") %}{% endcall %}
       <div class="row-control-cell">
         <label class="toggle">
           <input type="checkbox" id="ai.dreamer.enabled" name="ai.dreamer.enabled" data-card-toggle value="1" role="switch"
@@ -27,7 +27,7 @@
 
     {% let dreamer_profile = current.ai.dreamer.profile.as_str() %}
     <div class="settings-row" data-section="ai_dreamer" data-card-enabled-by="ai.dreamer.enabled">
-      {% call m::row_head("profile", "Which provider profile this agent runs on.", "ai.dreamer.profile") %}{% endcall %}
+      {% call m::row_head(self.knob("ai.dreamer.profile").label(), "Profile that supplies the model for this agent.", "ai.dreamer.profile") %}{% endcall %}
       <div class="row-control-cell">
         <select id="ai.dreamer.profile" name="ai.dreamer.profile" data-key="ai.dreamer.profile" data-default="{{ defaults.ai.dreamer.profile }}" required>
           {% for p in current.ai.profiles %}
@@ -43,17 +43,17 @@
     </div>
 
     {% call m::time_row("ai_dreamer", self.knob("ai.dreamer.run_at"),
-       "Berlin-local wallclock for the nightly run (HH:MM).",
+       "Nightly start time in Berlin (HH:MM).",
        current.ai.dreamer.run_at, defaults.ai.dreamer.run_at, "ai.dreamer.enabled") %}{% endcall %}
 
     {% call m::num_row("ai_dreamer", self.knob("ai.dreamer.timeout_secs"),
-       "Per-pass timeout.",
+       "Time limit for each nightly run.",
        current.ai.dreamer.timeout_secs, defaults.ai.dreamer.timeout_secs, "s", "ai.dreamer.enabled") %}{% endcall %}
     {% call m::num_row("ai_dreamer", self.knob("ai.dreamer.max_rounds"),
        "Maximum tool rounds the dreamer may take.",
        current.ai.dreamer.max_rounds, defaults.ai.dreamer.max_rounds, "", "ai.dreamer.enabled") %}{% endcall %}
     {% call m::num_row("ai_dreamer", self.knob("ai.dreamer.max_writes_per_turn"),
-       "Maximum write_file calls the dreamer may make in one nightly pass. Separate from the chat-turn cap.",
+       "Maximum write_file calls per nightly run. Chat turns have a separate limit.",
        current.ai.dreamer.max_writes_per_turn, defaults.ai.dreamer.max_writes_per_turn, "", "ai.dreamer.enabled") %}{% endcall %}
   </div>
 </section>

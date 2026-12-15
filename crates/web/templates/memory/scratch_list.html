@@ -54,10 +54,10 @@
         <span class="bytes-cell">{{ s.bytes }} B</span>
       </div>
       <div class="td col-act">
-        <a class="row-act" href="/memory/scratch/{{ s.slug }}" title="Edit">✎</a>
-        <form method="post" action="/memory/scratch/{{ s.slug }}/delete" class="inline-form" data-confirm="Delete scratch note `{{ s.slug }}`?">
+        <a class="row-act" href="/memory/scratch/{{ s.slug }}" title="Edit" aria-label="Edit scratch note {{ s.slug }}">✎</a>
+        <form method="post" action="/memory/scratch/{{ s.slug }}/delete" class="inline-form" data-confirm="Delete scratch note “{{ s.slug }}”?">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
-          <button type="submit" class="row-act danger" title="Delete">✕</button>
+          <button type="submit" class="row-act danger" title="Delete" aria-label="Delete scratch note {{ s.slug }}">✕</button>
         </form>
       </div>
     </div>
