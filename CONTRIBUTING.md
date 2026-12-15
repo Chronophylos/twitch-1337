@@ -2,6 +2,10 @@
 
 Thanks for contributing to twitch-1337. This file covers repo conventions that aren't obvious from the code. For build/test commands and code rules see [AGENTS.md](AGENTS.md).
 
+For user-facing text, follow the [writing guide](docs/writing.md) and the existing
+[domain terminology](CONTEXT.md). The guide covers German utility replies and public help,
+English dashboard text, and the boundary between interface wording and agent voices.
+
 ## Pull requests
 
 PRs are welcome, from forks or otherwise. For larger changes, opening an issue first to agree on the approach saves rework. Bug reports and feature requests go in issues; a PR description is not a substitute for one.
