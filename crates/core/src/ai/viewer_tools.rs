@@ -169,7 +169,7 @@ impl ViewerTool {
             ),
             Self::SetReminder => (
                 "Erinnerungen",
-                "Setzt eine einmalige Erinnerung für dich oder jemanden aus dem aktuellen Chat.",
+                "Setzt eine einmalige Erinnerung zu einer Zeit oder beim nächsten Chat der Zielperson; ohne Zeit gilt nächster Chat.",
                 "!ai Erinnere mich morgen um 09:00 ans Trinken.",
             ),
             Self::TrackShipment => (

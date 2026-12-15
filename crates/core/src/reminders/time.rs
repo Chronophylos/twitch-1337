@@ -11,6 +11,32 @@ use crate::{
     util::{BERLIN, to_berlin},
 };
 
+/// Reserved starters never silently fall back; `--` makes the remainder literal.
+pub(crate) fn parse_schedule(input: &str, now: Timestamp) -> Option<(Option<Timestamp>, &str)> {
+    let (first, rest) = token(input)?;
+    if first == "--" {
+        return Some((None, rest));
+    }
+    let day = first.to_lowercase();
+    let reserved = matches!(
+        day.as_str(),
+        "in" | "morgen"
+            | "übermorgen"
+            | "montag"
+            | "dienstag"
+            | "mittwoch"
+            | "donnerstag"
+            | "freitag"
+            | "samstag"
+            | "sonntag"
+    ) || first.starts_with(char::is_numeric) && first.contains([':', '.', '-', '/']);
+    if reserved {
+        parse_when(input, now).map(|(due, note)| (Some(due), note))
+    } else {
+        Some((None, input))
+    }
+}
+
 /// Parse the leading when expression, retaining the note's original text.
 pub(crate) fn parse_when(input: &str, now: Timestamp) -> Option<(Timestamp, &str)> {
     let (first, rest) = token(input)?;
@@ -206,6 +232,35 @@ fn minimum(due: Timestamp, now: Timestamp) -> Option<Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_schedule_reserves_invalid_intent_and_preserves_literal_notes() {
+        let now = "2026-12-15T11:00:00Z".parse().unwrap();
+        for input in [
+            "in 2x Wasser",
+            "morgen 25:00 Wasser",
+            "25:00 Wasser",
+            "32.12. Wasser",
+            "2026-12-99 Wasser",
+        ] {
+            assert!(parse_schedule(input, now).is_none(), "{input}");
+        }
+        for input in ["Wasser trinken", "-- morgen Wasser", "-- in 2x Wasser"] {
+            let (due, note) = parse_schedule(input, now).unwrap();
+            assert!(due.is_none());
+            assert_eq!(note, input.strip_prefix("-- ").unwrap_or(input));
+        }
+        for input in [
+            "in 2m Wasser",
+            "morgen Wasser",
+            "16.12. Wasser",
+            "16.12.2026 Wasser",
+            "18:00 Wasser",
+        ] {
+            let (due, text) = parse_schedule(input, now).unwrap();
+            assert!(due.is_some());
+            assert_eq!(text, "Wasser");
+        }
+    }
 
     fn ts(value: &str) -> Timestamp {
         value.parse().unwrap()

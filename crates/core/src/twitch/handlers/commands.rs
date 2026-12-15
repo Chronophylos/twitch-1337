@@ -92,6 +92,7 @@ where
         registry,
         admission,
         cancellation,
+        Some(services.clone()),
     )
     .await
 }
@@ -237,7 +238,7 @@ where
         twitch.user.login = %privmsg.sender.login,
     );
     let user = privmsg.sender.login.clone();
-    let invocation = match CommandInvocation::new(
+    let mut invocation = match CommandInvocation::new(
         command_id,
         privmsg,
         sender,
@@ -253,11 +254,24 @@ where
             return Ok(());
         }
     };
+    let completion = if command.id() == "remind" {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        invocation.reminder_completion = Some(tx);
+        Some(rx)
+    } else {
+        None
+    };
 
     match entry.execution_policy() {
         ExecutionClass::Inline => {
-            let CommandInvocation { context, span, .. } = invocation;
+            let CommandInvocation {
+                context,
+                span,
+                reminder_completion,
+                ..
+            } = invocation;
             async {
+                let _reminder_completion = reminder_completion;
                 // `execute` consumes the context; keep what the fallback reply needs.
                 let reply_privmsg = context.privmsg.clone();
                 let reply_sender = context.sender.clone();
@@ -297,6 +311,13 @@ where
             }
         },
     }
+    if let Some(completion) = completion {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {},
+            _ = completion => {},
+        }
+    }
 
     Ok(())
 }
@@ -318,6 +339,7 @@ pub(crate) async fn run_command_dispatcher<T, L>(
     registry: Arc<CommandRegistry<T, L>>,
     admission: CommandAdmissionSender<T, L>,
     cancellation: CommandCancellation,
+    reminder_services: Option<Arc<Services>>,
 ) -> Result<()>
 where
     T: Transport,
@@ -392,6 +414,16 @@ where
                     })
                     .instrument(inbound.handler_span(HANDLER))
                     .await?;
+                    if let Some(services) = &reminder_services {
+                        super::reminders::deliver_next_chat(
+                            services,
+                            &sender,
+                            privmsg,
+                            inbound.sequence,
+                            &cancellation,
+                        )
+                        .await;
+                    }
                     continue;
                 }
 
@@ -417,9 +449,29 @@ where
                     })
                     .instrument(inbound.handler_span(HANDLER))
                     .await?;
+                    if let Some(services) = &reminder_services {
+                        super::reminders::deliver_next_chat(
+                            services,
+                            &sender,
+                            privmsg,
+                            inbound.sequence,
+                            &cancellation,
+                        )
+                        .await;
+                    }
                     continue;
                 }
 
+                if let Some(services) = &reminder_services {
+                    super::reminders::deliver_next_chat(
+                        services,
+                        &sender,
+                        privmsg,
+                        inbound.sequence,
+                        &cancellation,
+                    )
+                    .await;
+                }
                 // No command matched. A reply whose direct parent is a Mouth
                 // starts a Follow-up Turn for that agent.
                 let Some(parent) = privmsg.reply_parent.as_ref() else {
@@ -734,6 +786,7 @@ mod trace_tests {
             registry,
             admission,
             cancellation,
+            None,
         )
         .await
     }
@@ -876,6 +929,7 @@ mod trace_tests {
             registry,
             admission,
             CommandCancellation::new(),
+            None,
         )
         .await
         .unwrap();

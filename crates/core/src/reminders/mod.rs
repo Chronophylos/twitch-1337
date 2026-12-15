@@ -1,13 +1,12 @@
 //! One-shot, id-owned Reminders shared by chat, Aurora and the Utility fire loop.
 //!
-//! `!remind <user|me> <when> <text>` and `!remindme <when> <text>` create
-//! main-channel-only notes. `!remind list [user]` lists the setter's pending
-//! ids/times; `!remind del <id>` deletes an owned note (Mods may manage others).
-//! Aurora can set notes for the speaker or id-backed users in that Turn's
-//! rendered Recent Chat; Grok cannot. Berlin civil times follow the next future
-//! occurrence, shifting spring gaps forward. Every note is at least 60 seconds
-//! ahead, with 1–300 non-control Unicode characters. Live settings limit pending
-//! notes per setter and missed-note catch-up; lowering the cap evicts nothing.
+//! `!remind <user|me> [when] <text>` and `!remindme [when] <text>` create
+//! main-channel-only notes. Without a schedule (or after `--`), delivery waits
+//! for the target's next received chat message, including commands. Management
+//! finishes first. Next-chat notes never expire; scheduled notes are at least
+//! 60 seconds ahead and use Berlin civil time (date-only defaults to 09:00).
+//! Both modes share ownership, 1–300 non-control characters and pending limits.
+//! Aurora can set notes for the speaker or ID-backed Recent Chat users only.
 //!
 //! Mutations persist before becoming visible. Delivery removes first: a crash or
 //! failed send can lose a line, but never replays it after restart.
@@ -16,7 +15,7 @@ mod store;
 mod time;
 
 pub use store::{Reminder, ReminderError, ReminderHandle};
-pub(crate) use time::{parse_local, parse_when};
+pub(crate) use time::{parse_local, parse_schedule};
 
 use jiff::Timestamp;
 
@@ -26,9 +25,8 @@ pub mod msg {
     use super::format_due;
     use jiff::Timestamp;
 
-    pub const DESCRIPTION: &str = "Einmalige Erinnerungen setzen, eigene auflisten und löschen";
-    pub const USAGE: &str =
-        "!remind <user|me> <wann> <text> | !remind list [user] | !remind del <id>";
+    pub const DESCRIPTION: &str = "Einmalige Erinnerungen zu einer Zeit oder beim nächsten Chat setzen, auflisten und löschen";
+    pub const USAGE: &str = "!remind <user|me> [wann] <text> | !remindme [wann] <text> | -- <text>: nächster Chat | !remind list [user] | !remind del <id>";
     pub const TOO_SOON: &str = "Die Erinnerung muss mindestens 60 Sekunden in der Zukunft liegen.";
     pub const INVALID_TEXT: &str =
         "Der Text muss 1–300 Zeichen lang sein und darf keine Steuerzeichen enthalten.";
@@ -47,12 +45,20 @@ pub mod msg {
         "Die Erinnerung konnte nicht gespeichert werden. Versuch es später erneut.";
     pub const EMPTY: &str = "Du hast keine offenen Erinnerungen.";
     pub const ID_EXHAUSTED: &str = "Es können keine weiteren Erinnerungen angelegt werden.";
-    pub const INVALID_ARGUMENTS: &str = "Bitte gib target, when und text als Zeichenketten an.";
+    pub const INVALID_ARGUMENTS: &str = "Bitte gib target und text als Zeichenketten sowie mode (scheduled oder next_chat) und bei scheduled eine Berliner when-Zeit an.";
     pub const INVALID_LOCAL: &str = "Bitte gib die Berliner Zeit als YYYY-MM-DD HH:MM an.";
     pub const INVALID_WHEN: &str = "Bitte nutze in 2h30m, HH:MM, morgen [HH:MM], übermorgen [HH:MM], montag … sonntag [HH:MM], dd.mm. [HH:MM] oder dd.mm.yyyy [HH:MM]. Ohne Uhrzeit gilt 09:00.";
 
     pub fn confirmation(id: u64, due: Timestamp) -> String {
         format!("Erinnerung #{id} für {} gesetzt.", format_due(due))
+    }
+
+    pub fn next_chat_confirmation(id: u64) -> String {
+        format!("Erinnerung #{id} gesetzt: sobald die Zielperson das nächste Mal im Chat schreibt.")
+    }
+
+    pub fn next_chat_entry(id: u64) -> String {
+        format!("#{id} beim nächsten Chat")
     }
 
     pub fn deletion(id: u64) -> String {
@@ -111,6 +117,8 @@ mod tests {
             target_id: target_id.into(),
             target_login: "old_target".into(),
             due_at: now,
+            next_chat: false,
+            created_sequence: 0,
             created_at: now,
             text: text.into(),
         }

@@ -112,3 +112,52 @@ pub async fn run_reminders<T, L>(
         }
     }
 }
+
+/// Each removal is durable before its send; never remove a whole batch in advance.
+pub(crate) async fn deliver_next_chat<T: Transport, L: LoginCredentials>(
+    services: &Services,
+    sender: &ChatSender<T, L>,
+    message: &twitch_irc::message::PrivmsgMessage,
+    sequence: u64,
+    cancellation: &crate::commands::CommandCancellation,
+) {
+    if message.channel_login != services.channel {
+        return;
+    }
+    while !cancellation.is_cancelled() {
+        let reminder = match services
+            .reminders
+            .take_next_chat(&message.sender.id, sequence)
+            .await
+        {
+            Ok(Some((_, reminder))) => reminder,
+            Ok(None) => return,
+            Err(error) => {
+                crate::log_handled!(error, error, "Failed to persist next-chat reminder removal");
+                return;
+            }
+        };
+        let ids = [reminder.setter_id.as_str()];
+        let names = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return,
+            result = services.user_lookup.logins_by_ids(&ids) => match result {
+                Ok(names) => names,
+                Err(error) => {
+                    crate::log_handled!(warn, error, "Failed to resolve reminder setter");
+                    Default::default()
+                }
+            },
+        };
+        let setter = names
+            .get(&reminder.setter_id)
+            .filter(|login| is_valid_twitch_login(login))
+            .unwrap_or(&reminder.setter_login);
+        let line = msg::delivery(&reminder, setter, &message.sender.login, false);
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return,
+            _ = sender.say(services.channel.clone(), line) => {},
+        }
+    }
+}

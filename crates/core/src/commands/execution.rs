@@ -171,6 +171,7 @@ where
     /// The `command` span of this invocation. Execution runs inside it,
     /// including after the handoff to the background manager.
     pub span: Span,
+    pub(crate) reminder_completion: Option<oneshot::Sender<()>>,
 }
 
 impl<T, L> CommandInvocation<T, L>
@@ -206,6 +207,7 @@ where
                 user_key,
             },
             span,
+            reminder_completion: None,
         })
     }
 
@@ -1032,9 +1034,11 @@ impl CommandTaskGroup {
             command_id,
             context,
             span,
+            reminder_completion,
         } = invocation;
         let user_key = context.user_key.clone();
         let task = async move {
+            let _reminder_completion = reminder_completion;
             // `execute` consumes the context; keep what the fallback reply needs.
             let privmsg = context.privmsg.clone();
             let sender = context.sender.clone();

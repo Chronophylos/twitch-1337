@@ -7,7 +7,7 @@ use eyre::Result;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use crate::{
-    reminders::{ReminderError, ReminderHandle, is_bot_target, msg, parse_when},
+    reminders::{ReminderError, ReminderHandle, is_bot_target, msg, parse_schedule},
     twitch::{chat_sender::fits_outbound_reply, echo::EchoGuard, helix_users::UserLookup},
 };
 
@@ -243,7 +243,11 @@ impl<T: Transport, L: LoginCredentials> Command<T, L> for RemindCommand {
             } else {
                 let mut line = String::new();
                 for (id, reminder) in entries {
-                    let entry = msg::list_entry(id, reminder.due_at);
+                    let entry = if reminder.next_chat {
+                        msg::next_chat_entry(id)
+                    } else {
+                        msg::list_entry(id, reminder.due_at)
+                    };
                     let candidate = if line.is_empty() {
                         entry.clone()
                     } else {
@@ -286,22 +290,30 @@ impl<T: Transport, L: LoginCredentials> Command<T, L> for RemindCommand {
             self.refuse(&ctx, Denied, msg::BOT_TARGET).await;
             return Ok(());
         }
-        let Some((due, note)) = parse_when(when.trim_matches(' '), self.reminders.now_utc()) else {
+        let Some((due, note)) = parse_schedule(when.trim_matches(' '), self.reminders.now_utc())
+        else {
             self.refuse(&ctx, Invalid, msg::INVALID_WHEN).await;
             return Ok(());
         };
         ctx.cancellation.check()?;
-        match self
-            .reminders
-            .add(
-                (&sender.id, &sender.login),
-                (&target_id, &target_login),
-                due,
-                note.trim_matches(' '),
-            )
-            .await
-        {
-            Ok(id) => self.reply(&ctx, msg::confirmation(id, due)).await,
+        let setter = (sender.id.as_str(), sender.login.as_str());
+        let target = (target_id.as_str(), target_login.as_str());
+        let note = note.trim_matches(' ');
+        let result = match due {
+            Some(due) => self.reminders.add(setter, target, due, note).await,
+            None => self.reminders.add_next_chat(setter, target, note).await,
+        };
+        match result {
+            Ok(id) => {
+                self.reply(
+                    &ctx,
+                    match due {
+                        Some(due) => msg::confirmation(id, due),
+                        None => msg::next_chat_confirmation(id),
+                    },
+                )
+                .await;
+            }
             Err(error) => self.store_error(&ctx, error).await,
         }
         Ok(())

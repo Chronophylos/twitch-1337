@@ -35,6 +35,8 @@ fn reminder(due_at: Timestamp, text: &str) -> Reminder {
         target_login: "someuser".into(),
         created_at: now() - SignedDuration::from_hours(12),
         due_at,
+        next_chat: false,
+        created_sequence: 0,
         text: text.into(),
     }
 }
@@ -173,8 +175,9 @@ async fn remind_refusals_and_reserved_tokens_do_not_lookup() {
         .await;
     for (command, expected) in [
         ("!remind", msg::USAGE),
-        ("!remindme list", msg::INVALID_WHEN),
+        ("!remindme in 2x list", msg::INVALID_WHEN),
         ("!remind @LIST extra extra", msg::USAGE),
+        ("!remindme --", msg::INVALID_TEXT),
         ("!remind @DEL 0", msg::USAGE),
         ("!remind @ME in 2m text", "gesetzt."),
         ("!remind bot in 2m text", msg::BOT_TARGET),
@@ -931,5 +934,94 @@ async fn remind_missing_sender_id_refuses_at_command_boundary() {
     assert!(line.contains(msg::IDENTITY_UNAVAILABLE));
     assert!(bot.reminders.list("").await.is_empty());
     bot.expect_silent(Duration::from_millis(30)).await;
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn remind_next_chat_management_precedes_delivery_and_creation_is_excluded() {
+    let mut bot = TestBotBuilder::new().at(now()).spawn().await;
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remindme -- morgen Wasser").await,
+        msg::next_chat_confirmation(1)
+    );
+    bot.expect_silent(Duration::from_millis(50)).await;
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remind list").await,
+        msg::next_chat_entry(1)
+    );
+    assert_eq!(
+        bot.expect_reply(WAIT).await,
+        "@alice Erinnerung: morgen Wasser"
+    );
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remind me first").await,
+        msg::next_chat_confirmation(2)
+    );
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remindme second").await,
+        msg::next_chat_confirmation(3)
+    );
+    assert_eq!(bot.expect_reply(WAIT).await, "@alice Erinnerung: first");
+    assert_eq!(
+        reply(&mut bot, "alice", "11", "!remind del 3").await,
+        msg::deletion(3)
+    );
+    bot.expect_silent(Duration::from_millis(50)).await;
+    assert!(reopen(&bot).await.list("11").await.is_empty());
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn remind_next_chat_other_identity_all_oldest_first_and_no_expiry() {
+    let lookup = Lookup {
+        forwards: [("someuser".into(), "22".into())].into(),
+        ..Default::default()
+    };
+    let mut bot = TestBotBuilder::new()
+        .at(now())
+        .with_user_lookup(Arc::new(lookup))
+        .spawn()
+        .await;
+    for (id, command) in [
+        (1, "!remind someuser note one"),
+        (2, "!remind someuser -- morgen note two"),
+    ] {
+        assert_eq!(
+            reply(&mut bot, "alice", "11", command).await,
+            msg::next_chat_confirmation(id)
+        );
+    }
+    let other_channel =
+        common::irc_line::privmsg_with("other_channel", "someuser", "hi", &[("user-id", "22")]);
+    bot.transport.inject.send(other_channel).await.unwrap();
+    bot.expect_silent(Duration::from_millis(50)).await;
+    bot.send_privmsg_as("someuser", "99", "wrong identity")
+        .await;
+    bot.expect_silent(Duration::from_millis(50)).await;
+    bot.send_privmsg_as("renamed", "22", "!unknown").await;
+    assert_eq!(
+        bot.expect_reply(WAIT).await,
+        "@renamed Erinnerung von @alice: note one"
+    );
+    assert_eq!(
+        bot.expect_reply(WAIT).await,
+        "@renamed Erinnerung von @alice: morgen note two"
+    );
+    bot.send_privmsg_as("renamed", "22", "again").await;
+    bot.expect_silent(Duration::from_millis(50)).await;
+    assert!(reopen(&bot).await.list("11").await.is_empty());
+    let mut entry = reminder(now() - SignedDuration::from_hours(24 * 365), "restored");
+    entry.next_chat = true;
+    let mut restored = TestBotBuilder::new()
+        .at(now())
+        .with_seeded_reminders(2, [(1, entry)].into())
+        .spawn()
+        .await;
+    restored.send_privmsg_as("renamed", "22", "hello").await;
+    assert_eq!(
+        restored.expect_reply(WAIT).await,
+        "@renamed Erinnerung von @alice: restored"
+    );
+    restored.shutdown().await;
     bot.shutdown().await;
 }
