@@ -1,9 +1,10 @@
 //! Public, unauthenticated command list: `GET /commands.json` for chat-client
 //! autocomplete (format in `docs/commands-json.md`) and `GET /commands`, the
-//! same chat catalog as a German help page, plus a separate Viewer-Facing
-//! Tool section fed by Aurora's executable registration availability and,
-//! while `council.rat.enabled`, an HTML-only section on the whisper-only
-//! `!rat` (absent from `/commands.json`: it is no chat command).
+//! same chat catalog as a German help page, sorted lexicographically within
+//! each section, plus a separate Viewer-Facing Tool section fed by Aurora's
+//! executable registration availability. While `council.rat.enabled`, an
+//! HTML-only section documents the whisper-only `!rat` (absent from
+//! `/commands.json`: it is no chat command).
 
 use std::sync::{Arc, OnceLock};
 
@@ -85,10 +86,11 @@ struct CommandsPage<'a> {
 
 fn page(
     channel: &str,
-    catalog: Vec<CommandInfo>,
+    mut catalog: Vec<CommandInfo>,
     aurora_tools: &AuroraToolCatalog,
     rat_enabled: bool,
 ) -> Response {
+    catalog.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     let (commands, pings) = catalog
         .into_iter()
         .partition(|info| info.kind == CommandKind::Command);
