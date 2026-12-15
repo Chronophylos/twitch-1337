@@ -6,6 +6,13 @@ use twitch_irc::message::ServerMessage;
 
 use crate::lifecycle::Lifecycle;
 use crate::twitch::echo::{ChatOrigin, EchoGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static RECEIPT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn receipt_sequence() -> u64 {
+    RECEIPT_SEQUENCE.fetch_add(1, Ordering::SeqCst)
+}
 
 /// One inbound IRC message on the handler broadcast, carrying the root span of
 /// its trace.
@@ -18,6 +25,7 @@ pub struct Inbound {
     pub msg: ServerMessage,
     pub span: Span,
     echo: Arc<EchoGuard>,
+    pub(crate) sequence: u64,
 }
 
 impl std::fmt::Debug for Inbound {
@@ -40,7 +48,12 @@ impl Inbound {
             twitch.message.id = message_id,
             twitch.user.id = user_id,
         );
-        Self { msg, span, echo }
+        Self {
+            msg,
+            span,
+            echo,
+            sequence: receipt_sequence(),
+        }
     }
 
     /// Who sent this message. Consumers ask the result's named eligibilities

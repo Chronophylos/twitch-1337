@@ -36,6 +36,13 @@ impl CommandCatalog for Catalog {
         // commands first regardless, so a ping leads here.
         vec![
             info(
+                "!wasser",
+                &[],
+                CommandKind::Ping,
+                Permission::Everyone,
+                "!wasser",
+            ),
+            info(
                 "!kaffee",
                 &[],
                 CommandKind::Ping,
@@ -43,18 +50,18 @@ impl CommandCatalog for Catalog {
                 "!kaffee",
             ),
             info(
-                "!ai",
-                &["@grok"],
-                CommandKind::Command,
-                Permission::Everyone,
-                "!ai <anweisung>",
-            ),
-            info(
                 "!suspend",
                 &[],
                 CommandKind::Command,
                 Permission::Moderator,
                 "!suspend <befehl> [dauer]",
+            ),
+            info(
+                "!ai",
+                &["@grok"],
+                CommandKind::Command,
+                Permission::Everyone,
+                "!ai <anweisung>",
             ),
         ]
     }
@@ -147,6 +154,8 @@ async fn commands_page_groups_commands_before_pings_and_marks_mods() {
     let pos = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}"));
     assert!(pos("data-trigger>!ai<") < pos("data-trigger>!kaffee<"));
     assert!(pos("data-trigger>!suspend<") < pos("data-trigger>!kaffee<"));
+    assert!(pos("data-trigger>!ai<") < pos("data-trigger>!suspend<"));
+    assert!(pos("data-trigger>!kaffee<") < pos("data-trigger>!wasser<"));
     // One Mod badge in the legend, one on `!suspend`, none on `!ai`.
     assert_eq!(html.matches("class=\"badge-mod\"").count(), 2);
     // Standalone layout: no dashboard sidebar or auth-only links.

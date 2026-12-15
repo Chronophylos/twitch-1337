@@ -81,7 +81,7 @@ _Avoid_: gave up, abandoned.
 ## Reminders
 
 **Reminder**:
-A one-shot chat line the setter asks Utility to post to a target (possibly themselves) at a given time. Schedules repeat and Alerts announce events. The Race-Week Reminder is an Alert.
+A one-shot chat line the setter asks Utility to post to a target (possibly themselves), either at a given time or when the target next writes in the main channel. Next-chat Reminders have no expiry. Schedules repeat and Alerts announce events. The Race-Week Reminder is an Alert.
 _Avoid_: timer, schedule, alarm.
 
 ## F1 alerts

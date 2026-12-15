@@ -20,22 +20,31 @@ pub const SET_REMINDER_TOOL_NAME: &str = "set_reminder";
 #[serde(deny_unknown_fields)]
 pub struct SetReminderArgs {
     pub target: String,
-    pub when: String,
+    pub when: Option<String>,
+    pub mode: Option<ReminderMode>,
     pub text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReminderMode {
+    Scheduled,
+    NextChat,
 }
 
 pub fn set_reminder_tool() -> ToolDefinition {
     ToolDefinition {
         name: SET_REMINDER_TOOL_NAME.into(),
-        description: "Setze eine ausdrücklich gewünschte einmalige Erinnerung mit diesem Tool, statt Scratch zu schreiben oder nur einen fremden Befehl zu empfehlen. target ist der Sprecher oder ein ID-gesicherter Nutzer aus dem Recent Chat dieses Turns, niemals ein Bot. when ist Berliner Zeit im Format YYYY-MM-DD HH:MM, mindestens 60 Sekunden in der Zukunft. Bei der Zeitumstellung wird eine Zeit in der Frühlingslücke eine Stunde nach vorn verschoben; bei doppelten Herbstzeiten gilt die nächste noch zukünftige Ausführung. text: 1–300 Zeichen, keine Steuerzeichen. Auflisten und Löschen gehen über !remind.".into(),
+        description: "Setze ausdrücklich gewünschte Erinnerungen für den Sprecher oder ID-gesicherte Recent-Chat-Nutzer, niemals Bots. mode: scheduled mit when (Berliner YYYY-MM-DD HH:MM, mindestens 60 Sekunden voraus), oder next_chat ohne when: sobald das Ziel das nächste Mal im Hauptchat schreibt, ohne Ablauf. Fehlt beim Wunsch eine Zeit, nutze next_chat; erfinde keine Zeit und frage nicht allein deshalb nach. Unklare oder ungültige Zeitabsichten erst klären, niemals still als next_chat behandeln. Bestehende when-Argumente ohne mode bleiben scheduled. Sommerzeitlücken werden nach vorn verschoben; doppelte Zeiten nutzen die nächste zukünftige Ausführung. text: 1–300 Zeichen ohne Steuerzeichen. Verwaltung über !remind.".into(),
         parameters: json!({
             "type": "object",
             "properties": {
                 "target": {"type": "string"},
+                "mode": {"type": "string", "enum": ["scheduled", "next_chat"]},
                 "when": {"type": "string", "description": "Berliner Zeit: YYYY-MM-DD HH:MM"},
                 "text": {"type": "string", "minLength": 1, "maxLength": 300}
             },
-            "required": ["target", "when", "text"],
+            "required": ["target", "text"],
             "additionalProperties": false
         }),
     }
@@ -89,24 +98,30 @@ pub(crate) async fn execute_set_reminder(
     if is_bot_target(target_id, &target, bot_username, echo) {
         return reject(msg::BOT_TARGET);
     }
-    let Some(due_at) = parse_local(&args.when, handle.now_utc()) else {
-        return reject(msg::INVALID_LOCAL);
+    let due_at = match (&args.mode, &args.when) {
+        (Some(ReminderMode::NextChat), None) | (None, None) => None,
+        (Some(ReminderMode::NextChat), Some(_)) | (Some(ReminderMode::Scheduled), None) => {
+            return reject(msg::INVALID_LOCAL);
+        }
+        (_, Some(when)) => match parse_local(when, handle.now_utc()) {
+            Some(due) => Some(due),
+            None => return reject(msg::INVALID_LOCAL),
+        },
     };
-    match handle
-        .add(
-            (&speaker.user_id, &speaker.login),
-            (target_id, &target),
-            due_at,
-            &args.text,
-        )
-        .await
+    let setter = (speaker.user_id.as_str(), speaker.login.as_str());
+    let target = (target_id.as_str(), target.as_str());
+    let result = match due_at {
+        Some(due) => handle.add(setter, target, due, &args.text).await,
+        None => handle.add_next_chat(setter, target, &args.text).await,
+    };
+    match result
     {
         Ok(id) => ToolResultMessage::for_call(
             call,
             json!({
                 "id": id,
-                "due_berlin": format_due(due_at),
-                "message": msg::confirmation(id, due_at)
+                "due_berlin": due_at.map(format_due),
+                "message": match due_at { Some(due) => msg::confirmation(id, due), None => msg::next_chat_confirmation(id) }
             })
             .to_string(),
         ),

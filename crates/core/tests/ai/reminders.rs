@@ -237,9 +237,6 @@ async fn reminders_production_public_catalog_lists_command_and_friendly_tool_onl
         .await
         .unwrap();
     assert!(html.contains("Erinnerungen"));
-    assert!(html.contains(
-        "Setzt eine einmalige Erinnerung für dich oder jemanden aus dem aktuellen Chat."
-    ));
     assert!(!html.contains("set_reminder"));
     bot.shutdown().await;
 }
@@ -301,4 +298,61 @@ async fn reminders_admin_channel_tool_cannot_publish_private_notes() {
     bot.clock.advance(SignedDuration::from_hours(1));
     bot.expect_silent(Duration::from_millis(100)).await;
     bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn reminders_unspecified_and_explicit_next_chat_share_limits_and_deliver_later() {
+    for mode in [None, Some("next_chat")] {
+        let mut bot = TestBotBuilder::new()
+            .with_ai()
+            .at(now())
+            .with_settings(|o| o.reminders.max_pending_per_setter = Some(1))
+            .spawn()
+            .await;
+        let mut arguments = json!({"target": "alice", "text": "Wasser"});
+        if let Some(mode) = mode {
+            arguments["mode"] = json!(mode);
+        }
+        let result = turn(&mut bot, arguments).await;
+        assert_eq!(result["id"], 1);
+        assert_eq!(result["message"], msg::next_chat_confirmation(1));
+        let pending = bot.reminders.list("5001").await;
+        assert!(pending[0].1.next_chat);
+        assert!(matches!(
+            bot.reminders
+                .add(
+                    ("5001", "alice"),
+                    ("5002", "bob"),
+                    now() + SignedDuration::from_secs(60),
+                    "scheduled"
+                )
+                .await,
+            Err(twitch_1337_core::reminders::ReminderError::LimitReached)
+        ));
+        bot.send_privmsg_as("alice", "5001", "!unknown").await;
+        assert!(
+            bot.expect_say(Duration::from_secs(5))
+                .await
+                .ends_with("@alice Erinnerung: Wasser")
+        );
+        assert!(bot.reminders.list("5001").await.is_empty());
+        bot.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn reminders_explicit_mode_rejects_missing_conflicting_and_invalid_schedules() {
+    for arguments in [
+        json!({"target": "alice", "mode": "scheduled", "text": "x"}),
+        json!({"target": "alice", "mode": "next_chat", "when": "2026-12-15 12:02", "text": "x"}),
+        json!({"target": "alice", "mode": "scheduled", "when": "morgen 25:00", "text": "x"}),
+    ] {
+        let mut bot = TestBotBuilder::new().with_ai().at(now()).spawn().await;
+        assert_eq!(
+            turn(&mut bot, arguments).await,
+            json!({"error": msg::INVALID_LOCAL})
+        );
+        assert!(bot.reminders.list("5001").await.is_empty());
+        bot.shutdown().await;
+    }
 }

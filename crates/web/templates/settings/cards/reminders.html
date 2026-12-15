@@ -12,10 +12,10 @@
   </header>
   <div class="settings-rows">
     {% call m::num_row("reminders", self.knob("reminders.max_pending_per_setter"),
-       "Maximum pending reminders set by one user.",
+       "Maximum pending reminders set by one user, including scheduled and next-chat reminders.",
        current.reminders.max_pending_per_setter, defaults.reminders.max_pending_per_setter, "") %}{% endcall %}
     {% call m::num_row("reminders", self.knob("reminders.late_cutoff_secs"),
-       "Post missed reminders up to this many seconds after their due time.",
+       "Post missed scheduled reminders up to this many seconds after their due time. Next-chat reminders do not expire.",
        current.reminders.late_cutoff_secs, defaults.reminders.late_cutoff_secs, "s") %}{% endcall %}
   </div>
 </section>
