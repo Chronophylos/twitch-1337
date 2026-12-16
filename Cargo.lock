@@ -3310,7 +3310,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3910,8 +3910,8 @@ dependencies = [
 
 [[package]]
 name = "twitch-irc"
-version = "6.1.3"
-source = "git+https://github.com/Chronophylos/twitch-irc-rs?rev=3450d618b4a72b63833fc8653e5820c5b843f202#3450d618b4a72b63833fc8653e5820c5b843f202"
+version = "6.2.0"
+source = "git+https://github.com/Chronophylos/twitch-irc-rs?rev=26024512f7aad58151f2ec304a16498dfad175e0#26024512f7aad58151f2ec304a16498dfad175e0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3919,6 +3919,7 @@ dependencies = [
  "futures-util",
  "jiff",
  "reqwest",
+ "rustls",
  "rustls-platform-verifier",
  "serde",
  "smallvec",
