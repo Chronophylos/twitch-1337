@@ -38,7 +38,6 @@ use twitch_irc::{
 
 use crate::{
     lifecycle::TaskGroup,
-    twitch::helix_users::UserLookup,
     twitch::{ChatSender, clanker::is_clanker, echo::ChatOrigin, handlers::Inbound},
     util::{clock::Clock, resolve_berlin_time, to_berlin},
 };
@@ -245,13 +244,6 @@ pub struct PersonalWorst {
     pub login: String,
 }
 
-/// MIGRATION(user-ids): login-keyed record of the legacy stores — remove when every production store has been loaded once in the id format
-#[derive(Deserialize)]
-struct LegacyRecord {
-    ms: u64,
-    date: civil::Date,
-}
-
 /// How a sub-second winning time ranks against the existing leaderboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Achievement {
@@ -437,42 +429,29 @@ pub(crate) fn one_of<const L: usize, T>(array: &[T; L]) -> &T {
         .expect("L > 0 asserted above")
 }
 
-/// Loads the all-time leaderboard from disk, migrating a legacy
-/// login-keyed file (see [`load_records`]).
-pub async fn load_leaderboard(
-    data_dir: &std::path::Path,
-    lookup: &dyn UserLookup,
-) -> eyre::Result<HashMap<String, PersonalBest>> {
-    load_records(
-        &data_dir.join(LEADERBOARD_FILENAME),
-        "leaderboard",
-        lookup,
-        |LegacyRecord { ms, date }, login| PersonalBest { ms, date, login },
-    )
-    .await
+/// Loads the all-time leaderboard from disk (see [`load_records`]).
+pub async fn load_leaderboard(data_dir: &std::path::Path) -> HashMap<String, PersonalBest> {
+    load_records(&data_dir.join(LEADERBOARD_FILENAME), "leaderboard").await
 }
 
 /// Loads a user-id-keyed record store. A missing, unreadable or corrupt file
-/// starts empty; a legacy login-keyed file is migrated to user ids, and a
-/// Helix failure during that migration is an error.
-async fn load_records<R: Serialize + DeserializeOwned>(
+/// starts empty.
+async fn load_records<R: DeserializeOwned>(
     path: &std::path::Path,
     store: &'static str,
-    lookup: &dyn UserLookup,
-    upgrade: fn(LegacyRecord, String) -> R,
-) -> eyre::Result<HashMap<String, R>> {
+) -> HashMap<String, R> {
     let contents = match fs::read_to_string(path).await {
         Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             info!(store, "No file found, starting fresh");
-            return Ok(HashMap::new());
+            return HashMap::new();
         }
         Err(e) => {
             crate::log_handled!(warn, e, store, "Failed to read file, starting fresh");
-            return Ok(HashMap::new());
+            return HashMap::new();
         }
     };
-    let error = match ron::from_str::<HashMap<String, R>>(&contents) {
+    match ron::from_str::<HashMap<String, R>>(&contents) {
         Ok(records) => {
             info!(
                 store,
@@ -480,35 +459,13 @@ async fn load_records<R: Serialize + DeserializeOwned>(
                 "Loaded from {}",
                 path.display()
             );
-            return Ok(records);
+            records
         }
-        Err(error) => error,
-    };
-    // MIGRATION(user-ids): login-keyed leaderboard / hall of shame — remove when every production store has been loaded once in the id format
-    let Ok(legacy) = ron::from_str::<HashMap<String, LegacyRecord>>(&contents) else {
-        crate::log_handled!(warn, error, store, "Failed to parse file, starting fresh");
-        return Ok(HashMap::new());
-    };
-    let ids =
-        crate::user_ids::resolve_logins(lookup, store, legacy.keys().map(String::as_str)).await?;
-    let records: HashMap<String, R> = legacy
-        .into_iter()
-        .filter_map(|(login, record)| {
-            let login = login.to_ascii_lowercase();
-            Some((ids.get(&login)?.clone(), upgrade(record, login)))
-        })
-        .collect();
-    let backup = crate::user_ids::backup_legacy(path)?;
-    crate::util::persist::atomic_save_ron_async(&records, path)
-        .await
-        .wrap_err_with(|| format!("failed to save migrated {store}"))?;
-    info!(
-        store,
-        entries = records.len(),
-        backup = %backup.display(),
-        "Migrated login-keyed store to user ids"
-    );
-    Ok(records)
+        Err(error) => {
+            crate::log_handled!(warn, error, store, "Failed to parse file, starting fresh");
+            HashMap::new()
+        }
+    }
 }
 
 /// Saves the all-time leaderboard to disk using atomic write+rename.
@@ -529,19 +486,9 @@ pub(crate) async fn save_leaderboard(
     }
 }
 
-/// Loads the all-time hall of shame from disk, migrating a legacy
-/// login-keyed file (see [`load_records`]).
-pub async fn load_hall_of_shame(
-    data_dir: &std::path::Path,
-    lookup: &dyn UserLookup,
-) -> eyre::Result<HashMap<String, PersonalWorst>> {
-    load_records(
-        &data_dir.join(HALL_OF_SHAME_FILENAME),
-        "hall_of_shame",
-        lookup,
-        |LegacyRecord { ms, date }, login| PersonalWorst { ms, date, login },
-    )
-    .await
+/// Loads the all-time hall of shame from disk (see [`load_records`]).
+pub async fn load_hall_of_shame(data_dir: &std::path::Path) -> HashMap<String, PersonalWorst> {
+    load_records(&data_dir.join(HALL_OF_SHAME_FILENAME), "hall_of_shame").await
 }
 
 /// Saves the all-time hall of shame to disk using atomic write+rename.
@@ -1084,64 +1031,6 @@ mod tests {
         assert!(beats_own_worst("alice", 56_000, &map));
         assert!(!beats_own_worst("alice", 55_000, &map));
         assert!(!beats_own_worst("alice", 54_000, &map));
-    }
-
-    /// Knows only `alice` → `111`.
-    struct AliceOnly;
-
-    #[async_trait::async_trait]
-    impl UserLookup for AliceOnly {
-        async fn user_id_by_login(
-            &self,
-            login: &str,
-        ) -> Result<Option<String>, crate::twitch::helix_users::UserLookupError> {
-            Ok((login == "alice").then(|| "111".to_owned()))
-        }
-        async fn logins_by_ids(
-            &self,
-            _ids: &[&str],
-        ) -> Result<HashMap<String, String>, crate::twitch::helix_users::UserLookupError> {
-            unreachable!("migration resolves logins only")
-        }
-    }
-
-    #[tokio::test]
-    #[expect(clippy::disallowed_methods, reason = "test seeds legacy files")]
-    async fn legacy_login_keyed_files_migrate_to_user_ids() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy =
-            r#"{"alice": (ms: 234, date: "2026-04-17"), "ghost": (ms: 100, date: "2026-04-16")}"#;
-        for file in [LEADERBOARD_FILENAME, HALL_OF_SHAME_FILENAME] {
-            std::fs::write(dir.path().join(file), legacy).unwrap();
-        }
-
-        let lb = load_leaderboard(dir.path(), &AliceOnly).await.unwrap();
-        let shame = load_hall_of_shame(dir.path(), &AliceOnly).await.unwrap();
-
-        assert_eq!(lb.len(), 1, "unknown login dropped: {lb:?}");
-        assert_eq!((lb["111"].ms, lb["111"].login.as_str()), (234, "alice"));
-        assert_eq!(shame["111"].login, "alice");
-        assert_eq!(shame.len(), 1);
-        for (file, backup) in [
-            (LEADERBOARD_FILENAME, "leaderboard.pre-user-ids.ron"),
-            (HALL_OF_SHAME_FILENAME, "hall_of_shame.pre-user-ids.ron"),
-        ] {
-            assert_eq!(
-                std::fs::read_to_string(dir.path().join(backup)).unwrap(),
-                legacy
-            );
-            let saved: HashMap<String, PersonalBest> =
-                ron::from_str(&std::fs::read_to_string(dir.path().join(file)).unwrap()).unwrap();
-            assert_eq!(saved.keys().collect::<Vec<_>>(), ["111"]);
-        }
-        // The migrated file loads as the id format without another lookup.
-        assert_eq!(
-            load_leaderboard(dir.path(), &AliceOnly)
-                .await
-                .unwrap()
-                .len(),
-            1
-        );
     }
 
     #[tokio::test]

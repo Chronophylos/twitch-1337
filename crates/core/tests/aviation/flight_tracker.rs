@@ -870,7 +870,6 @@ async fn tracker_answers_dashboard_commands_while_polling() {
         aviation,
         SettingsHandle::from_settings(Settings::compiled_defaults()),
         data_dir.path().to_path_buf(),
-        std::sync::Arc::new(NoUsers),
         clock,
         lifecycle.clone(),
     ));
@@ -984,29 +983,6 @@ async fn track_iata_flight_number_enriches_via_resolved_icao_query() {
         assert!(ack.contains("FRA") && ack.contains("PMI"), "got: {ack}");
 
         bot.shutdown().await;
-    }
-}
-
-/// Helix lookup for a tracker whose `flights.ron` is already in the id format.
-struct NoUsers;
-
-#[async_trait::async_trait]
-impl twitch_1337::twitch::helix_users::UserLookup for NoUsers {
-    async fn user_id_by_login(
-        &self,
-        _login: &str,
-    ) -> Result<Option<String>, twitch_1337::twitch::helix_users::UserLookupError> {
-        Ok(None)
-    }
-
-    async fn logins_by_ids(
-        &self,
-        _ids: &[&str],
-    ) -> Result<
-        std::collections::HashMap<String, String>,
-        twitch_1337::twitch::helix_users::UserLookupError,
-    > {
-        Ok(std::collections::HashMap::new())
     }
 }
 

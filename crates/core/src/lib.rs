@@ -32,7 +32,6 @@ pub mod spoiler;
 pub mod suspend;
 pub mod tarot;
 pub mod twitch;
-pub mod user_ids;
 pub mod util;
 
 #[cfg(test)]

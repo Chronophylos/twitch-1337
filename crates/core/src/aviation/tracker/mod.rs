@@ -243,8 +243,7 @@ pub struct TrackedFlight {
 
     /// Owner login at track time; display snapshot only (ADR-0021).
     pub tracked_by: String,
-    /// Owner user id; ownership and per-user caps compare this. Empty only in
-    /// a legacy `flights.ron` before the `user-ids` import.
+    /// Owner user id; ownership and per-user caps compare this.
     #[serde(default)]
     pub tracked_by_id: String,
     pub tracked_at: Timestamp,

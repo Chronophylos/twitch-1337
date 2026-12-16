@@ -142,9 +142,7 @@ async fn fill_bot_fed_pages(
 ) -> Result<mpsc::Receiver<TrackerCommand>> {
     fixtures::fill_commands_page(state);
 
-    let leaderboard = twitch_1337_core::load_leaderboard(data_dir, &StubHelix)
-        .await
-        .wrap_err("load dev-data leaderboard")?;
+    let leaderboard = twitch_1337_core::load_leaderboard(data_dir).await;
     if leaderboard.is_empty() {
         fixtures::seed_leaderboard(state).await;
     } else {
