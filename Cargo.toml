@@ -47,7 +47,7 @@ indexmap = { version = "2.14", features = ["serde"] }
 infer = { version = "0.22", default-features = false }
 # Bundled IANA DB: the musl FROM-scratch image has no /usr/share/zoneinfo, and
 # Aviationstack airport timezones must resolve.
-jiff = { version = "1.0.1", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
 # Global allocator for the binary crate only: musl's malloc serializes under
 # multithreaded load. Default features (no `secure` hardening overhead).
 mimalloc = "0.1.52"
@@ -75,7 +75,7 @@ opentelemetry-semantic-conventions = { version = "0.33", features = ["semconv_ex
 tracing-opentelemetry = { version = "0.34", default-features = false }
 # Sync mutexes: no lock poisoning, so lock sites need no `expect` (ADR-0012).
 parking_lot = "0.13"
-rand = "0.10.3"
+rand = "0.10.5"
 reqwest = { version = "0.13", default-features = false, features = ["gzip", "json", "query", "rustls-no-provider", "stream"] }
 ron = "0.12.3"
 rusqlite = { version = "0.43", features = ["bundled"] }
@@ -84,12 +84,12 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 schemars = { version = "1.2", features = ["derive"] }
 scraper = "0.29"
 secrecy = { version = "0.10", features = ["serde"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1"
 thiserror = "2.0.21"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "time", "fs"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
-toml = "1.2.1"
+toml = "1.2.3"
 tower = { version = "0.5", features = ["util"] }
 tower-cookies = { version = "0.11", features = ["signed"] }
 tower-http = { version = "0.7", features = ["fs", "set-header", "trace"] }
