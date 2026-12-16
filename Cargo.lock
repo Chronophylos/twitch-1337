@@ -291,9 +291,9 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bashkit"
-version = "0.22.0"
+version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d344bf5cc4fbaa31a0ea467e345d110f448a6870ceab274394a93f8519a240a7"
+checksum = "c72c13922958addece203e6c520b25a471163b391a97d2793dea8177064291f2"
 dependencies = [
  "anyhow",
  "async-trait",
