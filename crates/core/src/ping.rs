@@ -14,11 +14,8 @@
 //! cooldown check and fire record is atomic; the Helix lookup for mentions
 //! runs after that step, outside the lock. Cooldowns are in memory only
 //! (ADR-0017).
-//!
-//! A `pings.ron` from before ADR-0021 (members as a set of logins) is
-//! migrated on load: see [`crate::user_ids`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -147,10 +144,9 @@ pub struct PingHandle {
 impl PingHandle {
     /// Load `$DATA_DIR/pings.ron`. A missing file starts empty; an unreadable
     /// or unparseable one is an error, because starting empty would overwrite
-    /// every ping with the next save. A legacy login-keyed file is migrated
-    /// through `users`; a Helix failure there is an error too.
+    /// every ping with the next save.
     pub async fn load(data_dir: &Path, users: Arc<dyn UserLookup>) -> Result<Self> {
-        let manager = PingManager::load(data_dir, users.as_ref()).await?;
+        let manager = PingManager::load(data_dir).await?;
         let (names, _) = watch::channel(manager.names());
         Ok(Self {
             manager: Arc::new(Mutex::new(manager)),
@@ -344,67 +340,6 @@ struct PingStore {
     pings: HashMap<String, Ping>,
 }
 
-// MIGRATION(user-ids): login-keyed pings.ron (members as a set of logins) — remove when every production store has been loaded once in the id format
-#[derive(Deserialize)]
-struct LegacyPingStore {
-    pings: HashMap<String, LegacyPing>,
-}
-
-// MIGRATION(user-ids): login-keyed ping record — remove when every production store has been loaded once in the id format
-#[derive(Deserialize)]
-struct LegacyPing {
-    template: String,
-    members: BTreeSet<String>,
-    cooldown: Option<u64>,
-    created_by: String,
-    #[serde(default)]
-    last_fired_at: Option<Timestamp>,
-    #[serde(default)]
-    fire_count: u64,
-}
-
-// MIGRATION(user-ids): resolve legacy member logins to user ids — remove when every production store has been loaded once in the id format
-async fn migrate_legacy(
-    legacy: LegacyPingStore,
-    users: &dyn UserLookup,
-) -> Result<HashMap<String, Ping>> {
-    let logins: BTreeSet<String> = legacy
-        .pings
-        .values()
-        .flat_map(|ping| ping.members.iter().chain([&ping.created_by]))
-        .map(|login| login.to_ascii_lowercase())
-        .collect();
-    let ids =
-        crate::user_ids::resolve_logins(users, "pings", logins.iter().map(String::as_str)).await?;
-    Ok(legacy
-        .pings
-        .into_iter()
-        .map(|(name, ping)| {
-            let members = ping
-                .members
-                .into_iter()
-                .filter_map(|login| {
-                    let login = login.to_ascii_lowercase();
-                    Some((ids.get(&login)?.clone(), login))
-                })
-                .collect();
-            let ping = Ping {
-                template: ping.template,
-                members,
-                cooldown: ping.cooldown,
-                created_by_id: ids
-                    .get(&ping.created_by.to_ascii_lowercase())
-                    .cloned()
-                    .unwrap_or_default(),
-                created_by: ping.created_by,
-                last_fired_at: ping.last_fired_at,
-                fire_count: ping.fire_count,
-            };
-            (name, ping)
-        })
-        .collect())
-}
-
 struct PingManager {
     store: PingStore,
     last_triggered: HashMap<String, Instant>,
@@ -412,20 +347,17 @@ struct PingManager {
 }
 
 impl PingManager {
-    async fn load(data_dir: &Path, users: &dyn UserLookup) -> Result<Self> {
+    async fn load(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join(PINGS_FILENAME);
-        let (pings, migrated) = match std::fs::read_to_string(&path) {
-            Ok(data) => match ron::from_str::<PingStore>(&data) {
-                Ok(store) => (store.pings, false),
-                // MIGRATION(user-ids): detect the login-keyed format — remove when every production store has been loaded once in the id format
-                Err(error) => match ron::from_str::<LegacyPingStore>(&data) {
-                    Ok(legacy) => (migrate_legacy(legacy, users).await?, true),
-                    Err(_) => return Err(error).wrap_err("Failed to parse pings.ron"),
-                },
-            },
+        let pings = match std::fs::read_to_string(&path) {
+            Ok(data) => {
+                ron::from_str::<PingStore>(&data)
+                    .wrap_err("Failed to parse pings.ron")?
+                    .pings
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 info!("No pings.ron found, starting with empty ping store");
-                (HashMap::new(), false)
+                HashMap::new()
             }
             Err(error) => return Err(error).wrap_err("Failed to read pings.ron"),
         };
@@ -436,11 +368,6 @@ impl PingManager {
             last_triggered: HashMap::new(),
             path,
         };
-        if migrated {
-            let backup = crate::user_ids::backup_legacy(&manager.path)?;
-            manager.save().await?;
-            info!(backup = %backup.display(), "Migrated pings.ron to user ids");
-        }
         info!(count = manager.store.pings.len(), "Loaded pings");
         Ok(manager)
     }
@@ -810,7 +737,7 @@ pub(crate) mod tests {
     }
 
     async fn load(dir: &Path) -> Result<PingManager> {
-        PingManager::load(dir, &FakeUsers::default()).await
+        PingManager::load(dir).await
     }
 
     fn empty_manager(dir: &Path) -> PingManager {
@@ -1110,59 +1037,6 @@ pub(crate) mod tests {
             load(dir.path()).await.is_err(),
             "starting empty would overwrite every ping on the next save"
         );
-    }
-
-    const LEGACY: &str = r#"(pings: {
-        "kaffee": (template: "{mentions}", members: ["Alice", "ghost"], cooldown: Some(60), created_by: "admin", fire_count: 3),
-        "tee": (template: "{mentions}", members: [], cooldown: None, created_by: "admin"),
-    })"#;
-
-    #[tokio::test]
-    async fn legacy_login_file_migrates_to_user_ids() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(PINGS_FILENAME);
-        std::fs::write(&path, LEGACY).unwrap();
-
-        let mgr = PingManager::load(
-            dir.path(),
-            &*FakeUsers::with(&[("100", "alice"), ("999", "admin")]),
-        )
-        .await
-        .unwrap();
-
-        let kaffee = &mgr.store.pings["kaffee"];
-        assert_eq!(
-            kaffee.members,
-            BTreeMap::from([("100".to_owned(), "alice".to_owned())]),
-            "known login keyed by id, unknown login dropped"
-        );
-        assert_eq!(kaffee.created_by_id, "999");
-        assert_eq!((kaffee.cooldown, kaffee.fire_count), (Some(60), 3));
-        assert!(mgr.store.pings["tee"].members.is_empty());
-        assert_eq!(mgr.store.pings["tee"].created_by_id, "999");
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("pings.pre-user-ids.ron")).unwrap(),
-            LEGACY
-        );
-        let reloaded = load(dir.path()).await.unwrap();
-        assert!(
-            reloaded.is_member("kaffee", "100"),
-            "saved in the id format"
-        );
-    }
-
-    #[tokio::test]
-    async fn legacy_migration_with_helix_down_fails_and_keeps_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(PINGS_FILENAME);
-        std::fs::write(&path, LEGACY).unwrap();
-        let down = FakeUsers {
-            down: true,
-            ..FakeUsers::default()
-        };
-        assert!(PingManager::load(dir.path(), &down).await.is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), LEGACY);
-        assert!(!dir.path().join("pings.pre-user-ids.ron").exists());
     }
 
     #[tokio::test]

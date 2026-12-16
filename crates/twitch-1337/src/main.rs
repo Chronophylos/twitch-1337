@@ -257,11 +257,6 @@ async fn prepare(
         twitch_1337::twitch::helix_users::HelixUserLookup::new(credentials.clone(), client_id)
             .wrap_err("Failed to build Helix user lookup")?,
     );
-    // MIGRATION(user-ids): settings deny-list logins → user ids — remove when every production store has been loaded once in the id format
-    settings_store
-        .migrate_deny_list_to_user_ids(user_lookup.as_ref())
-        .await
-        .wrap_err("Failed to migrate the emote usage deny list to user ids")?;
     let clock: Arc<dyn twitch_1337::util::clock::Clock> = Arc::new(SystemClock);
     let whisper_budget = Arc::new(whisper::WhisperBudget::new(Arc::clone(&clock)));
     metrics::observe_whisper_budget(Arc::clone(&whisper_budget));
@@ -428,19 +423,13 @@ async fn prepare(
 
     // Load the leaderboard before building the web spawner so the same Arc
     // can be shared with WebState (dashboard read) and the IRC tracker (writes).
-    let leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>> =
-        Arc::new(tokio::sync::RwLock::new(
-            load_leaderboard(&get_data_dir(), user_lookup.as_ref())
-                .await
-                .wrap_err("Failed to load leaderboard")?,
-        ));
+    let leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>> = Arc::new(
+        tokio::sync::RwLock::new(load_leaderboard(&get_data_dir()).await),
+    );
 
-    let hall_of_shame: Arc<tokio::sync::RwLock<HashMap<String, PersonalWorst>>> =
-        Arc::new(tokio::sync::RwLock::new(
-            load_hall_of_shame(&get_data_dir(), user_lookup.as_ref())
-                .await
-                .wrap_err("Failed to load hall of shame")?,
-        ));
+    let hall_of_shame: Arc<tokio::sync::RwLock<HashMap<String, PersonalWorst>>> = Arc::new(
+        tokio::sync::RwLock::new(load_hall_of_shame(&get_data_dir()).await),
+    );
 
     // Pre-create the flight-tracker mpsc channel when aviation is enabled so
     // the sender Arc can be wired into WebState before the handlers are spawned.

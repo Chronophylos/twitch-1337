@@ -10,7 +10,6 @@ use crate::aviation::AviationClient;
 use crate::lifecycle::Lifecycle;
 use crate::settings::SettingsHandle;
 use crate::twitch::ChatSender;
-use crate::twitch::helix_users::UserLookup;
 use crate::util::clock::Clock;
 
 use super::{
@@ -33,7 +32,6 @@ pub async fn run_flight_tracker<T, L>(
     aviation_client: AviationClient,
     settings: SettingsHandle,
     data_dir: PathBuf,
-    user_lookup: Arc<dyn UserLookup>,
     clock: Arc<dyn Clock>,
     lifecycle: Lifecycle,
 ) -> eyre::Result<()>
@@ -45,7 +43,7 @@ where
         return Ok(());
     }
 
-    let mut state = load_tracker_state(&data_dir, user_lookup.as_ref()).await?;
+    let mut state = load_tracker_state(&data_dir).await;
     info!(flights = state.flights.len(), "Flight tracker started");
 
     if lifecycle.is_cancelled() {
