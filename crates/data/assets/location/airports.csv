@@ -10690,7 +10690,7 @@ AR-0440,,La Zulema Airport,-32.4897,-62.6714
 AR-0441,,Las Lilas Airport,-35.1328,-62.2175
 AR-0442,,Malabrigo Airport,-29.35,-59.9667
 AR-0443,,Match Point Airport,-34.5161,-59.1339
-AR-0444,,Montes De Oca Airport,-32.5811,-61.8408
+AR-0444,,Montes de Oca Airport,-32.582971,-61.842124
 AR-0445,,Ñancu Airport,-35.6161,-63.7508
 AR-0446,,Pedro Ferrari Airport,-32.9278,-62.4336
 AR-0447,,Petrazzini Airport,-38.3478,-60.2761
@@ -12323,7 +12323,7 @@ AYOB,OBX,Obo Airport,-7.590622421369999,141.324262619
 AYOD,,Obura Airstrip,-6.5507,145.9728
 AYOE,KGB,Konge Airport,-6.2239,147.2152
 AYOF,OKV,Okao Airport,-5.55666666667,141.032777778
-AYOG,OGE,Ogeranang Airport,-6.46675,147.364166667
+AYOG,OGE,Ogeranang Airport,-6.46675,147.364167
 AYOH,,Okisai Airstrip,-4.7065,141.9006
 AYOJ,OKP,Oksapmin Airport,-5.2261,142.2259
 AYOK,HOC,Komako Airport,-7.3984,145.8827
@@ -12790,6 +12790,7 @@ BE-0087,,Keerbergen Airfield,51.00672,4.67558
 BE-0088,,Blakenberg Airfield,50.94458,5.05254
 BE-0089,,ERQUELINNES DZ,50.292177,4.151947
 BE-0090,,[Duplicate] ERQUELINNES DZ,50.292177,4.151947
+BE-0091,,EBVT,49.543,5.5732
 BF-0001,,Peta Barabe Airfield,14.366389,0.086944
 BF-0002,,Loumana Airport,10.567,-5.35
 BG-0001,,Livada Airport,42.456284,27.197334
@@ -18096,6 +18097,54 @@ CA-1370,,Mirabel Hélico Support Heliport,45.701717,-73.960891
 CA-1371,,Héli-Fix Heliport,45.715075,-73.93496
 CA-1372,,Verger des Cèdres Heliport,45.531131,-74.044326
 CA-1373,,Gogama Water Aerodrome,47.672,-81.713
+CA-1374,,Gros Cap Reefs Light Helipad,46.511667,-84.614722
+CA-1375,,Colchester Reef Light Helipad,41.932194,-82.891
+CA-1376,,Prince Shoal Light Helipad,48.108115,-69.614359
+CA-1377,,Langara Point Lightstation Helipad,54.255354,-133.056386
+CA-1378,,McInnes Island Lightstation Helipad,52.262504,-128.72215
+CA-1379,,Dryad Point Lightstation Helipad,52.183879,-128.113643
+CA-1380,,Pointer Island Lighthouse Helipad,52.061439,-127.948633
+CA-1381,,Pine Island Lightstation Helipad,50.975866,-127.728569
+CA-1382,,Pultney Point Lightstation Helipad,50.630715,-127.15492
+CA-1383,,Estevan Point Lightstation Helipad,49.382631,-126.5444
+CA-1384,,Lennard Island Lightstation Helipad,49.111643,-125.924397
+CA-1385,,Cape Beale Lightstation Helipad,48.787364,-125.215977
+CA-1386,,Pachena Point Lightstation Helipad,48.72224,-125.097091
+CA-1387,,Portlock Point Lighthouse Helipad,48.827813,-123.352438
+CA-1388,,Entrance Island Lightstation Helipad,49.209046,-123.809266
+CA-1389,,Winchelsea Islands Helipad,49.294211,-124.084568
+CA-1390,,Canadian Forces Maritime Experimental and Test Ranges Heliport,49.266762,-124.149842
+CA-1391,,Ballenas Island Lightstation Helipad,49.349776,-124.159418
+CA-1392,,Merry Island Lightstation Helipad,49.467361,-123.913336
+CA-1393,,Vancouver Post Office Helipad,49.28067,-123.113769
+CA-1394,,Welcome Island Lightstation Helipad,48.369262,-89.12074
+CA-1395,,Angus Island Lightstation Helipad,48.234578,-89.009004
+CA-1396,,Trowbridge Lightstation Helipad,48.291589,-88.87594
+CA-1397,,Porphyry Lightstation Helipad,48.339564,-88.648907
+CA-1398,,Lamb Island Lightstation Helipad,48.601903,-88.144003
+CA-1399,,Battle Island Lightstation Helipad,48.751732,-87.556196
+CA-1400,,Slate Islands Lighthouse Helipad,48.621977,-86.996173
+CA-1401,,Otter Island Lightstation Helipad,48.112113,-86.067742
+CA-1402,,Michipicoten Island Lightstation Helipad,47.753027,-85.596371
+CA-1403,,Michipicoten Harbour Lightstation Helipad,47.942574,-84.907268
+CA-1404,,Davieaux Island Lightstation Helipad,47.694649,-85.805642
+CA-1405,,Caribou Island Lightstation Helipad,47.340124,-85.825506
+CA-1406,,Île Parisienne Lightstation Helipad,46.645514,-84.723467
+CA-1407,,Badgeley Island Lighthouse Helipad,45.9283,-81.602642
+CA-1408,,Lonely Island Lighthouse Helipad,45.573704,-81.468553
+CA-1409,,Gereaux Island Lightstation Helipad,45.743344,-80.658638
+CA-1410,,Flowerpot Island Lightstation Helipad,45.30644,-81.617276
+CA-1411,,Red Rock Light Tower Helipad,45.360088,-80.40797
+CA-1412,,Red Rock Light Tower Helipad,45.360088,-80.40797
+CA-1413,,Western Islands Lightstation Helipad,45.036788,-80.353827
+CA-1414,,Pelee Passage Lighthouse Helipad,41.850131,-82.556076
+CA-1415,,Southeast Shoal Lighthouse Helipad,41.825583,-82.462692
+CA-1416,,Long Point Lighthouse Helipad,42.548879,-80.049461
+CA-1417,,Spadina Heliport,43.637139,-79.392255
+CA-1418,,Toronto Downtown (Cherry Beach) Heliport,43.638292,-79.344893
+CA-1419,,False Duck Island Lighthouse Helipad,43.947805,-76.798929
+CA-1420,,Main Duck Island Lightstation Helipad,43.930829,-76.638688
+CA-1421,,Deep River Islet Helipad,46.012596,-77.280305
 CA-CAB5,,Abbotsford (Regional Hospital & Cancer Centre) Heliport,49.0361500085,-122.314048558
 CA00,,Platform Hermosa Heliport,34.455299377441406,-120.64700317382812
 CA01,,Burney Sheriff's Station Heliport,40.885121,-121.669368
@@ -18179,7 +18228,7 @@ CA91,,Quinn Heliport,34.008073,-117.343801
 CA92,PYS,Paradise Skypark Airport,39.71029,-121.616528
 CA95,,St Joseph Medical Center Heliport,34.155314,-118.327759
 CA97,,Christy Airstrip,34.01888,-119.851625
-CA98,,Platform Ocs P-0188 Hondo Heliport,34.39070129394531,-120.12200164794922
+CA98,,Platform OCS-P 0188 Hondo Helideck,34.390701,-120.122002
 CA99,,Aero Long Beach 8 Helipad,33.807162,-118.144573
 CAA2,,St. André-Avellin Aerodrome,45.744319,-75.070267
 CAA3,,Westlock Healthcare Centre Heliport,54.1466,-113.854998
@@ -18313,7 +18362,7 @@ CBB4,,Beddis Beach Helipad,48.79997,-123.4236
 CBB5,,Port Alice (Hospital) Heliport,50.425754,-127.488595
 CBB6,,Bowser Aerodrome,56.395182,-129.945021
 CBB8,,Ste-Barbe Heliport,45.17681,-74.219633
-CBB9,,Osoyoos Airport,49.0372009277,-119.488998413
+CBB9,,Osoyoos Airport,49.037201,-119.488998
 CBBC,ZEL,Bella Bella (Campbell Island) Airport,52.185001,-128.156994
 CBC,CBC,Cherrabun Airport,-18.917777777800005,125.537777778
 CBC2,,Ford Bay Airport,66.0374984741211,-124.71499633789062
@@ -19098,7 +19147,7 @@ CI-0002,,Cosrou Airport,5.3156,-4.6459
 CI-0003,,Wèoulo Airport,4.6874,-7.0773
 CI-0004,,Alassane Ouattara Helipad,5.32812,-3.97654
 CI-0005,,Zagné Airport,6.215391,-7.500315
-CI-0006,,Ferkessédougou Airport,9.592774,-5.23344
+CI-0006,FEK,Ferkessédougou Airport [CLOSED],9.592774,-5.23344
 CI-0007,,Bongouanou Airport,6.648528,-4.20703
 CIO2,,Îles aux Oies Heliport,47.1375,-70.478333
 CIV,,Chomley Seaplane Base,55.217,-132.21
@@ -21095,6 +21144,7 @@ CU-0113,,Matahambre Airport,22.5875,-83.945
 CU-0114,,Matanzas Airport,23.01,-81.510002
 CU-0115,,[Duplicate] Holguín Air Base,20.786418,-76.318513
 CU-0116,,26 De Julio (Aeropuerto Viejo),20.380941,-76.620453
+CU-0117,,Base aérea Che Guevara de Holguín,20.699269,-76.328958
 CUB2,,Buckhorn Water Aerodrome,44.53,-78.355
 CUJ,CUJ,Culion Airport,11.8553,119.9378
 CV-0001,,Francisco Mendes International Airport,14.9261,-23.4948
@@ -23135,7 +23185,7 @@ DISS,ZSS,Sassandra Airport,4.928888,-6.133156
 DITB,TXU,Tabou Airport,4.437809467315674,-7.362728118896484
 DITM,TOZ,Mahana Airport,8.2934,-7.674
 DIW,DIW,Mawella Lagoon Seaplane Base,5.990192,80.733129
-DIYO,ASK,Yamoussoukro International Airport,6.90317,-5.36558
+DIYO,ASK,Yamoussoukro International Airport,6.903143,-5.366098
 DJ-0001,,Holhol Airport,11.30608,42.91968
 DJ-0002,,Djibouti Hassan Gouled International Airport,11.54796,43.12446
 DJ-0003,,Chinese People's Liberation Army Support Base in Djibouti,11.590843,43.063415
@@ -30370,6 +30420,7 @@ GE-0038,,Leviy Gentsvish Heliport,43.102991,41.820693
 GE-0039,,Saberio Heliport,42.63606,41.914624
 GE-0040,,Tskhinvali Heliport,42.232158,43.936895
 GE-0041,,Vaziani Barracks Heliport,41.67794,45.056194
+GE-0042,,Ambassadori Aviation Village,41.629992,45.676042
 GE00,,Morris Seaplane Base,33.60969924926758,-82.13580322265625
 GE01,,Christians Folly Airport,30.930423,-83.079386
 GE02,,Adventhealth Gordon Heliport,34.51035,-84.927729
@@ -32356,6 +32407,7 @@ IL11,,Donald Alfred Gade Airport,42.465301513671875,-88.04039764404297
 IL12,,Kinsey Airport,39.880001,-90.465103
 IL14,,Stark Heliport,40.47999954223633,-89.02169799804688
 IL15,,Runyan Aviation Airport,40.569400787353516,-90.54869842529297
+IL16,,Klein-O'Neal Airport,38.685204,-87.542923
 IL17,,Toler RLA Heliport,37.971146,-89.222458
 IL19,,Shawnee Community College Heliport,37.2672004699707,-89.0322036743164
 IL20,,Il Emergency Operations Center Heliport,39.61140060424805,-89.60440063476562
@@ -41199,10 +41251,10 @@ KOBI,,Woodbine Municipal Airport,39.2192,-74.7948
 KOCF,OCF,Ocala International Airport - Jim Taylor Field,29.17259979,-82.22419739
 KOCH,OCH,A L Mangham Jr. Regional Airport,31.57799911,-94.70950317
 KOCQ,,J. Douglas Bake Memorial Airport,44.874286,-87.91171
-KOCW,OCW,Warren Field,35.570499420166,-77.049797058105
+KOCW,OCW,Warren Field,35.570499,-77.049797
 KODO,ODT,Odessa Schlemeyer Field,31.920601,-102.387001
 KODX,,Evelyn Sharp Field,41.62419891357422,-98.95240020751953
-KOEA,OEA,O'Neal Airport,38.68521,-87.543138
+KOEA,,O'Neal Airport,38.691436,-87.552244
 KOEB,,Branch County Memorial Airport,41.933399,-85.052597
 KOEL,,Oakley Municipal Airport,39.109901428222656,-100.81600189208984
 KOEO,OEO,L O Simenstad Municipal Airport,45.310001,-92.691902
@@ -51169,7 +51221,7 @@ NO-0126,,Værøy STOLport,67.68920135498,12.680000305176
 NO-0127,,Svea Airport,77.896944,16.725
 NO-0128,,Jotun FPSO,59.241167,2.3945
 NO-0129,,Petrojarl Knarr Helideck,61.781944,2.831944
-NO-0130,,Torod Airstrip,59.1841,10.40582
+NO-0130,,Torød Airstrip,59.183346,10.405103
 NOM,NOM,Nomad River Airport,-6.294,142.234167
 NOO,NOO,Naoro Airport,-9.254455,147.621352
 NP-0001,,Kamal Bazar Airport,29.0531,81.34256
@@ -52440,7 +52492,7 @@ OLI,,Oliktok Point Long Range Radar Station Airport,70.495231,-149.887148
 OLKA,KYE,Rene Mouawad Air Base,34.589298,36.011299
 OLRA,,Rayak Air Base,33.850799560546875,35.987701416015625
 OM-0001,BYB,Dibba Airport,25.614229,56.2444
-OM-0002,AOM,Adam Airport,22.4919444444,57.3838888889
+OM-0002,AOM,Adam Airport,22.491944,57.383889
 OM-0003,DQM,Duqm International Airport,19.501944,57.634167
 OM-0004,MNH,Mussanah Airport,23.640556,57.4875
 OM-0005,,Armed Forces Beach Club Helipad,23.605048,58.331587
@@ -52519,6 +52571,7 @@ OOIA,,Ibra Airport,22.732778,58.513611
 OOII,,Ibri Airport,23.18626,56.43333
 OOIZ,,Izki Air Base,22.892627,57.759094
 OOJA,JNJ,Ja'Aluni Airport,19.4749,57.3083
+OOJN,,Jarf North Airfield,18.212419,55.671394
 OOKB,KHS,Khasab Airport,26.171,56.240601
 OOLK,LKW,Lekhwair Airport,22.804866,55.372801
 OOMA,MSH,RAFO Masirah,20.6754,58.890499
@@ -53351,7 +53404,7 @@ PG-0152,,Wagau Airport,-6.8519,146.8022
 PG-0153,,Pureni Airport,-5.8429,142.8279
 PG-0154,,Usino Airport,-5.5276,145.371
 PG-0155,,Garuahi Airport,-10.225149,150.487667
-PG-0156,,Abau Airport,-10.1956,148.7389
+PG-0156,ABW,Abau Airport [CLOSED],-10.1956,148.7389
 PG-0157,,Lehu Airport,-6.527493,155.712442
 PG-0158,,Amboin Airstrip,-4.605642,143.485308
 PG-0159,,Nutuve Airport,-5.35485,151.6695
@@ -55739,6 +55792,7 @@ RO-0176,,Becicherecu Mic Airfield,45.844681,21.029849
 RO-0178,,Chitila Airfield,44.505011,25.959589
 RO-0179,,Vama Veche Airfield,43.782944,28.500222
 RO-0180,,Cornu Airfield,44.22809,23.2676
+RO-0181,,Poienarii Burchii Aerodrome,44.776436,25.97794
 RO02,,Lester Helo Pad Nº 2,26.3172222222,127.764444444
 RO04,,White Beach Helipad CFAO,26.301666666699997,127.910277778
 ROAH,OKA,Naha International Airport,26.192437,127.639804
@@ -55940,7 +55994,7 @@ RU-0032,,Shimanovsk Airport,51.985001,127.643331
 RU-0033,,Plestsy Air Base,62.71947,40.498156
 RU-0034,,Verkhnyaya Toyma Airport,62.239632,45.019784
 RU-0036,,Irkutsk Northwest Airport,52.367642,104.183335
-RU-0037,,Kaliningrad Devau Airport,54.725128173828125,20.573894500732422
+RU-0037,,Kaliningrad Devau Airport,54.725128,20.573895
 RU-0038,,Palana (East) Airport,59.05833435058594,159.96665954589844
 RU-0039,,Kachalovka Airfield,67.987,39.834999
 RU-0040,,Syktyvkar Southwest,61.586666,50.52
@@ -55949,7 +56003,7 @@ RU-0042,,Istomino Airfield,56.521719,43.480724
 RU-0043,,Mius Airport,54.958332,43.311668
 RU-0044,,Krasnovishersk Airport,60.4106330871582,57.13611602783203
 RU-0045,,Saratov South Airport,51.477802,45.942593
-RU-0046,,Tatischevo Air Base,51.6843986511,45.5481147766
+RU-0046,,Tatischevo Air Base,51.684399,45.548115
 RU-0047,,Kazan Old Airport,55.7874984741,49.195278167699996
 RU-0048,,Menzelinsk Airport,55.720001,53.060001
 RU-0049,,Yelabuga North Airport,55.79280090332031,52.132999420166016
@@ -56042,7 +56096,7 @@ RU-0135,,Esso Airport,55.938121,158.710606
 RU-0136,,Galyonki Air Base,44.094144,131.804885
 RU-0137,,Gazimurskiy Zavod Airport,51.547001,118.370003
 RU-0138,,Girvas Air Base,62.482543,33.74992
-RU-0139,,Goryachinsk Airport,53.01499938964844,108.3270034790039
+RU-0139,,Goryachinsk Airport,53.014999,108.327003
 RU-0140,,Gryazi Airfield,52.43299865722656,39.900001525878906
 RU-0141,,Idrinskoye Airport,54.362999,91.987
 RU-0142,,Imeni Poliny Osipenko Airport,52.439998626708984,136.4739990234375
@@ -56148,7 +56202,7 @@ RU-0242,,Kirzhach Airfield,56.157,38.83
 RU-0243,,Ivanovo Yasyunikha Airfield,56.963853,41.072424
 RU-0244,,Krasnyye Sosenki Heliport,56.843,40.485
 RU-0245,,Nikitino Airfield,56.806,37.69
-RU-0246,,Kolchugino Airfield,56.282,39.473
+RU-0246,,Kolchugino Airfield,56.282247,39.471384
 RU-0247,,Alferyevo Airfield,56.1,35.875
 RU-0248,,Yegoryevsk Airfield,55.459,39.037
 RU-0249,,Novaya Heliport,55.8093,38.0454
@@ -56222,7 +56276,7 @@ RU-0316,,Loginovo Airfield,56.64745040139999,61.3502311707
 RU-0317,,Rozhdestveno Airfield,53.25,50.053
 RU-0318,,Sokol Air Base,51.284,58.605
 RU-0319,,Kupino Air Base,54.352,77.354
-RU-0320,,Pervomayskiy Airport,55.6702275936,41.3566589355
+RU-0320,,Pervomayskiy Airport,55.670228,41.356659
 RU-0321,,Oryol Severny Airport,53.0044288837,36.0287618637
 RU-0322,,Morshansk Air Base,53.44,41.737
 RU-0323,,Usman Airfield,52.025,39.675
@@ -56332,7 +56386,7 @@ RU-0426,,Psebay Airfield,44.110453,40.818844
 RU-0427,,Bugry Helipad,60.0564926747,30.3958761692
 RU-0428,,Osinovaya Roshcha Helipad,60.102099,30.262173
 RU-0429,,Morozovo Airstrip,55.3806464897,38.371596336399996
-RU-0430,,Kamyshin Airport,50.0532536947,45.3695440292
+RU-0430,,Kamyshin Airport,50.055446,45.363358
 RU-0431,,Opalikha Traffic Safety Helipad,56.195249,44.120552
 RU-0432,,Karachayevsk Airfield,43.789001,41.911499
 RU-0433,,Krasnyi Baltiets Heliport,55.486753,35.989126
@@ -57125,6 +57179,7 @@ RU-10201,,Aleksandrovskaya Bolnitsa Helipad,59.92835,30.487242
 RU-10202,,Pioner Heliport,53.461821,126.48886
 RU-10203,,Sutara HLS,48.831005,131.233133
 RU-10204,,Terekhovo Private Airfield,55.73385,36.54008
+RU-10205,,Tulun NPS Helipad,54.609959,100.557679
 RU-1021,,Roman Trebs field,68.609969,57.715387
 RU-1022,,Roman Trebs field,68.655715,57.699562
 RU-1023,,Roman Trebs field,68.573372,57.632571
@@ -57203,12 +57258,12 @@ RU-3540,,Luostari Air Base,69.400002,30.9883
 RU-3686,,Oreshkovo Airfield,54.467731,36.073685
 RU-3693,,Letneozerskiy Air Base,63.389999,40.3983
 RU-3709,,Bagay-Baranovka Air Base,52.139652,46.969387
-RU-3869,,Severny Air Base,51.06669998168945,61.483299255371094
+RU-3869,,Severny Air Base,51.0667,61.483299
 RU-3880,,Kansk Air Base,56.123299,95.6633
 RU-4111,,Domna Air Base,51.916479,113.121444
 RU-4244,,Loukhi-3 Air Base,66.055,32.7967
 RU-4339,,Tambov Air Base,52.700626,41.374168
-RU-4388,,Nurmalitsy Air Base,61.04499816894531,32.97829818725586
+RU-4388,,Nurmalitsy Air Base,61.044998,32.978298
 RU-4421,,Danilovo Air Base,56.66,48.033298
 RU-4464,,Olenya Air Base,68.151802,33.463902
 RU-4536,,Rogachyovo Air Base,71.616699,52.478298
@@ -57221,7 +57276,7 @@ RU-5105,,Chuguyevka Air Base,44.083302,133.867996
 RU-5186,,Klin Air Base,56.36669921875,36.73830032348633
 RU-5259,,Saratov Sokol Airfield,51.540901,45.848499
 RU-5276,,Kilpyavr Air Base,69.09521,32.401473
-RU-5302,,Verkhnaya Zaimka Air Base,55.82500076293945,110.0979995727539
+RU-5302,,Verkhnaya Zaimka Air Base,55.825001,110.098
 RU-5376,,Smuravyovo Air Base,58.814999,28.0133
 RU-5491,,Yugoryonok Airport,59.761191,137.682703
 RU-5537,,Slavgorod South Air Base,52.955002,78.635002
@@ -57829,7 +57884,7 @@ SBTG,TJL,Plínio Alarcom Airport,-20.752643,-51.682026
 SBTK,TRQ,Tarauacá Airport,-8.155534,-70.782985
 SBTL,TEC,Telêmaco Borba Airport,-24.317801,-50.6516
 SBTR,TSQ,Torres Airport,-29.4149,-49.810001
-SBTS,,Tiriós Airport,2.224537,-55.944711
+SBTS,OBI,Óbidos/Tiriós Airport,2.224537,-55.944711
 SBTT,TBT,Tabatinga International Airport,-4.25567,-69.935799
 SBTU,TUR,Tucuruí Airport,-3.78601,-49.720299
 SBTV,,Terravista Airport,-16.541416,-39.10811
@@ -59468,7 +59523,7 @@ SECH,,Chone Airport,-0.6951010227203369,-80.0886001586914
 SECI,,Calica Airstrip,-2.516987,-80.13594
 SECK,,Chankuap Airstrip,-2.240933,-77.459008
 SECM,,Hacienda Clementina Airport,-1.7062699794769287,-79.37889862060547
-SECO,OCC,Francisco De Orellana Airport,-0.462886,-76.986801
+SECO,OCC,Francisco de Orellana Airport,-0.457206,-76.989893
 SECQ,,Coaque Airport,0.016175,-80.091923
 SECR,,Curaray Airport,-1.384465,-76.938944
 SECU,CUE,Mariscal Lamar Airport,-2.88947,-78.984398
@@ -63391,7 +63446,7 @@ SNTD,,Fazenda Mamoneira Airport,-16.586201,-46.501099
 SNTE,,Terras II Heliport,-23.342778,-47.306111
 SNTF,TXF,9 de Maio - Teixeira de Freitas Airport,-17.524392,-39.668499
 SNTH,,Fazenda São Francisco Heliport,-3.211666,-45.033333
-SNTI,,Óbidos Municipal Airport,-1.867981,-55.514596
+SNTI,,Óbidos Airport,-1.867981,-55.514596
 SNTK,,Monte Carmelo Airport,-18.718712,-47.485187
 SNTL,,Brigadeiro Sampaio Airport,-4.857619,-40.37473
 SNTM,,Turmalina Regional Airport,-17.267198,-42.726794
@@ -67379,7 +67434,7 @@ UHWK,KVR,Kavalerovo Airport,44.2726,135.029
 UHWP,TLY,Plastun Airport,44.814999,136.292007
 UHWT,NEI,Terney Airport,45.0825,136.5912
 UHWW,VVO,Vladivostok International Airport,43.396256,132.148155
-UIAA,HTA,Chita-Kadala International Airport,52.024841,113.305839
+UIAA,HTA,Chita-Kadala International Airport,52.026193,113.305056
 UIAB,,Barnaul Heliport,50.361383,116.4814
 UIAC,,Tungukochen Airport,53.538317,115.615139
 UIAD,,Krasniy Chikoy Airfield,50.372068,108.76771
@@ -67571,6 +67626,7 @@ UODD,DKS,Dikson Airport,73.517807,80.379669
 UODL,,Cape Chelyuskin Airfield,77.712,104.24
 UODN,,Nagurskoye Airfield,80.803207,47.663586
 UODS,,Sredniy Island Air Base,79.52958,91.07495
+UOHE,,Kheta Helipad,71.563264,99.65976
 UOHH,HTG,Khatanga Airport,71.97810363769531,102.49099731445312
 UOIC,,Snezhnogorsk Airport,68.07666778564453,87.6449966430664
 UOIG,SES,Svetlogorsk Airport,66.839996,88.403336
@@ -71821,7 +71877,7 @@ US-12930,,Michigan Helicopters Helideck,42.778497,-83.260752
 US-12931,,Silvertree Heliport,46.841598,-90.660309
 US-12932,,Camp Pendleton HLZ,33.433608,-117.558764
 US-12933,,(delete),27.19532,-81.928894
-US-12934,,Bright Hour Ranch Airport,27.188308,-81.750104
+US-12934,,Bright Hour Ranch Airport,27.190305,-81.750099
 US-12935,,HD Farm & Ranch Airport,30.849273,-98.202923
 US-12936,,H2oztec Seaplane Base,28.598868,-81.814355
 US-12937,,S.C. Stagner Field,30.926483,-88.134805
@@ -71993,7 +72049,16 @@ US-13089,,Flying D & D Airport,40.8815,-80.579292
 US-1309,,Salome Emergency Airfield,33.58057,-113.58721
 US-13090,,Red Mill Ranch Airport,30.315235,-102.824295
 US-13091,,Ursone Airport,44.805757,-74.511616
+US-13092,,Miccosukee Tribal Goverment Helipad,25.760102,-80.79817
+US-13093,,(2nd) Marco Beach Airport,25.945687,-81.725586
+US-13094,,(1st) Marco Beach Airport,25.930544,-81.725879
+US-13095,,Banyan R/C Club,25.759677,-80.330722
+US-13096,,Tahawus Airstrip,44.063012,-74.049397
+US-13097,,Anderson Airport,43.969283,-74.134444
+US-13098,,Nehasane Lake Airstrip,43.982247,-74.784654
+US-13099,,Beaver River Airport,43.931671,-74.871059
 US-1310,,75E Airport,33.63726,-113.34238
+US-13100,,Krome Airstrip,25.544436,-80.470058
 US-1311,,Gringo Pass Airfield,31.88181,-112.812
 US-1312,,US Border Patrol Ajo Station Helipad,32.27764,-112.73965
 US-1313,,Glendale Galleria Emergency Helipad,34.146228,-118.256723
@@ -74327,7 +74392,7 @@ US-3638,,Chico Airport (1936),39.70194,-121.80148
 US-3639,,Shepherd Field,34.01384,-118.05305
 US-3640,,Ashburn Airport,41.74225,-87.73136
 US-3641,,Cicero Airport,41.85859,-87.74921
-US-3642,,Clewiston Airport,26.7431,-80.94774
+US-3642,,Clewiston Municipal Airport,26.743282,-80.947762
 US-3643,,Wrights Farm Airport,39.25021,-84.504
 US-3644,,Boston Ranch Airport,36.2221,-119.99945
 US-3645,,Boston Field,36.21781,-119.98572
@@ -78697,7 +78762,7 @@ US-8006,,Wapello Northwest Airport,41.19753,-91.22834
 US-8007,,Willow Grove Airport,47.77818,-118.86203
 US-8008,,Para-Tech Airport,43.26045,-77.99195
 US-8009,,Lima Domestic Airport,42.93495,-77.59597
-US-8010,,Tupper Lake Airport,44.23728,-74.45609
+US-8010,,Oval Wood Dish Field,44.23728,-74.45609
 US-8011,,Dorei Airport,39.19068,-95.17327
 US-8012,,Granite Peak Ranch Airport,38.72267,-114.07986
 US-8013,,Big Creek Flying Service Airport,32.16511,-91.76585
@@ -80863,7 +80928,7 @@ UTSR,,Sariasiya Airport,38.408006,67.94502
 UTSS,SKD,Samarkand International Airport,39.701842,66.981467
 UTST,TMJ,Termez Airport,37.287261,67.311869
 UTSU,,Uchkuduk Airport,42.083099,63.449299
-UTTP,TVT,Tashkent-Khumo International Airport,41.312889,69.395535
+UTTP,TVT,Tashkent-Humo International Airport,41.312889,69.395535
 UTTT,TAS,Tashkent International Airport,41.2579,69.281197
 UTTZ,OMN,Zomin Airport,40.01402,68.41103
 UTU,UTU,Ustupu Airport,9.1283,-77.9337
@@ -80947,7 +81012,7 @@ UWSK,,Krasny Kut Airport,50.955458,46.949901
 UWTK,,Karaishevo Airfield,55.53869,49.32154
 UWUA,,Sibay Airport,52.687412,58.714802
 UWUB,BCX,Beloretsk Airport,53.938389,58.340113
-UWUK,OKT,Oktyabrskiy Airport,54.439999,53.388302
+UWUK,OKT,Oktyabrskiy Airport,54.439565,53.387514
 UWUU,UFA,Ufa International Airport,54.557499,55.874401
 UWUZ,,Aktanysh Airport,55.6975,54.0677
 UWWB,,Buguruslan Severny Airport,53.718399,52.371899
@@ -80992,11 +81057,11 @@ UZ-0005,,Balykchi Southwest Airport,40.827202,71.767998
 UZ-0006,,Besh Kotan Airport,37.493271,66.978463
 UZ-0007,,Charkhin Airport,39.6665,66.7705
 UZ-0008,,Chartak Airport,40.949405,69.043633
-UZ-0009,,Chinaz Highway Airstrip,40.97949981689453,68.79219818115234
+UZ-0009,,Chinaz Highway Airstrip,40.9795,68.792198
 UZ-0010,,Dustlik North Airport,40.549809,68.08371
 UZ-0011,,Dutyr Airport,40.372501,71.370499
 UZ-0012,,Kunkhodzha Airport,43.118801,58.3736
-UZ-0013,,Dzhar-Tepe Airport,39.16740036010742,66.7145004272461
+UZ-0013,,Dzhar-Tepe Airport,39.1674,66.7145
 UZ-0014,,Fergana Southwest Airport,40.309101,71.7145
 UZ-0015,,Galyabita East Airport,38.419701,68.101097
 UZ-0016,,Guzar Airport,38.634701,66.272797
@@ -81004,8 +81069,8 @@ UZ-0017,,Atakent Airport,40.874993,68.460041
 UZ-0018,,Ilich North Airport,40.939201,68.520203
 UZ-0019,,Imeni Kirova Airport,40.633514,68.617562
 UZ-0020,,Aranchi Airfield,41.026817,69.199536
-UZ-0021,,Kamashi Airport,38.80440139770508,66.52960205078125
-UZ-0022,,Kara Kalpak Airport,40.80339813232422,71.18920135498047
+UZ-0021,,Kamashi Airport,38.804401,66.529602
+UZ-0022,,Kara Kalpak Airport,40.803398,71.189201
 UZ-0023,,Kayki Airport,41.078374,72.028289
 UZ-0024,,Dehqonobod Heliport,38.343389,66.447908
 UZ-0025,,Kokand Southeast Airport,40.377905,71.093859
@@ -81013,20 +81078,20 @@ UZ-0026,,Qo'shrabot Airport,39.766998,64.312103
 UZ-0027,,Kumushkent Airport,39.807999,66.844299
 UZ-0028,,Kuva Southeast Airport,40.483441,72.280825
 UZ-0029,,Kuva West Airport,40.504785,71.902458
-UZ-0030,,Muglan Airport,38.901798248291016,65.39669799804688
+UZ-0030,,Muglan Airport,38.901798,65.396698
 UZ-0031,,Muruntau Southeast Airport,41.47037,64.667138
 UZ-0032,,Namangan Northeast Airport,41.044891,71.786989
-UZ-0033,,Naubag Airport,37.65290069580078,66.97380065917969
-UZ-0034,,Nishan Airport,38.58919906616211,65.60970306396484
-UZ-0035,,Nukus South Airport,42.36360168457031,59.516998291015625
+UZ-0033,,Naubag Airport,37.652901,66.973801
+UZ-0034,,Nishan Airport,38.589199,65.609703
+UZ-0035,,Nukus South Airport,42.363602,59.516998
 UZ-0036,,Obi Kiik Airport,38.249298,67.721703
 UZ-0037,,Ostrov Vozrozhdeniya Airport,45.159148,59.301882
 UZ-0038,,Ostrov Vozrozhdeniya Southwest Airport,45.089666,59.220406
 UZ-0039,,Pap Airport,40.888599,71.091301
 UZ-0040,,Payark Airport,39.937801361083984,66.8666000366211
 UZ-0041,,Saybui Airport,40.636002,71.700699
-UZ-0042,,Shirabad Northeast Airport,37.690399169921875,67.05039978027344
-UZ-0043,,Shur Ob East Airport,37.39509963989258,67.03990173339844
+UZ-0042,,Shirabad Northeast Airport,37.690399,67.0504
+UZ-0043,,Shur Ob East Airport,37.3951,67.039902
 UZ-0044,,Shurchi North Airport,38.030998,67.792198
 UZ-0045,,Soldatskiy Southeast Airport,40.789132,68.977414
 UZ-0046,,Statsiya Yakkabag Airport,38.975366,66.726805
@@ -81039,7 +81104,7 @@ UZ-0052,,Termez East Airport,37.2808,67.365501
 UZ-0053,,Toytepa Airport,41.0755,69.345123
 UZ-0054,,Uchkurgan Southeast Airport,41.046854,72.116494
 UZ-0055,,Udurgi Airport,39.726809,64.390273
-UZ-0056,,Uychi Southeast Airport,41.00979995727539,71.94869995117188
+UZ-0056,,Uychi Southeast Airport,41.0098,71.9487
 UZ-0057,,Yangi-Kent Airport,38.688099,66.0868
 UZ-0058,,Yaypan Northeast Airport,40.383145,70.926544
 UZ-0059,,Zar Chob Airport,38.515999,67.846603
@@ -81060,9 +81125,9 @@ UZ-0073,,Dimitrovskoye Airport,40.297217,69.04903
 UZ-0074,,Dustlik East Airport,40.468533,68.13723
 UZ-0075,,Dustlik Northeast Airport,40.477516,68.088692
 UZ-0076,,Dustlik Southeast Airport,40.391499,68.033203
-UZ-0077,,Dzharkurgan East Airport,37.50899887084961,67.47229766845703
+UZ-0077,,Dzharkurgan East Airport,37.508999,67.472298
 UZ-0078,,Faizabad Airport,38.744911,65.780071
-UZ-0079,,Gilyambor Airport,37.40700149536133,67.18370056152344
+UZ-0079,,Gilyambor Airport,37.407001,67.183701
 UZ-0080,,Golodnaya Step Southeast Airport,40.415798,68.414902
 UZ-0081,,Gulistan North Airport,40.512625,68.799248
 UZ-0082,,Imeni Chkalova Airport,40.553902,68.9216
@@ -81078,8 +81143,8 @@ UZ-0091,,Karakoy Airport,40.9072,68.210999
 UZ-0092,,Karakoy Southwest Airport,40.816101,68.1604
 UZ-0093,,Qorako'l Airport,39.5131,63.8592
 UZ-0094,,Karshi East Airport,38.867298,65.841499
-UZ-0095,,Karyz Airport,39.01860046386719,66.5188980102539
-UZ-0096,,Kasan Southwest Airport,39.02119827270508,65.53369903564453
+UZ-0095,,Karyz Airport,39.0186,66.518898
+UZ-0096,,Kasan Southwest Airport,39.021198,65.533699
 UZ-0097,,Kattakurgan East Airport,39.909,66.305397
 UZ-0098,,Kattaming Airport,39.940601,66.094704
 UZ-0099,,Kazakly Baudark Airport,38.985699,65.823097
@@ -81109,11 +81174,11 @@ UZ-0122,,Shakhrikhan South Airport,40.622501,72.025497
 UZ-0123,,Shakhrikhan West Airport,40.702801,71.901199
 UZ-0124,RBZ,Shahrisabz Southwest Airport,39.030067,66.775825
 UZ-0125,,Shamaldy Say Southeast Airport,41.144699,72.186897
-UZ-0126,,Shamenay Airport,42.63859939575195,58.917198181152344
+UZ-0126,,Shamenay Airport,42.638599,58.917198
 UZ-0127,,Shurchi West Airport,37.9132,67.753502
 UZ-0128,,Siyazy/Pa Yan Airport,39.8242,64.595001
 UZ-0129,,Srentenka Airport,40.302556,69.153363
-UZ-0130,,Surkhany Airport,37.73059844970703,67.5770034790039
+UZ-0130,,Surkhany Airport,37.730598,67.577003
 UZ-0131,,Syrdar Northwest Airport,40.9408,68.622101
 UZ-0132,,Tmeni Telmana Airport,40.7318,68.222
 UZ-0133,,Ulmas Airport,38.886398,66.362
@@ -81153,6 +81218,9 @@ UZ-0166,,Jizzakh Military Heliport,40.08628,67.90183
 UZ-0167,,Karakalpakia Heliport,44.77798,56.19314
 UZ-0168,,NMMC Heliport,40.15125,65.342393
 UZ-0169,,Kunkhodzha Airport,43.071871,58.51909
+UZ-0170,,Mediapark Rohat heliport,41.264355,69.366819
+UZ-0171,,Amirsoy Heliport,41.487881,69.938697
+UZ-0172,,Zaamin National Park Heliport,39.625263,68.469435
 UZ-UT73,,Maymanak Airport,39.137798,65.165298
 UZ-UT77,,Kungirot Airport,43.082662,58.885077
 UZM,UZM,Hope Bay Aerodrome,68.156,-106.618
@@ -83825,7 +83893,7 @@ YBFR,,Balfour Airport,-41.259033262799996,144.886064529
 YBFT,,Beaufort,-37.495,143.43
 YBFW,,Beefwood HLS,-23.311725,148.485371
 YBGB,BEE,Beagle Bay Airport,-17.0165,122.6464
-YBGD,OCM,Boolgeeda,-22.541111,117.269444
+YBGD,OCM,Boolgeeda Airport,-22.540311,117.269485
 YBGI,,Balgair Airport,-31.066699981689453,125.66699981689453
 YBGO,BQW,Balgo Hill Airport,-20.148333,127.973889
 YBGR,,Bridgewater Airport,-36.619558,143.952109
