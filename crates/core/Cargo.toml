@@ -48,6 +48,7 @@ rustls = { workspace = true }
 # PEM decoding of the GitHub App private key (PKCS#1 / PKCS#8).
 rustls-pki-types = "1.16"
 schemars = { workspace = true }
+html5ever = { workspace = true }
 scraper = { workspace = true }
 secrecy = { workspace = true }
 serde = { workspace = true }

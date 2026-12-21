@@ -20,6 +20,7 @@ use serde::Deserialize;
 
 use crate::ai::content::client::{FetchError, RawFetch, fetch_raw};
 use crate::settings::ReuploadSettings;
+use crate::util::html::read_html;
 use crate::util::http::{SendTraced as _, read_capped};
 
 pub const IMGDRIP_UPLOAD_URL: &str = "https://imgdrip.com/api/upload";
@@ -211,7 +212,11 @@ pub async fn reupload(
     let cap = settings.max_bytes.as_u64();
     let first = fetch_raw(fetch_http, url, cap, FETCH_TIMEOUT).await?;
     let media = if is_html(&first) {
-        let target = og_media(&first).ok_or(ReuploadError::NoDirectLink)?;
+        let html = String::from_utf8_lossy_owned(first.bytes);
+        let target = read_html(html, move |doc| og_media(doc, &first.final_url))
+            .await
+            .map_err(FetchError::from)?
+            .ok_or(ReuploadError::NoDirectLink)?;
         let second = fetch_raw(fetch_http, target, cap, FETCH_TIMEOUT).await?;
         if is_html(&second) {
             return Err(ReuploadError::NoDirectLink);
@@ -283,9 +288,7 @@ fn essence(content_type: &str) -> String {
 }
 
 /// The page's video, else its image, resolved against the final URL.
-fn og_media(page: &RawFetch) -> Option<Url> {
-    let html = String::from_utf8_lossy(&page.bytes);
-    let doc = Html::parse_document(&html);
+fn og_media(doc: &Html, final_url: &Url) -> Option<Url> {
     [
         "video:secure_url",
         "video:url",
@@ -304,7 +307,7 @@ fn og_media(page: &RawFetch) -> Option<Url> {
             .filter_map(|el| el.value().attr("content"))
             .map(str::trim)
             .find(|c| !c.is_empty())
-            .and_then(|raw| page.final_url.join(raw).ok())
+            .and_then(|raw| final_url.join(raw).ok())
             .filter(|u| matches!(u.scheme(), "http" | "https"))
     })
 }
@@ -394,6 +397,7 @@ mod tests {
 
     use super::*;
     use crate::ai::content::client::{fetch_client, ssrf_bypass_for_tests};
+    use crate::commands::execution::CommandTaskGroup;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDRpixels";
     const MP4: &[u8] = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isomframes";
@@ -435,7 +439,14 @@ mod tests {
 
         async fn run(&self, at: &str, settings: &ReuploadSettings) -> Result<Url, ReuploadError> {
             let url = Url::parse(&format!("{}{at}", self.source.uri())).unwrap();
-            reupload(&fetch_client().unwrap(), &self.hosts(), url, settings).await
+            CommandTaskGroup::new()
+                .scope(reupload(
+                    &fetch_client().unwrap(),
+                    &self.hosts(),
+                    url,
+                    settings,
+                ))
+                .await
         }
     }
 
