@@ -42,6 +42,7 @@ Pick exactly one type per issue (`gh issue edit <n> --type Bug`). Issues carry n
 | `type:refactor` | Structural refactor or code-quality cleanup (no user-visible change) |
 | `type:security` | Security vulnerability or hardening (supersedes `type:bug`) |
 | `type:docs` | Docs-only change |
+| `type:ci` | CI, workflows, build, release or Docker tooling (no bot behaviour change) |
 | `type:debt` | Accumulated technical debt — cleanup, coverage gaps, sunset |
 
 Pick exactly one `type:` per PR. `type:security` takes precedence over `type:bug` when both apply.
@@ -188,7 +189,7 @@ The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false` and r
 
 - `Docker` builds and pushes `ghcr.io/chronophylos/twitch-1337:latest` and `:b<run_number>` on push to `main`; a `dorny/paths-filter` gate (`.github/path-filters.yml`) skips docs/workflow-only changes, and **Run workflow** forces a rebuild. Its `trivy image` job scans the pushed digest, and `:latest` again Sundays 05:00 UTC (fixable HIGH/CRITICAL, fails on findings). The image is `FROM scratch`, so Trivy sees only the Rust crates embedded by `cargo auditable`.
 - `GHCR retention`, Sundays 04:00 UTC: keeps the last 30 versions plus `:latest`.
-- `Data refresh`, Sundays 03:00 UTC: opens a `chore/data-refresh` PR with fresh location/OurAirports CSVs (`just data-refresh` locally).
+- `Data refresh`, Sundays 03:00 UTC: the `twitch-1337-data-refresh` GitHub App opens a `chore/data-refresh` PR with fresh location/OurAirports CSVs; title and body count rows added, removed and changed per file (`just data-refresh` locally prints the same summary).
 
 The repo is public. Secret scanning, push protection, private vulnerability reporting (`SECURITY.md`), and Dependabot alerts + security updates are on.
 
