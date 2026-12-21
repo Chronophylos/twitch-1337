@@ -58,7 +58,7 @@ jobs:
           RESULT: ${{ steps.trivy.outcome }}
         run: echo "- Trivy (fixable HIGH/CRITICAL) $RESULT in $(( $(date +%s) - START ))s" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: github/codeql-action/upload-sarif@v4.39.6
+      - uses: github/codeql-action/upload-sarif@v4.39.7
         if: always() && !github.event.repository.private && steps.target.outcome == 'success'
         with:
           sarif_file: trivy-image.sarif
