@@ -4,6 +4,8 @@
 # Environment files (contain secrets)
 .env
 .env.local
+.ops.env
+# Keep unrenamed operator files private.
 .deploy.env
 
 # Editor files

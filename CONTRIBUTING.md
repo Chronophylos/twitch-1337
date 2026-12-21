@@ -200,7 +200,14 @@ The repo is public. Secret scanning, push protection, private vulnerability repo
 3. The dashboard sidebar and the `Build info` startup log show `BUILD_NUM` + `GIT_SHA`: the source of truth for what runs.
 4. Rollback: `ssh "$DEPLOY_HOST"`, pin `:b<N-1>` in the compose file, `docker compose up -d`. Old images live until the retention prune.
 
-There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`. Local deploy: `just build | push | restart | deploy` (podman → `$DEPLOY_HOST` from `.deploy.env`). Verify a static build with `ldd target/x86_64-unknown-linux-musl/release/twitch-1337` → "statically linked".
+There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`. Production images are built and deployed only through GitHub Actions. Verify a static build with `ldd target/x86_64-unknown-linux-musl/release/twitch-1337` → "statically linked".
+
+### SSH operations
+
+Rename an existing `.deploy.env` to `.ops.env` in the checkout root. Both names are gitignored; only `.ops.env` is loaded. Local development needs neither setting.
+
+- `just logs` follows Compose logs over SSH using `DEPLOY_HOST` (SSH destination).
+- `just mount-prod-data` mounts `PROD_DATA_REMOTE` (`user@host:/path`) read-only at `./prod-data` via SSHFS. Run `just unmount-prod-data` when finished.
 
 ### Dependabot
 
