@@ -42,6 +42,7 @@ Pick exactly one type per issue (`gh issue edit <n> --type Bug`). Issues carry n
 | `type:refactor` | Structural refactor or code-quality cleanup (no user-visible change) |
 | `type:security` | Security vulnerability or hardening (supersedes `type:bug`) |
 | `type:docs` | Docs-only change |
+| `type:ci` | CI, workflows, build, release or Docker tooling (no bot behaviour change) |
 | `type:debt` | Accumulated technical debt — cleanup, coverage gaps, sunset |
 
 Pick exactly one `type:` per PR. `type:security` takes precedence over `type:bug` when both apply.
