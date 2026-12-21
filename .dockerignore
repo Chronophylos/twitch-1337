@@ -1,36 +1,30 @@
-# Ignore build artifacts
-target/
-**/target/
+# Only send workspace build inputs. Keep Cargo's config, not the bot's.
+**
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.cargo/config.toml
+!crates/*/Cargo.toml
+!crates/*/build.rs
+!crates/*/src/**/*.rs
+!crates/*/tests/**/*.rs
 
-# Ignore git files
-.git/
-.gitignore
-
-# Ignore local development files
-*.swp
-*.swo
-*~
-.DS_Store
-
-# Ignore documentation (not needed in container)
-*.md
-
-# Ignore secrets and runtime state
-# (patterns without **/ only match at the context root)
-**/config.toml
-**/*.ron
-# ...except baked prompt assets, which build.rs include_str!s
+# Embedded guides, prompts, flight data and dashboard resources.
+!crates/core/src/tarot/*.md
+!crates/data/assets/prompts/**/*.md
 !crates/data/assets/prompts/**/*.ron
-.env
+!crates/data/assets/flight/aircraft/*.toml
+!crates/data/assets/flight/ourairports/*.csv
+!crates/data/assets/location/*.csv
+!crates/web/templates/**/*.html
+!crates/web/assets/*.css
+!crates/web/assets/*.js
+!crates/web/assets/*.svg
+!crates/web/assets/fonts/*.woff2
 
-# Ignore local/prod data mounts (just mount-prod-data, dev runs)
-prod-data
-dev-data
-data
-
-# Ignore agent/worktree clutter
-.claude
-.worktrees
-
-# Ignore CI/CD files
-.github/
+# Exclusions must follow the allowlist, even inside a source or asset tree.
+**/target
+**/dev-data
+**/prod-data
+**/.env*
+crates/**/config.toml

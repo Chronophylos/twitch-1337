@@ -14,8 +14,10 @@ WORKDIR /app
 COPY rust-toolchain.toml .
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang
 ENV RUSTFLAGS="-C link-arg=-fuse-ld=mold"
+ARG TARGETPLATFORM
 # hadolint ignore=DL3008
-RUN apt-get update \
+RUN test "${TARGETPLATFORM}" = linux/amd64 \
+  && apt-get update \
   && apt-get install --no-install-recommends --assume-yes musl-tools mold clang ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
   && rustup target add x86_64-unknown-linux-musl
@@ -28,56 +30,33 @@ ARG CARGO_AUDITABLE_VERSION=0.7.8
 RUN cargo install --locked cargo-auditable --version "${CARGO_AUDITABLE_VERSION}" \
   && rm -rf /usr/local/cargo/registry
 
-# 1. Planner stage - generates dependency recipe
+# Include the workspace targets so cargo-chef can discover them from the manifests.
 FROM base AS planner
-WORKDIR /app
-COPY . .
+COPY Cargo.toml Cargo.lock ./
+COPY .cargo/config.toml .cargo/
+COPY crates crates
 RUN cargo chef prepare --recipe-path recipe.json
 
-# 2. Cacher stage - builds dependencies only
-FROM base AS cacher
-
-COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --locked --release --target x86_64-unknown-linux-musl --recipe-path recipe.json
-
-# 3. Builder stage - builds the application
+# Cook in place; only the recipe, not the source tree, keys the dependency layer.
 FROM base AS builder
 
-# Runtime UID for the scratch image (matches distroless nonroot convention).
-RUN groupadd --system --gid 65532 app \
-  && useradd --system --uid 65532 --gid app --no-create-home --shell /usr/sbin/nologin app
+COPY --from=planner /app/recipe.json recipe.json
+RUN cargo chef cook --locked -p twitch-1337 --release --target x86_64-unknown-linux-musl --recipe-path recipe.json
 
-# Build-arg: short commit SHA of the source tree. Required because
-# .dockerignore strips .git/, so the web crate's build.rs cannot derive
-# it itself. Defaults to "unknown" if the caller does not pass one.
-ARG GIT_SHA=unknown
-ENV GIT_SHA=${GIT_SHA}
-
-# Build-arg: monotonic build number (GitHub Actions run number). Surfaced
-# in the dashboard sidebar and startup log so the operator can see which
-# CI run produced the running image. Defaults to "dev" for local builds.
-ARG BUILD_NUM=dev
-ENV BUILD_NUM=${BUILD_NUM}
-
-# Copy over cached dependencies
-COPY --from=cacher /app/target target
-COPY --from=cacher /usr/local/cargo /usr/local/cargo
-
-# Copy source code and embedded data
+# Replace cargo-chef's workspace skeleton with the real manifests and sources.
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY .cargo .cargo
+COPY .cargo/config.toml .cargo/
 COPY crates crates
 
-# Build the application with musl target (fully static binary,
-# dependency tree embedded by cargo-auditable)
+# Pass the full revision and build number to the core and web build scripts.
+ARG GIT_SHA=unknown
+ARG BUILD_NUM=dev
 RUN cargo auditable build --locked -p twitch-1337 --release --target x86_64-unknown-linux-musl
 
-# 4. Runtime stage - minimal FROM scratch image
+# Minimal runtime with a statically linked, auditable binary.
 FROM scratch
 
-# Re-declare build-args here — ARG scope does not cross FROM.
-# Builder stage still owns ENV GIT_SHA/BUILD_NUM for the binary;
-# these feed OCI labels only.
+# Re-declare the build arguments for the OCI labels.
 ARG GIT_SHA=unknown
 ARG BUILD_NUM=dev
 ARG CREATED=

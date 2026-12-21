@@ -101,6 +101,7 @@ jobs:
           CREATED: ${{ env.CREATED }}
         with:
           context: .
+          platforms: linux/amd64
           push: true
           # No attestation manifests: each one is an extra untagged GHCR
           # version, which eats into ghcr-retention's keep-30 window.
