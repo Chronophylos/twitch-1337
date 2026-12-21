@@ -4,19 +4,26 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # Weekly re-scan of the deployed :latest: advisories land against an
-  # unchanged image too. Only the `scan` job runs on schedule.
+    inputs:
+      candidate:
+        description: Rehearse verification without changing latest or calling Dockhand
+        type: boolean
+        default: true
+      clean:
+        description: Refresh the base and bypass cached layers
+        type: boolean
+        default: false
   schedule:
-    - cron: '0 5 * * 0'  # Sundays 05:00 UTC, after ghcr-retention at 04:00
+    - cron: '0 2 1 * *'
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/chronophylos/twitch-1337
 
 concurrency:
-  # Scheduled scans get their own group. GitHub keeps one pending run per
-  # group, so a queued scan would otherwise replace a queued build and that
-  # push would never deploy.
-  group: docker-${{ github.event_name == 'schedule' && 'scheduled-scan' || github.ref }}
-  # Queue, never cancel: a docs-only push cancelling an in-flight code build
-  # would skip its own build too, and that code would never deploy.
-  cancel-in-progress: false
+  group: ghcr-artifacts
+  queue: max
 
 jobs:
   changes:
@@ -45,20 +52,37 @@ jobs:
     needs: changes
     # Ref gate: workflow_dispatch on a non-main branch must not publish
     # :latest (the dockhand webhook would deploy it past all required checks).
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true')
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'push' || needs.changes.outputs.code == 'true')
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      build: ${{ steps.identity.outputs.build }}
+      candidate: ${{ steps.identity.outputs.candidate }}
     permissions:
       contents: read
       packages: write
     env:
-      DOCKHAND_WEBHOOK_URL: ${{ secrets.DOCKHAND_WEBHOOK_URL }}
-      DOCKHAND_WEBHOOK_SECRET: ${{ secrets.DOCKHAND_WEBHOOK_SECRET }}
+      REHEARSAL: ${{ github.event_name == 'schedule' || inputs.candidate == true }}
+      CLEAN: ${{ github.event_name == 'schedule' || inputs.clean == true }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+
+      - name: Select exactly one publishing path
+        id: identity
+        run: |
+          if [[ $REHEARSAL == true ]]; then
+            echo "build=b$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+            echo "candidate=candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ $CLEAN != true ]]; then
+            echo 'cache=type=gha,scope=production-amd64' >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/setup-buildx-action@v4.4.1
 
@@ -72,9 +96,11 @@ jobs:
         uses: docker/metadata-action@v6.2.0
         with:
           images: ghcr.io/chronophylos/twitch-1337
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
-            type=raw,value=b${{ github.run_number }}
+            type=raw,value=candidate-${{ github.run_id }}-${{ github.run_attempt }},enable=${{ env.REHEARSAL == 'true' }}
+            type=raw,value=latest,enable=${{ env.REHEARSAL == 'false' }}
+            type=raw,value=${{ steps.identity.outputs.build }},enable=${{ env.REHEARSAL == 'false' }}
           # metadata-action derives these from repo metadata, which would
           # override the Dockerfile LABELs: description from the repo blurb,
           # licenses from GitHub's detection (Apache-2.0 only), version from
@@ -82,30 +108,33 @@ jobs:
           labels: |
             org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
             org.opencontainers.image.licenses=MIT OR Apache-2.0
-            org.opencontainers.image.version=b${{ github.run_number }}
+            org.opencontainers.image.version=${{ steps.identity.outputs.build }}
           annotations: |
             org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
             org.opencontainers.image.licenses=MIT OR Apache-2.0
-            org.opencontainers.image.version=b${{ github.run_number }}
+            org.opencontainers.image.version=${{ steps.identity.outputs.build }}
         env:
           IMAGE_DESCRIPTION: "A Twitch bot for one channel, with a mind of its own: the 13:37 race, AI chat, flight tracking, alerts and a web dashboard. One static Rust binary, FROM scratch."
 
       - name: Set image created timestamp
-        run: echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+        run: |
+          echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          echo "START=$(date +%s)" >> "$GITHUB_ENV"
 
       - id: push
         uses: docker/build-push-action@v7.4.0
         env:
           GIT_SHA: ${{ github.sha }}
-          BUILD_NUM: b${{ github.run_number }}
+          BUILD_NUM: ${{ steps.identity.outputs.build }}
           CREATED: ${{ env.CREATED }}
         with:
           context: .
           platforms: linux/amd64
           push: true
-          # No attestation manifests: each one is an extra untagged GHCR
-          # version, which eats into ghcr-retention's keep-30 window.
-          provenance: false
+          pull: ${{ env.CLEAN == 'true' }}
+          no-cache: ${{ env.CLEAN == 'true' }}
+          provenance: ${{ env.REHEARSAL == 'true' && 'mode=max,version=v1' || 'false' }}
+          sbom: ${{ env.REHEARSAL == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # GHCR reads the package description from manifest annotations,
@@ -115,70 +144,111 @@ jobs:
             GIT_SHA=${{ env.GIT_SHA }}
             BUILD_NUM=${{ env.BUILD_NUM }}
             CREATED=${{ env.CREATED }}
-          cache-from: type=gha,scope=production-amd64
+          cache-from: ${{ steps.identity.outputs.cache }}
           cache-to: type=gha,scope=production-amd64,mode=max
 
-      # Tell dockhand the new :latest is live so it pulls + redeploys.
-      # Fires only after a successful push; no-ops if the secret is unset.
-      # Auth: GitLab-style plain token header (X-Gitlab-Token). Configure the
-      # dockhand stack webhook with the matching secret, and enable
-      # force-redeploy there — a :latest push is not a new git commit, so
-      # without it dockhand returns {"skipped":true} and never restarts.
-      # URL + secret stay in env so they never land in a `${{ }}`-expanded
-      # run line or the step log.
+      - name: Record artifact
+        env:
+          BUILD: ${{ steps.identity.outputs.build }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "### $BUILD at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $IMAGE@$DIGEST built in $(( $(date +%s) - START ))s" >> "$GITHUB_STEP_SUMMARY"
+
+  # Only the legacy publisher can deploy until the production cutover.
+  deploy:
+    needs: build
+    if: github.event_name != 'schedule' && inputs.candidate != true && needs.build.outputs.candidate == ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      DOCKHAND_WEBHOOK_URL: ${{ secrets.DOCKHAND_WEBHOOK_URL }}
+      DOCKHAND_WEBHOOK_SECRET: ${{ secrets.DOCKHAND_WEBHOOK_SECRET }}
+    steps:
       - name: Trigger dockhand redeploy
         if: ${{ env.DOCKHAND_WEBHOOK_URL != '' }}
         # dockhand answers HTTP 200 even when the compose pull fails, so
         # -f alone never trips; check the body.
         run: |
-          resp=$(curl -fsS -X POST \
+          resp=$(curl -fsS --connect-timeout 10 --max-time 120 -X POST \
             -H "X-Gitlab-Token: $DOCKHAND_WEBHOOK_SECRET" \
             "$DOCKHAND_WEBHOOK_URL")
-          echo "$resp"
-          jq -e '.success != false and .skipped != true' <<<"$resp" >/dev/null
+          jq -e '.success == true and (.skipped == null or .skipped == false)' <<<"$resp" >/dev/null
 
   scan:
-    name: trivy image
     needs: build
-    # After a push: scan the exact digest `build` just published, so a later
-    # :latest cannot race it. On schedule `build` is skipped; re-scan the
-    # deployed :latest against the current advisory DB.
-    if: always() && (github.event_name == 'schedule' || needs.build.result == 'success')
-    runs-on: ubuntu-latest
-    # Same set as sast.yml trivy-config: upload-sarif polls the run
-    # (actions: read) and writes the Security tab (security-events: write).
+    uses: ./.github/workflows/docker-scan.yml
+    with:
+      digest: ${{ needs.build.outputs.digest }}
     permissions:
       contents: read
       actions: read
       security-events: write
+
+  sign:
+    needs: build
+    if: needs.build.outputs.candidate != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.build.outputs.digest }}
+          create-storage-record: false
+
+  verify:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+      packages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      # Locked at v0.36.0, same as sast.yml trivy-config (Mar 2026 supply-chain
-      # incident). The GHCR package is public, so Trivy pulls anonymously.
-      - uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: image
-          image-ref: ghcr.io/chronophylos/twitch-1337${{ github.event_name == 'schedule' && ':latest' || format('@{0}', needs.build.outputs.digest) }}
-          scanners: vuln
-          format: sarif
-          output: trivy-image.sarif
-          severity: HIGH,CRITICAL
-          # The action drops `severity` for SARIF unless this is set, and
-          # exit-code would then trip on LOW/MEDIUM findings too.
-          limit-severities-for-sarif: true
-          # Fixable findings only: an advisory without a patched release has
-          # nothing to bump, and a red run would only train people to ignore it.
-          ignore-unfixed: true
-          # Fail on findings: the run going red (and the failure email on the
-          # weekly schedule) is the alert. The image is already deployed, so
-          # this never blocks a release.
-          exit-code: "1"
+      - uses: docker/setup-buildx-action@v4.4.1
+      - name: Check signature, packaged image and BuildKit evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          ref="$IMAGE@$DIGEST"
+          trap 'echo "- Verification exit $? after ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/docker.yml" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+          python3 scripts/docker/smoke.py "$ref" "$BUILD" "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/docker/candidate.py verify | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - uses: github/codeql-action/upload-sarif@v4.39.6
-        if: always() && !github.event.repository.private
+  release:
+    needs: [build, verify, scan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
         with:
-          sarif_file: trivy-image.sarif
-          category: trivy-image
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag the verified digest even if superseded
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          BUILD: ${{ needs.build.outputs.build }}
+          CANDIDATE: ${{ needs.build.outputs.candidate }}
+        run: python3 scripts/docker/candidate.py release | tee -a "$GITHUB_STEP_SUMMARY"

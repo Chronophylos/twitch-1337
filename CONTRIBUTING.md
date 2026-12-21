@@ -190,8 +190,8 @@ The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false` and r
 
 ### Scheduled and non-required workflows
 
-- `Docker` builds and pushes `ghcr.io/chronophylos/twitch-1337:latest` and `:b<run_number>` on push to `main`; a `dorny/paths-filter` gate (`.github/path-filters.yml`) skips docs/workflow-only changes, and **Run workflow** forces a rebuild. Its `trivy image` job scans the pushed digest, and `:latest` again Sundays 05:00 UTC (fixable HIGH/CRITICAL, fails on findings). The image is `FROM scratch`, so Trivy sees only the Rust crates embedded by `cargo auditable`.
-- `GHCR retention`, Sundays 04:00 UTC: keeps the last 30 versions plus `:latest`.
+- `Docker` keeps the legacy publisher for image-changing pushes. Manual runs default to candidate rehearsal. `Docker image scan` scans the exact digest independently of Dockhand, and `:latest` Sundays 05:00 UTC (fixable HIGH/CRITICAL). A failed scan blocks candidate release but cannot undo legacy publication.
+- `GHCR retention`, Sundays 04:00 UTC: retain the newest 30 verified releases **and** all releases from the past 30 days, including their child manifests. Keep active candidates and allow at least 24 hours for abandoned ones. Candidate aliases sharing a release digest expire with that version, never by deleting the shared version.
 - `Data refresh`, Sundays 03:00 UTC: the `twitch-1337-data-refresh` GitHub App opens a `chore/data-refresh` PR with fresh location/OurAirports CSVs; title and body count rows added, removed and changed per file (`just data-refresh` locally prints the same summary).
 
 The repo is public. Secret scanning, push protection, private vulnerability reporting (`SECURITY.md`), and Dependabot alerts + security updates are on.
@@ -201,9 +201,17 @@ The repo is public. Secret scanning, push protection, private vulnerability repo
 1. Merge to `main`; `docker.yml` builds the musl static binary and pushes `:latest` + `:b<N>`.
 2. The homelab webhook fires on the GHCR push; the server pulls `:latest` and `docker compose up -d`.
 3. The dashboard sidebar and the `Build info` startup log show `BUILD_NUM` + `GIT_SHA`: the source of truth for what runs.
-4. Rollback: `ssh "$DEPLOY_HOST"`, pin `:b<N-1>` in the compose file, `docker compose up -d`. Old images live until the retention prune.
+4. Until cutover, identify the previous working digest from deployment records, not by subtracting one from a workflow number.
 
 There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`. Production images are built and deployed only through GitHub Actions. Verify a static build with `ldd target/x86_64-unknown-linux-musl/release/twitch-1337` → "statically linked".
+
+### Candidate rehearsal (before production cutover)
+
+Run **Docker** on `main` with **Rehearse verification** checked. A clean build bypasses cache reads and refreshes the base and system packages; the monthly rehearsal always does this. Clearing rehearsal explicitly requests the old live publisher. Never use it for testing.
+
+Check the summary for `candidate-<run_id>-<attempt>`'s digest, the executable inventory, SPDX Rust packages, max provenance, signature, scan and smoke results. Only passing candidates receive `b<run>.<attempt>`. A rerun of failed jobs reuses the original build outputs. Check that the release tag resolves to the signed index and `latest` did not move. No candidate calls Dockhand. See [ADR-0023](docs/adr/0023-immutable-container-releases.md).
+
+Run **GHCR retention** manually for a read-only preview. Keep `GHCR_RETENTION_ENABLED` unset until the production bootstrap is recorded, the legacy publisher has been replaced, and the preview has been checked against known-good digests. Production deployment payloads must include `kind` and `digest`; register exactly one successful `bootstrap`. All future package writers must share the `ghcr-artifacts` serialization group with cleanup. Only then set the repository variable to `true` for scheduled deletion. Manual runs remain read-only.
 
 ### SSH operations
 
