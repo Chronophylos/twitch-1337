@@ -1,26 +1,55 @@
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
+
 services:
   twitch-1337:
-    restart: always
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logging
     image: ghcr.io/chronophylos/twitch-1337:latest
     pull_policy: always
     user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     environment:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
-      # Host dir must be writable by UID 65532: mkdir -p ./data && sudo chown -R 65532:65532 ./data
-      - ./data:/data
+      - type: bind
+        source: ./data
+        target: /data
+        read_only: false
+        bind:
+          create_host_path: false
     networks:
       - default
       - shared
 
   tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logging
     command: tunnel run
     environment:
-      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+    # Compose copies environment secrets into the tunnel's writable root.
+    secrets:
+      - source: tunnel_token
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
     networks:
       - default
+
+secrets:
+  tunnel_token:
+    environment: CLOUDFLARE_TUNNEL_TOKEN
 
 networks:
   shared:

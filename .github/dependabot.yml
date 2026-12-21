@@ -54,6 +54,17 @@ updates:
     cooldown:
       default-days: 7
 
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - "deps:docker"
+    ignore:
+      - dependency-name: "chronophylos/twitch-1337"
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: rust-toolchain
     directory: /
     schedule:
