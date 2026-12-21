@@ -82,6 +82,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 rust-embed = { version = "8", features = ["axum-ex"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "tls12"] }
 schemars = { version = "1.2", features = ["derive"] }
+# Keep in step with the version `scraper` uses.
+html5ever = "0.40"
 scraper = "0.29"
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }

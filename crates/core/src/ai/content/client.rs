@@ -15,6 +15,7 @@ use url::Host;
 use crate::APP_USER_AGENT;
 use crate::ai::content::detect::{Bucket, detect};
 use crate::settings::ai::AiMedia;
+use crate::util::html::{HtmlError, read_html};
 use crate::util::http::{BodyError, SendTraced as _, read_capped};
 use crate::util::net::{is_blocked_host_literal, is_non_public_ip};
 use crate::util::truncate_response;
@@ -50,6 +51,8 @@ pub enum FetchError {
     UnsupportedContentType(String),
     #[error("no readable content extracted")]
     NoReadableContent,
+    #[error("page could not be parsed")]
+    Html(#[from] HtmlError),
     #[error("fetch timed out")]
     Timeout(#[source] reqwest::Error),
     #[error("URL returned status {status}")]
@@ -516,7 +519,7 @@ impl SearchClient {
                 media_type.as_str(),
                 "text/html" | "application/xhtml+xml" | "application/xml" | "text/xml"
             ) {
-                extract_readable_text(&body)
+                read_html(body, readable_text).await?
             } else {
                 collapse_ws(&body)
             };
@@ -603,29 +606,28 @@ fn block_texts(doc: &Html, article_only: bool) -> Vec<String> {
     chunks
 }
 
-pub(crate) fn extract_readable_text(html: &str) -> String {
-    let doc = Html::parse_document(html);
-    let mut chunks = block_texts(&doc, true);
+pub(crate) fn readable_text(doc: &Html) -> String {
+    let mut chunks = block_texts(doc, true);
     if chunks.is_empty() {
-        chunks = block_texts(&doc, false);
+        chunks = block_texts(doc, false);
     }
 
     if chunks.is_empty() {
         // Skip script/style/noscript so a JS shell reads as empty instead of
         // handing minified code (or "enable JavaScript") on as page text.
-        let text: Vec<&str> = doc
-            .root_element()
-            .descendants()
-            .filter_map(|node| {
-                let text = node.value().as_text()?;
-                let hidden = node.ancestors().any(|a| {
-                    a.value()
-                        .as_element()
-                        .is_some_and(|e| matches!(e.name(), "script" | "style" | "noscript"))
-                });
-                (!hidden).then_some(&**text)
-            })
-            .collect();
+        let mut text: Vec<&str> = Vec::new();
+        let mut stack = vec![*doc.root_element()];
+        while let Some(node) = stack.pop() {
+            if let Some(t) = node.value().as_text() {
+                text.push(t);
+            } else if !node
+                .value()
+                .as_element()
+                .is_some_and(|e| matches!(e.name(), "script" | "style" | "noscript"))
+            {
+                stack.extend(node.children().rev());
+            }
+        }
         return collapse_ws(&text.join(" "));
     }
 
@@ -642,6 +644,11 @@ mod tests {
 
     use super::*;
     use crate::ai::content::detect::Bucket;
+    use crate::commands::execution::CommandTaskGroup;
+
+    fn extract_readable_text(html: &str) -> String {
+        readable_text(&Html::parse_document(html))
+    }
 
     #[test]
     fn readable_text_fallback_skips_script_style_noscript() {
@@ -930,8 +937,8 @@ mod tests {
 
         let client = make_test_client(&format!("{}/search", server.uri()));
         let url = format!("{}/page", server.uri());
-        let fetched = client
-            .fetch_for_read(&url, &caps())
+        let fetched = CommandTaskGroup::new()
+            .scope(client.fetch_for_read(&url, &caps()))
             .await
             .expect("fetch ok");
         assert_eq!(fetched.bucket, Bucket::Text);

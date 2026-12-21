@@ -3795,6 +3795,7 @@ dependencies = [
  "eyre",
  "futures-util",
  "hex",
+ "html5ever",
  "indexmap",
  "infer",
  "jiff",

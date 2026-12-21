@@ -1,4 +1,5 @@
 pub mod clock;
+pub mod html;
 pub mod http;
 pub mod log_ring;
 pub mod net;

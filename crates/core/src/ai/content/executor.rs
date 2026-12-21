@@ -14,6 +14,7 @@ use super::media::{MediaClient, MediaError};
 use crate::llm_factory::LlmRegistry;
 use crate::settings::SettingsHandle;
 use crate::settings::ai::AiMedia;
+use crate::util::html::HtmlError;
 
 /// User-facing wording for this module.
 pub mod msg {
@@ -341,6 +342,10 @@ impl ContentToolExecutor {
                 debug!(error = ?err, url, "read_url found no readable content");
                 json!({ "error": "no_readable_content" })
             }
+            FetchError::Html(HtmlError::TooComplex) => {
+                debug!(error = ?err, url, "read_url page too complex to parse");
+                json!({ "error": "page_too_complex" })
+            }
             FetchError::Timeout(_) => {
                 crate::log_handled!(warn, err, url, "read_url timed out");
                 json!({ "error": "fetch_timeout" })
@@ -353,7 +358,7 @@ impl ContentToolExecutor {
                 }
                 json!({ "error": "fetch_failed", "status": status.as_u16() })
             }
-            FetchError::Upstream(_) => {
+            FetchError::Html(_) | FetchError::Upstream(_) => {
                 crate::log_handled!(error, err, url, "read_url fetch failed");
                 json!({ "error": "fetch_failed" })
             }

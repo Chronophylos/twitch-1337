@@ -11,8 +11,9 @@ use scraper::{Html, Selector};
 use serde::Deserialize;
 use tracing::debug;
 
-use crate::ai::content::client::{RawFetch, extract_readable_text, fetch_raw};
+use crate::ai::content::client::{RawFetch, fetch_raw, readable_text};
 use crate::spoiler::url::{RedditPost, Target, reddit_post, rewrite};
+use crate::util::html::read_html;
 
 pub const PAGE_MAX_BYTES: u64 = 3 * 1024 * 1024;
 pub const PAGE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -69,7 +70,7 @@ where
                 let remaining = PAGE_TIMEOUT.saturating_sub(started.elapsed());
                 reddit_text(&fetch, &post, remaining).await?
             }
-            _ => page_text(page)?,
+            _ => page_text(page).await?,
         }
     };
     let image_data_url = match image {
@@ -97,10 +98,13 @@ where
     })
 }
 
-fn page_text(page: RawFetch) -> Result<(String, ImageSource), GatherError> {
+async fn page_text(page: RawFetch) -> Result<(String, ImageSource), GatherError> {
     let media_type = media_type(&page.content_type);
     if media_type == "text/html" || media_type == "application/xhtml+xml" {
-        let ex = extract_html(&String::from_utf8_lossy(&page.bytes), &page.final_url);
+        let html = String::from_utf8_lossy_owned(page.bytes);
+        let ex = read_html(html, move |doc| extract_html(doc, &page.final_url))
+            .await
+            .map_err(|e| unreadable(e.into()))?;
         Ok((ex.text, ImageSource::Url(ex.image_url)))
     } else if media_type == "application/json" {
         let ex = extract_tweet(&page.bytes)
@@ -265,8 +269,7 @@ struct Extracted {
 }
 
 /// `og:title\nog:description\n\nreadable text`, empty parts skipped.
-fn extract_html(html: &str, final_url: &Url) -> Extracted {
-    let doc = Html::parse_document(html);
+fn extract_html(doc: &Html, final_url: &Url) -> Extracted {
     let og = |prop: &str| -> Option<String> {
         let sel = Selector::parse(&format!(
             r#"meta[property="og:{prop}"], meta[name="og:{prop}"]"#
@@ -287,7 +290,7 @@ fn extract_html(html: &str, final_url: &Url) -> Extracted {
     let image_url = og("image")
         .and_then(|raw| final_url.join(&raw).ok())
         .filter(|u| matches!(u.scheme(), "http" | "https"));
-    let body = extract_readable_text(html);
+    let body = readable_text(doc);
 
     let text = match (head.is_empty(), body.is_empty()) {
         (false, false) => format!("{head}\n\n{body}"),
@@ -377,6 +380,7 @@ mod tests {
 
     use super::*;
     use crate::ai::content::client::{fetch_client, ssrf_bypass_for_tests};
+    use crate::commands::execution::CommandTaskGroup;
 
     const PNG: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
     const JPEG: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F'];
@@ -394,7 +398,10 @@ mod tests {
             <meta property="og:description" content="Rockstar drops it">
             <meta property="og:image" content="/i.jpg">
             </head><body><article><p>Body text here.</p></article></body></html>"#;
-        let ex = extract_html(html, &u("https://example.com/news/post"));
+        let ex = extract_html(
+            &Html::parse_document(html),
+            &u("https://example.com/news/post"),
+        );
         assert_eq!(
             ex.text,
             "GTA 6 Trailer 3\nRockstar drops it\n\nBody text here."
@@ -406,12 +413,12 @@ mod tests {
     fn html_absolute_og_image_kept_and_non_http_dropped() {
         let abs = r#"<meta property="og:image" content="https://cdn.example/a.png"><p>x</p>"#;
         assert_eq!(
-            extract_html(abs, &u("https://example.com/")).image_url,
+            extract_html(&Html::parse_document(abs), &u("https://example.com/")).image_url,
             Some(u("https://cdn.example/a.png"))
         );
         let data = r#"<meta property="og:image" content="data:image/png;base64,AA=="><p>x</p>"#;
         assert_eq!(
-            extract_html(data, &u("https://example.com/")).image_url,
+            extract_html(&Html::parse_document(data), &u("https://example.com/")).image_url,
             None
         );
     }
@@ -419,7 +426,7 @@ mod tests {
     #[test]
     fn html_without_og_is_just_readable_text() {
         let ex = extract_html(
-            "<html><body><p>Only body.</p></body></html>",
+            &Html::parse_document("<html><body><p>Only body.</p></body></html>"),
             &u("https://example.com/"),
         );
         assert_eq!(ex.text, "Only body.");
@@ -671,7 +678,9 @@ mod tests {
 
     async fn run(server: &MockServer, at: &str) -> Result<Input, GatherError> {
         let http = fetch_client().expect("client");
-        gather(&http, &u(&format!("{}{at}", server.uri()))).await
+        CommandTaskGroup::new()
+            .scope(gather(&http, &u(&format!("{}{at}", server.uri()))))
+            .await
     }
 
     #[tokio::test]
