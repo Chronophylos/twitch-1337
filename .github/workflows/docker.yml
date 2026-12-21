@@ -308,3 +308,6 @@ jobs:
       operation: ${{ needs.changes.outputs.code == 'false' && 'compose' || github.event_name }}
       build: ${{ needs.build.outputs.build }}
       digest: ${{ needs.build.outputs.digest }}
+    secrets:
+      DOCKHAND_WEBHOOK_URL: ${{ secrets.DOCKHAND_WEBHOOK_URL }}
+      DOCKHAND_WEBHOOK_SECRET: ${{ secrets.DOCKHAND_WEBHOOK_SECRET }}
