@@ -21,18 +21,17 @@ permissions: {}
 env:
   IMAGE: ghcr.io/chronophylos/twitch-1337
 
-concurrency:
-  group: ghcr-artifacts
-  queue: max
-
 jobs:
   changes:
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      code: ${{ steps.plan.outputs.code }}
+      compose: ${{ steps.plan.outputs.compose }}
+      managed: ${{ steps.plan.outputs.managed }}
+      candidate: ${{ steps.plan.outputs.candidate }}
     permissions:
       contents: read
+      deployments: read
     steps:
       # fetch-depth: 0 so github.event.before is already local. paths-filter
       # otherwise git-fetches that SHA, which needs credentials; persist-credentials
@@ -44,35 +43,54 @@ jobs:
 
       - uses: dorny/paths-filter@v4.0.3
         id: filter
+        if: github.event_name == 'push'
         with:
           filters: .github/path-filters.yml
+      - name: Select release inputs before queuing a build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANAGED: ${{ vars.VERIFIED_DEPLOYMENTS == 'true' }}
+          REHEARSE: ${{ inputs.candidate == true }}
+          CODE: ${{ steps.filter.outputs.code }}
+          COMPOSE: ${{ steps.filter.outputs.compose }}
+        run: python3 scripts/docker/deploy.py plan
 
   build:
     name: build and push
     needs: changes
     # Ref gate: workflow_dispatch on a non-main branch must not publish
     # :latest (the dockhand webhook would deploy it past all required checks).
-    if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
-      (github.event_name != 'push' || needs.changes.outputs.code == 'true')
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+    concurrency:
+      group: ghcr-artifacts
+      queue: max
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       build: ${{ steps.identity.outputs.build }}
       candidate: ${{ steps.identity.outputs.candidate }}
+      stale: ${{ steps.tip.outputs.stale }}
     permissions:
       contents: read
       packages: write
     env:
-      REHEARSAL: ${{ github.event_name == 'schedule' || inputs.candidate == true }}
+      REHEARSAL: ${{ needs.changes.outputs.candidate }}
       CLEAN: ${{ github.event_name == 'schedule' || inputs.clean == true }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
+      - name: Skip superseded queued builds
+        if: needs.changes.outputs.managed == 'true' && github.event_name == 'push'
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/docker/deploy.py tip
       - name: Select exactly one publishing path
         id: identity
+        if: steps.tip.outputs.stale != 'true'
         run: |
           if [[ $REHEARSAL == true ]]; then
             echo "build=b$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -85,14 +103,17 @@ jobs:
           fi
 
       - uses: docker/setup-buildx-action@v4.4.1
+        if: steps.identity.outcome == 'success'
 
       - uses: docker/login-action@v4.8.0
+        if: steps.identity.outcome == 'success'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
+        if: steps.identity.outcome == 'success'
         uses: docker/metadata-action@v6.2.0
         with:
           images: ghcr.io/chronophylos/twitch-1337
@@ -117,11 +138,13 @@ jobs:
           IMAGE_DESCRIPTION: "A Twitch bot for one channel, with a mind of its own: the 13:37 race, AI chat, flight tracking, alerts and a web dashboard. One static Rust binary, FROM scratch."
 
       - name: Set image created timestamp
+        if: steps.identity.outcome == 'success'
         run: |
           echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           echo "START=$(date +%s)" >> "$GITHUB_ENV"
 
       - id: push
+        if: steps.identity.outcome == 'success'
         uses: docker/build-push-action@v7.4.0
         env:
           GIT_SHA: ${{ github.sha }}
@@ -148,6 +171,7 @@ jobs:
           cache-to: type=gha,scope=production-amd64,mode=max
 
       - name: Record artifact
+        if: steps.identity.outcome == 'success'
         env:
           BUILD: ${{ steps.identity.outputs.build }}
           DIGEST: ${{ steps.push.outputs.digest }}
@@ -157,8 +181,11 @@ jobs:
 
   # Only the legacy publisher can deploy until the production cutover.
   deploy:
-    needs: build
-    if: github.event_name != 'schedule' && inputs.candidate != true && needs.build.outputs.candidate == ''
+    needs: [changes, build]
+    if: needs.changes.outputs.candidate == 'false' && needs.build.outputs.digest != ''
+    concurrency:
+      group: ghcr-artifacts
+      queue: max
     runs-on: ubuntu-latest
     permissions: {}
     env:
@@ -176,6 +203,7 @@ jobs:
           jq -e '.success == true and (.skipped == null or .skipped == false)' <<<"$resp" >/dev/null
 
   scan:
+    if: needs.build.outputs.digest != ''
     needs: build
     uses: ./.github/workflows/docker-scan.yml
     with:
@@ -220,16 +248,14 @@ jobs:
           DIGEST: ${{ needs.build.outputs.digest }}
           BUILD: ${{ needs.build.outputs.build }}
         run: |
-          ref="$IMAGE@$DIGEST"
           trap 'echo "- Verification exit $? after ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
-          gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/docker.yml" \
-            --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
-          python3 scripts/docker/smoke.py "$ref" "$BUILD" "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 scripts/docker/candidate.py verify | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/docker/candidate.py check | tee -a "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: [build, verify, scan]
+    concurrency:
+      group: ghcr-artifacts
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -252,3 +278,33 @@ jobs:
           BUILD: ${{ needs.build.outputs.build }}
           CANDIDATE: ${{ needs.build.outputs.candidate }}
         run: python3 scripts/docker/candidate.py release | tee -a "$GITHUB_STEP_SUMMARY"
+
+  gates:
+    needs: [changes, build, sign, scan, verify, release]
+    if: always() && needs.changes.outputs.candidate == 'true' && needs.changes.outputs.code == 'true' && needs.build.outputs.stale != 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every verification gate, including on dispatch and schedule
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
+
+  production:
+    needs: [changes, build, gates]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.managed == 'true' &&
+      (needs.gates.result == 'success' || (needs.changes.outputs.code == 'false' && needs.changes.outputs.compose == 'true'))
+    uses: ./.github/workflows/docker-deploy.yml
+    permissions:
+      contents: read
+      deployments: write
+      packages: write
+      actions: read
+      attestations: read
+      security-events: write
+    with:
+      operation: ${{ needs.changes.outputs.code == 'false' && 'compose' || github.event_name }}
+      build: ${{ needs.build.outputs.build }}
+      digest: ${{ needs.build.outputs.digest }}

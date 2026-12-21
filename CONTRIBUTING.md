@@ -213,6 +213,16 @@ Check the summary for `candidate-<run_id>-<attempt>`'s digest, the executable in
 
 Run **GHCR retention** manually for a read-only preview. Keep `GHCR_RETENTION_ENABLED` unset until the production bootstrap is recorded, the legacy publisher has been replaced, and the preview has been checked against known-good digests. Production deployment payloads must include `kind` and `digest`; register exactly one successful `bootstrap`. All future package writers must share the `ghcr-artifacts` serialization group with cleanup. Only then set the repository variable to `true` for scheduled deletion. Manual runs remain read-only.
 
+### Verified deployment cutover (operator only)
+
+Leave `VERIFIED_DEPLOYMENTS` unset until [#912](https://github.com/Chronophylos/twitch-1337/issues/912). Require a rehearsal on `main` with **all** gates green, including the immutable release tag. Check the Compose prerequisites, force redeployment and the uncached public `/healthz` URL. Configure the `production` environment (no approval rule), `HEALTH_URL`, `DOCKHAND_WEBHOOK_URL` and `DOCKHAND_WEBHOOK_SECRET`. The latter two are secrets. The job uses environment settings without generating a second deployment record.
+
+Drain the old publisher and pause merges and dispatches. After a fresh scan, match the actual running build and full revision to the `latest` digest. Record one successful `production` deployment using the Deployments API, with payload `kind: bootstrap`, `run: 0`, `held: false`, `digest`, `build`, `revision`, `source` and `baseline` (processed main commit), `compose` (expected blob SHA) and `confirmed_compose` (actual blob SHA, or null). Stop on disagreement. Set the repository variable `VERIFIED_DEPLOYMENTS=true`, then dispatch **Docker** on `main` with rehearsal unchecked. Check the signed digest, `latest`, Dockhand, health identity and deployment status. Never rerun an old publisher after cutover. Drain all writers before disabling this switch; disabling restores legacy publication.
+
+**Manual deployment** on `main` never builds. Use a new dispatch, not a workflow rerun. `redeploy` retries the promoted digest. `rollback` selects the most recent distinct working digest (the last working one if promotion failed). `deploy-build` accepts only a verified `b<run>.<attempt>` tag and repeats blocking checks if it never succeeded. Recovery scans are advisory. Inspect the Compose comparison before acknowledging changed or unknown configuration. Dockhand pulls current `main`; revert infrastructure through Git, never by restoring application data. A rollback holds across scheduled refreshes and stack-only edits until new application inputs or explicit release dispatch.
+
+On a lost webhook response, only a distinct application-only identity can confirm rollout. Otherwise inspect the stack and retry explicitly; do not automatically resend. An unconfirmed rollout blocks automatic Compose-only changes, not new releases. If a request is left in progress after runner failure, reconcile against Dockhand and the running identity before recording a terminal deployment status.
+
 ### SSH operations
 
 Rename an existing `.deploy.env` to `.ops.env` in the checkout root. Both names are gitignored; only `.ops.env` is loaded. Local development needs neither setting.

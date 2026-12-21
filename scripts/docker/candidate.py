@@ -8,6 +8,7 @@ import subprocess
 from urllib.error import HTTPError
 
 from retention import Registry, digest_of
+from smoke import smoke
 
 
 def evidence(sbom, provenance):
@@ -64,10 +65,17 @@ def release(registry, image, digest, candidate, build):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['verify', 'release'])
+    parser.add_argument('operation', choices=['check', 'release'])
     image = os.environ['IMAGE']
     digest = digest_of(os.environ['DIGEST'])
-    if parser.parse_args().operation == 'verify':
+    if parser.parse_args().operation == 'check':
+        repo = os.environ['GITHUB_REPOSITORY']
+        revision = os.environ.get('REVISION') or os.environ['GITHUB_SHA']
+        subprocess.run(['gh', 'attestation', 'verify', f'oci://{image}@{digest}', '--repo', repo,
+                        '--signer-workflow', f'{repo}/.github/workflows/docker.yml',
+                        '--source-ref', 'refs/heads/main', '--source-digest', revision],
+                       timeout=120, check=True)
+        smoke(f'{image}@{digest}', os.environ['BUILD'], revision)
         verify(image, digest)
     else:
         release(Registry(image), image, digest, os.environ['CANDIDATE'], os.environ['BUILD'])
