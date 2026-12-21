@@ -1,8 +1,7 @@
 # Justfile for twitch-1337
 
-# Deploy recipes read DEPLOY_HOST (ssh destination) and PROD_DATA_REMOTE
-# (sshfs source, `user@host:/path`) from the gitignored `.deploy.env`.
-set dotenv-filename := ".deploy.env"
+# SSH operations read DEPLOY_HOST and PROD_DATA_REMOTE from the gitignored `.ops.env`.
+set dotenv-filename := ".ops.env"
 set dotenv-load
 
 # The main checkout's dev-data, so `just dev` and the `dev-web` of every
@@ -15,40 +14,14 @@ dev_data := parent_directory(`git rev-parse --path-format=absolute --git-common-
 default:
   @just --list
 
-# Build the Docker image. Passes the current commit SHA so the running
-# binary can report it via `!v` and the sidebar brand-meta.
-build:
-  podman build \
-    --build-arg GIT_SHA=$(git rev-parse --short=12 HEAD) \
-    --build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-    -t chronophylos/twitch-1337:latest .
-
-# Build with no cache (force full rebuild)
-build-no-cache:
-  podman build --no-cache \
-    --build-arg GIT_SHA=$(git rev-parse --short=12 HEAD) \
-    --build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-    -t chronophylos/twitch-1337:latest .
-
-# Push the image to docker host
-push:
-  podman save localhost/chronophylos/twitch-1337:latest | ssh "${DEPLOY_HOST:?set DEPLOY_HOST in .deploy.env}" 'docker load'
-
-# Restart container on docker host
-restart:
-  ssh "${DEPLOY_HOST:?set DEPLOY_HOST in .deploy.env}" 'docker compose --ansi always --project-directory twitch up -d'
-
 # Tail logs on docker host
 logs:
-  ssh "${DEPLOY_HOST:?set DEPLOY_HOST in .deploy.env}" 'docker compose --ansi always --project-directory twitch logs -f'
+  ssh "${DEPLOY_HOST:?set DEPLOY_HOST in .ops.env}" 'docker compose --ansi always --project-directory twitch logs -f'
 
-# Deploy image and restart pod
-deploy: build push restart
-
-# Mount prod data dir from docker host via sshfs at ./prod-data
+# Mount production data read-only at ./prod-data
 mount-prod-data:
   mkdir -p prod-data
-  sshfs "${PROD_DATA_REMOTE:?set PROD_DATA_REMOTE in .deploy.env}" prod-data
+  sshfs -o ro "${PROD_DATA_REMOTE:?set PROD_DATA_REMOTE in .ops.env}" prod-data
 
 # Unmount prod data dir
 unmount-prod-data:
