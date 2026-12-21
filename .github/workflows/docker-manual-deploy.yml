@@ -22,11 +22,9 @@ jobs:
   guard:
     runs-on: ubuntu-latest
     steps:
-      - name: Require completed cutover and a new dispatch on main
-        env:
-          ENABLED: ${{ vars.VERIFIED_DEPLOYMENTS }}
+      - name: Require a new dispatch on main
         run: |
-          [[ $ENABLED == true && $GITHUB_REF == refs/heads/main && $GITHUB_RUN_ATTEMPT == 1 ]]
+          [[ $GITHUB_REF == refs/heads/main && $GITHUB_RUN_ATTEMPT == 1 ]]
 
   deploy:
     needs: guard

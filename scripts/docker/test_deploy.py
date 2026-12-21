@@ -36,19 +36,23 @@ class Policy(unittest.TestCase):
         self.assertTrue(self.past.stale('push', 3, '3', 'stack'))
         with patch.object(deploy, 'history', return_value=self.rows), patch.dict(
                 os.environ, GITHUB_EVENT_NAME='push', CODE='false', COMPOSE='true',
-                GITHUB_SHA='stack', MANAGED='true', REHEARSE='false'):
+                GITHUB_SHA='stack', REHEARSE='false'):
             deploy.plan()
-            self.emit.assert_called_with(managed=True, code=True, compose=True, candidate=True)
+            self.emit.assert_called_with(deploy=True, code=True, compose=True)
             os.environ['COMPOSE'] = 'false'
             deploy.plan()
             self.assertFalse(self.emit.call_args.kwargs['code'])
 
-    def test_rehearsals_and_schedule_always_require_gates(self):
-        for event in ('workflow_dispatch', 'schedule'):
-            with patch.dict(os.environ, GITHUB_EVENT_NAME=event, CODE='', COMPOSE='',
-                            MANAGED='false', REHEARSE=str(event == 'workflow_dispatch').lower()):
+    def test_only_a_rehearsal_builds_without_deploying(self):
+        for event, rehearse in [('workflow_dispatch', True), ('workflow_dispatch', False), ('schedule', False)]:
+            with self.subTest(event=event, rehearse=rehearse), patch.dict(
+                    os.environ, GITHUB_EVENT_NAME=event, CODE='', COMPOSE='', REHEARSE=str(rehearse).lower()):
                 deploy.plan()
-                self.emit.assert_called_with(managed=False, code=True, compose=False, candidate=True)
+                self.emit.assert_called_with(deploy=not rehearse, code=True, compose=False)
+                os.environ['GITHUB_REF'] = 'refs/heads/feature'
+                if not rehearse:
+                    with self.assertRaisesRegex(ValueError, 'require main'):
+                        deploy.plan()
 
     def test_manual_priority_and_rollback_hold(self):
         rollback = record(4, 'rollback', 'queued', held=True, baseline='3')

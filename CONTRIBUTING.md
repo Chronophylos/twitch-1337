@@ -184,55 +184,74 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 
 The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false` and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
 
-**Container check rollout:** after the first green `container checks` run, require that exact job name in the `main` ruleset. The job always reports a result. Compose-only changes validate the stack without building Rust. Image inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Unrelated PRs skip both steps.
+**Container checks** always reports a result. Compose-only changes validate the stack without building Rust. Image inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Unrelated PRs skip both steps.
 
-**Lockfile rollout handoff:** after the first green `actions lockfile` run, add that check to the `main` ruleset's required checks and enable **Require lockfile** for all targeted workflows, keeping **Require actions to be pinned to a full-length commit SHA** enabled. Trivy stays locked at v0.36.0 because of the March 2026 supply-chain incident. Tool installers take the tool as an input (`taiki-e/install-action@vX.Y.Z` + `with: tool: nextest`).
+**Action pins:** every workflow must be listed in `.github/workflows/actions.lock`, or GitHub refuses to run it. Run `gh actions-lock` after adding a workflow or changing an action. Trivy stays locked at v0.36.0 because of the March 2026 supply-chain incident. Tool installers take the tool as an input (`taiki-e/install-action@vX.Y.Z` + `with: tool: nextest`).
 
 ### Scheduled and non-required workflows
 
-- `Docker` keeps the legacy publisher for image-changing pushes. Manual runs default to candidate rehearsal. `Docker image scan` scans the exact digest independently of Dockhand, and `:latest` Sundays 05:00 UTC (fixable HIGH/CRITICAL). A failed scan blocks candidate release but cannot undo legacy publication.
-- `GHCR retention`, Sundays 04:00 UTC: retain the newest 30 verified releases **and** all releases from the past 30 days, including their child manifests. Keep active candidates and allow at least 24 hours for abandoned ones. Candidate aliases sharing a release digest expire with that version, never by deleting the shared version.
+- `Docker` also runs on the 1st of each month, 02:00 UTC, as a clean build that refreshes the base image, system packages and CA certificates. It deploys like any other release unless a manual deployment is being held.
+- `Docker image scan`, Sundays 05:00 UTC: rescans `:latest` for fixable HIGH/CRITICAL findings and fails if there are any.
+- `GHCR retention`, Sundays 04:00 UTC: deletes expired images while the repository variable `GHCR_RETENTION_ENABLED` is `true`. It keeps the newest 30 verified releases **and** all releases from the past 30 days with their child manifests, plus `:latest`, the current and previous working releases, and running or recent candidates. Incomplete registry or deployment data stops it before it deletes anything. A manual run only previews.
 - `Data refresh`, Sundays 03:00 UTC: the `twitch-1337-data-refresh` GitHub App opens a `chore/data-refresh` PR with fresh location/OurAirports CSVs; title and body count rows added, removed and changed per file (`just data-refresh` locally prints the same summary).
 
 The repo is public. Secret scanning, push protection, private vulnerability reporting (`SECURITY.md`), and Dependabot alerts + security updates are on.
 
-### Release (rolling)
+### Releases
 
-1. Merge to `main`; `docker.yml` builds the musl static binary and pushes `:latest` + `:b<N>`.
-2. The homelab webhook fires on the GHCR push; the server pulls `:latest` and `docker compose up -d`.
-3. The dashboard sidebar and the `Build info` startup log show `BUILD_NUM` + `GIT_SHA`: the source of truth for what runs.
-4. Until cutover, identify the previous working digest from deployment records, not by subtracting one from a workflow number.
+Merging a change to the image or `compose.yaml` deploys it. The reasoning is in [ADR-0023](docs/adr/0023-immutable-container-releases.md).
 
-There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`. Production images are built and deployed only through GitHub Actions. Verify a static build with `ldd target/x86_64-unknown-linux-musl/release/twitch-1337` → "statically linked".
+1. `Docker` builds the static binary once and pushes it as `candidate-<run_id>-<attempt>`.
+2. The candidate must pass signature, vulnerability scan, provenance, SBOM and smoke checks. Then the same digest gets its permanent tag, `b<run>.<attempt>`. A failure here leaves production alone.
+3. The run records a `production` deployment, moves `:latest` to that digest and calls Dockhand.
+4. `/healthz` must report the new build and full commit within 60 seconds. Only then does the release count as working.
 
-### Compose runtime
+A Compose-only change skips the build and redeploys the running image. If several changes land during a build, only the newest is deployed, with everything before it. Anything a failed run missed goes out with the next release.
 
-**Before merging:** Dockhand fetches current `main` on every webhook. Do not rely on a delayed rollout.
+To check a build without deploying it, run **Docker** on `main` with the rehearse option checked (the default). Uncheck it to release the current `main`. The other option ignores the build cache.
 
-1. Record the installed Dockhand and Docker Compose versions. Deploy a disposable Git stack through the same webhook mechanism with a harmless, nonempty environment-backed secret. Confirm the tunnel user can read `/run/secrets/tunnel_token` (UID:GID `65532:65532`, mode `0400`) and only `TUNNEL_TOKEN_FILE`, not the token, appears in the container environment. `docker compose config --quiet` alone does not test secret delivery.
-2. Check the pinned Cloudflared image still runs as that user and accepts `tunnel run --token-file`. Verify a connection with a disposable tunnel. Set `CLOUDFLARE_TUNNEL_TOKEN` as a Dockhand stack secret, not a host file. Compose copies it into the tunnel's writable container layer at creation; recreate `tunnel` after rotation.
-3. Verify the external `shared` network exists for SearXNG and OTel. Only the bot joins it. Both services start independently on the default network; neither publishes host ports.
-4. Check that `./data` resolves to the existing production data directory in Dockhand's checkout and is readable and writable by `65532:65532`. For a **new** stack, create it first (`sudo install -d -m 0700 -o 65532 -g 65532 ./data`) and provision `config.toml` for that user. Compose refuses a missing directory. With disposable data, check that the bot persists changes across recreation, cannot write outside `/data` on its read-only root, and exits cleanly on SIGTERM within 30 seconds.
+The dashboard sidebar, `!v`, `/healthz` and the `Build info` startup log show what is running. There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`.
 
-Both services use `unless-stopped` and Docker's `local` log driver (five 10 MB files per container, rotated files compressed). Use `docker compose logs` or `just logs`. Until deployment confirmation moves to Actions, check Dockhand's rollout result, the running image versions and public dashboard after each deployment.
+### Rollback and manual deployment
 
-### Candidate rehearsal (before production cutover)
+Run **Manual deployment** on `main`. It never builds. Start a new run each time; reruns are refused.
 
-Run **Docker** on `main` with **Rehearse verification** checked. A clean build bypasses cache reads and refreshes the base and system packages; the monthly rehearsal always does this. Clearing rehearsal explicitly requests the old live publisher. Never use it for testing.
+| Operation | Effect |
+|---|---|
+| `redeploy` | Deploys the current `:latest` again, for example after a Dockhand failure |
+| `rollback` | Deploys the most recent working release other than `:latest` |
+| `deploy-build` | Deploys the given `b<run>.<attempt>`. A release that never ran successfully is scanned and verified again first |
 
-Check the summary for `candidate-<run_id>-<attempt>`'s digest, the executable inventory, SPDX Rust packages, max provenance, signature, scan and smoke results. Only passing candidates receive `b<run>.<attempt>`. A rerun of failed jobs reuses the original build outputs. Check that the release tag resolves to the signed index and `latest` did not move. No candidate calls Dockhand. See [ADR-0023](docs/adr/0023-immutable-container-releases.md).
+`rollback` and `deploy-build` ask you to acknowledge the Compose configuration, because Dockhand does not report which revision it applied. Open the comparison linked in the run first. Dockhand always uses `compose.yaml` from `main`, so revert infrastructure changes with a PR. A rollback never touches the data directory.
 
-Run **GHCR retention** manually for a read-only preview. Keep `GHCR_RETENTION_ENABLED` unset until the production bootstrap is recorded, the legacy publisher has been replaced, and the preview has been checked against known-good digests. Production deployment payloads must include `kind` and `digest`; register exactly one successful `bootstrap`. All future package writers must share the `ghcr-artifacts` serialization group with cleanup. Only then set the repository variable to `true` for scheduled deletion. Manual runs remain read-only.
+After either one, Compose changes and the monthly build keep the version you chose. The next image change on `main`, or a **Docker** run with the rehearse option unchecked, resumes normal releases.
 
-### Verified deployment cutover (operator only)
+### When a release fails
 
-Leave `VERIFIED_DEPLOYMENTS` unset until [#912](https://github.com/Chronophylos/twitch-1337/issues/912). Require a rehearsal on `main` with **all** gates green, including the immutable release tag. Check the Compose prerequisites, force redeployment and the uncached public `/healthz` URL. Configure the `production` environment (no approval rule), the variable `HEALTH_URL`, and the secrets `DOCKHAND_WEBHOOK_URL` and `DOCKHAND_WEBHOOK_SECRET`. Existing repository-level secrets are enough; an environment secret of the same name wins. Callers of `docker-deploy.yml` must forward both secrets by name, or they arrive empty. The rollout stops before promotion if any of the three is missing. The job uses environment settings without generating a second deployment record.
+- **A check failed:** production is unchanged. Fix the cause and merge, or use **Re-run failed jobs** if it was a temporary fault. That reuses the image already built.
+- **The rollout failed or could not be confirmed:** `:latest` may already point at the new release. Check Dockhand and `/healthz`, then use `redeploy` or `rollback`. Compose-only changes stay blocked until a release is confirmed; new image releases are not.
+- **Dockhand's response was lost:** the run does not call it again. It can only confirm the release by itself when the image changed and `compose.yaml` did not.
+- **The runner died and the deployment is stuck in progress:** find out what is running before you give that deployment a final status through the Deployments API.
 
-Drain the old publisher and pause merges and dispatches. After a fresh scan, match the actual running build and full revision to the `latest` digest. Record one successful `production` deployment using the Deployments API, with payload `kind: bootstrap`, `run: 0`, `held: false`, `digest`, `build`, `revision`, `source` and `baseline` (processed main commit), `compose` (expected blob SHA) and `confirmed_compose` (actual blob SHA, or null). Stop on disagreement. Set the repository variable `VERIFIED_DEPLOYMENTS=true`, then dispatch **Docker** on `main` with rehearsal unchecked. Check the signed digest, `latest`, Dockhand, health identity and deployment status. Never rerun an old publisher after cutover. Drain all writers before disabling this switch; disabling restores legacy publication.
+Never rerun a **Docker** run that lists a job named `deploy`: it uses the old workflow, which published without checks. Never delete the `bootstrap` deployment, because releases and image cleanup both need that record.
 
-**Manual deployment** on `main` never builds. Use a new dispatch, not a workflow rerun. `redeploy` retries the promoted digest. `rollback` selects the most recent distinct working digest (the last working one if promotion failed). `deploy-build` accepts only a verified `b<run>.<attempt>` tag and repeats blocking checks if it never succeeded. Recovery scans are advisory. Inspect the Compose comparison before acknowledging changed or unknown configuration. Dockhand pulls current `main`; revert infrastructure through Git, never by restoring application data. A rollback holds across scheduled refreshes and stack-only edits until new application inputs or explicit release dispatch.
+### Production settings
 
-On a lost webhook response, only a distinct application-only identity can confirm rollout. Otherwise inspect the stack and retry explicitly; do not automatically resend. An unconfirmed rollout blocks automatic Compose-only changes, not new releases. If a request is left in progress after runner failure, reconcile against Dockhand and the running identity before recording a terminal deployment status.
+| Where | Setting |
+|---|---|
+| GitHub secrets | `DOCKHAND_WEBHOOK_URL`, `DOCKHAND_WEBHOOK_SECRET` |
+| GitHub variables | `HEALTH_URL` (public `/healthz`), `GHCR_RETENTION_ENABLED` |
+| GitHub environment | `production`, limited to `main`, no approval rule |
+| Dockhand stack | Tracks `main`, webhook on, **Force redeployment** on, Git polling off, `CLOUDFLARE_TUNNEL_TOKEN` as a secret |
+| Host | External `shared` network for SearXNG and OTel; `./data` owned by `65532:65532` |
+
+A workflow that calls `docker-deploy.yml` must pass both secrets by name. GitHub leaves a missing one empty without an error. Any job that writes to GHCR needs the `ghcr-artifacts` concurrency group, so it cannot overlap with image cleanup.
+
+The dashboard must be enabled in production, because `/healthz` confirms each release. Point uptime monitors for the IRC connection at `/readyz`.
+
+For a new host, create the data directory before the first deployment (`sudo install -d -m 0700 -o 65532 -g 65532 ./data`) and add a `config.toml` that user can read. Compose refuses to start without the directory. The bot's root filesystem is read-only; only `/data` is writable.
+
+Compose copies the tunnel token into the `tunnel` container when it is created, so recreate that container after changing the token. Both services write to Docker's `local` log driver (five 10 MB files each); read them with `docker compose logs` or `just logs`.
 
 ### SSH operations
 

@@ -25,7 +25,7 @@ env:
 
 jobs:
   request:
-    if: github.ref == 'refs/heads/main' && vars.VERIFIED_DEPLOYMENTS == 'true'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,11 +113,9 @@ jobs:
           FRESH: ${{ needs.request.outputs.fresh }}
           SCAN: ${{ needs.scan.result }}
           VERIFY: ${{ needs.verify.result }}
-          ENABLED: ${{ vars.VERIFIED_DEPLOYMENTS }}
           # An unset secret is an empty string, not an error.
           CONFIGURED: ${{ secrets.DOCKHAND_WEBHOOK_URL != '' && secrets.DOCKHAND_WEBHOOK_SECRET != '' && vars.HEALTH_URL != '' }}
         run: |
-          [[ $ENABLED == true ]]
           [[ $CONFIGURED == true ]] || { echo '::error::Set DOCKHAND_WEBHOOK_URL, DOCKHAND_WEBHOOK_SECRET and HEALTH_URL'; exit 1; }
           [[ $FRESH == false || ($FRESH == true && $SCAN == success && $VERIFY == success) ]]
       - uses: docker/setup-buildx-action@v4.4.1
