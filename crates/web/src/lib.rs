@@ -1,7 +1,8 @@
 //! Embedded web dashboard for the twitch-1337 bot.
 //!
 //! Public surfaces:
-//! - `/healthz` (always public)
+//! - `/healthz` (liveness and build identity, independent of IRC)
+//! - `/readyz` (IRC readiness)
 //! - `/commands.json` (always public, chat-client autocomplete)
 //! - `/commands` (always public, chat help plus Aurora Viewer-Facing Tools)
 //! - `/1337` (always public, German full 1337 ranking linked from `!lb`)

@@ -80,13 +80,14 @@ fn helix_http_client_with_timeout(request_timeout: std::time::Duration) -> Resul
 /// Two workers: the bot is I/O-bound; the default (one per host core) only adds idle threads.
 #[tokio::main(worker_threads = 2)]
 pub async fn main() -> Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
-        // reqwest uses rustls-no-provider; the aws-lc-rs default provider must be
-        // installed before any TLS handshake or `Client::builder().build()`
-        // panics. Skipping color_eyre + tracing on the healthcheck path is
-        // intentional — they aren't needed for a one-shot HTTP probe.
-        install_crypto_provider();
-        return run_healthcheck().await;
+    // One-shot probes run before tracing, exporters and runtime store initialization.
+    match std::env::args().nth(1).as_deref() {
+        Some("--self-check") => return run_self_check().await,
+        Some("--healthcheck") => {
+            install_crypto_provider();
+            return run_healthcheck().await;
+        }
+        _ => {}
     }
 
     color_eyre::install()?;
@@ -728,6 +729,52 @@ impl AccessTokenProvider for CredsTokenProvider {
     }
 }
 
+async fn probe_configuration() -> Result<twitch_1337::config::Configuration> {
+    // TOML errors contain source lines and validation errors can quote values.
+    let Ok(config) = load_configuration().await else {
+        eyre::bail!("could not read or validate config.toml");
+    };
+    Ok(config)
+}
+
+async fn run_self_check() -> Result<()> {
+    use std::io::Write as _;
+    use twitch_1337_web::routes::health::{BUILD_NUM, GIT_SHA_FULL};
+
+    writeln!(
+        std::io::stdout(),
+        "build={BUILD_NUM} revision={GIT_SHA_FULL}"
+    )?;
+    let config = probe_configuration().await?;
+    if config.web.enabled {
+        config
+            .web
+            .bind_addr
+            .parse::<std::net::SocketAddr>()
+            .wrap_err("parse web.bind_addr")?;
+    }
+
+    let native = rustls_native_certs::load_native_certs();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add_parsable_certificates(native.certs);
+    if !native.errors.is_empty() || roots.is_empty() {
+        eyre::bail!("could not load TLS CA certificates");
+    }
+
+    // Isolate both the rename target and the persistence helper's sibling tmp file.
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let dir = builder
+        .prefix(".self-check-")
+        .tempdir_in(get_data_dir())
+        .wrap_err("create probe directory in DATA_DIR")?;
+    twitch_1337::util::persist::atomic_write_bytes_async(b"ok", &dir.path().join("probe"), "probe")
+        .await
+        .wrap_err("atomic write in DATA_DIR")?;
+    dir.close().wrap_err("clean up DATA_DIR probe")
+}
+
 /// Probe wildcard listeners through same-family loopback; preserve concrete bind addresses.
 fn healthcheck_url(bind_addr: &str) -> Result<String> {
     let bind_addr: std::net::SocketAddr = bind_addr.parse().wrap_err("parse web.bind_addr")?;
@@ -749,7 +796,7 @@ fn healthcheck_url(bind_addr: &str) -> Result<String> {
 /// disabled, exits 0 without touching the network so the container is still
 /// considered healthy.
 async fn run_healthcheck() -> Result<()> {
-    let config = load_configuration().await?;
+    let config = probe_configuration().await?;
     if !config.web.enabled {
         return Ok(());
     }

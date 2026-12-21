@@ -8,6 +8,19 @@ overrides, its logging rules.
 **Signals** are logs, traces, and metrics. Not "telemetry": that word is
 aircraft state (`CONTEXT.md`).
 
+## Deployment checks
+
+Move IRC monitors from `/healthz` to `/readyz`. Both endpoints return public,
+uncached JSON. `/readyz` returns 200 while IRC is connected and 503 otherwise.
+`/healthz` returns 200 even during an IRC outage. Check its `build` and
+`revision` against the expected build number and full commit SHA before
+confirming a rollout: the previous process can still answer during a restart.
+
+Managed deployments require the dashboard. For a standalone bot with the
+dashboard disabled, `--healthcheck` only checks that configuration loads.
+Run `--self-check` offline to check configuration, CA certificates and atomic
+writes in `DATA_DIR` without starting the bot or contacting Twitch.
+
 ## Records vs signals
 
 A file under `$DATA_DIR` read by the product (dreamer, dashboard, chat) is a
