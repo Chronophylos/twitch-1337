@@ -116,18 +116,17 @@ class History:
 
 def plan():
     event = os.environ['GITHUB_EVENT_NAME']
-    managed = os.environ['MANAGED'] == 'true' and os.environ['REHEARSE'] != 'true'
-    if managed and os.environ['GITHUB_REF'] != 'refs/heads/main':
-        raise ValueError('Managed releases require main')
+    release = os.environ['REHEARSE'] != 'true'
+    if release and os.environ['GITHUB_REF'] != 'refs/heads/main':
+        raise ValueError('Releases require main')
     code = event != 'push' or os.environ['CODE'] == 'true'
     compose = os.environ['COMPOSE'] == 'true'
-    if managed and event == 'push' and (code or compose):
+    if event == 'push' and (code or compose):
         past = History(history())
         source = os.environ['GITHUB_SHA']
         code = inputs(past.last['baseline'])[0] != inputs(source)[0]
         compose = inputs(source)[1] != past.current['compose']
-    emit(managed=managed, candidate=managed or event == 'schedule' or os.environ['REHEARSE'] == 'true',
-         code=code, compose=compose)
+    emit(deploy=release, code=code, compose=compose)
 
 
 def artifact(image, digest):

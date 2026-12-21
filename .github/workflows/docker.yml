@@ -27,8 +27,7 @@ jobs:
     outputs:
       code: ${{ steps.plan.outputs.code }}
       compose: ${{ steps.plan.outputs.compose }}
-      managed: ${{ steps.plan.outputs.managed }}
-      candidate: ${{ steps.plan.outputs.candidate }}
+      deploy: ${{ steps.plan.outputs.deploy }}
     permissions:
       contents: read
       deployments: read
@@ -50,7 +49,6 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          MANAGED: ${{ vars.VERIFIED_DEPLOYMENTS == 'true' }}
           REHEARSE: ${{ inputs.candidate == true }}
           CODE: ${{ steps.filter.outputs.code }}
           COMPOSE: ${{ steps.filter.outputs.compose }}
@@ -59,8 +57,8 @@ jobs:
   build:
     name: build and push
     needs: changes
-    # Ref gate: workflow_dispatch on a non-main branch must not publish
-    # :latest (the dockhand webhook would deploy it past all required checks).
+    # Ref gate: workflow_dispatch on another branch must not publish a
+    # release past the required checks.
     if: github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
     concurrency:
       group: ghcr-artifacts
@@ -75,7 +73,6 @@ jobs:
       contents: read
       packages: write
     env:
-      REHEARSAL: ${{ needs.changes.outputs.candidate }}
       CLEAN: ${{ github.event_name == 'schedule' || inputs.clean == true }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -83,21 +80,17 @@ jobs:
           persist-credentials: false
 
       - name: Skip superseded queued builds
-        if: needs.changes.outputs.managed == 'true' && github.event_name == 'push'
+        if: github.event_name == 'push'
         id: tip
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/docker/deploy.py tip
-      - name: Select exactly one publishing path
+      - name: Name the build and candidate
         id: identity
         if: steps.tip.outputs.stale != 'true'
         run: |
-          if [[ $REHEARSAL == true ]]; then
-            echo "build=b$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-            echo "candidate=candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=b$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-          fi
+          echo "build=b$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "candidate=candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           if [[ $CLEAN != true ]]; then
             echo 'cache=type=gha,scope=production-amd64' >> "$GITHUB_OUTPUT"
           fi
@@ -118,10 +111,7 @@ jobs:
         with:
           images: ghcr.io/chronophylos/twitch-1337
           flavor: latest=false
-          tags: |
-            type=raw,value=candidate-${{ github.run_id }}-${{ github.run_attempt }},enable=${{ env.REHEARSAL == 'true' }}
-            type=raw,value=latest,enable=${{ env.REHEARSAL == 'false' }}
-            type=raw,value=${{ steps.identity.outputs.build }},enable=${{ env.REHEARSAL == 'false' }}
+          tags: type=raw,value=${{ steps.identity.outputs.candidate }}
           # metadata-action derives these from repo metadata, which would
           # override the Dockerfile LABELs: description from the repo blurb,
           # licenses from GitHub's detection (Apache-2.0 only), version from
@@ -156,8 +146,8 @@ jobs:
           push: true
           pull: ${{ env.CLEAN == 'true' }}
           no-cache: ${{ env.CLEAN == 'true' }}
-          provenance: ${{ env.REHEARSAL == 'true' && 'mode=max,version=v1' || 'false' }}
-          sbom: ${{ env.REHEARSAL == 'true' }}
+          provenance: mode=max,version=v1
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # GHCR reads the package description from manifest annotations,
@@ -178,29 +168,6 @@ jobs:
         run: |
           echo "### $BUILD at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "- $IMAGE@$DIGEST built in $(( $(date +%s) - START ))s" >> "$GITHUB_STEP_SUMMARY"
-
-  # Only the legacy publisher can deploy until the production cutover.
-  deploy:
-    needs: [changes, build]
-    if: needs.changes.outputs.candidate == 'false' && needs.build.outputs.digest != ''
-    concurrency:
-      group: ghcr-artifacts
-      queue: max
-    runs-on: ubuntu-latest
-    permissions: {}
-    env:
-      DOCKHAND_WEBHOOK_URL: ${{ secrets.DOCKHAND_WEBHOOK_URL }}
-      DOCKHAND_WEBHOOK_SECRET: ${{ secrets.DOCKHAND_WEBHOOK_SECRET }}
-    steps:
-      - name: Trigger dockhand redeploy
-        if: ${{ env.DOCKHAND_WEBHOOK_URL != '' }}
-        # dockhand answers HTTP 200 even when the compose pull fails, so
-        # -f alone never trips; check the body.
-        run: |
-          resp=$(curl -fsS --connect-timeout 10 --max-time 120 -X POST \
-            -H "X-Gitlab-Token: $DOCKHAND_WEBHOOK_SECRET" \
-            "$DOCKHAND_WEBHOOK_URL")
-          jq -e '.success == true and (.skipped == null or .skipped == false)' <<<"$resp" >/dev/null
 
   scan:
     if: needs.build.outputs.digest != ''
@@ -281,7 +248,7 @@ jobs:
 
   gates:
     needs: [changes, build, sign, scan, verify, release]
-    if: always() && needs.changes.outputs.candidate == 'true' && needs.changes.outputs.code == 'true' && needs.build.outputs.stale != 'true'
+    if: always() && needs.changes.outputs.code == 'true' && needs.build.outputs.stale != 'true'
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -294,7 +261,7 @@ jobs:
   production:
     needs: [changes, build, gates]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.managed == 'true' &&
+      !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true' &&
       (needs.gates.result == 'success' || (needs.changes.outputs.code == 'false' && needs.changes.outputs.compose == 'true'))
     uses: $/.github/workflows/docker-deploy.yml
     permissions:

@@ -98,7 +98,7 @@ Too tame, rewrite: `fix(auth): improve token refresh handling`, anything a chang
 
 **Never commit** (gitignored — never force-add; check `git status`): `.env*`, local `config.toml`, runtime `*.ron`, `emotes.db*`, `./dev-data/`, `./prod-data/`, `/data/`, `.worktrees/`.
 
-**Release.** Every merge to `main` that touches the image rebuilds and redeploys `:latest`. No version tags, no changelog; the workspace version stays `0.0.0` — never bump it. Preserve the `GIT_SHA` / build-number injection when changing Docker or CI build args.
+**Release.** Every merge to `main` that touches the image or `compose.yaml` deploys to production once its checks pass (CONTRIBUTING.md § Releases, ADR-0023). No version tags, no changelog; the workspace version stays `0.0.0` — never bump it. Preserve the `GIT_SHA` / build-number injection when changing Docker or CI build args.
 
 ## Config and settings
 
