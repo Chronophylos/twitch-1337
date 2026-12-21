@@ -1,0 +1,44 @@
+name: Manual deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Retry latest, restore the last working image, or select a release
+        type: choice
+        options: [redeploy, rollback, deploy-build]
+        default: redeploy
+      build:
+        description: Verified b<run>.<attempt> for deploy-build only
+        type: string
+      acknowledge:
+        description: I reviewed the Compose difference or missing applied revision
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require completed cutover and a new dispatch on main
+        env:
+          ENABLED: ${{ vars.VERIFIED_DEPLOYMENTS }}
+        run: |
+          [[ $ENABLED == true && $GITHUB_REF == refs/heads/main && $GITHUB_RUN_ATTEMPT == 1 ]]
+
+  deploy:
+    needs: guard
+    uses: ./.github/workflows/docker-deploy.yml
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
+      packages: write
+      attestations: read
+      security-events: write
+    with:
+      operation: ${{ inputs.operation }}
+      build: ${{ inputs.build }}
+      acknowledge: ${{ inputs.acknowledge }}

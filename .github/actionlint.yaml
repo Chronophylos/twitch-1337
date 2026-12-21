@@ -1,5 +1,5 @@
 # GitHub supports queue: max; actionlint 1.7.12 only knows cancel-in-progress.
 paths:
-  .github/workflows/{docker,ghcr-retention}.yml:
+  .github/workflows/{docker,docker-deploy,ghcr-retention}.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
