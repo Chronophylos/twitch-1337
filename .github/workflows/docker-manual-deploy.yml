@@ -30,7 +30,7 @@ jobs:
 
   deploy:
     needs: guard
-    uses: ./.github/workflows/docker-deploy.yml
+    uses: $/.github/workflows/docker-deploy.yml
     permissions:
       actions: read
       contents: read

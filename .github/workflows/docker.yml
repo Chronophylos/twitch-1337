@@ -205,7 +205,7 @@ jobs:
   scan:
     if: needs.build.outputs.digest != ''
     needs: build
-    uses: ./.github/workflows/docker-scan.yml
+    uses: $/.github/workflows/docker-scan.yml
     with:
       digest: ${{ needs.build.outputs.digest }}
     permissions:
@@ -296,7 +296,7 @@ jobs:
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.managed == 'true' &&
       (needs.gates.result == 'success' || (needs.changes.outputs.code == 'false' && needs.changes.outputs.compose == 'true'))
-    uses: ./.github/workflows/docker-deploy.yml
+    uses: $/.github/workflows/docker-deploy.yml
     permissions:
       contents: read
       deployments: write
