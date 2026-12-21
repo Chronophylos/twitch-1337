@@ -115,8 +115,8 @@ jobs:
             GIT_SHA=${{ env.GIT_SHA }}
             BUILD_NUM=${{ env.BUILD_NUM }}
             CREATED=${{ env.CREATED }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=production-amd64
+          cache-to: type=gha,scope=production-amd64,mode=max
 
       # Tell dockhand the new :latest is live so it pulls + redeploys.
       # Fires only after a successful push; no-ops if the secret is unset.

@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/Chronophylos/twitch-1337/actions/workflows/ci.yml"><img src="https://github.com/Chronophylos/twitch-1337/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/Chronophylos/twitch-1337/actions/workflows/docker.yml"><img src="https://github.com/Chronophylos/twitch-1337/actions/workflows/docker.yml/badge.svg" alt="Docker"></a>
+  <a href="https://github.com/Chronophylos/twitch-1337/actions/workflows/docker-pr.yml"><img src="https://github.com/Chronophylos/twitch-1337/actions/workflows/docker-pr.yml/badge.svg?event=pull_request" alt="Container checks"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-c79bff.svg" alt="License: MIT OR Apache-2.0"></a>
   <a href="https://doc.rust-lang.org/edition-guide/rust-2024/"><img src="https://img.shields.io/badge/rust-2024-c79bff.svg" alt="Rust Edition 2024"></a>
 </p>

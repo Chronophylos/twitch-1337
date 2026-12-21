@@ -6,3 +6,10 @@ code:
   - 'rust-toolchain.toml'
   - 'Dockerfile'
   - '.dockerignore'
+compose:
+  - 'compose.yaml'
+image_check:
+  - '.github/path-filters.yml'
+  - '.github/workflows/docker-pr.yml'
+  - '.github/workflows/docker.yml'
+  - 'scripts/docker/smoke.py'
