@@ -3,3 +3,7 @@ paths:
   .github/workflows/{docker,docker-deploy,ghcr-retention}.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  # Local runs only: sast.yml lints `$/` calls as `./` (rhysd/actionlint#711).
+  .github/workflows/{docker,docker-deploy,docker-manual-deploy}.yml:
+    ignore:
+      - 'reusable workflow call "\$/\.github/workflows/[^"@]+" at "uses" is not following the format'

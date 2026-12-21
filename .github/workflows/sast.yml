@@ -91,6 +91,9 @@ jobs:
         run: |
           curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
             | tar -xz actionlint
+          # actionlint 1.7.12 cannot resolve `$/` calls (rhysd/actionlint#711). Lint
+          # them as `./` so their inputs and required secrets are still checked.
+          sed -i 's|uses: \$/|uses: ./|' .github/workflows/*.yml
           ./actionlint -color
 
   zizmor:

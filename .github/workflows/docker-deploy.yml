@@ -58,7 +58,7 @@ jobs:
   scan:
     needs: request
     if: needs.request.outputs.fresh == 'true'
-    uses: ./.github/workflows/docker-scan.yml
+    uses: $/.github/workflows/docker-scan.yml
     permissions:
       contents: read
       actions: read
@@ -152,7 +152,7 @@ jobs:
   rescan:
     needs: request
     if: needs.request.outputs.fresh == 'false' && contains(fromJSON('["rollback","redeploy","deploy-build"]'), inputs.operation)
-    uses: ./.github/workflows/docker-scan.yml
+    uses: $/.github/workflows/docker-scan.yml
     permissions:
       contents: read
       actions: read
