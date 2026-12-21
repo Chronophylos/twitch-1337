@@ -79,11 +79,11 @@ Stack multiple when a change crosses subsystems.
 |---|---|
 | `deps:rust` | Cargo dependency update |
 | `deps:actions` | GitHub Actions update |
-| `deps:docker` | Docker base image update |
+| `deps:docker` | Docker base image or Cloudflared update |
 
 Applied automatically by Dependabot per `.github/dependabot.yml`.
 
-**Dependabot merge guidance:** `deps:actions` PRs (labeled `topic:no-deploy`) update CI workflows only — merge them in batches when convenient; path filters prevent a Docker rebuild or homelab redeploy. `deps:rust` and `deps:docker` PRs change the binary or base image and **do** trigger a rolling release on merge to `main`.
+**Dependabot merge guidance:** `deps:actions` PRs (labeled `topic:no-deploy`) update CI workflows only — merge them in batches when convenient; path filters prevent a Docker rebuild or homelab redeploy. Rust and Docker base image updates trigger a rolling release. Cloudflared updates change Compose independently of the bot image; check the [Compose prerequisites](#compose-runtime) before merging.
 
 ### `status:` — triage state
 
@@ -205,6 +205,17 @@ The repo is public. Secret scanning, push protection, private vulnerability repo
 
 There are no version tags, GitHub Releases, or changelog; `git log` on `main` is the release history. The workspace version stays `0.0.0`. Production images are built and deployed only through GitHub Actions. Verify a static build with `ldd target/x86_64-unknown-linux-musl/release/twitch-1337` → "statically linked".
 
+### Compose runtime
+
+**Before merging:** Dockhand fetches current `main` on every webhook. Do not rely on a delayed rollout.
+
+1. Record the installed Dockhand and Docker Compose versions. Deploy a disposable Git stack through the same webhook mechanism with a harmless, nonempty environment-backed secret. Confirm the tunnel user can read `/run/secrets/tunnel_token` (UID:GID `65532:65532`, mode `0400`) and only `TUNNEL_TOKEN_FILE`, not the token, appears in the container environment. `docker compose config --quiet` alone does not test secret delivery.
+2. Check the pinned Cloudflared image still runs as that user and accepts `tunnel run --token-file`. Verify a connection with a disposable tunnel. Set `CLOUDFLARE_TUNNEL_TOKEN` as a Dockhand stack secret, not a host file. Compose copies it into the tunnel's writable container layer at creation; recreate `tunnel` after rotation.
+3. Verify the external `shared` network exists for SearXNG and OTel. Only the bot joins it. Both services start independently on the default network; neither publishes host ports.
+4. Check that `./data` resolves to the existing production data directory in Dockhand's checkout and is readable and writable by `65532:65532`. For a **new** stack, create it first (`sudo install -d -m 0700 -o 65532 -g 65532 ./data`) and provision `config.toml` for that user. Compose refuses a missing directory. With disposable data, check that the bot persists changes across recreation, cannot write outside `/data` on its read-only root, and exits cleanly on SIGTERM within 30 seconds.
+
+Both services use `unless-stopped` and Docker's `local` log driver (five 10 MB files per container, rotated files compressed). Use `docker compose logs` or `just logs`. Until deployment confirmation moves to Actions, check Dockhand's rollout result, the running image versions and public dashboard after each deployment.
+
 ### Candidate rehearsal (before production cutover)
 
 Run **Docker** on `main` with **Rehearse verification** checked. A clean build bypasses cache reads and refreshes the base and system packages; the monthly rehearsal always does this. Clearing rehearsal explicitly requests the old live publisher. Never use it for testing.
@@ -232,7 +243,7 @@ Rename an existing `.deploy.env` to `.ops.env` in the checkout root. Both names 
 
 ### Dependabot
 
-Weekly PRs for `cargo`, `github-actions`, `docker` (`.github/dependabot.yml`). Cargo minor+patch are grouped as `rust-minor-patch`, Actions minor+patch as `actions-minor-patch`; Docker bumps update both tag and sha256 digest. A cargo bump that breaks `clippy` or `test` is fixed on the dependabot branch and force-pushed (`git push origin dependabot/cargo/<name>-<ver>`).
+Weekly PRs for `cargo`, `rust-toolchain`, `github-actions`, `docker` and `docker-compose` (`.github/dependabot.yml`). Cargo minor+patch are grouped as `rust-minor-patch`, Actions minor+patch as `actions-minor-patch`; Docker bumps update both tag and sha256 digest. Compose checks Cloudflared separately with a seven-day cooldown and ignores the rolling bot `:latest`. A cargo bump that breaks `clippy` or `test` is fixed on the dependabot branch and force-pushed (`git push origin dependabot/cargo/<name>-<ver>`).
 
 ### When `cargo deny` fails
 
