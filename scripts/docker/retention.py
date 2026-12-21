@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from urllib.request import Request, urlopen
 
 
@@ -39,6 +40,18 @@ class Registry:
             if response.headers['Docker-Content-Digest'] != digest:
                 raise ValueError(f'Invalid registry digest for {ref}')
             return digest, json.loads(data)
+
+
+def await_tag(registry, ref, digest):
+    """Wait for a pushed tag to read back: GHCR can briefly serve the previous answer."""
+    for delay in (0, 1, 2, 4, 8, 15):
+        time.sleep(delay)
+        try:
+            if registry.manifest(ref)[0] == digest:
+                return
+        except OSError as error:  # 404 while lagging, or a transient registry failure
+            print(f'- Waiting for {ref}: {error}')
+    raise ValueError(f'Pushed tag {ref} does not read back as {digest}')
 
 
 def pages(path):
