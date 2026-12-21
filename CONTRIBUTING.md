@@ -174,6 +174,7 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 | `test` | ci.yml | `cargo llvm-cov nextest --workspace` (lcov artifact, no threshold) |
 | `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
 | `cargo deny` | ci.yml | `deny.toml`: RustSec advisories, banned crates (ring), license allow list, allowed sources; also weekly |
+| `container checks` | docker-pr.yml | Compose validation and offline AMD64 image smoke tests on relevant PRs |
 | `hadolint (Dockerfile)` | sast.yml | Dockerfile lint, SARIF → Security tab |
 | `trivy config (IaC)` | sast.yml | IaC misconfig scan, HIGH/CRITICAL only |
 | `actionlint (workflows)` | sast.yml | Workflow YAML + shell lint |
@@ -182,6 +183,8 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 | `actions lockfile` | verify-lockfile.yml | Verify action pins, workflow coverage, and source identities |
 
 The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false` and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
+
+**Container check rollout:** after the first green `container checks` run, require that exact job name in the `main` ruleset. The job always reports a result. Compose-only changes validate the stack without building Rust. Image inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Unrelated PRs skip both steps.
 
 **Lockfile rollout handoff:** after the first green `actions lockfile` run, add that check to the `main` ruleset's required checks and enable **Require lockfile** for all targeted workflows, keeping **Require actions to be pinned to a full-length commit SHA** enabled. Trivy stays locked at v0.36.0 because of the March 2026 supply-chain incident. Tool installers take the tool as an input (`taiki-e/install-action@vX.Y.Z` + `with: tool: nextest`).
 
