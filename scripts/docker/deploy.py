@@ -7,7 +7,7 @@ import subprocess
 import sys
 from functools import cache
 
-from retention import Registry, digest_of, pages
+from retention import Registry, await_tag, digest_of, pages
 
 
 MANUAL = {'rollback', 'deploy-build', 'redeploy'}
@@ -213,8 +213,7 @@ def apply(past, registry, image, number):
     if latest != digest:
         subprocess.run(['docker', 'buildx', 'imagetools', 'create', '--prefer-index=false',
                         '--tag', f'{image}:latest', f'{image}@{digest}'], check=True, timeout=120)
-        if registry.manifest('latest')[0] != digest:
-            raise ValueError('Promotion digest mismatch')
+        await_tag(registry, 'latest', digest)
     emit(proceed=True, reconcile=past.confirmed and latest == previous['digest'] and digest != latest
          and p['build'] != previous['build'] and p['compose'] == previous['compose'])
 

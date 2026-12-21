@@ -117,6 +117,24 @@ class Policy(unittest.TestCase):
                 deploy.apply(past, registry, 'image', 3)
                 self.emit.assert_called_with(proceed=True, reconcile=reconcile)
 
+    @patch('time.sleep')
+    def test_stale_latest_after_promotion_does_not_abandon_the_rollout(self, sleep):
+        change = record(3, 'push', 'queued')
+        target = change['payload']['digest']
+        past = deploy.History(self.rows + [change])
+        with patch.object(deploy, 'tip', return_value='3'), patch.object(deploy.subprocess, 'run') as push, \
+                patch.object(deploy, 'Registry') as registry:
+            registry.manifest.side_effect = [(self.current, {}), (target, {}), (self.current, {}), (target, {})]
+            deploy.apply(past, registry, 'image', 3)
+            push.assert_called_once()
+            self.emit.assert_called_with(proceed=True, reconcile=True)
+
+            self.emit.reset_mock()
+            registry.manifest.side_effect = lambda ref: (target if ref == 'b3.1' else self.current, {})
+            with self.assertRaisesRegex(ValueError, 'does not read back'):
+                deploy.apply(past, registry, 'image', 3)
+            self.emit.assert_not_called()
+
     def test_old_run_cannot_replay_even_on_unchanged_source(self):
         self.assertTrue(self.past.stale('workflow_dispatch', 2, '2', '2'))
         with patch.dict(os.environ, GITHUB_RUN_ATTEMPT='2'):

@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 
 from candidate import evidence, release
@@ -44,3 +45,25 @@ class CandidateTests(unittest.TestCase):
             release(Unavailable(), 'example.invalid/image', 'first', 'candidate-12-1', 'b9.1')
         self.assertEqual(error.exception.code, 503)
         error.exception.close()
+
+    @patch('time.sleep')
+    @patch('candidate.subprocess.run')
+    def test_new_tag_may_take_a_moment_to_read_back(self, push, sleep):
+        class Lagging:
+            def __init__(self, *answers):
+                self.answers = list(answers)
+
+            def manifest(self, ref):
+                if ref != 'b9.1':
+                    return 'first', {}
+                answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+                if isinstance(answer, int):
+                    raise HTTPError(ref, answer, 'lagging', {}, None)
+                return answer, {}
+
+        args = 'example.invalid/image', 'first', 'candidate-12-1', 'b9.1'
+        release(Lagging(404, 404, 503, 'first'), *args)
+        push.assert_called_once()
+        for never in (404, 'different'):
+            with self.subTest(never=never), self.assertRaisesRegex(ValueError, 'does not read back'):
+                release(Lagging(404, never), *args)

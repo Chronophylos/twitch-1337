@@ -7,7 +7,7 @@ import re
 import subprocess
 from urllib.error import HTTPError
 
-from retention import Registry, digest_of
+from retention import Registry, await_tag, digest_of
 from smoke import smoke
 
 
@@ -57,7 +57,8 @@ def release(registry, image, digest, candidate, build):
         # ghcr-artifacts serializes the absence check and the exact index copy.
         subprocess.run(['docker', 'buildx', 'imagetools', 'create', '--tag', f'{image}:{build}',
                         f'{image}@{digest}'], check=True, timeout=120)
-        current, _ = registry.manifest(build)
+        await_tag(registry, build, digest)
+        current = digest
     if current != digest:
         raise ValueError(f'Release tag {build} refers to another digest')
     print(f'- Verified release: {image}:{build} ({digest})')
