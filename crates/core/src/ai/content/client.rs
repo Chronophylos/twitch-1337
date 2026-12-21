@@ -6,7 +6,7 @@ use std::time::Duration;
 use eyre::{Result, WrapErr as _};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header;
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -576,28 +576,38 @@ fn collapse_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-#[expect(clippy::expect_used, reason = "const CSS selectors are valid")]
+/// Text of each outermost block element, in document order. Blocks nested in
+/// another block are part of its text, never collected again: a page of
+/// nested containers would otherwise multiply its text in memory.
+/// `article_only` limits this to blocks inside an `article` or `main`.
+fn block_texts(doc: &Html, article_only: bool) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut stack = vec![(doc.root_element(), !article_only)];
+    while let Some((el, in_scope)) = stack.pop() {
+        let name = el.value().name();
+        let in_scope = in_scope || matches!(name, "article" | "main");
+        if in_scope && matches!(name, "p" | "h1" | "h2" | "h3" | "li" | "blockquote") {
+            let text = collapse_ws(&el.text().collect::<Vec<_>>().join(" "));
+            if !text.is_empty() {
+                chunks.push(text);
+            }
+            continue;
+        }
+        stack.extend(
+            el.children()
+                .rev()
+                .filter_map(ElementRef::wrap)
+                .map(|child| (child, in_scope)),
+        );
+    }
+    chunks
+}
+
 pub(crate) fn extract_readable_text(html: &str) -> String {
     let doc = Html::parse_document(html);
-    let article_sel = Selector::parse("article, main").expect("valid selector");
-    let para_sel = Selector::parse("p, h1, h2, h3, li, blockquote").expect("valid selector");
-    let body_sel = Selector::parse("body").expect("valid selector");
-
-    let mut chunks: Vec<String> = doc
-        .select(&article_sel)
-        .flat_map(|node| node.select(&para_sel))
-        .map(|n| collapse_ws(&n.text().collect::<Vec<_>>().join(" ")))
-        .filter(|line| !line.is_empty())
-        .collect();
-
-    if chunks.is_empty()
-        && let Some(body) = doc.select(&body_sel).next()
-    {
-        chunks = body
-            .select(&para_sel)
-            .map(|n| collapse_ws(&n.text().collect::<Vec<_>>().join(" ")))
-            .filter(|line| !line.is_empty())
-            .collect();
+    let mut chunks = block_texts(&doc, true);
+    if chunks.is_empty() {
+        chunks = block_texts(&doc, false);
     }
 
     if chunks.is_empty() {
@@ -831,6 +841,26 @@ mod tests {
         assert!(out.contains("Title"), "got: {out}");
         assert!(out.contains("First paragraph."), "got: {out}");
         assert!(!out.contains("ignore me"), "got: {out}");
+    }
+
+    /// Every ancestor container used to repeat its descendants' text, so a
+    /// small page could expand to gigabytes.
+    #[test]
+    fn nested_containers_do_not_repeat_text() {
+        for (html, expected) in [
+            ("<main><article><p>a</p><p>b</p></article></main>", "a\nb"),
+            ("<article><blockquote><p>q</p></blockquote></article>", "q"),
+            (
+                "<article><ul><li>o<ul><li>i</li></ul></li><li>x</li></ul></article>",
+                "o i\nx",
+            ),
+            (
+                "<blockquote><blockquote><p>q</p></blockquote></blockquote>",
+                "q",
+            ),
+        ] {
+            assert_eq!(extract_readable_text(html), expected, "{html}");
+        }
     }
 
     fn caps() -> AiMedia {
