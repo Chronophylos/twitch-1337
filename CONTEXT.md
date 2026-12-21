@@ -396,6 +396,30 @@ The single account named in the bootstrap config. A Mod who also manages
 Settings, Profiles, and the logs. Cannot be granted from the dashboard itself.
 _Avoid_: admin, superuser.
 
+## Production releases
+
+**Candidate**:
+A build of the bot that has not yet passed all release checks.
+_Avoid_: release, deployment.
+
+**Verified Release**:
+A specific build that passed all release checks, even if a newer change
+superseded it before it reached production.
+_Avoid_: working build, deployed version.
+
+**Promoted Release**:
+The build selected for production. It can differ from the build actually running.
+_Avoid_: current release (ambiguous), newest build.
+
+**Deployment**:
+An attempt to apply a release, a change to production configuration, or both.
+_Avoid_: build, promotion.
+
+**Known-Good Release**:
+A build confirmed to have run successfully in production. A later Deployment
+does not erase that history.
+_Avoid_: previous build, Verified Release (verification alone is insufficient).
+
 ## Errors
 
 **Rejection**:
