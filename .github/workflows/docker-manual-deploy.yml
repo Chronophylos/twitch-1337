@@ -42,3 +42,6 @@ jobs:
       operation: ${{ inputs.operation }}
       build: ${{ inputs.build }}
       acknowledge: ${{ inputs.acknowledge }}
+    secrets:
+      DOCKHAND_WEBHOOK_URL: ${{ secrets.DOCKHAND_WEBHOOK_URL }}
+      DOCKHAND_WEBHOOK_SECRET: ${{ secrets.DOCKHAND_WEBHOOK_SECRET }}
