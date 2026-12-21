@@ -93,8 +93,17 @@ pub async fn main() -> Result<()> {
     color_eyre::install()?;
     let observability = install_tracing();
     install_crypto_provider();
-    let config = load_configuration().await?;
-    ensure_data_dir().await?;
+    // Register before startup I/O, keeping the same listener through the handoff to run_bot.
+    let mut shutdown = std::pin::pin!(wait_for_shutdown_signal());
+    let config = tokio::select! {
+        biased;
+        signal = &mut shutdown => return signal,
+        config = async {
+            let config = load_configuration().await?;
+            ensure_data_dir().await?;
+            Ok::<_, eyre::Report>(config)
+        } => config?,
+    };
     twitch_1337_core::util::persist::sweep_stale_tmp(&get_data_dir());
     // Dashboard-managed runtime settings. Opened before IRC connect so the
     // settings-store value `admin_channel` can be passed to the IRC setup,
@@ -125,21 +134,40 @@ pub async fn main() -> Result<()> {
     // `run_bot`, which closes it once the handlers are spawned and the bot
     // runs.
     let startup = info_span!(parent: None, "startup");
+    let preparation = prepare(
+        config,
+        settings_store,
+        settings_handle,
+        observability.log_ring(),
+    )
+    .instrument(startup.clone());
+    let outcome = tokio::select! {
+        biased;
+        signal = &mut shutdown => signal,
+        result = preparation => match result {
+            Ok(prepared) => run_prepared(prepared, startup, shutdown).await,
+            Err(error) => Err(error),
+        },
+    };
+    // Last, so the bot's own shutdown lines are exported too.
+    if let Some(otel) = otel {
+        otel.shutdown().await;
+    }
+    outcome
+}
+
+async fn run_prepared(
+    prepared: Prepared,
+    startup: tracing::Span,
+    shutdown: impl Future<Output = Result<()>>,
+) -> Result<()> {
     let Prepared {
         client,
         incoming,
         services,
         aviation_tracker_rx,
         web_spawner,
-    } = prepare(
-        config,
-        settings_store,
-        settings_handle,
-        observability.log_ring(),
-    )
-    .instrument(startup.clone())
-    .await?;
-
+    } = prepared;
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let mut bot_task = tokio::spawn(run_bot(
         client,
@@ -151,10 +179,10 @@ pub async fn main() -> Result<()> {
         shutdown_rx,
     ));
 
-    let outcome = tokio::select! {
+    tokio::select! {
         biased;
         result = &mut bot_task => join_bot_task(result),
-        signal = wait_for_shutdown_signal() => {
+        signal = shutdown => {
             if let Err(error) = signal {
                 // Signal registration failure is still a process fault, but do
                 // not abort `run_bot`: request its normal drain first, join it,
@@ -183,12 +211,7 @@ pub async fn main() -> Result<()> {
                 }
             }
         }
-    };
-    // Last, so the bot's own shutdown lines are exported too.
-    if let Some(otel) = otel {
-        otel.shutdown().await;
     }
-    outcome
 }
 
 /// Everything `run_bot` needs, built inside the `startup` trace.
