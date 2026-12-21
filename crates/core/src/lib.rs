@@ -132,7 +132,7 @@ pub struct Services {
     /// reads via the handle.
     pub settings_store: Arc<crate::settings::SettingsStore>,
     /// Shared connectivity flag flipped by the latency monitor. Read by the
-    /// web dashboard's `/healthz` endpoint.
+    /// web dashboard's `/readyz` endpoint.
     pub irc_connected: Arc<std::sync::atomic::AtomicBool>,
     /// Shared EMA latency estimate. Seeded from `twitch.expected_latency` at
     /// composition; the latency handler re-bases it live when that setting is

@@ -66,7 +66,7 @@ pub async fn run_latency_handler<T, L>(
 
     // Spawned only after the IRC client authenticated and joined channels, so the
     // connection is healthy at this point. Mark healthy immediately — without
-    // this, /healthz returns 503 for the full 5-min ping interval after start.
+    // this, /readyz returns 503 for the full 5-min ping interval after start.
     irc_connected.store(true, Ordering::Relaxed);
 
     // Armed at construction: a settings commit fired between here and the

@@ -107,15 +107,14 @@ async fn auth_start_redirects_to_twitch() {
 }
 
 #[tokio::test]
-async fn healthz_is_public() {
+async fn operational_probes_are_public() {
     let app = app().await;
 
-    let req = Request::builder()
-        .uri("/healthz")
-        .body(Body::empty())
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
+    for path in ["/healthz", "/readyz"] {
+        let req = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+    }
 }
 
 #[tokio::test]

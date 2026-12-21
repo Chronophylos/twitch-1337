@@ -33,10 +33,10 @@ fn git_sha() -> String {
     if let Ok(sha) = env::var("GIT_SHA")
         && !sha.is_empty()
     {
-        return sha.chars().take(7).collect();
+        return sha;
     }
     Command::new("git")
-        .args(["rev-parse", "--short=7", "HEAD"])
+        .args(["rev-parse", "HEAD"])
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -65,7 +65,12 @@ fn main() {
         println!("cargo:rerun-if-changed=assets/{name}");
     }
 
-    println!("cargo:rustc-env=GIT_SHA_SHORT={}", git_sha());
+    let sha = git_sha();
+    println!(
+        "cargo:rustc-env=GIT_SHA_SHORT={}",
+        sha.chars().take(7).collect::<String>()
+    );
+    println!("cargo:rustc-env=GIT_SHA_FULL={sha}");
     println!("cargo:rerun-if-env-changed=GIT_SHA");
     println!("cargo:rerun-if-changed=../../.git/HEAD");
     println!("cargo:rerun-if-changed=../../.git/refs/heads");

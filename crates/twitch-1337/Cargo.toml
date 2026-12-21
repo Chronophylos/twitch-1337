@@ -14,7 +14,10 @@ eyre = { workspace = true }
 jiff = { workspace = true }
 mimalloc = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true }
+rustls-native-certs = "0.8"
 secrecy = { workspace = true }
+tempfile = "3"
 tokio = { workspace = true }
 tracing = { workspace = true }
 twitch-1337-core = { path = "../core" }
