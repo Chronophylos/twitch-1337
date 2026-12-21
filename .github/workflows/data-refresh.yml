@@ -9,13 +9,12 @@ jobs:
   refresh:
     name: regenerate CSVs and open PR
     runs-on: ubuntu-latest
-    # All writes go through DATA_REFRESH_PAT; GITHUB_TOKEN only reads.
+    # All writes go through the data-refresh App token; GITHUB_TOKEN only reads.
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          token: ${{ secrets.DATA_REFRESH_PAT }}
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@v10.4.2
@@ -32,33 +31,26 @@ jobs:
       - name: Regenerate flight OurAirports CSVs
         run: bash scripts/update-ourairports.sh
 
-      - name: Count rows for PR body
-        id: counts
-        run: |
-          {
-            echo "airlines=$(wc -l < crates/data/assets/location/airlines.csv)"
-            echo "airports=$(wc -l < crates/data/assets/location/airports.csv)"
-            echo "plz=$(wc -l < crates/data/assets/location/plz.csv)"
-            echo "oa_airports=$(wc -l < crates/data/assets/flight/ourairports/airports.csv)"
-            echo "oa_runways=$(wc -l < crates/data/assets/flight/ourairports/runways.csv)"
-          } >> "$GITHUB_OUTPUT"
+      - name: Summarize changes for PR
+        id: summary
+        run: uv run scripts/data-refresh-summary.py --body-path "$RUNNER_TEMP/pr-body.md"
+
+      # Minted last so the update scripts never run while a write token exists.
+      - name: Mint data-refresh App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.DATA_REFRESH_APP_ID }}
+          private-key: ${{ secrets.DATA_REFRESH_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - uses: peter-evans/create-pull-request@v8.1.3
         with:
-          token: ${{ secrets.DATA_REFRESH_PAT }}
+          token: ${{ steps.app-token.outputs.token }}
+          sign-commits: true
           branch: chore/data-refresh
-          title: 'chore(data): refresh CSVs'
-          commit-message: 'chore(data): refresh CSVs'
-          body: |
-            Automated weekly refresh of public-dataset CSVs.
-
-            **Row counts**
-            - `crates/data/assets/location/airlines.csv`: ${{ steps.counts.outputs.airlines }} rows
-            - `crates/data/assets/location/airports.csv`: ${{ steps.counts.outputs.airports }} rows
-            - `crates/data/assets/location/plz.csv`: ${{ steps.counts.outputs.plz }} rows
-            - `crates/data/assets/flight/ourairports/airports.csv`: ${{ steps.counts.outputs.oa_airports }} rows
-            - `crates/data/assets/flight/ourairports/runways.csv`: ${{ steps.counts.outputs.oa_runways }} rows
-
-            Merge if the diff looks reasonable. If CI fails, a parser likely
-            needs to be adjusted for an upstream schema change.
+          title: ${{ steps.summary.outputs.title }}
+          commit-message: ${{ steps.summary.outputs.title }}
+          body-path: ${{ runner.temp }}/pr-body.md
           delete-branch: true

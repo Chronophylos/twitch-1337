@@ -89,6 +89,7 @@ data-refresh:
   uv run scripts/update-airports.py
   uv run scripts/update-plz.py
   bash scripts/update-ourairports.sh
+  uv run scripts/data-refresh-summary.py
 
 # The `test` CI job covers the web crate's other tests. Starts chromedriver on
 # :9515 if not already up and stops it on exit; needs a chromedriver that
