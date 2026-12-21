@@ -1,0 +1,65 @@
+name: Docker image scan
+
+on:
+  schedule:
+    - cron: '0 5 * * 0'
+  workflow_call:
+    inputs:
+      digest:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  scan:
+    name: trivy image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select scan target
+        id: target
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          if [[ -n $DIGEST ]]; then
+            [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+            echo "ref=@$DIGEST" >> "$GITHUB_OUTPUT"
+          elif [[ $GITHUB_EVENT_NAME == schedule && $GITHUB_WORKFLOW == 'Docker image scan' ]]; then
+            echo 'ref=:latest' >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+          echo "START=$(date +%s)" >> "$GITHUB_ENV"
+
+      # Keep the incident pin and severity policy aligned with sast.yml.
+      - uses: aquasecurity/trivy-action@v0.36.0
+        id: trivy
+        with:
+          scan-type: image
+          image-ref: ghcr.io/chronophylos/twitch-1337${{ steps.target.outputs.ref }}
+          scanners: vuln
+          format: sarif
+          output: trivy-image.sarif
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - if: always() && steps.target.outcome == 'success'
+        env:
+          RESULT: ${{ steps.trivy.outcome }}
+        run: echo "- Trivy (fixable HIGH/CRITICAL) $RESULT in $(( $(date +%s) - START ))s" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: github/codeql-action/upload-sarif@v4.39.6
+        if: always() && !github.event.repository.private && steps.target.outcome == 'success'
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image

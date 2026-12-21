@@ -5,18 +5,31 @@ on:
     - cron: '0 4 * * 0'  # Sundays 04:00 UTC, after data-refresh at 03:00
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   prune:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: ghcr-artifacts
+      queue: max
     runs-on: ubuntu-latest
     permissions:
+      actions: read
+      contents: read
+      deployments: read
       packages: write
     steps:
-      - uses: actions/delete-package-versions@v5.0.0
+      - uses: actions/checkout@v7.0.1
         with:
-          package-name: twitch-1337
-          package-type: container
-          min-versions-to-keep: 30
-          delete-only-untagged-versions: false
+          persist-credentials: false
+
+      - name: Check retention policy
+        run: python3 -m unittest discover -s scripts/docker -p test_retention.py
+
+      - name: Retain complete releases (manual runs are read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_RETENTION_ENABLED: ${{ github.ref == 'refs/heads/main' && github.event_name == 'schedule' && vars.GHCR_RETENTION_ENABLED == 'true' }}
+        shell: bash
+        run: python3 scripts/docker/retention.py | tee -a "$GITHUB_STEP_SUMMARY"

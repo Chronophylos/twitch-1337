@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Test artifact policies
+        run: python3 -m unittest discover -s scripts/docker
+
 
       - uses: dorny/paths-filter@v4.0.3
         id: filter
