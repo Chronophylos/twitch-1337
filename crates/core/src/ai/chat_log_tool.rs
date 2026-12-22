@@ -336,7 +336,22 @@ fn day_window(
             .ok()
             .ok_or(msg::BAD_DATE)
     };
-    Ok((berlin(start)?, berlin(end)?))
+    let (start, end) = (berlin(start)?, berlin(end)?);
+    // The spring gap moves 02:30 to 03:30, past an end of 03:00.
+    if end <= start {
+        return Err(msg::BAD_TIME);
+    }
+    Ok((start, end))
+}
+
+#[cfg(test)]
+#[test]
+fn day_window_in_the_dst_gap_is_never_reversed() {
+    assert_eq!(
+        day_window("2026-03-29", Some("02:30"), Some("03:00")),
+        Err(msg::BAD_TIME)
+    );
+    assert!(day_window("2026-03-29", Some("01:30"), Some("03:00")).is_ok());
 }
 
 pub async fn execute_search_chat_archive(
