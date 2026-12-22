@@ -16,6 +16,8 @@ const OPENROUTER_MODELS_URL: &str = "https://openrouter.ai/api/v1/models";
 const CACHE_TTL: Duration = Duration::from_secs(300);
 /// After a failed fetch with no stale catalog, suppress retries for this long.
 const FAILURE_BACKOFF: Duration = Duration::from_secs(60);
+/// The catalog only supplies a display label, so a turn never waits longer.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(3);
 
 struct CachedCatalog {
     fetched_at: Instant,
@@ -145,6 +147,7 @@ impl ModelCatalog {
         let resp: serde_json::Value = self
             .http
             .get(&self.models_url)
+            .timeout(FETCH_TIMEOUT)
             .send_traced()
             .await
             .wrap_err("openrouter models request failed")?
@@ -254,6 +257,23 @@ mod tests {
         let catalog = test_catalog("http://127.0.0.1:1/unreachable".into());
         let name = catalog.display_name(&openai_conn(), "gpt-5").await;
         assert_eq!(name, "gpt-5");
+    }
+
+    #[tokio::test]
+    async fn stalled_catalog_falls_back_to_the_model_id() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+            .mount(&server)
+            .await;
+        let catalog = test_catalog(server.uri());
+        let name = tokio::time::timeout(
+            FETCH_TIMEOUT * 3,
+            catalog.display_name(&openrouter_conn(), "google/gemma-3-4b-it"),
+        )
+        .await
+        .expect("a stalled catalog must not hold the turn");
+        assert_eq!(name, "google/gemma-3-4b-it");
     }
 
     #[tokio::test]
