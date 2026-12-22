@@ -27,9 +27,10 @@ use crate::ai::content;
 use crate::ai::memory::AiMemoryV2;
 use crate::ai::memory::inject;
 use crate::ai::memory::tools::{
-    ChatTurnExecutor, ChatTurnExecutorOpts, chat_turn_tools, grok_chat_turn_tools,
+    MemoryExecutor, MemoryExecutorOpts, chat_turn_tools, grok_chat_turn_tools,
 };
 use crate::ai::memory::types::Role;
+use crate::ai::memory::writer::Writer;
 use crate::ai::model_catalog::ModelCatalog;
 use crate::ai::recap::RecapHandle;
 use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
@@ -528,7 +529,7 @@ impl TurnRunner {
         // needs. Two agents, two memory postures.
         input.cancellation.check()?;
         // Before the bodies are read, so a Forget from here on is noticed.
-        let writable_user_ids = mem.store.list_user_ids().await.unwrap_or_default();
+        let existing_sheets = mem.store.list_user_ids().await.unwrap_or_default();
         let (recent_chat, recent_users, memory, scratch, readable_paths) = if grok_alias {
             let g = inject::build_grok_turn_context(
                 &mem.store,
@@ -646,13 +647,21 @@ impl TurnRunner {
                 }
             }
         }
+        // Last, so the speaker carries the name from this very message.
+        known_identities.insert(
+            input.speaker.user_id.clone(),
+            (
+                input.speaker.login.clone(),
+                input.speaker.display_name.clone(),
+            ),
+        );
 
-        let exec = ChatTurnExecutor::new(ChatTurnExecutorOpts {
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
             store: mem.store.clone(),
-            speaker_user_id: input.speaker.user_id.clone(),
-            speaker_login: input.speaker.login.clone(),
-            speaker_display_name: input.speaker.display_name.clone(),
-            speaker_role: role,
+            writer: Writer::Viewer {
+                user_id: input.speaker.user_id.clone(),
+                role,
+            },
             // Grok has no write tools registered; a zero quota backs up the
             // dispatch gate against a hallucinated write_file call.
             max_writes_per_turn: if grok_alias { 0 } else { max_writes_per_turn },
@@ -660,9 +669,8 @@ impl TurnRunner {
             inject_nonce: self.prompt_nonce.clone(),
             known_identities,
             pronouns: Some(self.pronouns.clone()),
-            // Existing sheets stay writable even when the subject is not in
-            // this turn's chat window; an id that is in neither is invented.
-            writable_user_ids,
+            existing_sheets,
+            unseen_sheets: BTreeSet::new(),
         });
 
         let mut tools = if grok_alias {
@@ -926,7 +934,7 @@ impl LlmClient for CancellableClient<'_> {
 struct V2Executor<'a> {
     /// Names of the tool definitions sent with this turn's request.
     registered_tools: &'a HashSet<String>,
-    chat: &'a ChatTurnExecutor,
+    chat: &'a MemoryExecutor,
     reminders: &'a crate::reminders::ReminderHandle,
     speaker: &'a TurnSpeaker,
     recent_users: &'a BTreeMap<String, String>,

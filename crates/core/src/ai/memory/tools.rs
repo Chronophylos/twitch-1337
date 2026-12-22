@@ -16,7 +16,8 @@ use crate::ai::memory::sanitize::{
     validate_scratch_slug, write_path_to_kind,
 };
 use crate::ai::memory::store::{MemoryStore, UserIdentity, WriteError};
-use crate::ai::memory::types::{FileKind, Role};
+use crate::ai::memory::types::FileKind;
+use crate::ai::memory::writer::{SheetState, Target, Writer};
 use crate::pronouns::PronounsClient;
 
 /// User-facing wording for this module (tool results the model reads).
@@ -31,10 +32,8 @@ pub mod msg {
     pub const IO_ERROR: &str = "io_error: the memory store could not be accessed, try again later";
     pub const SCRATCH_FULL: &str =
         "scratch_full: the maximum number of scratch files already exists";
-    pub const NOT_OWNER_OVERWRITE: &str =
-        "permission_denied: regulars may only overwrite scratch files they created";
-    pub const NOT_OWNER_DELETE: &str =
-        "permission_denied: regulars may only delete scratch files they created";
+    pub const NOT_OWNER: &str =
+        "permission_denied: regulars may only overwrite or delete scratch files they created";
     pub const DENY_SOUL: &str = "SOUL.md is rewritten only by the daily dreamer ritual";
     pub const DENY_LORE: &str = "editing LORE.md requires moderator or higher";
     pub const DENY_OTHER_USER: &str = "regulars may only edit their own user memory file";
@@ -73,6 +72,13 @@ pub mod msg {
         )
     }
 
+    pub fn sheet_not_loaded(user_id: impl Display) -> String {
+        format!(
+            "sheet_not_loaded: users/{user_id}.md exists but its body was not in your prompt, \
+             and write_file replaces the whole file. Leave it for a later run."
+        )
+    }
+
     pub fn not_in_index(path: impl Display, listed: impl Display) -> String {
         format!("invalid_path: {path} is not in this turn's memory index. Readable paths: {listed}")
     }
@@ -91,7 +97,7 @@ fn map_write_err(err: WriteError) -> String {
         WriteError::ScratchFull => msg::SCRATCH_FULL.into(),
         WriteError::InvalidSlug => msg::INVALID_SLUG.into(),
         WriteError::ReservedSlug => msg::RESERVED_SLUG.into(),
-        WriteError::NotOwner => msg::NOT_OWNER_OVERWRITE.into(),
+        WriteError::NotOwner => msg::NOT_OWNER.into(),
         WriteError::Gone => msg::SHEET_GONE.into(),
         // Only the dashboard sets identity overrides; kept for exhaustiveness.
         WriteError::InvalidField { field } => msg::invalid_field(field),
@@ -178,15 +184,12 @@ pub fn dreamer_tools() -> Vec<ToolDefinition> {
 }
 
 // ---------------------------------------------------------------------------
-// ChatTurnExecutor
+// MemoryExecutor
 // ---------------------------------------------------------------------------
 
-pub struct ChatTurnExecutorOpts {
+pub struct MemoryExecutorOpts {
     pub store: MemoryStore,
-    pub speaker_user_id: String,
-    pub speaker_login: String,
-    pub speaker_display_name: String,
-    pub speaker_role: Role,
+    pub writer: Writer,
     /// Maximum write-class tool calls (write_file, write_scratch, delete_scratch)
     /// per turn.
     pub max_writes_per_turn: usize,
@@ -196,73 +199,47 @@ pub struct ChatTurnExecutorOpts {
     /// Nonce for fencing `read_memory` results. Same nonce as the turn's
     /// injected blocks so the model sees one consistent fence scheme.
     pub inject_nonce: String,
-    /// `user_id -> (login, display_name)` for everyone in this turn's chat
-    /// history. Lets a write to *someone else's* sheet still stamp identity —
-    /// otherwise a sheet first created for a third party is born nameless and
-    /// stays that way, since every later write only ever preserves.
+    /// `user_id -> (login, display_name)` for everyone in this run's chat,
+    /// speaker included. They may get a new sheet, and a write to one stamps
+    /// the identity: a sheet born nameless stays that way, since every later
+    /// write only ever preserves.
     pub known_identities: HashMap<String, (String, String)>,
     /// Pronouns lookup, consulted only when a write resolves the subject's
     /// login. `None` (dreamer, tests) skips the lookup and preserves whatever
     /// is on disk.
     pub pronouns: Option<Arc<PronounsClient>>,
-    /// User ids that had a sheet when this turn read Memory. Together with the
-    /// speaker's own id and `known_identities`, this is the full set
-    /// `write_file` may target. Anything else is an id the model made up:
-    /// nothing in the turn carries a Twitch id for it, so it cannot be real.
-    /// A sheet listed here that is gone by the time of the write was forgotten
-    /// and stays gone.
-    pub writable_user_ids: BTreeSet<String>,
+    /// User ids that had a sheet when this run read Memory. One that is gone by
+    /// the time of the write was forgotten and stays gone.
+    pub existing_sheets: BTreeSet<String>,
+    /// Existing sheets whose body did not fit the prompt. `write_file`
+    /// replaces the whole body, so these are refused for the run.
+    pub unseen_sheets: BTreeSet<String>,
 }
 
-pub struct ChatTurnExecutor {
-    opts: ChatTurnExecutorOpts,
+/// Runs the memory tools of one Turn or Ritual, as its [`Writer`].
+pub struct MemoryExecutor {
+    opts: MemoryExecutorOpts,
     write_count: AtomicUsize,
 }
 
-impl ChatTurnExecutor {
-    pub fn new(opts: ChatTurnExecutorOpts) -> Self {
+impl MemoryExecutor {
+    pub fn new(opts: MemoryExecutorOpts) -> Self {
         Self {
             opts,
             write_count: AtomicUsize::new(0),
         }
     }
 
-    fn role(&self) -> Role {
-        self.opts.speaker_role
-    }
-
-    /// Returns `None` if the speaker may write `path`, or `Some(reason)`
-    /// naming which rule blocked it (used as the `permission_denied:` clause).
-    fn deny_reason_for_write_path(&self, path: &WritePath) -> Option<&'static str> {
-        match (path, self.role()) {
-            (WritePath::Soul, Role::Dreamer) => None,
-            (WritePath::Soul, _) => Some(msg::DENY_SOUL),
-            (WritePath::Lore, Role::Regular) => Some(msg::DENY_LORE),
-            (WritePath::Lore, _) => None,
-            (WritePath::User { user_id }, Role::Regular) => {
-                if user_id == &self.opts.speaker_user_id {
-                    None
-                } else {
-                    Some(msg::DENY_OTHER_USER)
-                }
-            }
-            (WritePath::User { .. }, _) => None,
+    fn sheet_state(&self, user_id: &str) -> SheetState {
+        if self.opts.unseen_sheets.contains(user_id) {
+            SheetState::NotShown
+        } else if self.opts.existing_sheets.contains(user_id) {
+            SheetState::Existing
+        } else if self.opts.known_identities.contains_key(user_id) {
+            SheetState::New
+        } else {
+            SheetState::Unknown
         }
-    }
-
-    /// `Some(id)` when `path` targets a user sheet whose id appears nowhere
-    /// this turn: not the speaker, not in the chat history, and no file on
-    /// disk. The dreamer reads logins out of the transcript and used to mint
-    /// plausible-looking numbers for them, which produced duplicate sheets
-    /// under ids no Twitch account owns.
-    fn unknown_user_id<'a>(&self, path: &'a WritePath) -> Option<&'a str> {
-        let WritePath::User { user_id } = path else {
-            return None;
-        };
-        let known = user_id == &self.opts.speaker_user_id
-            || self.opts.known_identities.contains_key(user_id)
-            || self.opts.writable_user_ids.contains(user_id);
-        (!known).then_some(user_id.as_str())
     }
 
     /// Attempt to consume one write from the per-turn quota.
@@ -282,6 +259,20 @@ impl ChatTurnExecutor {
         }
     }
 
+    /// The tool result for a store call that took a quota slot.
+    fn finish_write(&self, result: Result<(), WriteError>) -> String {
+        match result {
+            Ok(()) => "ok".into(),
+            Err(e) => {
+                if matches!(e, WriteError::NotOwner | WriteError::Gone) {
+                    // A denied write is not a write: hand the quota slot back.
+                    self.write_count.fetch_sub(1, Ordering::SeqCst);
+                }
+                map_write_err(e)
+            }
+        }
+    }
+
     async fn handle_write_file(&self, call: &ToolCall) -> String {
         let args: WriteFileArgs = match call.parse_args() {
             Ok(a) => a,
@@ -291,12 +282,18 @@ impl ChatTurnExecutor {
             Ok(p) => p,
             Err(PathError) => return msg::INVALID_WRITE_PATH.into(),
         };
-        if let Some(reason) = self.deny_reason_for_write_path(&path) {
-            return msg::permission_denied(reason);
-        }
-        if let Some(user_id) = self.unknown_user_id(&path) {
-            return msg::unknown_user_id(user_id);
-        }
+        let target = match &path {
+            WritePath::Soul => Target::Soul,
+            WritePath::Lore => Target::Lore,
+            WritePath::User { user_id } => Target::Sheet {
+                user_id,
+                state: self.sheet_state(user_id),
+            },
+        };
+        let condition = match self.opts.writer.may_write(target) {
+            Ok(condition) => condition,
+            Err(denied) => return denied,
+        };
         if check_body(&args.body).is_err() {
             return msg::INVALID_BODY.into();
         }
@@ -305,18 +302,15 @@ impl ChatTurnExecutor {
         }
 
         let kind = write_path_to_kind(path);
-        // Identity for the sheet's *subject*: the speaker for their own file,
-        // otherwise whatever this turn's chat history knows about that id.
-        // Still `None` for a stranger, which lets the store preserve disk.
+        // Identity for the sheet's *subject*. `None` for someone who is not in
+        // this run's chat, which lets the store preserve disk.
         let (login, display) = match &kind {
-            FileKind::User { user_id } if user_id == &self.opts.speaker_user_id => (
-                Some(self.opts.speaker_login.as_str()),
-                Some(self.opts.speaker_display_name.as_str()),
-            ),
-            FileKind::User { user_id } => match self.opts.known_identities.get(user_id) {
-                Some((l, d)) => (Some(l.as_str()), Some(d.as_str())),
-                None => (None, None),
-            },
+            FileKind::User { user_id } => self
+                .opts
+                .known_identities
+                .get(user_id)
+                .map(|(login, display)| (login.as_str(), display.as_str()))
+                .unzip(),
             _ => (None, None),
         };
         // Only ask the pronouns service when we actually resolved a login, so
@@ -331,23 +325,12 @@ impl ChatTurnExecutor {
             display_name: display,
             pronouns: pronouns.as_deref(),
         };
-        let store = &self.opts.store;
-        let result = match &kind {
-            FileKind::User { user_id } if self.opts.writable_user_ids.contains(user_id) => {
-                store.write_existing(&kind, &args.body, ident).await
-            }
-            _ => store.write(&kind, &args.body, ident).await,
-        };
-        match result {
-            Ok(()) => "ok".into(),
-            Err(e) => {
-                if matches!(e, WriteError::Gone) {
-                    // A denied write is not a write: hand the quota slot back.
-                    self.write_count.fetch_sub(1, Ordering::SeqCst);
-                }
-                map_write_err(e)
-            }
-        }
+        self.finish_write(
+            self.opts
+                .store
+                .write_if(&kind, &args.body, ident, condition)
+                .await,
+        )
     }
 
     async fn handle_write_scratch(&self, call: &ToolCall) -> String {
@@ -363,37 +346,22 @@ impl ChatTurnExecutor {
         if check_body(&args.body).is_err() {
             return msg::INVALID_BODY.into();
         }
+        let condition = match self.opts.writer.may_write(Target::Scratch) {
+            Ok(condition) => condition,
+            Err(denied) => return denied,
+        };
         if !self.try_consume_write_quota() {
             return msg::WRITE_QUOTA_EXHAUSTED.into();
         }
 
         let kind = FileKind::Scratch { slug: args.slug };
-        let speaker = self.opts.speaker_user_id.as_str();
-        // Regulars may only overwrite their own scratch files. The store checks
-        // ownership under the per-path lock so check and write cannot race.
-        let result = match self.role() {
-            Role::Regular => {
-                self.opts
-                    .store
-                    .write_scratch_owned(&kind, &args.body, speaker)
-                    .await
-            }
-            _ => {
-                self.opts
-                    .store
-                    .write_scratch(&kind, &args.body, Some(speaker))
-                    .await
-            }
-        };
-        match result {
-            Ok(()) => "ok".into(),
-            Err(WriteError::NotOwner) => {
-                // A denied write is not a write: hand the quota slot back.
-                self.write_count.fetch_sub(1, Ordering::SeqCst);
-                map_write_err(WriteError::NotOwner)
-            }
-            Err(e) => map_write_err(e),
-        }
+        let creator = Some(self.opts.writer.id());
+        self.finish_write(
+            self.opts
+                .store
+                .write_scratch_if(&kind, &args.body, creator, condition)
+                .await,
+        )
     }
 
     async fn handle_delete_scratch(&self, call: &ToolCall) -> String {
@@ -404,28 +372,20 @@ impl ChatTurnExecutor {
         if let Err(e) = validate_scratch_slug(&args.slug) {
             return map_slug_err(e);
         }
-
-        // Check ownership before consuming quota.
-        let owner = match self.opts.store.read_scratch(&args.slug).await {
-            Ok(f) => f.frontmatter.created_by,
-            Err(e) => return map_write_err(e),
+        let condition = match self.opts.writer.may_write(Target::Scratch) {
+            Ok(condition) => condition,
+            Err(denied) => return denied,
         };
-        let allowed = match self.role() {
-            Role::Regular => owner.as_deref() == Some(self.opts.speaker_user_id.as_str()),
-            _ => true,
-        };
-        if !allowed {
-            return msg::NOT_OWNER_DELETE.into();
-        }
-
         if !self.try_consume_write_quota() {
             return msg::WRITE_QUOTA_EXHAUSTED.into();
         }
 
-        match self.opts.store.delete_scratch(&args.slug).await {
-            Ok(()) => "ok".into(),
-            Err(e) => map_write_err(e),
-        }
+        self.finish_write(
+            self.opts
+                .store
+                .delete_scratch_if(&args.slug, condition)
+                .await,
+        )
     }
 
     async fn handle_read_memory(&self, call: &ToolCall) -> String {
@@ -473,7 +433,7 @@ impl ChatTurnExecutor {
 }
 
 #[async_trait]
-impl ToolExecutor for ChatTurnExecutor {
+impl ToolExecutor for MemoryExecutor {
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
         let content = match call.name.as_str() {
             "write_file" => self.handle_write_file(call).await,
@@ -483,81 +443,6 @@ impl ToolExecutor for ChatTurnExecutor {
             _ => msg::UNKNOWN_TOOL.to_string(),
         };
         ToolResultMessage::for_call(call, content)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// DreamerExecutor
-// ---------------------------------------------------------------------------
-
-pub struct DreamerExecutorOpts {
-    pub store: MemoryStore,
-    pub max_writes_per_turn: usize,
-    /// Every user sheet that existed when the ritual read Memory.
-    pub known_user_ids: BTreeSet<String>,
-    /// User id to login for the speakers in the transcript, who may get a new
-    /// sheet. It needs the login: chat turns find a sheet by it.
-    pub logins: HashMap<String, String>,
-    /// Existing sheets whose body did not fit the prompt. `write_file`
-    /// replaces the whole body, so these are refused for the run.
-    pub unseen_user_ids: BTreeSet<String>,
-}
-
-pub struct DreamerExecutor {
-    inner: ChatTurnExecutor,
-    unseen_user_ids: BTreeSet<String>,
-}
-
-impl DreamerExecutor {
-    pub fn new(opts: DreamerExecutorOpts) -> Self {
-        Self {
-            inner: ChatTurnExecutor::new(ChatTurnExecutorOpts {
-                store: opts.store,
-                speaker_user_id: "dreamer".into(),
-                speaker_login: String::new(),
-                speaker_display_name: String::new(),
-                speaker_role: Role::Dreamer,
-                max_writes_per_turn: opts.max_writes_per_turn,
-                readable_paths: BTreeSet::new(),
-                inject_nonce: String::new(),
-                known_identities: opts
-                    .logins
-                    .into_iter()
-                    .map(|(id, login)| (id, (login, String::new())))
-                    .collect(),
-                pronouns: None,
-                writable_user_ids: opts.known_user_ids,
-            }),
-            unseen_user_ids: opts.unseen_user_ids,
-        }
-    }
-
-    /// The unseen sheet a `write_file` call targets, if any.
-    fn unseen_target(&self, call: &ToolCall) -> Option<String> {
-        if call.name != "write_file" {
-            return None;
-        }
-        let args: WriteFileArgs = call.parse_args().ok()?;
-        match parse_write_path(&args.path).ok()? {
-            WritePath::User { user_id } if self.unseen_user_ids.contains(&user_id) => Some(user_id),
-            _ => None,
-        }
-    }
-}
-
-#[async_trait]
-impl ToolExecutor for DreamerExecutor {
-    async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
-        if let Some(user_id) = self.unseen_target(call) {
-            return ToolResultMessage::for_call(
-                call,
-                format!(
-                    "sheet_not_loaded: users/{user_id}.md exists but its body was not in your prompt, \
-                     and write_file replaces the whole file. Leave it for a later run."
-                ),
-            );
-        }
-        self.inner.execute(call).await
     }
 }
 
@@ -582,7 +467,7 @@ mod exec_tests {
 
     use super::*;
     use crate::ai::memory::store::MemoryStore;
-    use crate::ai::memory::types::Caps;
+    use crate::ai::memory::types::{Caps, Role};
     use crate::settings::Settings;
 
     fn test_handle() -> crate::settings::SettingsHandle {
@@ -608,20 +493,50 @@ mod exec_tests {
         }
     }
 
-    async fn make_executor(role: Role, store: MemoryStore, max_writes: usize) -> ChatTurnExecutor {
-        let writable_user_ids = store.list_user_ids().await.unwrap();
-        ChatTurnExecutor::new(ChatTurnExecutorOpts {
+    fn viewer(user_id: &str, role: Role) -> Writer {
+        Writer::Viewer {
+            user_id: user_id.into(),
+            role,
+        }
+    }
+
+    async fn make_executor(role: Role, store: MemoryStore, max_writes: usize) -> MemoryExecutor {
+        let existing_sheets = store.list_user_ids().await.unwrap();
+        MemoryExecutor::new(MemoryExecutorOpts {
             store,
-            speaker_user_id: "12345".into(),
-            speaker_login: "alice".into(),
-            speaker_display_name: "Alice".into(),
-            speaker_role: role,
+            writer: viewer("12345", role),
             max_writes_per_turn: max_writes,
             readable_paths: Default::default(),
             inject_nonce: "n0".into(),
-            known_identities: HashMap::new(),
+            known_identities: HashMap::from([(
+                "12345".to_string(),
+                ("alice".to_string(), "Alice".to_string()),
+            )]),
             pronouns: None,
-            writable_user_ids,
+            existing_sheets,
+            unseen_sheets: BTreeSet::new(),
+        })
+    }
+
+    /// `speakers`: `(user id, login)` from the transcript.
+    async fn make_dreamer(
+        store: &MemoryStore,
+        speakers: &[(&str, &str)],
+        unseen: &[&str],
+    ) -> MemoryExecutor {
+        MemoryExecutor::new(MemoryExecutorOpts {
+            store: store.clone(),
+            writer: Writer::Dreamer,
+            max_writes_per_turn: 32,
+            readable_paths: BTreeSet::new(),
+            inject_nonce: String::new(),
+            known_identities: speakers
+                .iter()
+                .map(|(id, login)| (id.to_string(), (login.to_string(), String::new())))
+                .collect(),
+            pronouns: None,
+            existing_sheets: store.list_user_ids().await.unwrap(),
+            unseen_sheets: unseen.iter().map(ToString::to_string).collect(),
         })
     }
 
@@ -629,12 +544,9 @@ mod exec_tests {
     async fn mod_write_to_third_party_sheet_stamps_identity_from_chat_history() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let exec = ChatTurnExecutor::new(ChatTurnExecutorOpts {
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
             store: store.clone(),
-            speaker_user_id: "12345".into(),
-            speaker_login: "alice".into(),
-            speaker_display_name: "Alice".into(),
-            speaker_role: Role::Moderator,
+            writer: viewer("12345", Role::Moderator),
             max_writes_per_turn: 8,
             readable_paths: Default::default(),
             inject_nonce: "n0".into(),
@@ -643,7 +555,8 @@ mod exec_tests {
                 "99".to_string(),
                 ("bobby".to_string(), "BobbyTables".to_string()),
             )]),
-            writable_user_ids: BTreeSet::new(),
+            existing_sheets: BTreeSet::new(),
+            unseen_sheets: BTreeSet::new(),
         });
         let r = exec
             .execute(&call(
@@ -667,18 +580,16 @@ mod exec_tests {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
         // Moderator: role is not what stops this write, the unknown id is.
-        let exec = ChatTurnExecutor::new(ChatTurnExecutorOpts {
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
             store: store.clone(),
-            speaker_user_id: "12345".into(),
-            speaker_login: "alice".into(),
-            speaker_display_name: "Alice".into(),
-            speaker_role: Role::Moderator,
+            writer: viewer("12345", Role::Moderator),
             max_writes_per_turn: 8,
             readable_paths: Default::default(),
             inject_nonce: "n0".into(),
             known_identities: HashMap::new(),
             pronouns: None,
-            writable_user_ids: BTreeSet::new(),
+            existing_sheets: BTreeSet::new(),
+            unseen_sheets: BTreeSet::new(),
         });
         let r = exec
             .execute(&call(
@@ -718,21 +629,22 @@ mod exec_tests {
             .await;
 
         let make = |base: String| {
-            ChatTurnExecutor::new(ChatTurnExecutorOpts {
+            MemoryExecutor::new(MemoryExecutorOpts {
                 store: store.clone(),
-                speaker_user_id: "12345".into(),
-                speaker_login: "alice".into(),
-                speaker_display_name: "Alice".into(),
-                speaker_role: Role::Regular,
+                writer: viewer("12345", Role::Regular),
                 max_writes_per_turn: 8,
                 readable_paths: Default::default(),
                 inject_nonce: "n0".into(),
-                known_identities: HashMap::new(),
+                known_identities: HashMap::from([(
+                    "12345".to_string(),
+                    ("alice".to_string(), "Alice".to_string()),
+                )]),
                 pronouns: Some(Arc::new(PronounsClient::with_base_url(
                     twitch_1337_outbound::client().build().unwrap(),
                     base,
                 ))),
-                writable_user_ids: BTreeSet::new(),
+                existing_sheets: BTreeSet::new(),
+                unseen_sheets: BTreeSet::new(),
             })
         };
         let write = serde_json::json!({"path": "users/12345.md", "body": "hi"});
@@ -771,45 +683,78 @@ mod exec_tests {
         );
     }
 
+    /// Every writer against every kind of target. `ok` or the error code.
     #[tokio::test]
-    async fn regular_cannot_write_lore_soul_or_other_user() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let exec = make_executor(Role::Regular, store.clone(), 8).await;
-        for (path, reason) in [
-            ("LORE.md", msg::DENY_LORE),
-            ("SOUL.md", msg::DENY_SOUL),
-            ("users/99.md", msg::DENY_OTHER_USER),
+    async fn who_may_write_what() {
+        const DENIED: &str = "permission_denied";
+        // Columns: regular, moderator, broadcaster, dreamer.
+        let write = |path: &str| call("write_file", serde_json::json!({"path": path, "body": "x"}));
+        let scratch = |slug: &str| {
+            call(
+                "write_scratch",
+                serde_json::json!({"slug": slug, "body": "x"}),
+            )
+        };
+        let delete = |slug: &str| call("delete_scratch", serde_json::json!({"slug": slug}));
+        for (call, expected) in [
+            (write("SOUL.md"), [DENIED, DENIED, DENIED, "ok"]),
+            (write("LORE.md"), [DENIED, "ok", "ok", "ok"]),
+            // The speaker's own sheet, new.
+            (write("users/12345.md"), ["ok"; 4]),
+            // Someone else's, existing.
+            (write("users/99.md"), [DENIED, "ok", "ok", "ok"]),
+            // An id from nowhere.
+            (
+                write("users/10000000.md"),
+                [
+                    DENIED,
+                    "unknown_user_id",
+                    "unknown_user_id",
+                    "unknown_user_id",
+                ],
+            ),
+            (scratch("fresh"), ["ok"; 4]),
+            (scratch("mine"), ["ok"; 4]),
+            (scratch("theirs"), [DENIED, "ok", "ok", "ok"]),
+            (delete("mine"), ["ok"; 4]),
+            (delete("theirs"), [DENIED, "ok", "ok", "ok"]),
         ] {
-            let r = exec
-                .execute(&call(
-                    "write_file",
-                    serde_json::json!({"path": path, "body": "x"}),
-                ))
-                .await;
-            assert_eq!(r.content, msg::permission_denied(reason), "{path}");
+            for (writer, expected) in [
+                Some(Role::Regular),
+                Some(Role::Moderator),
+                Some(Role::Broadcaster),
+                None,
+            ]
+            .into_iter()
+            .zip(expected)
+            {
+                let dir = tempfile::tempdir().unwrap();
+                let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+                let theirs = FileKind::User {
+                    user_id: "99".into(),
+                };
+                store
+                    .write(&theirs, "x", UserIdentity::of("bob", "Bob"))
+                    .await
+                    .unwrap();
+                for (slug, owner) in [("mine", "12345"), ("theirs", "99")] {
+                    let note = FileKind::Scratch { slug: slug.into() };
+                    store.write_scratch(&note, "x", Some(owner)).await.unwrap();
+                }
+                let exec = match writer {
+                    Some(role) => make_executor(role, store, 8).await,
+                    None => make_dreamer(&store, &[("12345", "alice")], &[]).await,
+                };
+                let out = exec.execute(&call).await.content;
+                assert_eq!(
+                    out.split(':').next(),
+                    Some(expected),
+                    "{writer:?} {} {}",
+                    call.name,
+                    call.arguments
+                );
+            }
         }
-    }
-
-    #[tokio::test]
-    async fn moderator_can_write_lore_but_not_soul() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let exec = make_executor(Role::Moderator, store.clone(), 8).await;
-        let r = exec
-            .execute(&call(
-                "write_file",
-                serde_json::json!({"path": "LORE.md", "body": "x"}),
-            ))
-            .await;
-        assert_eq!(r.content, "ok");
-        let r = exec
-            .execute(&call(
-                "write_file",
-                serde_json::json!({"path": "SOUL.md", "body": "x"}),
-            ))
-            .await;
-        assert_eq!(r.content, msg::permission_denied(msg::DENY_SOUL));
     }
 
     #[tokio::test]
@@ -912,18 +857,16 @@ mod exec_tests {
             .await
             .unwrap();
 
-        let exec = ChatTurnExecutor::new(ChatTurnExecutorOpts {
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
             store: store.clone(),
-            speaker_user_id: "111".into(),
-            speaker_login: "alice".into(),
-            speaker_display_name: "Alice".into(),
-            speaker_role: Role::Regular,
+            writer: viewer("111", Role::Regular),
             max_writes_per_turn: 4,
             readable_paths: ["LORE.md".to_string()].into_iter().collect(),
             inject_nonce: "cafebabecafebabe".into(),
             known_identities: HashMap::new(),
             pronouns: None,
-            writable_user_ids: BTreeSet::new(),
+            existing_sheets: BTreeSet::new(),
+            unseen_sheets: BTreeSet::new(),
         });
 
         let out = exec
@@ -951,18 +894,16 @@ mod exec_tests {
             .await
             .unwrap();
 
-        let exec = ChatTurnExecutor::new(ChatTurnExecutorOpts {
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
             store: store.clone(),
-            speaker_user_id: "111".into(),
-            speaker_login: "alice".into(),
-            speaker_display_name: "Alice".into(),
-            speaker_role: Role::Regular,
+            writer: viewer("111", Role::Regular),
             max_writes_per_turn: 4,
             readable_paths: ["LORE.md".to_string()].into_iter().collect(),
             inject_nonce: "n0".into(),
             known_identities: HashMap::new(),
             pronouns: None,
-            writable_user_ids: BTreeSet::new(),
+            existing_sheets: BTreeSet::new(),
+            unseen_sheets: BTreeSet::new(),
         });
 
         let out = exec
@@ -983,18 +924,16 @@ mod exec_tests {
             .await
             .unwrap();
 
-        let exec = ChatTurnExecutor::new(ChatTurnExecutorOpts {
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
             store: store.clone(),
-            speaker_user_id: "111".into(),
-            speaker_login: "alice".into(),
-            speaker_display_name: "Alice".into(),
-            speaker_role: Role::Regular,
+            writer: viewer("111", Role::Regular),
             max_writes_per_turn: 1,
             readable_paths: ["LORE.md".to_string()].into_iter().collect(),
             inject_nonce: "n0".into(),
             known_identities: HashMap::new(),
             pronouns: None,
-            writable_user_ids: BTreeSet::new(),
+            existing_sheets: BTreeSet::new(),
+            unseen_sheets: BTreeSet::new(),
         });
 
         for _ in 0..3 {
@@ -1031,7 +970,7 @@ mod exec_tests {
         let r = exec
             .execute(&call("delete_scratch", serde_json::json!({"slug": "qz"})))
             .await;
-        assert_eq!(r.content, msg::NOT_OWNER_DELETE);
+        assert_eq!(r.content, msg::NOT_OWNER);
     }
 
     #[tokio::test]
@@ -1056,7 +995,7 @@ mod exec_tests {
                 serde_json::json!({"slug": "qz", "body": "hijacked"}),
             ))
             .await;
-        assert_eq!(r.content, msg::NOT_OWNER_OVERWRITE);
+        assert_eq!(r.content, msg::NOT_OWNER);
         let qz = store.read_scratch("qz").await.unwrap();
         assert_eq!(qz.body.trim(), "mod note");
         assert_eq!(qz.frontmatter.created_by.as_deref(), Some("99"));
@@ -1089,13 +1028,7 @@ mod exec_tests {
     async fn dreamer_records_the_login_on_a_new_sheet() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let exec = DreamerExecutor::new(DreamerExecutorOpts {
-            store: store.clone(),
-            max_writes_per_turn: 32,
-            known_user_ids: BTreeSet::new(),
-            logins: HashMap::from([("77".to_string(), "bob".to_string())]),
-            unseen_user_ids: BTreeSet::new(),
-        });
+        let exec = make_dreamer(&store, &[("77", "bob")], &[]).await;
         exec.execute(&call(
             "write_file",
             serde_json::json!({"path": "users/77.md", "body": "mag Züge"}),
@@ -1121,13 +1054,7 @@ mod exec_tests {
             )
             .await
             .unwrap();
-        let exec = DreamerExecutor::new(DreamerExecutorOpts {
-            store: store.clone(),
-            max_writes_per_turn: 32,
-            known_user_ids: store.list_user_ids().await.unwrap(),
-            logins: HashMap::new(),
-            unseen_user_ids: BTreeSet::new(),
-        });
+        let exec = make_dreamer(&store, &[], &[]).await;
 
         // Invented id: nothing on disk, no chat context to vouch for it.
         let r = exec
@@ -1153,28 +1080,6 @@ mod exec_tests {
     }
 
     #[tokio::test]
-    async fn dreamer_can_write_soul_lore_any_user() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let exec = DreamerExecutor::new(DreamerExecutorOpts {
-            store: store.clone(),
-            max_writes_per_turn: 32,
-            known_user_ids: BTreeSet::new(),
-            logins: HashMap::from([("77".to_string(), "bob".to_string())]),
-            unseen_user_ids: BTreeSet::new(),
-        });
-        for path in ["SOUL.md", "LORE.md", "users/77.md"] {
-            let r = exec
-                .execute(&call(
-                    "write_file",
-                    serde_json::json!({"path": path, "body": "x"}),
-                ))
-                .await;
-            assert_eq!(r.content, "ok", "dreamer write {path}");
-        }
-    }
-
-    #[tokio::test]
     async fn dreamer_refuses_a_sheet_whose_body_it_was_not_shown() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
@@ -1185,13 +1090,7 @@ mod exec_tests {
             .write(&sheet, "years of history", UserIdentity::of("bob", "Bob"))
             .await
             .unwrap();
-        let exec = DreamerExecutor::new(DreamerExecutorOpts {
-            store: store.clone(),
-            max_writes_per_turn: 32,
-            known_user_ids: BTreeSet::from(["77".to_string()]),
-            logins: HashMap::from([("78".to_string(), "carol".to_string())]),
-            unseen_user_ids: BTreeSet::from(["77".to_string()]),
-        });
+        let exec = make_dreamer(&store, &[("78", "carol")], &["77"]).await;
 
         let r = exec
             .execute(&call(
@@ -1236,16 +1135,10 @@ mod exec_tests {
                 .await
                 .unwrap();
             // The user also spoke, which alone would allow a new sheet.
-            let exec: Box<dyn ToolExecutor> = if dreamer {
-                Box::new(DreamerExecutor::new(DreamerExecutorOpts {
-                    store: store.clone(),
-                    max_writes_per_turn: 8,
-                    known_user_ids: store.list_user_ids().await.unwrap(),
-                    logins: HashMap::from([("12345".to_string(), "alice".to_string())]),
-                    unseen_user_ids: BTreeSet::new(),
-                }))
+            let exec = if dreamer {
+                make_dreamer(&store, &[("12345", "alice")], &[]).await
             } else {
-                Box::new(make_executor(Role::Regular, store.clone(), 8).await)
+                make_executor(Role::Regular, store.clone(), 8).await
             };
             assert!(store.forget_user("12345").await.unwrap());
 

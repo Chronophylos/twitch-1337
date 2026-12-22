@@ -353,20 +353,55 @@ impl MemoryStore {
         body: &str,
         ident: UserIdentity<'_>,
     ) -> Result<(), WriteError> {
-        self.write_inner(kind, body, ident, None, false).await
+        self.write_if(kind, body, ident, WriteCondition::Always)
+            .await
     }
 
-    /// Like [`Self::write`], but refuses with [`WriteError::Gone`] when the
-    /// file no longer exists. For a writer that saw the file earlier: a Forget
-    /// in between must not be undone. Checked under the per-path lock, so it
-    /// cannot race the write.
-    pub async fn write_existing(
+    /// Like [`Self::write`], on a [`WriteCondition`].
+    pub async fn write_if(
         &self,
         kind: &FileKind,
         body: &str,
         ident: UserIdentity<'_>,
+        condition: WriteCondition<'_>,
     ) -> Result<(), WriteError> {
-        self.write_inner(kind, body, ident, None, true).await
+        self.write_inner(kind, body, ident, None, condition).await
+    }
+
+    /// Call with the per-path lock held, so the answer still holds at the write.
+    async fn check_condition(
+        &self,
+        kind: &FileKind,
+        condition: WriteCondition<'_>,
+    ) -> Result<(), WriteError> {
+        let abs = self.inner.memories_dir.join(kind.relative_path());
+        let exists = async || {
+            tokio::fs::try_exists(&abs)
+                .await
+                .map_err(|e| WriteError::Io(eyre!(e)))
+        };
+        match condition {
+            WriteCondition::Always => {}
+            WriteCondition::StillExists => {
+                if !exists().await? {
+                    return Err(WriteError::Gone);
+                }
+            }
+            WriteCondition::OwnedBy(id) => {
+                if exists().await?
+                    && self
+                        .read_kind(kind)
+                        .await?
+                        .frontmatter
+                        .created_by
+                        .as_deref()
+                        != Some(id)
+                {
+                    return Err(WriteError::NotOwner);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `links_override`: `Some` replaces the whole `links` map (an empty map
@@ -378,7 +413,7 @@ impl MemoryStore {
         body: &str,
         ident: UserIdentity<'_>,
         links_override: Option<BTreeMap<String, String>>,
-        must_exist: bool,
+        condition: WriteCondition<'_>,
     ) -> Result<(), WriteError> {
         let limit = self.caps().limit_for(kind);
 
@@ -386,13 +421,7 @@ impl MemoryStore {
         let abs = self.inner.memories_dir.join(&rel);
         let lock = self.lock_for(&rel).await;
         let _g = lock.lock().await;
-        if must_exist
-            && !tokio::fs::try_exists(&abs)
-                .await
-                .map_err(|e| WriteError::Io(eyre!(e)))?
-        {
-            return Err(WriteError::Gone);
-        }
+        self.check_condition(kind, condition).await?;
 
         // Build the emitted file inside the lock so the cap covers the *full*
         // on-disk content (frontmatter + body). Doing this before acquiring
@@ -488,36 +517,31 @@ impl MemoryStore {
         body: &str,
         creator_user_id: Option<&str>,
     ) -> Result<(), WriteError> {
-        self.write_scratch_inner(kind, body, creator_user_id, None, None)
+        self.write_scratch_if(kind, body, creator_user_id, WriteCondition::Always)
             .await
     }
 
-    /// Like [`Self::write_scratch`], but an existing file is overwritten only
-    /// when its `created_by` equals `owner_user_id`; otherwise
-    /// [`WriteError::NotOwner`]. The check runs under the per-path lock, so it
-    /// cannot race the write. A missing file is created with `owner_user_id`
-    /// as creator.
-    pub async fn write_scratch_owned(
+    /// Like [`Self::write_scratch`], on a [`WriteCondition`].
+    pub async fn write_scratch_if(
         &self,
         kind: &FileKind,
         body: &str,
-        owner_user_id: &str,
+        creator_user_id: Option<&str>,
+        condition: WriteCondition<'_>,
     ) -> Result<(), WriteError> {
-        self.write_scratch_inner(kind, body, Some(owner_user_id), None, Some(owner_user_id))
+        self.write_scratch_inner(kind, body, creator_user_id, None, condition)
             .await
     }
 
     /// `created_by_override`: `Some(non_empty)` replaces the on-disk
     /// `created_by`; `Some("")` and `None` both fall back to preserve-or-init.
-    /// `required_owner`: `Some(id)` rejects overwriting an existing file whose
-    /// `created_by` is not `id`.
     async fn write_scratch_inner(
         &self,
         kind: &FileKind,
         body: &str,
         creator_user_id: Option<&str>,
         created_by_override: Option<&str>,
-        required_owner: Option<&str>,
+        condition: WriteCondition<'_>,
     ) -> Result<(), WriteError> {
         let FileKind::Scratch { slug } = kind else {
             return Err(WriteError::Io(eyre!(
@@ -534,6 +558,7 @@ impl MemoryStore {
         let abs = self.inner.memories_dir.join(&rel);
         let lock = self.lock_for(&rel).await;
         let _g = lock.lock().await;
+        self.check_condition(kind, condition).await?;
 
         let prior_raw = tokio::fs::read_to_string(&abs).await.ok();
         let is_new = prior_raw.is_none();
@@ -541,12 +566,6 @@ impl MemoryStore {
             .as_deref()
             .and_then(|raw| frontmatter::parse(raw).ok())
             .and_then(|(fm, _)| fm.created_by);
-        if let Some(owner) = required_owner
-            && !is_new
-            && prior_created_by.as_deref() != Some(owner)
-        {
-            return Err(WriteError::NotOwner);
-        }
         let created_by = match created_by_override {
             Some(s) if !s.is_empty() => Some(s.to_string()),
             _ => prior_created_by.or_else(|| creator_user_id.map(std::string::ToString::to_string)),
@@ -676,7 +695,7 @@ impl MemoryStore {
                     body,
                     None,
                     fm_override.created_by.as_deref(),
-                    None,
+                    WriteCondition::Always,
                 )
                 .await?;
             }
@@ -691,7 +710,7 @@ impl MemoryStore {
                         pronouns: None,
                     },
                     fm_override.links,
-                    false,
+                    WriteCondition::Always,
                 )
                 .await?;
             }
@@ -704,17 +723,24 @@ impl MemoryStore {
     }
 
     pub async fn delete_scratch(&self, slug: &str) -> Result<(), WriteError> {
+        self.delete_scratch_if(slug, WriteCondition::Always).await
+    }
+
+    /// Like [`Self::delete_scratch`], on a [`WriteCondition`].
+    pub async fn delete_scratch_if(
+        &self,
+        slug: &str,
+        condition: WriteCondition<'_>,
+    ) -> Result<(), WriteError> {
         // Same Stable Slug rule as write/read — every slug-taking call enforces it.
         validate_scratch_slug(slug).map_err(slug_write_err)?;
-        let rel = PathBuf::from(format!("scratch/{slug}.md"));
-        let abs = self.inner.memories_dir.join(&rel);
+        let kind = FileKind::Scratch { slug: slug.into() };
+        let rel = kind.relative_path();
         let lock = self.lock_for(&rel).await;
         let _g = lock.lock().await;
-        match tokio::fs::remove_file(&abs).await {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(WriteError::Io(eyre!(e))),
-        }
+        self.check_condition(&kind, condition).await?;
+        remove_if_exists(&self.inner.memories_dir.join(&rel)).await?;
+        Ok(())
     }
 
     /// Forget: delete one user's Character Sheet (`users/<id>.md`) with its
@@ -813,6 +839,19 @@ async fn remove_if_exists(path: &Path) -> Result<bool, WriteError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(WriteError::Io(eyre!(e))),
     }
+}
+
+/// What must hold for the file at the moment it is written or deleted. Checked
+/// under the per-path lock, so nothing can change in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteCondition<'a> {
+    Always,
+    /// For a writer that saw the file earlier: a Forget in between must not be
+    /// undone. Otherwise [`WriteError::Gone`].
+    StillExists,
+    /// An existing file must have this `created_by`. Otherwise
+    /// [`WriteError::NotOwner`].
+    OwnedBy(&'a str),
 }
 
 #[derive(Debug, thiserror::Error)]
