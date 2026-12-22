@@ -629,6 +629,7 @@ mod tests {
         let ev = |emote: &str, uid: &str, login: &str, flagged: bool| {
             let now = Timestamp::now().as_millisecond();
             NewUsageEvent {
+                message_id: None,
                 at: now,
                 emote_id: emote.into(),
                 twitch_user_id: uid.into(),
@@ -976,6 +977,7 @@ mod tests {
         .await
         .unwrap();
         h.insert_usage_events(vec![NewUsageEvent {
+            message_id: None,
             at: Timestamp::now().as_millisecond(),
             emote_id: "g1".into(),
             twitch_user_id: "u1".into(),

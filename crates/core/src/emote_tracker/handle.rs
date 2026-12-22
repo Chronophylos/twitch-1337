@@ -896,6 +896,7 @@ mod tests {
         handle.upsert_emote("e1", "Kappa", true, 1).await.unwrap();
         handle
             .insert_usage_events(vec![NewUsageEvent {
+                message_id: None,
                 at: 1,
                 emote_id: "e1".into(),
                 twitch_user_id: "u1".into(),
@@ -976,6 +977,7 @@ mod tests {
         assert!(!row.active, "globals must not enter Active Catalog");
         handle
             .insert_usage_events(vec![NewUsageEvent {
+                message_id: None,
                 at: 20,
                 emote_id: "g1".into(),
                 twitch_user_id: "u1".into(),
@@ -1007,6 +1009,7 @@ mod tests {
         h.upsert_emote("e1", "KEKW", true, 10).await.unwrap();
         h.upsert_emote("e2", "Pepe", true, 10).await.unwrap();
         let ev = |at: i64, emote: &str, uid: &str, login: &str, flagged: bool| NewUsageEvent {
+            message_id: None,
             at,
             emote_id: emote.into(),
             twitch_user_id: uid.into(),
@@ -1030,6 +1033,7 @@ mod tests {
 
     fn e1_before_window(at: i64) -> NewUsageEvent {
         NewUsageEvent {
+            message_id: None,
             at,
             emote_id: "e1".into(),
             twitch_user_id: "u9".into(),

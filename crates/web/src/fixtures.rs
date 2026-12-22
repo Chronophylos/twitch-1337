@@ -257,6 +257,7 @@ pub async fn seed_emote_tracker(tracker: &EmoteTrackerHandle) -> eyre::Result<()
                 (203, KAPPA, "2", "supibot", true),
             ]
             .map(|(at, emote_id, user_id, login, flagged)| NewUsageEvent {
+                message_id: None,
                 at,
                 emote_id: emote_id.into(),
                 twitch_user_id: user_id.into(),

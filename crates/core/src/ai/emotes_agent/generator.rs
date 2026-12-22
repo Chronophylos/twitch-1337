@@ -360,6 +360,7 @@ mod tests {
             .as_millisecond();
         tracker
             .insert_usage_events(vec![crate::emote_tracker::NewUsageEvent {
+                message_id: None,
                 at: used_at,
                 emote_id: "emote1".into(),
                 twitch_user_id: "42".into(),
