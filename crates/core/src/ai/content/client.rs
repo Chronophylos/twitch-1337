@@ -105,6 +105,25 @@ pub enum SearchError {
     Timeout(#[source] reqwest::Error),
     #[error("web search request failed")]
     Upstream(#[source] reqwest::Error),
+    #[error("web search response could not be read")]
+    Body(#[source] BodyError),
+    #[error("web search response is not the expected JSON")]
+    Decode(#[from] serde_json::Error),
+}
+
+/// Far above a page of search results.
+const SEARCH_BODY_CAP: u64 = 4 * 1024 * 1024;
+
+async fn search_json<T: serde::de::DeserializeOwned>(
+    response: crate::util::http::TracedResponse,
+) -> Result<T, SearchError> {
+    let body = read_capped(response, SEARCH_BODY_CAP)
+        .await
+        .map_err(|error| match error {
+            BodyError::Read(error) => error.into(),
+            error @ BodyError::TooLarge { .. } => SearchError::Body(error),
+        })?;
+    Ok(serde_json::from_slice(&body)?)
 }
 
 impl From<reqwest::Error> for SearchError {
@@ -398,16 +417,15 @@ impl SearchClient {
                 .await;
         }
 
-        let response: SearxSearchResponse = self
+        let response = self
             .search_http
             .get(&self.base_url)
             .query(&[("q", query), ("format", "json")])
             .timeout(self.timeout)
             .send_traced()
             .await?
-            .error_for_status()?
-            .json()
-            .await?;
+            .error_for_status()?;
+        let response: SearxSearchResponse = search_json(response).await?;
 
         let results = response
             .results
@@ -433,7 +451,7 @@ impl SearchClient {
         max_results: usize,
     ) -> Result<Vec<SearchResult>, SearchError> {
         // `fast` (~1s) suits a chat reply.
-        let response: ParallelSearchResponse = self
+        let response = self
             .search_http
             .post(&self.base_url)
             .header("x-api-key", key.expose_secret())
@@ -446,9 +464,8 @@ impl SearchClient {
             .timeout(self.timeout)
             .send_traced()
             .await?
-            .error_for_status()?
-            .json()
-            .await?;
+            .error_for_status()?;
+        let response: ParallelSearchResponse = search_json(response).await?;
 
         Ok(response
             .results
@@ -872,6 +889,28 @@ mod tests {
 
     fn caps() -> AiMedia {
         AiMedia::default()
+    }
+
+    #[tokio::test]
+    async fn oversized_search_response_is_refused() {
+        crate::install_crypto_provider();
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "results": [],
+                    "pad": "x".repeat(5 * 1024 * 1024),
+                })),
+            )
+            .mount(&server)
+            .await;
+        let client = SearchClient::new_with_client(
+            server.uri(),
+            Duration::from_secs(10),
+            reqwest::Client::new(),
+        );
+        let result = client.web_search("q", &[], None, 5).await;
+        assert!(matches!(result, Err(SearchError::Body(_))));
     }
 
     fn make_test_client(base_url: &str) -> SearchClient {

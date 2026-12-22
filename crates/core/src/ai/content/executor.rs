@@ -233,7 +233,7 @@ impl ContentToolExecutor {
                         crate::log_handled!(warn, err, query, "web_search upstream flake");
                         "search_failed"
                     }
-                    SearchError::Upstream(_) => {
+                    SearchError::Upstream(_) | SearchError::Body(_) | SearchError::Decode(_) => {
                         crate::log_handled!(error, err, query, "web_search failed");
                         "search_failed"
                     }
@@ -376,7 +376,10 @@ impl ContentToolExecutor {
                 crate::log_handled!(warn, err, url, "read_url media upstream flake");
                 "analysis_failed"
             }
-            MediaError::Upstream(_) | MediaError::EmptyAnswer => {
+            MediaError::Upstream(_)
+            | MediaError::Body(_)
+            | MediaError::Decode(_)
+            | MediaError::EmptyAnswer => {
                 crate::log_handled!(error, err, url, "read_url media failed");
                 "analysis_failed"
             }
