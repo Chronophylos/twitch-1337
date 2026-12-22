@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use eyre::WrapErr as _;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -10,7 +9,7 @@ use tokio::sync::{Mutex, MutexGuard, Notify};
 
 use crate::settings::SettingsHandle;
 use crate::util::clock::Clock;
-use crate::util::persist::atomic_save_ron_async;
+use crate::util::persist::{atomic_save_ron_async, load_or_refuse};
 
 const FILE_NAME: &str = "reminders.ron";
 
@@ -92,23 +91,24 @@ impl ReminderHandle {
         clock: Arc<dyn Clock>,
     ) -> eyre::Result<Self> {
         let path = data_dir.join(FILE_NAME);
-        let state = match tokio::fs::read_to_string(&path).await {
-            Ok(body) => {
-                ron::from_str::<ReminderState>(&body).wrap_err("failed to parse reminders.ron")?
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => ReminderState::default(),
-            Err(error) => return Err(error).wrap_err("failed to read reminders.ron"),
-        };
+        let state: ReminderState = load_or_refuse(&path)?.unwrap_or_default();
+        let invalid: Vec<String> = state
+            .reminders
+            .iter()
+            .filter(|&(&id, reminder)| {
+                !(id > 0
+                    && id < state.next_id
+                    && valid_identity(&reminder.setter_id, &reminder.setter_login)
+                    && valid_identity(&reminder.target_id, &reminder.target_login)
+                    && valid_text(&reminder.text))
+            })
+            .map(|(id, _)| id.to_string())
+            .collect();
         eyre::ensure!(
-            state.next_id > 0
-                && state.reminders.iter().all(|(&id, reminder)| {
-                    id > 0
-                        && id < state.next_id
-                        && valid_identity(&reminder.setter_id, &reminder.setter_login)
-                        && valid_identity(&reminder.target_id, &reminder.target_login)
-                        && valid_text(&reminder.text)
-                }),
-            "invalid reminder state"
+            state.next_id > 0 && invalid.is_empty(),
+            "refusing to start: {FILE_NAME} is invalid (next_id {}, invalid reminders: [{}])",
+            state.next_id,
+            invalid.join(", ")
         );
         Ok(Self {
             state: Arc::new(Mutex::new(state)),

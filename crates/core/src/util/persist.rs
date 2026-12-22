@@ -6,8 +6,9 @@
 //! a torn one. The directory is not synced, so a host crash can still lose the
 //! latest save. Callers should pass a path ending in `.ron`.
 //!
-//! Loading goes through [`load_or_set_aside`], so a damaged file is never
-//! overwritten by the next save.
+//! Loading goes through [`load_or_refuse`] for data people made and
+//! [`load_or_set_aside`] for the rest, so a damaged file is never overwritten
+//! by the next save.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -140,22 +141,40 @@ async fn cleanup_tmp(tmp: &Path) {
     }
 }
 
+/// `None` when the file is missing, an error when it cannot be read or parsed.
+fn load<T: DeserializeOwned>(path: &Path) -> eyre::Result<Option<T>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(ron::de::from_bytes(&bytes)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Load a state file whose data people would have to recreate. `None` means
+/// the file is missing. A damaged file is an error that must stop startup; it
+/// stays where it is, so a rollback finds it intact.
+pub fn load_or_refuse<T: DeserializeOwned>(path: &Path) -> eyre::Result<Option<T>> {
+    load(path).wrap_err_with(|| {
+        format!(
+            "refusing to start: {} is damaged or was written by a newer release",
+            path.display()
+        )
+    })
+}
+
 /// Load a state file whose loss is cheap. `None` means start empty: the file
 /// is missing, or it was damaged and has been set aside.
 ///
 /// Fails only when a damaged file cannot be renamed. Callers must then stop,
 /// because the next save would overwrite it.
 pub fn load_or_set_aside<T: DeserializeOwned>(path: &Path) -> eyre::Result<Option<T>> {
-    let error = match std::fs::read(path) {
-        Ok(bytes) => match ron::de::from_bytes(&bytes) {
-            Ok(value) => return Ok(Some(value)),
-            Err(error) => eyre::Report::from(error),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => error.into(),
-    };
-    set_aside(path, error)?;
-    Ok(None)
+    match load(path) {
+        Ok(loaded) => Ok(loaded),
+        Err(error) => {
+            set_aside(path, error)?;
+            Ok(None)
+        }
+    }
 }
 
 /// Rename the damaged file at `path` to `<name>.quarantine-<unix_ts>` and log
@@ -385,10 +404,27 @@ mod tests {
     }
 
     #[test]
+    fn refused_file_is_an_error_and_stays_in_place() {
+        for damaged in [&b"(a: 1, b: "[..], b"", b"\xff\xfe"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("store.ron");
+            #[expect(clippy::disallowed_methods, reason = "test seeds a damaged file")]
+            std::fs::write(&path, damaged).unwrap();
+
+            let error = load_or_refuse::<Sample>(&path).unwrap_err();
+
+            assert!(error.to_string().contains("store.ron"), "{error}");
+            assert_eq!(files(dir.path()), std::slice::from_ref(&path));
+            assert_eq!(std::fs::read(&path).unwrap(), damaged);
+        }
+    }
+
+    #[test]
     fn missing_file_loads_as_none() {
         let dir = tempfile::tempdir().unwrap();
-        let loaded = load_or_set_aside::<Sample>(&dir.path().join("store.ron")).unwrap();
-        assert_eq!(loaded, None);
+        let path = dir.path().join("store.ron");
+        assert_eq!(load_or_set_aside::<Sample>(&path).unwrap(), None);
+        assert_eq!(load_or_refuse::<Sample>(&path).unwrap(), None);
         assert!(files(dir.path()).is_empty());
     }
 

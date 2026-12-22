@@ -433,12 +433,11 @@ pub fn load_leaderboard(data_dir: &std::path::Path) -> eyre::Result<HashMap<Stri
     load_records(&data_dir.join(LEADERBOARD_FILENAME))
 }
 
-/// Loads a user-id-keyed record store. A missing or damaged file starts empty.
-/// Fails if a damaged file cannot be set aside: the next session saves
-/// unconditionally and would overwrite it.
+/// Loads a user-id-keyed record store. A missing file starts empty; a damaged
+/// one is an error, because nobody could recreate these records.
 fn load_records<R: DeserializeOwned>(path: &std::path::Path) -> eyre::Result<HashMap<String, R>> {
     let records: HashMap<String, R> =
-        crate::util::persist::load_or_set_aside(path)?.unwrap_or_default();
+        crate::util::persist::load_or_refuse(path)?.unwrap_or_default();
     info!(
         entries = records.len(),
         "Loaded records from {}",

@@ -230,6 +230,7 @@ After either one, Compose changes and the monthly build keep the version you cho
 
 - **A check failed:** production is unchanged. Fix the cause and merge, or use **Re-run failed jobs** if it was a temporary fault. That reuses the image already built.
 - **The rollout failed or could not be confirmed:** `:latest` may already point at the new release. Check Dockhand and `/healthz`, then use `redeploy` or `rollback`. Compose-only changes stay blocked until a release is confirmed; new image releases are not.
+- **The bot refuses to start over a state file:** the startup log names the damaged file or the invalid entries. The file is untouched, so `rollback` works if the release caused it. Otherwise repair the file in the data directory. Files named `*.quarantine-<time>` were set aside while the bot kept running, and can be deleted once you no longer need them ([ADR-0024](docs/adr/0024-damaged-state-files.md)).
 - **Dockhand's response was lost:** the run does not call it again. It can only confirm the release by itself when the image changed and `compose.yaml` did not.
 - **The runner died and the deployment is stuck in progress:** find out what is running before you give that deployment a final status through the Deployments API.
 
