@@ -90,6 +90,7 @@ pub async fn run_latency_handler<T, L>(
                 let send_time = tokio::time::Instant::now();
                 if let Err(e) = client.send_message(irc!["PING", nonce.clone()]).await {
                     crate::log_handled!(warn, e, "Failed to send PING");
+                    record_miss(&mut consecutive_misses, &irc_connected);
                     continue;
                 }
                 let pong_result = tokio::time::timeout(LATENCY_PING_TIMEOUT, async {
@@ -122,11 +123,7 @@ pub async fn run_latency_handler<T, L>(
                     }
                     Err(_) => {
                         warn!("PONG timeout after {:?}", LATENCY_PING_TIMEOUT);
-                        consecutive_misses += 1;
-                        if consecutive_misses >= 3 {
-                            irc_connected.store(false, Ordering::Relaxed);
-                            warn!("3 consecutive PONG timeouts; marking IRC disconnected");
-                        }
+                        record_miss(&mut consecutive_misses, &irc_connected);
                         continue;
                     }
                 };
@@ -183,6 +180,16 @@ pub async fn run_latency_handler<T, L>(
     }
 }
 
+/// Count a PING that could not be sent or got no PONG; the third in a row
+/// turns `/readyz` red.
+fn record_miss(consecutive_misses: &mut u32, irc_connected: &AtomicBool) {
+    *consecutive_misses += 1;
+    if *consecutive_misses >= 3 {
+        irc_connected.store(false, Ordering::Relaxed);
+        warn!("3 consecutive failed PINGs; marking IRC disconnected");
+    }
+}
+
 /// The PONG answering our PING carries the nonce as its second parameter.
 fn is_our_pong(msg: &ServerMessage, nonce: &str) -> bool {
     matches!(
@@ -190,4 +197,62 @@ fn is_our_pong(msg: &ServerMessage, nonce: &str) -> bool {
         ServerMessage::Pong(PongMessage { source, .. })
             if source.params.get(1).map(String::as_str) == Some(nonce)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use futures_util::sink::Drain;
+    use futures_util::stream::Pending;
+    use twitch_irc::ClientConfig;
+    use twitch_irc::login::StaticLoginCredentials;
+    use twitch_irc::message::{IRCMessage, IRCParseError};
+
+    use super::*;
+
+    /// A server that refuses every connection, so every send fails.
+    #[derive(Debug)]
+    struct Refused;
+
+    #[async_trait::async_trait]
+    impl Transport for Refused {
+        type ConnectError = io::Error;
+        type IncomingError = io::Error;
+        type OutgoingError = std::convert::Infallible;
+        type Incoming = Pending<Result<IRCMessage, either::Either<io::Error, IRCParseError>>>;
+        type Outgoing = Drain<IRCMessage>;
+
+        async fn new() -> Result<Self, io::Error> {
+            Err(io::ErrorKind::ConnectionRefused.into())
+        }
+
+        fn split(self) -> (Self::Incoming, Self::Outgoing) {
+            (futures_util::stream::pending(), futures_util::sink::drain())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unsendable_pings_mark_irc_disconnected() {
+        let (_incoming, client) =
+            TwitchIRCClient::<Refused, _>::new(ClientConfig::<StaticLoginCredentials>::default());
+        let (tx, _rx) = broadcast::channel(4);
+        let connected = Arc::new(AtomicBool::new(false));
+        let settings =
+            SettingsHandle::from_settings(crate::settings::Settings::compiled_defaults());
+        let handler = run_latency_handler(
+            Arc::new(client),
+            tx,
+            settings,
+            Arc::new(AtomicU32::new(0)),
+            connected.clone(),
+            Lifecycle::new(),
+        );
+        assert!(
+            tokio::time::timeout(LATENCY_PING_INTERVAL * 5, handler)
+                .await
+                .is_err()
+        );
+        assert!(!connected.load(Ordering::Relaxed));
+    }
 }
