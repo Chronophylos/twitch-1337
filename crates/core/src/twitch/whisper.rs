@@ -9,8 +9,7 @@ use eyre::{Result, WrapErr as _};
 use jiff::civil;
 use reqwest::StatusCode;
 use serde_json::json;
-use tokio::{fs, sync::Mutex};
-use tracing::warn;
+use tokio::sync::Mutex;
 use twitch_irc::login::LoginCredentials;
 
 use crate::util::{
@@ -193,8 +192,11 @@ where
         from_user_id: String,
         data_dir: impl AsRef<Path>,
     ) -> Result<Self> {
+        // Losing this file costs a few shorter first whispers: it only decides
+        // whether a whisper may use the long length limit.
         let store_path = data_dir.as_ref().join("whisper_recipients.ron");
-        let known_recipients = load_known_recipients(&store_path).await;
+        let known_recipients =
+            crate::util::persist::load_or_set_aside(&store_path)?.unwrap_or_default();
         let http = reqwest::Client::builder()
             .user_agent(APP_USER_AGENT)
             .build()
@@ -211,8 +213,8 @@ where
     }
 
     async fn remember_recipient(&self, to_user_id: &str) {
-        // Hold the lock across the save: `atomic_save_ron_async` writes one
-        // shared `.ron.tmp` per destination, so two overlapping saves tear it.
+        // Hold the lock across the save, so an older snapshot never lands
+        // over a newer one.
         let mut guard = self.known_recipients.lock().await;
         if !guard.insert(to_user_id.to_owned()) {
             return;
@@ -271,24 +273,6 @@ where
     async fn knows_recipient(&self, to_user_id: &str) -> bool {
         self.known_recipients.lock().await.contains(to_user_id)
     }
-}
-
-/// The store only decides whether a whisper may use the long length limit,
-/// so an unreadable or corrupt file costs a few shorter first whispers, never
-/// startup.
-async fn load_known_recipients(path: &Path) -> HashSet<String> {
-    let contents = match fs::read_to_string(path).await {
-        Ok(contents) => contents,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return HashSet::new(),
-        Err(error) => {
-            warn!(?error, path = %path.display(), "Failed to read whisper recipients; starting empty");
-            return HashSet::new();
-        }
-    };
-    ron::from_str(&contents).unwrap_or_else(|error| {
-        warn!(?error, path = %path.display(), "Failed to parse whisper recipients; starting empty");
-        HashSet::new()
-    })
 }
 
 async fn save_known_recipients(path: &Path, recipients: &HashSet<String>) -> Result<()> {
@@ -432,27 +416,13 @@ mod tests {
             for task in tasks {
                 task.await.expect("task");
             }
-            let stored = fs::read_to_string(&path).await.expect("store written");
+            let stored = tokio::fs::read_to_string(&path)
+                .await
+                .expect("store written");
             let parsed: HashSet<String> = ron::from_str(&stored)
                 .unwrap_or_else(|error| panic!("round {round}: store torn: {error}"));
             assert_eq!(parsed.len(), (round + 1) * WRITERS, "round {round}");
         }
-    }
-
-    #[tokio::test]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "test fixture seeds a corrupt file directly"
-    )]
-    async fn corrupt_store_does_not_block_startup() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(
-            dir.path().join("whisper_recipients.ron"),
-            "[\n]   \"1\",\n]",
-        )
-        .expect("seed");
-        let sender = sender(dir.path()).await;
-        assert!(sender.known_recipients.lock().await.is_empty());
     }
 
     /// Known recipients get the long whisper limit, also after a restart.

@@ -47,7 +47,9 @@ impl TokenStorage for FileBasedTokenStorage {
 
     #[instrument(skip_all)]
     async fn load_token(&mut self) -> Result<UserAccessToken, Self::LoadError> {
-        match fs::read_to_string(&self.path).await {
+        // Runs on every credential use, so a failed read stays an error: the
+        // next use retries it. Only a file that does not parse is set aside.
+        match fs::read(&self.path).await {
             Ok(contents) => {
                 debug!(
                     path = %self.path.display(),
@@ -56,14 +58,11 @@ impl TokenStorage for FileBasedTokenStorage {
                 // A torn or empty file (crash mid-save) must not block login.
                 // The stored token is only used when it matches the config one,
                 // so falling back loses nothing that would have been used.
-                let token: UserAccessToken = match ron::from_str(&contents) {
+                let token: UserAccessToken = match ron::de::from_bytes(&contents) {
                     Ok(token) => token,
                     Err(error) => {
-                        warn!(
-                            ?error,
-                            path = %self.path.display(),
-                            "Token file is unreadable, using refresh token from configuration"
-                        );
+                        crate::util::persist::set_aside(&self.path, error.into())?;
+                        warn!("Using refresh token from configuration");
                         return Ok(self.fresh_token_from_config());
                     }
                 };
@@ -134,10 +133,26 @@ mod tests {
         #[expect(clippy::disallowed_methods, reason = "test seeds a torn token file")]
         std::fs::write(&path, "").unwrap();
 
-        let mut storage = super::FileBasedTokenStorage::with_path(path, "ref".into());
+        let mut storage = super::FileBasedTokenStorage::with_path(path.clone(), "ref".into());
         let token = storage.load_token().await.unwrap();
         assert_eq!(token.refresh_token, "ref");
         assert!(token.access_token.is_empty());
+        assert!(!path.exists(), "the damaged file is set aside");
+    }
+
+    /// Read on every credential use: one failed read must not cost the token.
+    #[tokio::test]
+    async fn unreadable_token_file_is_an_error_and_stays_in_place() {
+        use twitch_irc::login::TokenStorage as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("token.ron");
+        // Reading a directory fails with something other than `NotFound`.
+        std::fs::create_dir(&path).unwrap();
+
+        let mut storage = super::FileBasedTokenStorage::with_path(path.clone(), "ref".into());
+        assert!(storage.load_token().await.is_err());
+        assert!(path.exists());
     }
 
     /// `token.ron` written by the chrono-era build must keep loading, or the

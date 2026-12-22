@@ -282,7 +282,7 @@ where
 
     let sender: &crate::twitch::ChatSender<T, L> = &sender;
     let channel: &str = &channel;
-    let mut seen = SeenState::load(&data_dir);
+    let mut seen = SeenState::load(&data_dir)?;
     let mut due: [Due; Feed::ALL.len()] = Default::default();
     let mut changes = settings.subscribe();
     tracing::info!("Alerts handler started");
@@ -604,7 +604,7 @@ mod tests {
                 let on_disk_at_say = on_disk_at_say.clone();
                 let path = dir.path().to_owned();
                 async move {
-                    *on_disk_at_say.lock().unwrap() = Some(state::SeenState::load(&path));
+                    *on_disk_at_say.lock().unwrap() = Some(state::SeenState::load(&path).unwrap());
                 }
             })
             .await;
@@ -635,6 +635,7 @@ mod tests {
 
         assert!(
             state::SeenState::load(dir.path())
+                .unwrap()
                 .quake
                 .contains(&"a".to_string())
         );

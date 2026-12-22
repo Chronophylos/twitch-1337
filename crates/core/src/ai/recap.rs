@@ -154,10 +154,10 @@ impl Clone for RecapHandle {
 }
 
 impl RecapHandle {
-    pub async fn load(data_dir: PathBuf) -> Self {
+    pub fn load(data_dir: PathBuf) -> eyre::Result<Self> {
         let path = recap_path(&data_dir);
-        let file = load_recap_file(&path).await;
-        Self {
+        let file = crate::util::persist::load_or_set_aside(&path)?.unwrap_or_default();
+        Ok(Self {
             inner: Arc::new(Mutex::new(RecapState {
                 file,
                 path,
@@ -165,7 +165,7 @@ impl RecapHandle {
                 failures: 0,
                 primary_through_seq: 0,
             })),
-        }
+        })
     }
 
     pub async fn parked(&self) -> bool {
@@ -267,20 +267,6 @@ pub fn append_note(
     });
     log.through_ts = Some(last_entry.timestamp);
     log.through_fp = Some(LineFingerprint::from_entry(last_entry));
-}
-
-pub async fn load_recap_file(path: &Path) -> RecapFile {
-    match tokio::fs::read_to_string(path).await {
-        Ok(raw) => ron::from_str(&raw).unwrap_or_else(|e| {
-            crate::log_handled!(error, e, path = %path.display(), "chat-recap.ron unreadable, starting empty");
-            RecapFile::default()
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => RecapFile::default(),
-        Err(e) => {
-            crate::log_handled!(error, e, path = %path.display(), "chat-recap.ron read failed, starting empty");
-            RecapFile::default()
-        }
-    }
 }
 
 #[cfg(test)]
@@ -427,7 +413,7 @@ mod tests {
     #[tokio::test]
     async fn sheet_logins_prefers_newest_notes_when_capped() {
         let dir = tempfile::tempdir().unwrap();
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         {
             let mut state = handle.inner.lock().await;
             state.file.primary.notes = vec![
@@ -526,7 +512,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let back = load_recap_file(&path).await;
+        let back: RecapFile = crate::util::persist::load_or_set_aside(&path)
+            .unwrap()
+            .unwrap();
         assert_eq!(back.primary.notes[0].body, "raid vorbei");
     }
 }

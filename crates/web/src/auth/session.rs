@@ -27,7 +27,7 @@ use jiff::{SignedDuration, Timestamp};
 use parking_lot::RwLock;
 use rand::Rng as _;
 use serde::{Deserialize, Serialize};
-use twitch_1337_core::util::persist::atomic_save_ron_private_async;
+use twitch_1337_core::util::persist::{atomic_save_ron_private_async, load_or_set_aside};
 
 use crate::auth::role::Role;
 use crate::clock::Clock;
@@ -135,24 +135,10 @@ impl SessionTable {
     /// sessions so a bot restart (every rolling deploy) does not log everyone
     /// out — the signed sid cookie still matches a live table entry.
     ///
-    /// A missing file starts empty; a corrupt/unparseable file is logged and
-    /// also starts empty, so a bad file costs at most one forced re-login
-    /// instead of wedging startup.
-    pub fn load(clock: Arc<dyn Clock>, path: PathBuf) -> Self {
-        let mut inner = match std::fs::read_to_string(&path) {
-            Ok(data) => match ron::from_str::<HashMap<SessionId, Session>>(&data) {
-                Ok(map) => map,
-                Err(error) => {
-                    tracing::warn!(?error, path = %path.display(), "Failed to parse sessions; starting empty");
-                    HashMap::new()
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
-            Err(error) => {
-                tracing::warn!(?error, path = %path.display(), "Failed to read sessions; starting empty");
-                HashMap::new()
-            }
-        };
+    /// A missing or damaged file starts empty, so a bad file costs at most one
+    /// forced re-login.
+    pub fn load(clock: Arc<dyn Clock>, path: PathBuf) -> Result<Self> {
+        let mut inner: HashMap<SessionId, Session> = load_or_set_aside(&path)?.unwrap_or_default();
         // Force a fresh helix role re-check on the first request of every
         // restored session. Without this a moderator demoted while the bot was
         // down would keep dashboard access until `mod_check_refresh_secs`
@@ -161,13 +147,13 @@ impl SessionTable {
         for s in inner.values_mut() {
             s.last_role_check = Timestamp::MIN;
         }
-        Self {
+        Ok(Self {
             inner: RwLock::new(inner),
             clock,
             path: Some(path),
             write_lock: tokio::sync::Mutex::new(()),
             recheck_lock: tokio::sync::Mutex::new(()),
-        }
+        })
     }
 
     /// Snapshot the table and atomically write it to disk. No-op when the
@@ -433,13 +419,13 @@ mod tests {
         std::fs::write(&path, "{}").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 
-        let table = SessionTable::load(TestClock::new(), path.clone());
+        let table = SessionTable::load(TestClock::new(), path.clone()).unwrap();
         table.insert_at("sid", [0u8; 32], sample_session());
         table.persist().await;
 
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "got {mode:o}");
-        let reloaded = SessionTable::load(TestClock::new(), path);
+        let reloaded = SessionTable::load(TestClock::new(), path).unwrap();
         assert_eq!(reloaded.get("sid").unwrap().user_id, "u1");
     }
 

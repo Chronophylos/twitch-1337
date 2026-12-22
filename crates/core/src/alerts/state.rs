@@ -39,38 +39,20 @@ pub struct SeenState {
 }
 
 impl SeenState {
-    /// Load from `$DATA_DIR/alerts.ron`. A missing or unreadable file starts
+    /// Load from `$DATA_DIR/alerts.ron`. A missing or damaged file starts
     /// empty: losing the dedupe set costs at most one repeated announcement,
     /// which is not worth refusing to start over.
-    pub fn load(data_dir: &Path) -> Self {
-        let path = data_dir.join(FILENAME);
-        let data = match std::fs::read_to_string(&path) {
-            Ok(data) => data,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                info!("No alerts.ron found, starting with empty alert state");
-                return Self::default();
-            }
-            Err(error) => {
-                crate::log_handled!(warn, error, "alerts.ron could not be read, starting empty");
-                return Self::default();
-            }
-        };
-        match ron::from_str::<Self>(&data) {
-            Ok(state) => {
-                info!(
-                    quake = state.quake.len(),
-                    solar = state.solar.len(),
-                    cme = state.cme.len(),
-                    f1 = state.f1.len(),
-                    "Loaded alert state"
-                );
-                state
-            }
-            Err(error) => {
-                crate::log_handled!(warn, error, "alerts.ron did not parse, starting empty");
-                Self::default()
-            }
-        }
+    pub fn load(data_dir: &Path) -> eyre::Result<Self> {
+        let state: Self =
+            crate::util::persist::load_or_set_aside(&data_dir.join(FILENAME))?.unwrap_or_default();
+        info!(
+            quake = state.quake.len(),
+            solar = state.solar.len(),
+            cme = state.cme.len(),
+            f1 = state.f1.len(),
+            "Loaded alert state"
+        );
+        Ok(state)
     }
 
     /// Persist atomically, before the tick's alerts go to chat. A failed write
@@ -121,7 +103,7 @@ mod tests {
         mark(&mut s.f1, "2026-21-2026-11-22".into());
         s.save(dir.path()).await;
 
-        let loaded = SeenState::load(dir.path());
+        let loaded = SeenState::load(dir.path()).unwrap();
         assert_eq!(loaded, s);
     }
 
@@ -133,7 +115,7 @@ mod tests {
             "(quake: [\"q\"], solar: [\"s\"])",
         )
         .expect("write");
-        let s = SeenState::load(dir.path());
+        let s = SeenState::load(dir.path()).unwrap();
         assert_eq!(s.quake.front().map(String::as_str), Some("q"));
         assert_eq!(s.solar.front().map(String::as_str), Some("s"));
         assert!(
@@ -144,14 +126,6 @@ mod tests {
             s.f1.is_empty(),
             "missing f1 must default, not fail the file"
         );
-    }
-
-    #[test]
-    fn corrupt_file_loads_empty_rather_than_panicking() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join(FILENAME), "definitely not ron").expect("write");
-        let s = SeenState::load(dir.path());
-        assert!(s.quake.is_empty());
     }
 
     #[test]

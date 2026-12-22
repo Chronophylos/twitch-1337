@@ -262,7 +262,7 @@ mod tests {
     async fn shutdown_persists_sessions_created_since_the_last_tick() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sessions.ron");
-        let sessions = Arc::new(SessionTable::load(Arc::new(SystemClock), path.clone()));
+        let sessions = Arc::new(SessionTable::load(Arc::new(SystemClock), path.clone()).unwrap());
         let lifecycle = Lifecycle::new();
         let task = tokio::spawn(super::persist_sessions(
             sessions.clone(),
@@ -287,7 +287,7 @@ mod tests {
         lifecycle.request_graceful_stop();
         task.await.unwrap();
 
-        let restored = SessionTable::load(Arc::new(SystemClock), path);
+        let restored = SessionTable::load(Arc::new(SystemClock), path).unwrap();
         assert!(restored.get(&sid).is_some(), "session lost across shutdown");
     }
 }

@@ -1222,7 +1222,7 @@ mod recap_wiring_tests {
         use crate::ai::recap::{RecapHandle, RecapNote};
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         {
             let mut state = handle.inner.lock().await;
             state.parked = true;

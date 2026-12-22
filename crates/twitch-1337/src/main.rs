@@ -391,9 +391,9 @@ async fn prepare(
     ));
 
     let recap_handle = if config.ai.is_some() {
-        Some(Arc::new(
-            twitch_1337::ai::recap::RecapHandle::load(get_data_dir()).await,
-        ))
+        Some(Arc::new(twitch_1337::ai::recap::RecapHandle::load(
+            get_data_dir(),
+        )?))
     } else {
         None
     };
@@ -465,7 +465,7 @@ async fn prepare(
     };
 
     // Build the schedule runtime store once so the IRC scheduler and WebState share the same Arc.
-    let schedule_runtime = twitch_1337::schedule::ScheduleRuntimeStore::open(&get_data_dir());
+    let schedule_runtime = twitch_1337::schedule::ScheduleRuntimeStore::open(&get_data_dir())?;
 
     // Soft-fail: open/migrate error leaves None and disables the tracker only.
     let emote_tracker = twitch_1337::emote_tracker::try_open(&get_data_dir());
@@ -548,7 +548,7 @@ async fn prepare(
         bash_permits,
         volanta: Arc::new(twitch_1337_core::aviation::volanta::VolantaHub::load(
             &get_data_dir(),
-        )),
+        )?),
         github: github_client,
         feedback,
         log_ring,
@@ -661,7 +661,7 @@ async fn build_web_spawner(
     let sessions = Arc::new(twitch_1337_web::auth::session::SessionTable::load(
         web_clock.clone(),
         get_data_dir().join("sessions.ron"),
-    ));
+    )?);
     // Session persistence is owned by the web runtime's lifecycle task, not a
     // detached interval task in this composition function.
 
