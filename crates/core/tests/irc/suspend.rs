@@ -52,6 +52,21 @@ async fn assert_suspended(bot: &mut TestBot, user: &str, trigger: &str) {
     assert!(next.contains(&version_line()), "{trigger} answered: {next}");
 }
 
+/// The moderator got a success reply, but `!remind` kept answering.
+#[tokio::test]
+async fn suspending_an_alias_suspends_the_command() {
+    let mut bot = builder().spawn().await;
+    bot.send_as_mod("mod", "!suspend remindme 1m").await;
+    let out = bot.expect_reply(Duration::from_secs(2)).await;
+    assert!(out.contains("!remind "), "{out}");
+    assert_suspended(&mut bot, "alice", "!remind").await;
+
+    bot.send_as_mod("mod", "!unsuspend remindme").await;
+    let out = bot.expect_reply(Duration::from_secs(2)).await;
+    assert!(out.ends_with(&msg::unsuspended("remind")), "{out}");
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn broadcaster_can_suspend_lb_then_unsuspend() {
     let mut bot = builder()
