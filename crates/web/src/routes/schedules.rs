@@ -325,7 +325,7 @@ fn parse_hhmm(s: &str) -> Option<Time> {
 /// Seconds for the interval's hours + minutes inputs. Blank reads as 0, so a
 /// zero interval reaches `Schedule::validate` (which rejects it) unchanged.
 /// The 24 h cap lives here, not in `Schedule::validate`: that also runs at
-/// boot, where one failing row quarantines all of settings.ron.
+/// boot, where one failing row keeps the bot from starting.
 fn parse_interval(hours: &str, minutes: &str) -> Result<u64, (&'static str, String)> {
     fn number(s: &str) -> Option<u64> {
         let s = s.trim();

@@ -30,7 +30,7 @@ impl Settings {
     /// agent pointers whose profile row disappeared, alert poll intervals at
     /// or above `alerts.max_age_secs`, and interval schedules over 24 h or
     /// with no slot in their active window (a file saved before those rules
-    /// must not be quarantined; humantime wrote `"2days"`). Runtime
+    /// must still start the bot; humantime wrote `"2days"`). Runtime
     /// resolution skips only that agent; every save
     /// still uses [`Self::validate`] as the hard gate.
     pub(crate) fn validate_for_load(&self, ctx: &ValidationContext) -> Result<(), Vec<FieldError>> {
@@ -444,7 +444,7 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             }
         }
         // Missing key names are a runtime resolve failure (`LlmRegistry`),
-        // not a settings-file error. Requiring one here would quarantine
+        // not a settings-file error. Requiring one here would refuse
         // every pre-named-keys settings.ron (profiles folded from
         // `ai.connection` have `key: None` and a leftover `[ai].api_key`).
         // `/ai-profiles` create/edit still refuse a blank key for every

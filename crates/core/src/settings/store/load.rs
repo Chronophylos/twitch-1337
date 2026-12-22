@@ -1,41 +1,25 @@
-//! Reading `settings.ron` from disk: parse and corruption quarantine. A file
-//! that fails to parse is renamed aside so the bot can still boot on compile
-//! defaults.
+//! Reading `settings.ron` from disk. A damaged file refuses startup
+//! (ADR-0024); one from a newer build is left alone.
 
 use std::path::Path;
 
 use crate::settings::SettingsOverrides;
 use crate::settings::{SCHEMA_VERSION, SettingsError};
-use crate::util::persist::quarantine;
+use crate::util::persist::load_or_refuse;
 
-pub(super) fn load_or_quarantine(path: &Path) -> Result<SettingsOverrides, SettingsError> {
-    match load_overrides(path) {
-        Ok(Some(o)) => Ok(o),
-        Ok(None) => Ok(SettingsOverrides::default()),
-        Err(e) if is_future_version(path) => {
-            // A newer build wrote this file; keep it for the roll-forward.
+pub(super) fn load_overrides(path: &Path) -> eyre::Result<SettingsOverrides> {
+    match load_or_refuse(path) {
+        Err(error) if is_future_version(path) => {
+            // A newer build wrote this file. Refusing would block a rollback.
             crate::log_handled!(
                 warn,
-                e,
+                error,
                 "settings.ron from a newer build does not parse; using defaults, leaving the file alone"
             );
             Ok(SettingsOverrides::default())
         }
-        Err(e) => {
-            crate::log_handled!(warn, e, "settings.ron is corrupt; quarantining");
-            quarantine(path)?;
-            Ok(SettingsOverrides::default())
-        }
+        loaded => Ok(loaded?.unwrap_or_default()),
     }
-}
-
-fn load_overrides(path: &Path) -> Result<Option<SettingsOverrides>, SettingsError> {
-    if !path.exists() {
-        return Ok(None);
-    }
-    let body = std::fs::read_to_string(path)?;
-    let parsed: SettingsOverrides = ron::from_str(&body)?;
-    Ok(Some(parsed))
 }
 
 pub(super) async fn load_overrides_async(
