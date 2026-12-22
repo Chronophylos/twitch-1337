@@ -24,7 +24,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::{
-    fs,
     sync::{Mutex, broadcast, mpsc},
     task::JoinError,
 };
@@ -430,51 +429,22 @@ pub(crate) fn one_of<const L: usize, T>(array: &[T; L]) -> &T {
 }
 
 /// Loads the all-time leaderboard from disk (see [`load_records`]).
-pub async fn load_leaderboard(data_dir: &std::path::Path) -> HashMap<String, PersonalBest> {
-    load_records(&data_dir.join(LEADERBOARD_FILENAME), "leaderboard").await
+pub fn load_leaderboard(data_dir: &std::path::Path) -> eyre::Result<HashMap<String, PersonalBest>> {
+    load_records(&data_dir.join(LEADERBOARD_FILENAME))
 }
 
-/// Loads a user-id-keyed record store. A missing file starts empty. An
-/// unreadable or corrupt one does too, but is renamed aside first: the next
-/// session saves unconditionally and would overwrite it.
-async fn load_records<R: DeserializeOwned>(
-    path: &std::path::Path,
-    store: &'static str,
-) -> HashMap<String, R> {
-    let contents = match fs::read_to_string(path).await {
-        Ok(contents) => contents,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            info!(store, "No file found, starting fresh");
-            return HashMap::new();
-        }
-        Err(e) => {
-            crate::log_handled!(warn, e, store, "Failed to read file, starting fresh");
-            quarantine_records(path, store);
-            return HashMap::new();
-        }
-    };
-    match ron::from_str::<HashMap<String, R>>(&contents) {
-        Ok(records) => {
-            info!(
-                store,
-                entries = records.len(),
-                "Loaded from {}",
-                path.display()
-            );
-            records
-        }
-        Err(error) => {
-            crate::log_handled!(warn, error, store, "Failed to parse file, starting fresh");
-            quarantine_records(path, store);
-            HashMap::new()
-        }
-    }
-}
-
-fn quarantine_records(path: &std::path::Path, store: &'static str) {
-    if let Err(error) = crate::util::persist::quarantine(path) {
-        crate::log_handled!(error, error, store, "Failed to set the damaged file aside");
-    }
+/// Loads a user-id-keyed record store. A missing or damaged file starts empty.
+/// Fails if a damaged file cannot be set aside: the next session saves
+/// unconditionally and would overwrite it.
+fn load_records<R: DeserializeOwned>(path: &std::path::Path) -> eyre::Result<HashMap<String, R>> {
+    let records: HashMap<String, R> =
+        crate::util::persist::load_or_set_aside(path)?.unwrap_or_default();
+    info!(
+        entries = records.len(),
+        "Loaded records from {}",
+        path.display()
+    );
+    Ok(records)
 }
 
 /// Saves the all-time leaderboard to disk using atomic write+rename.
@@ -496,8 +466,10 @@ pub(crate) async fn save_leaderboard(
 }
 
 /// Loads the all-time hall of shame from disk (see [`load_records`]).
-pub async fn load_hall_of_shame(data_dir: &std::path::Path) -> HashMap<String, PersonalWorst> {
-    load_records(&data_dir.join(HALL_OF_SHAME_FILENAME), "hall_of_shame").await
+pub fn load_hall_of_shame(
+    data_dir: &std::path::Path,
+) -> eyre::Result<HashMap<String, PersonalWorst>> {
+    load_records(&data_dir.join(HALL_OF_SHAME_FILENAME))
 }
 
 /// Saves the all-time hall of shame to disk using atomic write+rename.
@@ -950,30 +922,6 @@ mod tests {
                 )
             })
             .collect()
-    }
-
-    /// The daily save must not destroy records that failed to load.
-    #[tokio::test]
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "test fixture seeds a damaged file directly"
-    )]
-    async fn damaged_records_survive_the_next_save() {
-        // Broken RON, and bytes that are not UTF-8 (a read error).
-        for damaged in [&b"{\"1\": (ms: 5, da"[..], &b"\xff\xfe"[..]] {
-            let dir = tempfile::tempdir().unwrap();
-            std::fs::write(dir.path().join(LEADERBOARD_FILENAME), damaged).unwrap();
-
-            assert!(load_leaderboard(dir.path()).await.is_empty());
-            save_leaderboard(&lb(&[("alice", 300)]), dir.path()).await;
-
-            assert_eq!(load_leaderboard(dir.path()).await.len(), 1);
-            let kept = std::fs::read_dir(dir.path())
-                .unwrap()
-                .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
-                .any(|bytes| bytes == damaged);
-            assert!(kept, "damaged file was overwritten");
-        }
     }
 
     #[test]

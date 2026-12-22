@@ -693,7 +693,7 @@ mod tests {
         let primary = seeded_primary(&settings).await;
 
         let dir = tempfile::tempdir().unwrap();
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         let mut last_seen = None;
         let mut backoff = BatcherBackoff {
             current: Duration::ZERO,
@@ -736,7 +736,7 @@ mod tests {
         let settings = test_settings("tiny-model");
         let primary = seeded_primary(&settings).await;
         let dir = tempfile::tempdir().unwrap();
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         handle.inner.lock().await.failures = RECAP_PARK_FAILURES - 1;
         // Same profile as last tick, so only the success path may reset.
         let mut last_seen = Some("tiny-model".to_owned());
@@ -757,10 +757,11 @@ mod tests {
         .await;
 
         // n = 2 leaves only v1 outside both agents' windows.
-        let saved = crate::ai::recap::load_recap_file(&crate::ai::recap::recap_path(dir.path()))
-            .await
-            .primary
-            .notes;
+        let saved: crate::ai::recap::RecapFile =
+            crate::util::persist::load_or_set_aside(&crate::ai::recap::recap_path(dir.path()))
+                .unwrap()
+                .unwrap();
+        let saved = saved.primary.notes;
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].body, "zusammengefasst");
         let logins: Vec<_> = saved[0]
@@ -888,7 +889,7 @@ mod tests {
         use crate::ai::recap::RecapHandle;
 
         let dir = tempfile::tempdir().unwrap();
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         {
             let mut guard = handle.inner.lock().await;
             guard.file.primary.notes.push(note("live", 0, 0));
@@ -946,7 +947,7 @@ mod tests {
         let settings = test_settings("tiny-model");
         let primary = seeded_primary(&settings).await;
         let dir = tempfile::tempdir().unwrap();
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         let llm = Arc::new(Stalled(Notify::new()));
         let registry = Arc::new(crate::llm_factory::LlmRegistry::fixed(
             llm.clone(),
@@ -977,7 +978,7 @@ mod tests {
         let primary = seeded_primary(&settings).await;
 
         let dir = tempfile::tempdir().unwrap();
-        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
         {
             let mut guard = handle.inner.lock().await;
             guard.path = std::path::PathBuf::from("/definitely/not/writable/chat-recap.ron");

@@ -2,6 +2,7 @@
 status: accepted
 date: 2026-07-17
 summary: Pick TOML, RON, markdown, JSONL or SQLite by the shape of the data, simplest first
+amended-by: [ADR-0024]
 relates: [ADR-0004]
 ---
 
@@ -61,7 +62,7 @@ setting.
 
 | Medium class | Durability default |
 |---|---|
-| Whole-document (RON, markdown/text) | Atomic tmp + rename |
+| Whole-document (RON, markdown/text) | Atomic tmp + rename, synced to disk first; damaged RON files: ADR-0024 |
 | Append stream (JSONL) | Append-only; partition/prune rules belong to the subsystem |
 | SQLite | Transactions + the subsystem’s writer discipline (e.g. ADR-0004 writer thread) |
 

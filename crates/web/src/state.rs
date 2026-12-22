@@ -230,7 +230,7 @@ impl WebState {
         // Reuse ping_dir for the schedule runtime store: it only writes on flush,
         // and ping_dir is owned by the caller so it stays alive for the test.
         let schedule_runtime =
-            twitch_1337_core::schedule::ScheduleRuntimeStore::open(&cfg.ping_dir);
+            twitch_1337_core::schedule::ScheduleRuntimeStore::open(&cfg.ping_dir)?;
         // Same reasoning for the feedback inbox (`feedback.ron`); no GitHub,
         // so Promote/Attach answer `GithubUnconfigured`.
         let feedback =

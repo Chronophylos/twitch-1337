@@ -1,15 +1,19 @@
-//! Atomic file persistence helpers.
+//! Reading and writing the state files under `$DATA_DIR` (ADR-0024).
 //!
-//! Helpers serialize to RON, write a unique sibling tmp file
-//! (`.<name>.<pid>.<n>.tmp`), then rename onto the target so concurrent readers see either the
-//! old or the new file but never a torn write. Callers should pass a path
-//! ending in `.ron`. "Atomic" here means no torn reads; it does NOT imply
-//! crash-safety (no `fsync` is performed).
+//! Saving serializes to RON, writes a unique sibling tmp file
+//! (`.<name>.<pid>.<n>.tmp`), syncs it to disk, then renames it onto the
+//! target. Readers and a host crash see either the old or the new file, never
+//! a torn one. The directory is not synced, so a host crash can still lose the
+//! latest save. Callers should pass a path ending in `.ron`.
+//!
+//! Loading goes through [`load_or_set_aside`], so a damaged file is never
+//! overwritten by the next save.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::Serialize;
+use eyre::WrapErr as _;
+use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 use tracing::{Instrument as _, field::Empty, info_span};
 
@@ -70,14 +74,14 @@ pub async fn atomic_write_bytes_async(
     path: &Path,
     file: &'static str,
 ) -> std::result::Result<(), AtomicPersistError> {
-    traced(file, write_bytes(bytes, path)).await
+    traced(file, write_bytes(bytes, path, false)).await
 }
 
 /// Async variant — uses `tokio::fs` so it does not block the runtime.
 /// Serializes with `ron::to_string` (compact) to match the existing tracker
 /// behaviour; switch to pretty if a call-site needs human inspection.
 pub async fn atomic_save_ron_async<T: Serialize>(value: &T, path: &Path) -> Result<()> {
-    traced(file_label(path), save_ron(value, path)).await
+    traced(file_label(path), save_ron(value, path, false)).await
 }
 
 /// [`atomic_save_ron_async`] for files holding credentials (OAuth tokens,
@@ -88,7 +92,7 @@ pub async fn atomic_save_ron_async<T: Serialize>(value: &T, path: &Path) -> Resu
 /// rename carries it onto `path`, so a file left `0644` by an older build is
 /// tightened on its next save.
 pub async fn atomic_save_ron_private_async<T: Serialize>(value: &T, path: &Path) -> Result<()> {
-    traced(file_label(path), save_ron_private(value, path)).await
+    traced(file_label(path), save_ron(value, path, true)).await
 }
 
 /// Run one write inside a `persist.write` span labelled with `file`.
@@ -136,17 +140,66 @@ async fn cleanup_tmp(tmp: &Path) {
     }
 }
 
+/// Load a state file whose loss is cheap. `None` means start empty: the file
+/// is missing, or it was damaged and has been set aside.
+///
+/// Fails only when a damaged file cannot be renamed. Callers must then stop,
+/// because the next save would overwrite it.
+pub fn load_or_set_aside<T: DeserializeOwned>(path: &Path) -> eyre::Result<Option<T>> {
+    let error = match std::fs::read(path) {
+        Ok(bytes) => match ron::de::from_bytes(&bytes) {
+            Ok(value) => return Ok(Some(value)),
+            Err(error) => eyre::Report::from(error),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => error.into(),
+    };
+    set_aside(path, error)?;
+    Ok(None)
+}
+
+/// Rename the damaged file at `path` to `<name>.quarantine-<unix_ts>` and log
+/// `error`, the reason it did not load. Keeps the file's permissions.
+pub(crate) fn set_aside(path: &Path, error: eyre::Report) -> eyre::Result<()> {
+    let target = rename_aside(path).wrap_err_with(|| {
+        format!(
+            "{} is damaged ({error:#}) and could not be set aside",
+            path.display()
+        )
+    })?;
+    crate::log_handled!(
+        error,
+        error,
+        path = %path.display(),
+        target = %target.display(),
+        "State file is damaged; set it aside and starting without it"
+    );
+    Ok(())
+}
+
 /// Rename a file that failed to load to `<name>.quarantine-<unix_ts>`, so
 /// the next save cannot overwrite it. A missing file is fine.
 pub(crate) fn quarantine(path: &Path) -> std::io::Result<()> {
     if !path.exists() {
         return Ok(());
     }
-    let ts = jiff::Timestamp::now().as_second();
-    let target = path.with_extension(format!("ron.quarantine-{ts}"));
-    std::fs::rename(path, &target)?;
+    let target = rename_aside(path)?;
     tracing::warn!(path = %path.display(), target = %target.display(), "file quarantined");
     Ok(())
+}
+
+/// Never replaces an earlier set-aside file: a second one within the same
+/// second gets a `-<n>` suffix.
+fn rename_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let ts = jiff::Timestamp::now().as_second();
+    let mut target = path.with_extension(format!("ron.quarantine-{ts}"));
+    let mut n = 1;
+    while target.try_exists()? {
+        target = path.with_extension(format!("ron.quarantine-{ts}-{n}"));
+        n += 1;
+    }
+    std::fs::rename(path, &target)?;
+    Ok(target)
 }
 
 /// Remove orphaned tmp files from `dir` (non-recursive, best-effort).
@@ -214,63 +267,43 @@ fn is_stale_tmp(name: &str, me: u32, legacy_bare: bool) -> bool {
     stem.ends_with(".ron") || (legacy_bare && !stem.starts_with('.'))
 }
 
-async fn write_bytes(bytes: &[u8], path: &Path) -> Result<()> {
+async fn save_ron<T: Serialize>(value: &T, path: &Path, private: bool) -> Result<()> {
+    write_bytes(serialize(value)?.as_bytes(), path, private).await
+}
+
+async fn write_bytes(bytes: &[u8], path: &Path, private: bool) -> Result<()> {
     let tmp = unique_tmp(path);
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "this is the tmp half of tmp + rename"
-    )]
-    if let Err(source) = tokio::fs::write(&tmp, bytes).await {
+    if let Err(source) = write_tmp(&tmp, bytes, private).await {
         cleanup_tmp(&tmp).await;
         return Err(AtomicPersistError::WriteTmp { path: tmp, source });
     }
     rename(&tmp, path).await
 }
 
-async fn save_ron<T: Serialize>(value: &T, path: &Path) -> Result<()> {
-    let tmp = unique_tmp(path);
-    let data = serialize(value)?;
-
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "this is the tmp half of tmp + rename"
-    )]
-    if let Err(source) = tokio::fs::write(&tmp, data.as_bytes()).await {
-        cleanup_tmp(&tmp).await;
-        return Err(AtomicPersistError::WriteTmp { path: tmp, source });
-    }
-
-    rename(&tmp, path).await
-}
-
-async fn save_ron_private<T: Serialize>(value: &T, path: &Path) -> Result<()> {
-    let tmp = unique_tmp(path);
-    let data = serialize(value)?;
-    if let Err(source) = write_private(&tmp, data.as_bytes()).await {
-        cleanup_tmp(&tmp).await;
-        return Err(AtomicPersistError::WriteTmp { path: tmp, source });
-    }
-    rename(&tmp, path).await
-}
-
-/// Write `bytes` to `tmp`, owner read/write only on unix.
-async fn write_private(tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Write `bytes` to `tmp` and sync them to disk: a rename that reaches the
+/// disk before the data would leave a truncated file after a host crash.
+/// `private` makes the file owner read/write only on unix.
+async fn write_tmp(tmp: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt as _;
 
     let mut options = tokio::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
-    options.mode(0o600);
+    if private {
+        options.mode(0o600);
+    }
     let mut file = options.open(tmp).await?;
     // `mode` only applies when the file is created; set it explicitly as well.
     #[cfg(unix)]
-    {
+    if private {
         use std::os::unix::fs::PermissionsExt as _;
         file.set_permissions(std::fs::Permissions::from_mode(0o600))
             .await?;
     }
     file.write_all(bytes).await?;
-    file.flush().await
+    // Reports a failed write, which `sync_all` would hide.
+    file.flush().await?;
+    file.sync_all().await
 }
 
 async fn rename(tmp: &Path, path: &Path) -> Result<()> {
@@ -318,6 +351,65 @@ mod tests {
     struct Sample {
         a: u32,
         b: String,
+    }
+
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect()
+    }
+
+    #[test]
+    fn damaged_files_are_all_set_aside_unchanged() {
+        // Broken RON, a file truncated by a host crash, and invalid UTF-8,
+        // within one second: a later one must not replace an earlier one.
+        let damaged = [&b"(a: 1, b: "[..], b"", b"\xff\xfe"];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.ron");
+        for bytes in damaged {
+            #[expect(clippy::disallowed_methods, reason = "test seeds a damaged file")]
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(load_or_set_aside::<Sample>(&path).unwrap(), None);
+            assert!(!path.exists(), "the next save would overwrite it");
+        }
+
+        let kept: Vec<Vec<u8>> = files(dir.path())
+            .iter()
+            .map(|file| std::fs::read(file).unwrap())
+            .collect();
+        assert_eq!(kept.len(), damaged.len());
+        for bytes in damaged {
+            assert!(kept.iter().any(|k| k == bytes), "lost {bytes:?}");
+        }
+    }
+
+    #[test]
+    fn missing_file_loads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let loaded = load_or_set_aside::<Sample>(&dir.path().join("store.ron")).unwrap();
+        assert_eq!(loaded, None);
+        assert!(files(dir.path()).is_empty());
+    }
+
+    /// Starting empty here would let the next save destroy the file.
+    #[cfg(unix)]
+    #[test]
+    fn damaged_file_that_cannot_be_renamed_is_an_error() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.ron");
+        #[expect(clippy::disallowed_methods, reason = "test seeds a damaged file")]
+        std::fs::write(&path, "not ron").unwrap();
+        let mode =
+            |mode| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode));
+        mode(0o500).unwrap();
+        let result = load_or_set_aside::<Sample>(&path);
+        mode(0o700).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(files(dir.path()), [path]);
     }
 
     #[cfg(unix)]

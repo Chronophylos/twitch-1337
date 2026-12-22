@@ -98,31 +98,18 @@ pub enum UntrackOutcome {
 }
 
 impl VolantaHub {
-    /// Load `$DATA_DIR/volanta.ron`. A missing or broken file starts empty:
+    /// Load `$DATA_DIR/volanta.ron`. A missing or damaged file starts empty:
     /// losing tracks costs announcements, not correctness.
-    pub fn load(data_dir: &Path) -> Self {
-        let path = data_dir.join(FILENAME);
-        let state = match std::fs::read_to_string(&path) {
-            Ok(text) => match ron::from_str::<VolantaState>(&text) {
-                Ok(state) => state,
-                Err(error) => {
-                    crate::log_handled!(warn, error, "volanta.ron did not parse, starting empty");
-                    VolantaState::default()
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => VolantaState::default(),
-            Err(error) => {
-                crate::log_handled!(warn, error, "volanta.ron could not be read, starting empty");
-                VolantaState::default()
-            }
-        };
-        Self {
+    pub fn load(data_dir: &Path) -> eyre::Result<Self> {
+        let state =
+            crate::util::persist::load_or_set_aside(&data_dir.join(FILENAME))?.unwrap_or_default();
+        Ok(Self {
             inner: tokio::sync::Mutex::new(Inner {
                 state,
                 ..Inner::default()
             }),
             data_dir: data_dir.to_owned(),
-        }
+        })
     }
 
     async fn save(&self, state: &VolantaState) {
@@ -720,7 +707,7 @@ mod tests {
         let server = MockServer::start().await;
         let client = VolantaClient::new(&server.uri()).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let hub = VolantaHub::load(dir.path());
+        let hub = VolantaHub::load(dir.path()).unwrap();
         (server, client, dir, hub)
     }
 
@@ -803,7 +790,7 @@ mod tests {
 
         // Restart: a fresh hub from volanta.ron keeps the track and phase,
         // so the takeoff is announced once and nothing is re-announced.
-        let hub = VolantaHub::load(dir.path());
+        let hub = VolantaHub::load(dir.path()).unwrap();
         feed(
             &server,
             json!([flight_json("f1", "id-chris", "EChris", false)]),

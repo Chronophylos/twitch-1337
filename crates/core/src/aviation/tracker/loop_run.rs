@@ -43,7 +43,7 @@ where
         return Ok(());
     }
 
-    let mut state = load_tracker_state(&data_dir).await;
+    let mut state = load_tracker_state(&data_dir)?;
     info!(flights = state.flights.len(), "Flight tracker started");
 
     if lifecycle.is_cancelled() {

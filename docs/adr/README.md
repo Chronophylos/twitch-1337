@@ -96,4 +96,5 @@ We use option 1, because <reasons>.
 | [ADR-0021](0021-persist-twitch-user-ids.md) | accepted | Persisted references to Twitch users store the user id; logins are input and display snapshots only |
 | [ADR-0022](0022-autonomous-aurora.md) | accepted | Proactive Turns act as Autonomous Aurora, never as the observed viewer |
 | [ADR-0023](0023-immutable-container-releases.md) | accepted | Verify one image digest, promote it without rebuilding, and confirm production separately |
+| [ADR-0024](0024-damaged-state-files.md) | accepted | A damaged state file stops startup if people would have to recreate its data; any other is set aside |
 <!-- adr-index:end -->

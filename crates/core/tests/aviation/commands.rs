@@ -95,7 +95,7 @@ async fn vol_untrack_checks_watchlist_and_owner_or_mod() {
     settings.volanta.pilots = vec!["Chris".into()];
     settings.cooldowns.vol = 0;
     let command: Arc<Cmd> = Arc::new(vol::VolCommand::new(
-        Arc::new(VolantaHub::load(dir.path())),
+        Arc::new(VolantaHub::load(dir.path()).unwrap()),
         SettingsHandle::from_settings(settings),
         Arc::new(twitch_1337::util::clock::SystemClock),
     ));

@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use tokio::fs;
 use tracing::info;
 
 use super::{FlightIdentifier, FlightTrackerState, HexSource, TargetConfirmation};
@@ -66,48 +65,24 @@ fn backfill_visible_anchor(state: &mut FlightTrackerState) -> usize {
     backfilled
 }
 
-/// Loads `flights.ron`; an unreadable or unparsable file starts fresh.
-pub(crate) async fn load_tracker_state(data_dir: &Path) -> FlightTrackerState {
+/// Loads `flights.ron`; a missing or damaged file starts fresh.
+pub(crate) fn load_tracker_state(data_dir: &Path) -> eyre::Result<FlightTrackerState> {
     let path = data_dir.join(FLIGHTS_FILENAME);
-    match fs::read_to_string(&path).await {
-        Ok(contents) => match ron::from_str::<FlightTrackerState>(&contents) {
-            Ok(mut state) => {
-                let cleared_pending_hexes = clear_pending_callsign_hexes(&mut state);
-                let migrated_target_confirmations = migrate_target_confirmations(&mut state);
-                seed_missing_aliases(&mut state);
-                let backfilled_visible_anchors = backfill_visible_anchor(&mut state);
-                info!(
-                    flights = state.flights.len(),
-                    cleared_pending_hexes,
-                    migrated_target_confirmations,
-                    backfilled_visible_anchors,
-                    "Loaded flight tracker state from {}",
-                    path.display()
-                );
-                state
-            }
-            Err(e) => {
-                crate::log_handled!(
-                    warn,
-                    e,
-                    "Failed to parse flight tracker state, starting fresh"
-                );
-                FlightTrackerState::default()
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            info!("No flight tracker state file found, starting fresh");
-            FlightTrackerState::default()
-        }
-        Err(e) => {
-            crate::log_handled!(
-                warn,
-                e,
-                "Failed to read flight tracker state, starting fresh"
-            );
-            FlightTrackerState::default()
-        }
-    }
+    let mut state: FlightTrackerState =
+        crate::util::persist::load_or_set_aside(&path)?.unwrap_or_default();
+    let cleared_pending_hexes = clear_pending_callsign_hexes(&mut state);
+    let migrated_target_confirmations = migrate_target_confirmations(&mut state);
+    seed_missing_aliases(&mut state);
+    let backfilled_visible_anchors = backfill_visible_anchor(&mut state);
+    info!(
+        flights = state.flights.len(),
+        cleared_pending_hexes,
+        migrated_target_confirmations,
+        backfilled_visible_anchors,
+        "Loaded flight tracker state from {}",
+        path.display()
+    );
+    Ok(state)
 }
 
 pub(crate) async fn save_tracker_state(data_dir: &Path, state: &FlightTrackerState) {

@@ -26,7 +26,6 @@ llm = { path = "../llm" }
 mime_guess = { workspace = true }
 parking_lot = { workspace = true }
 rand = { workspace = true }
-ron = { workspace = true }
 reqwest = { workspace = true }
 rust-embed = { workspace = true }
 secrecy = { workspace = true }
@@ -77,6 +76,7 @@ required-features = ["dev-login"]
 [dev-dependencies]
 twitch-1337-web = { path = ".", features = ["testing"] }
 arc-swap = { workspace = true }
+ron = { workspace = true }
 # HTTP-only WebDriver (chromedriver on http://localhost): no TLS, no driver
 # manager; `cdp` for the problem probe.
 thirtyfour = { version = "0.38", default-features = false, features = ["reqwest", "cdp"] }

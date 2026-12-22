@@ -482,8 +482,8 @@ impl TestBotBuilder {
                     users: std::mem::take(&mut self.users),
                 })
             });
-            let leaderboard = load_leaderboard(data_dir.path()).await;
-            let hall_of_shame = load_hall_of_shame(data_dir.path()).await;
+            let leaderboard = load_leaderboard(data_dir.path()).unwrap();
+            let hall_of_shame = load_hall_of_shame(data_dir.path()).unwrap();
             let (rat_inbox, whisper_inbox) = if self.rat {
                 let (tx, rx) = tokio::sync::mpsc::channel(16);
                 (
@@ -577,11 +577,12 @@ impl TestBotBuilder {
             .expect("build ai memory v2");
 
             let schedule_runtime =
-                twitch_1337::schedule::ScheduleRuntimeStore::open(data_dir.path());
+                twitch_1337::schedule::ScheduleRuntimeStore::open(data_dir.path()).unwrap();
 
             let recap_handle = if self.config.ai.is_some() {
                 Some(Arc::new(
-                    twitch_1337::ai::recap::RecapHandle::load(data_dir.path().to_path_buf()).await,
+                    twitch_1337::ai::recap::RecapHandle::load(data_dir.path().to_path_buf())
+                        .unwrap(),
                 ))
             } else {
                 None
@@ -759,9 +760,9 @@ impl TestBotBuilder {
                 suspension,
                 recap: recap_handle.clone(),
                 bash_permits: bash_permits.clone(),
-                volanta: Arc::new(twitch_1337::aviation::volanta::VolantaHub::load(
-                    data_dir.path(),
-                )),
+                volanta: Arc::new(
+                    twitch_1337::aviation::volanta::VolantaHub::load(data_dir.path()).unwrap(),
+                ),
                 github: None,
                 feedback: feedback_hub.clone(),
                 log_ring: Default::default(),

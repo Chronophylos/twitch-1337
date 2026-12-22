@@ -12,11 +12,13 @@ use std::time::Duration;
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
-use tracing::info;
 
 use super::Schedule;
 
-use crate::util::{persist::atomic_save_ron_async, to_berlin};
+use crate::util::{
+    persist::{atomic_save_ron_async, load_or_set_aside},
+    to_berlin,
+};
 
 const FILE_NAME: &str = "schedule_runtime.ron";
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
@@ -58,41 +60,19 @@ struct RuntimeState {
 }
 
 impl ScheduleRuntimeStore {
-    pub fn open(data_dir: &std::path::Path) -> Arc<Self> {
+    /// Load `$DATA_DIR/schedule_runtime.ron`. A missing or damaged file starts
+    /// empty: losing it only resets the "last fired" display and counters.
+    pub fn open(data_dir: &std::path::Path) -> eyre::Result<Arc<Self>> {
         let path = data_dir.join(FILE_NAME);
-        let map = match std::fs::read_to_string(&path) {
-            Ok(s) => match ron::from_str::<HashMap<String, ScheduleRuntime>>(&s) {
-                Ok(map) => map,
-                Err(error) => {
-                    crate::log_handled!(
-                        warn,
-                        error,
-                        "schedule runtime file unparseable; starting empty"
-                    );
-                    HashMap::new()
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                info!("No schedule_runtime.ron found, starting empty");
-                HashMap::new()
-            }
-            Err(error) => {
-                crate::log_handled!(
-                    warn,
-                    error,
-                    "schedule runtime file unreadable; starting empty"
-                );
-                HashMap::new()
-            }
-        };
-        Arc::new(Self {
+        let map = load_or_set_aside(&path)?.unwrap_or_default();
+        Ok(Arc::new(Self {
             path,
             data: Mutex::new(RuntimeState {
                 map,
                 dirty: false,
                 last_flush: std::time::Instant::now(),
             }),
-        })
+        }))
     }
 
     /// Snapshot the current map (used by dashboard reads). `fires_today` is
@@ -141,9 +121,8 @@ impl ScheduleRuntimeStore {
         }
     }
 
-    /// Writes while the caller holds the state lock, so a flush never races
-    /// another on the shared `.tmp` path or lands an older snapshot over a
-    /// newer one.
+    /// Writes while the caller holds the state lock, so a flush never lands an
+    /// older snapshot over a newer one.
     // ponytail: dashboard snapshot reads wait on the disk write; it is a
     // small file at most every 5s.
     async fn write(path: &std::path::Path, g: &mut RuntimeState, what: &'static str) {
@@ -166,7 +145,7 @@ mod tests {
     #[tokio::test]
     async fn record_fire_increments_counter() {
         let dir = tempfile::tempdir().expect("tmp");
-        let s = ScheduleRuntimeStore::open(dir.path());
+        let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
         let now = Timestamp::now();
         s.record_fire("a", now).await;
         s.record_fire("a", now).await;
@@ -179,7 +158,7 @@ mod tests {
     #[tokio::test]
     async fn rollover_resets_fires_today() {
         let dir = tempfile::tempdir().expect("tmp");
-        let s = ScheduleRuntimeStore::open(dir.path());
+        let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
         let day1 = "2026-05-28T12:00:00Z".parse::<Timestamp>().unwrap();
         let day2 = "2026-05-29T12:00:00Z".parse::<Timestamp>().unwrap();
         s.record_fire("a", day1).await;
@@ -193,7 +172,7 @@ mod tests {
     #[tokio::test]
     async fn snapshot_resets_fires_today_at_berlin_midnight() {
         let dir = tempfile::tempdir().expect("tmp");
-        let s = ScheduleRuntimeStore::open(dir.path());
+        let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
         // 23:30 and 00:30 Berlin: the same UTC day, different Berlin days.
         let before = "2026-05-28T21:30:00Z".parse::<Timestamp>().unwrap();
         let after = "2026-05-28T22:30:00Z".parse::<Timestamp>().unwrap();
@@ -211,13 +190,13 @@ mod tests {
     async fn reopen_restores_state() {
         let dir = tempfile::tempdir().expect("tmp");
         {
-            let s = ScheduleRuntimeStore::open(dir.path());
+            let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
             s.record_fire("a", Timestamp::now()).await;
             s.flush().await;
         }
         // The on-disk filename is the persistence contract across releases.
         assert!(dir.path().join("schedule_runtime.ron").exists());
-        let s2 = ScheduleRuntimeStore::open(dir.path());
+        let s2 = ScheduleRuntimeStore::open(dir.path()).unwrap();
         assert!(s2.snapshot(Timestamp::now()).await.contains_key("a"));
     }
 
@@ -226,7 +205,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tmp");
         let now = Timestamp::now();
         {
-            let s = ScheduleRuntimeStore::open(dir.path());
+            let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
             s.record_fire("kept", now).await;
             s.record_fire("deleted", now).await;
             let kept = Schedule {
@@ -244,7 +223,10 @@ mod tests {
             s.retain_schedules(&[kept]).await;
             s.flush().await;
         }
-        let snap = ScheduleRuntimeStore::open(dir.path()).snapshot(now).await;
+        let snap = ScheduleRuntimeStore::open(dir.path())
+            .unwrap()
+            .snapshot(now)
+            .await;
         assert!(
             snap.contains_key("kept"),
             "disabled schedules keep counters"
