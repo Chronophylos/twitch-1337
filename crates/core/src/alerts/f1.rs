@@ -123,8 +123,10 @@ fn reminder_from_race(race: Race) -> Option<Reminder> {
     let at = reminder_due(date)?;
     let start = race.time.as_deref().and_then(|t| race_start(date, t));
     // Without a start time the race day itself closes the window.
-    let closes =
-        start.unwrap_or_else(|| crate::util::resolve_berlin_time(date.at(0, 0, 0, 0)).timestamp());
+    let closes = match start {
+        Some(start) => start,
+        None => berlin_instant(date.at(0, 0, 0, 0))?,
+    };
     Some(Reminder {
         candidate: Candidate {
             id: format!("{season}-{round}-{date}"),
@@ -143,7 +145,15 @@ fn non_empty(s: Option<String>) -> Option<String> {
 fn reminder_due(race_date: civil::Date) -> Option<Timestamp> {
     let back = i64::from(race_date.weekday().to_monday_zero_offset());
     let monday = race_date.checked_sub(back.days()).ok()?;
-    Some(crate::util::resolve_berlin_time(monday.at(REMINDER_HOUR, 0, 0, 0)).timestamp())
+    berlin_instant(monday.at(REMINDER_HOUR, 0, 0, 0))
+}
+
+/// `None` for a feed date outside the timestamp range (`9999-12-31`).
+fn berlin_instant(dt: civil::DateTime) -> Option<Timestamp> {
+    crate::util::BERLIN
+        .to_ambiguous_timestamp(dt)
+        .compatible()
+        .ok()
 }
 
 /// Official start as an instant. Jolpica gives `HH:MM:SSZ`; anything else,
@@ -254,6 +264,13 @@ mod tests {
         assert_eq!(out[1].at, ts("2026-06-01T16:00:00Z"));
         // Monday 2026-11-16 18:00 CET = 17:00Z.
         assert_eq!(out[2].at, ts("2026-11-16T17:00:00Z"));
+    }
+
+    /// A placeholder date at the edge of the calendar must drop the race, not
+    /// panic: a panicking alert task restarts the bot on every poll.
+    #[test]
+    fn race_date_outside_the_timestamp_range_is_dropped() {
+        assert!(calendar(&one_race("9999-12-31", None)).unwrap().is_empty());
     }
 
     #[test]
