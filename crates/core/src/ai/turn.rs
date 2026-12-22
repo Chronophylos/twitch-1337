@@ -503,6 +503,7 @@ impl TurnRunner {
             // prefilled rows, which carry no agent tag.
             self_logins: self_logins.clone(),
             speaker_login: input.speaker.login.clone(),
+            speaker_user_id: input.speaker.user_id.clone(),
             recap_sheet_logins,
             n: history.n as usize,
             batch_size: recap.batch_size as usize,

@@ -202,6 +202,7 @@ mod reminder_tests {
             current_agent: Agent::Aurora,
             self_logins: vec!["utility".into()],
             speaker_login: "speaker".into(),
+            speaker_user_id: String::new(),
             recap_sheet_logins: BTreeSet::from(["recaponly".into()]),
             n: 20,
             batch_size: 1,

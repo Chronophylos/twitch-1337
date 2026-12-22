@@ -94,6 +94,7 @@ fn build_opts() -> BuildOpts {
         current_agent: Agent::Aurora,
         self_logins: Vec::new(),
         speaker_login: String::new(),
+        speaker_user_id: String::new(),
         recap_sheet_logins: BTreeSet::new(),
         n: 200,
         batch_size: 40,
@@ -665,6 +666,40 @@ async fn build_chat_turn_context_scopes_users_to_chat_window_plus_speaker() {
         "speaker must come first:\n{}",
         ctx.memory
     );
+}
+
+/// The dreamer creates sheets with a blank login, and a rename leaves the old
+/// one behind. Neither may hide the sheet of someone who is talking.
+#[tokio::test]
+async fn sheets_are_found_by_id_when_the_stored_login_is_blank_or_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+    let now = jiff::Timestamp::now();
+    seed_user_file(dir.path(), "11", "", "", now, "speaker body").await;
+    seed_user_file(dir.path(), "22", "oldname", "OldName", now, "renamed body").await;
+    seed_user_file(dir.path(), "99", "", "", now, "lurker body").await;
+
+    let history = history_buffer();
+    history
+        .lock()
+        .await
+        .push_user_with_identity("newname", Some("NewName"), Some("22"), "hi");
+
+    let ctx = build_chat_turn_context(
+        &store,
+        BuildOpts {
+            primary_history: Some(history),
+            speaker_login: "carol".into(),
+            speaker_user_id: "11".into(),
+            ..build_opts()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(ctx.memory.contains("id=11 login=carol"), "{}", ctx.memory);
+    assert!(ctx.memory.contains("id=22 login=newname"), "{}", ctx.memory);
+    assert!(!ctx.memory.contains("lurker body"), "{}", ctx.memory);
 }
 
 #[tokio::test]
