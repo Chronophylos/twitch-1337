@@ -261,6 +261,38 @@ impl ScheduleForm {
                 }
             }
         };
+        // Bounds are optional, so a value that does not parse must not quietly
+        // turn into "no bound".
+        let mut reject = |field: &str, value: &str, ok: bool, expected: &str| {
+            if !ok {
+                errs.push(twitch_1337_core::settings::FieldError {
+                    field: format!("{prefix}.{field}"),
+                    message: format!("must be {expected} (got {value:?})"),
+                });
+            }
+        };
+        for (field, value) in [
+            ("start_date", &self.start_date),
+            ("end_date", &self.end_date),
+        ] {
+            let ok = value.trim().is_empty() || parse_date(value).is_some();
+            reject(field, value, ok, "a date, YYYY-MM-DD");
+        }
+        let (days_field, days) = if self.kind == "interval" {
+            for (field, value) in [
+                ("interval_active_from", &self.interval_active_from),
+                ("interval_active_to", &self.interval_active_to),
+            ] {
+                let ok = value.trim().is_empty() || parse_hhmm(value).is_some();
+                reject(field, value, ok, "HH:MM");
+            }
+            ("interval_days", &self.interval_days)
+        } else {
+            ("calendar_days", &self.calendar_days)
+        };
+        for day in days {
+            reject(days_field, day, parse_weekday(day).is_some(), "a weekday");
+        }
         if !errs.is_empty() {
             return Err(errs);
         }
@@ -858,6 +890,30 @@ mod try_into_schedule_tests {
         };
         let errs = over.try_into_schedule().unwrap_err();
         assert!(errs.iter().any(|e| e.field == "form.interval"));
+    }
+
+    #[test]
+    fn malformed_bounds_are_rejected_not_dropped() {
+        type Edit = fn(&mut ScheduleForm);
+        let cases: [(&str, Edit); 5] = [
+            ("form.start_date", |f| f.start_date = "2026-02-30".into()),
+            ("form.end_date", |f| f.end_date = "tomorrow".into()),
+            ("form.interval_active_from", |f| {
+                f.interval_active_from = "25:00".into();
+            }),
+            ("form.interval_active_to", |f| {
+                f.interval_active_to = "8".into();
+            }),
+            ("form.interval_days", |f| {
+                f.interval_days = vec!["Mon".into(), "Funday".into()];
+            }),
+        ];
+        for (field, edit) in cases {
+            let mut form = base_interval_form();
+            edit(&mut form);
+            let errs = form.try_into_schedule().unwrap_err();
+            assert!(errs.iter().any(|e| e.field == field), "{field}");
+        }
     }
 
     #[test]
