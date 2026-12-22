@@ -482,8 +482,8 @@ impl TestBotBuilder {
                     users: std::mem::take(&mut self.users),
                 })
             });
-            let leaderboard = load_leaderboard(data_dir.path()).await;
-            let hall_of_shame = load_hall_of_shame(data_dir.path()).await;
+            let leaderboard = load_leaderboard(data_dir.path()).unwrap();
+            let hall_of_shame = load_hall_of_shame(data_dir.path()).unwrap();
             let (rat_inbox, whisper_inbox) = if self.rat {
                 let (tx, rx) = tokio::sync::mpsc::channel(16);
                 (

@@ -447,12 +447,11 @@ async fn prepare(
 
     // Load the leaderboard before building the web spawner so the same Arc
     // can be shared with WebState (dashboard read) and the IRC tracker (writes).
-    let leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>> = Arc::new(
-        tokio::sync::RwLock::new(load_leaderboard(&get_data_dir()).await),
-    );
+    let leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>> =
+        Arc::new(tokio::sync::RwLock::new(load_leaderboard(&get_data_dir())?));
 
     let hall_of_shame: Arc<tokio::sync::RwLock<HashMap<String, PersonalWorst>>> = Arc::new(
-        tokio::sync::RwLock::new(load_hall_of_shame(&get_data_dir()).await),
+        tokio::sync::RwLock::new(load_hall_of_shame(&get_data_dir())?),
     );
 
     // Pre-create the flight-tracker mpsc channel when aviation is enabled so

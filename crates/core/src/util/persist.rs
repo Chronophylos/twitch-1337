@@ -188,9 +188,16 @@ pub(crate) fn quarantine(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Never replaces an earlier set-aside file: a second one within the same
+/// second gets a `-<n>` suffix.
 fn rename_aside(path: &Path) -> std::io::Result<PathBuf> {
     let ts = jiff::Timestamp::now().as_second();
-    let target = path.with_extension(format!("ron.quarantine-{ts}"));
+    let mut target = path.with_extension(format!("ron.quarantine-{ts}"));
+    let mut n = 1;
+    while target.try_exists()? {
+        target = path.with_extension(format!("ron.quarantine-{ts}-{n}"));
+        n += 1;
+    }
     std::fs::rename(path, &target)?;
     Ok(target)
 }
@@ -354,20 +361,26 @@ mod tests {
     }
 
     #[test]
-    fn damaged_file_is_set_aside_unchanged() {
-        // Broken RON, a file truncated by a host crash, and invalid UTF-8.
-        for damaged in [&b"(a: 1, b: "[..], b"", b"\xff\xfe"] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("store.ron");
+    fn damaged_files_are_all_set_aside_unchanged() {
+        // Broken RON, a file truncated by a host crash, and invalid UTF-8,
+        // within one second: a later one must not replace an earlier one.
+        let damaged = [&b"(a: 1, b: "[..], b"", b"\xff\xfe"];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.ron");
+        for bytes in damaged {
             #[expect(clippy::disallowed_methods, reason = "test seeds a damaged file")]
-            std::fs::write(&path, damaged).unwrap();
-
+            std::fs::write(&path, bytes).unwrap();
             assert_eq!(load_or_set_aside::<Sample>(&path).unwrap(), None);
+            assert!(!path.exists(), "the next save would overwrite it");
+        }
 
-            let left = files(dir.path());
-            assert_eq!(left.len(), 1, "{left:?}");
-            assert_ne!(left[0], path, "the next save would overwrite it");
-            assert_eq!(std::fs::read(&left[0]).unwrap(), damaged);
+        let kept: Vec<Vec<u8>> = files(dir.path())
+            .iter()
+            .map(|file| std::fs::read(file).unwrap())
+            .collect();
+        assert_eq!(kept.len(), damaged.len());
+        for bytes in damaged {
+            assert!(kept.iter().any(|k| k == bytes), "lost {bytes:?}");
         }
     }
 
