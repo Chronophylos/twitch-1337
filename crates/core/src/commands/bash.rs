@@ -190,12 +190,20 @@ fn skip_leading_mentions(text: &str) -> &str {
         if name_len == 0 {
             break;
         }
-        let Some(after_space) = after_at[name_len..].strip_prefix(' ') else {
+        let Some(after_space) = after_at[name_len..].strip_prefix(char::is_whitespace) else {
             break;
         };
         rest = after_space.trim_start();
     }
     rest
+}
+
+#[cfg(test)]
+#[test]
+fn mentions_are_skipped_across_any_whitespace() {
+    for text in ["@parent !bash ls", "@parent\t!bash ls", "@a  @b !bash ls"] {
+        assert_eq!(skip_leading_mentions(text), "!bash ls", "{text:?}");
+    }
 }
 
 /// One ordinary chat line for a completed run: stdout when it says anything,
