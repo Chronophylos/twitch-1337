@@ -178,6 +178,46 @@ async fn htmx_dismiss_swaps_the_card_and_tab_counts() {
     );
 }
 
+/// Core refuses to promote after an unknown attach, and the other way round.
+#[tokio::test]
+async fn unknown_result_offers_only_the_retry_core_accepts() {
+    let failed_at = Timestamp::now();
+    let by = "someone".to_owned();
+    for (state, offered, refused) in [
+        (
+            EntryState::PromoteUnknown {
+                failed_at,
+                by: by.clone(),
+            },
+            "promote",
+            "attach",
+        ),
+        (
+            EntryState::AttachUnknown {
+                issue: 12,
+                failed_at,
+                by: by.clone(),
+            },
+            "attach",
+            "promote",
+        ),
+    ] {
+        let f = fixture("42", Role::Mod).await;
+        f.state
+            .feedback
+            .insert_for_tests(FeedbackEntry {
+                state,
+                ..new_entry(2, "the ping command is broken")
+            })
+            .await;
+        let (status, body) = f.get("/feedback").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains(&format!("action=\"/feedback/2/{offered}\"")));
+        assert!(!body.contains(&format!("action=\"/feedback/2/{refused}\"")));
+        assert!(body.contains("action=\"/feedback/2/link\""));
+    }
+}
+
 #[tokio::test]
 async fn promote_without_github_reports_it_and_keeps_entry_new() {
     let f = fixture("42", Role::Mod).await;
