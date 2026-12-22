@@ -24,6 +24,7 @@ impl UserFacing for WriteError {
             WriteError::InvalidSlug => "invalid slug".to_owned(),
             WriteError::ReservedSlug => "reserved slug".to_owned(),
             WriteError::NotOwner => "scratch file belongs to someone else".to_owned(),
+            WriteError::Gone => "file was deleted in the meantime".to_owned(),
             WriteError::InvalidField { field } => {
                 format!("{field} must be a single line without control characters")
             }

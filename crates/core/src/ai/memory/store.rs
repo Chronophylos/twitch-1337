@@ -353,7 +353,20 @@ impl MemoryStore {
         body: &str,
         ident: UserIdentity<'_>,
     ) -> Result<(), WriteError> {
-        self.write_inner(kind, body, ident, None).await
+        self.write_inner(kind, body, ident, None, false).await
+    }
+
+    /// Like [`Self::write`], but refuses with [`WriteError::Gone`] when the
+    /// file no longer exists. For a writer that saw the file earlier: a Forget
+    /// in between must not be undone. Checked under the per-path lock, so it
+    /// cannot race the write.
+    pub async fn write_existing(
+        &self,
+        kind: &FileKind,
+        body: &str,
+        ident: UserIdentity<'_>,
+    ) -> Result<(), WriteError> {
+        self.write_inner(kind, body, ident, None, true).await
     }
 
     /// `links_override`: `Some` replaces the whole `links` map (an empty map
@@ -365,6 +378,7 @@ impl MemoryStore {
         body: &str,
         ident: UserIdentity<'_>,
         links_override: Option<BTreeMap<String, String>>,
+        must_exist: bool,
     ) -> Result<(), WriteError> {
         let limit = self.caps().limit_for(kind);
 
@@ -372,6 +386,13 @@ impl MemoryStore {
         let abs = self.inner.memories_dir.join(&rel);
         let lock = self.lock_for(&rel).await;
         let _g = lock.lock().await;
+        if must_exist
+            && !tokio::fs::try_exists(&abs)
+                .await
+                .map_err(|e| WriteError::Io(eyre!(e)))?
+        {
+            return Err(WriteError::Gone);
+        }
 
         // Build the emitted file inside the lock so the cap covers the *full*
         // on-disk content (frontmatter + body). Doing this before acquiring
@@ -670,6 +691,7 @@ impl MemoryStore {
                         pronouns: None,
                     },
                     fm_override.links,
+                    false,
                 )
                 .await?;
             }
@@ -695,8 +717,9 @@ impl MemoryStore {
         }
     }
 
-    /// Forget: delete one user's Character Sheet (`users/<id>.md`) and
-    /// nothing else. Mentions in the Lore, other sheets and Transcripts stay.
+    /// Forget: delete one user's Character Sheet (`users/<id>.md`) with its
+    /// `.bak`, and nothing else. Mentions in the Lore, other sheets and
+    /// Transcripts stay.
     /// Returns `Ok(false)` when no sheet existed. A non-numeric id is
     /// rejected before any filesystem access, so it can't escape `users/`.
     pub async fn forget_user(&self, user_id: &str) -> Result<bool, WriteError> {
@@ -710,11 +733,10 @@ impl MemoryStore {
         let abs = self.inner.memories_dir.join(&rel);
         let lock = self.lock_for(&rel).await;
         let _g = lock.lock().await;
-        match tokio::fs::remove_file(&abs).await {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(WriteError::Io(eyre!(e))),
-        }
+        // Backup first: if that fails, the sheet is still listed and Forget
+        // can be tried again.
+        remove_if_exists(&abs.with_extension("md.bak")).await?;
+        remove_if_exists(&abs).await
     }
 
     pub async fn list_users(&self) -> Result<Vec<MemoryFile>> {
@@ -784,6 +806,15 @@ impl MemoryStore {
     }
 }
 
+/// `Ok(false)` when there was nothing to remove.
+async fn remove_if_exists(path: &Path) -> Result<bool, WriteError> {
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(WriteError::Io(eyre!(e))),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
     #[error("file_full")]
@@ -797,6 +828,9 @@ pub enum WriteError {
     /// The scratch file exists and was created by someone else.
     #[error("not_owner")]
     NotOwner,
+    /// The file was deleted after the writer last saw it.
+    #[error("gone")]
+    Gone,
     /// A dashboard identity field holds a line break or other control
     /// character, which would forge a frontmatter line.
     #[error("invalid_field: {field}")]
@@ -1160,10 +1194,13 @@ mod tests {
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
         for id in ["111", "222"] {
             let kind = FileKind::User { user_id: id.into() };
-            store
-                .write(&kind, "mentions 111", UserIdentity::default())
-                .await
-                .unwrap();
+            // Twice: the second write leaves a `.bak` of the first.
+            for _ in 0..2 {
+                store
+                    .write(&kind, "mentions 111", UserIdentity::default())
+                    .await
+                    .unwrap();
+            }
         }
         store
             .write(&FileKind::Lore, "111 did a bit", UserIdentity::default())
@@ -1173,7 +1210,9 @@ mod tests {
         assert!(store.forget_user("111").await.unwrap());
         let users = dir.path().join("memories/users");
         assert!(!users.join("111.md").exists());
+        assert!(!users.join("111.md.bak").exists());
         assert!(users.join("222.md").exists());
+        assert!(users.join("222.md.bak").exists());
         let lore = store.read_kind(&FileKind::Lore).await.unwrap();
         assert!(lore.body.contains("111 did a bit"));
 
