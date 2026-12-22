@@ -166,12 +166,29 @@ pub async fn run_set_ingest(
     settings: SettingsHandle,
     lifecycle: Lifecycle,
 ) {
+    // REST and websocket waits can outlast the drain window, so shutdown drops
+    // them. Database writes run as whole transactions on the blocking pool.
+    tokio::select! {
+        biased;
+        _ = lifecycle.wait_for_cancellation() => {
+            info!("emote set ingest lifecycle cancelled, shutting down");
+        }
+        () = ingest_loop(handle, cfg, http, settings, lifecycle.clone()) => {}
+    }
+}
+
+async fn ingest_loop(
+    handle: Arc<EmoteTrackerHandle>,
+    cfg: IngestConfig,
+    http: reqwest::Client,
+    settings: SettingsHandle,
+    lifecycle: Lifecycle,
+) {
     let mut backoff = INITIAL_BACKOFF;
     let mut gap_started_at: Option<i64> = None;
 
     loop {
         if lifecycle.is_cancelled() {
-            info!("emote set ingest lifecycle cancelled, shutting down");
             return;
         }
         // A server-requested reconnect is routine; only unexpected exits warn.
@@ -880,6 +897,35 @@ mod tests {
 
         assert_eq!(count_events(&db_path, SetEventKind::Bootstrap), 1);
         assert_eq!(count_events(&db_path, SetEventKind::Add), 0);
+    }
+
+    #[tokio::test]
+    async fn shutdown_drops_a_stalled_rest_request() {
+        crate::install_crypto_provider();
+        let mock = MockServer::start().await;
+        let channel_id = "12345";
+        rest_mock(channel_id)
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(600)))
+            .mount(&mock)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let handle = EmoteTrackerHandle::open(&dir.path().join(DB_FILENAME)).unwrap();
+        let lifecycle = Lifecycle::new();
+        let ingest = tokio::spawn(run_set_ingest(
+            Arc::new(handle),
+            rest_cfg(&mock, channel_id),
+            reqwest::Client::new(),
+            SettingsHandle::from_settings(crate::settings::Settings::compiled_defaults()),
+            lifecycle.clone(),
+        ));
+        while mock.received_requests().await.unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        lifecycle.request_graceful_stop();
+        tokio::time::timeout(std::time::Duration::from_secs(5), ingest)
+            .await
+            .expect("emote set ingest outlived shutdown")
+            .unwrap();
     }
 
     #[tokio::test]
