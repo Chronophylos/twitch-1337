@@ -778,6 +778,38 @@ async fn test_connection_uses_unsaved_values_without_persisting_the_profile() {
     assert_eq!(state.settings.load().ai.profiles[0].name, "a");
 }
 
+/// Decision profiles have no chat endpoint; testing one there reported a
+/// working profile as broken.
+#[tokio::test]
+async fn test_connection_asks_a_decision_profile_for_a_decision() {
+    install_crypto();
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/alpha/decisions"))
+        .and(body_partial_json(
+            serde_json::json!({ "model": "draft-decision" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "answers": { "test": { "type": "choice", "choice": "yes" } }
+        })))
+        .expect(1)
+        .mount(&upstream)
+        .await;
+
+    let (mut state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    use_listing_key(&mut state);
+    let (sid, cc, csrf) =
+        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+    let body = format!(
+        "_csrf={}&name=draft&kind=decision&provider=open_router&base_url={}&model=draft-decision&timeout=30&key=k",
+        urlencoding::encode(&csrf),
+        urlencoding::encode(&format!("{}/api/v1", upstream.uri())),
+    );
+    let res = post_form(build_router(state), &sid, &cc, "/ai-profiles/test", body).await;
+
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
 #[tokio::test]
 async fn test_connection_sends_openrouter_credentials_and_advanced_options() {
     install_crypto();
