@@ -22,8 +22,8 @@ use crate::{
         mouth::{Agent, HelixMouth, Mouth, MouthRouter},
         token_storage::FileBasedTokenStorage,
     },
-    util::http::SendTraced as _,
 };
+use twitch_1337_outbound::SendTraced as _;
 
 /// Build the mouth router + echo guard from bootstrap config. Never fails:
 /// a missing or broken mouth is skipped and logged, leaving that agent

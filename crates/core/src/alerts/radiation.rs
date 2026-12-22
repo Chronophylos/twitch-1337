@@ -47,10 +47,6 @@ const PAA_BASE_URL: &str = "https://monitoring.paa.gov.pl/geoserver/ows?service=
 /// holds each station's newest value without pulling the 30 MB history.
 const PAA_WINDOW: SignedDuration = SignedDuration::from_hours(3);
 
-/// Body caps. BfS runs ~0.9 MiB live, PAA's window ~32 KiB.
-pub(crate) const BFS_MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
-pub(crate) const PAA_MAX_BODY_BYTES: u64 = 1024 * 1024;
-
 #[derive(Debug, Deserialize)]
 struct FeatureCollection<P> {
     features: Vec<Feature<P>>,

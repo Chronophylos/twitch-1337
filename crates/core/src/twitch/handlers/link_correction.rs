@@ -23,8 +23,8 @@ use crate::{
     settings::{LinkCorrectionSettings, SettingsHandle},
     spoiler::url::{REDDIT_HOSTS, reddit_post},
     twitch::{ChatSender, handlers::Inbound},
-    util::http::SendTraced as _,
 };
+use twitch_1337_outbound::SendTraced as _;
 
 /// User-facing wording for this module.
 pub mod msg {

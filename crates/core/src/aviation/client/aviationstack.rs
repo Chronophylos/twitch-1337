@@ -10,7 +10,7 @@ use tracing::{debug, warn};
 use crate::aviation::location::{is_iata_flight_number, is_icao_flight_number};
 use crate::aviation::tracker::FlightIdentifier;
 use crate::aviation::types::{AviationstackFlightMetadata, AviationstackFlightsResponse};
-use crate::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 use super::AviationClient;
 
@@ -124,7 +124,7 @@ impl AviationClient {
         let resp: AviationstackFlightsResponse = resp
             .json()
             .await
-            .map_err(reqwest::Error::without_url)
+            .map_err(twitch_1337_outbound::JsonError::without_url)
             .wrap_err("Failed to parse aviationstack response")?;
 
         Ok(resp

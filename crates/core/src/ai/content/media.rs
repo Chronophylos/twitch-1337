@@ -16,10 +16,7 @@ use serde_json::{Value, json};
 use tracing::{Span, field::Empty, instrument};
 
 use crate::ai::content::client::Payload;
-use crate::util::http::{BodyError, SendTraced as _, read_capped};
-
-/// Far above any chat-completions answer.
-const ANSWER_BODY_CAP: u64 = 4 * 1024 * 1024;
+use twitch_1337_outbound::{BodyError, SendTraced as _};
 
 /// Why a media analysis call failed. `Display` is for logs only.
 #[derive(Debug, thiserror::Error)]
@@ -187,12 +184,10 @@ impl MediaClient {
         }
         let response = req.send_traced().await?.error_for_status()?;
 
-        let body = read_capped(response, ANSWER_BODY_CAP)
-            .await
-            .map_err(|error| match error {
-                BodyError::Read(error) => error.into(),
-                error @ BodyError::TooLarge { .. } => MediaError::Body(error),
-            })?;
+        let body = response.bytes().await.map_err(|error| match error {
+            BodyError::Read(error) => error.into(),
+            error @ BodyError::TooLarge { .. } => MediaError::Body(error),
+        })?;
         let value: Value = serde_json::from_slice(&body)?;
 
         if let Some(usage) = value.get("usage") {

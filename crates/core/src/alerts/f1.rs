@@ -25,9 +25,6 @@ use super::Candidate;
 /// races, so the default page of 30 would already fit, but not by much.
 pub const DEFAULT_URL: &str = "https://api.jolpi.ca/ergast/f1/current.json?limit=100";
 
-/// Body cap. A full season with session times runs ~30 KiB live.
-pub(crate) const MAX_BODY_BYTES: u64 = 1024 * 1024;
-
 /// Berlin wall-clock hour of the reminder on the Race Week's Monday.
 const REMINDER_HOUR: i8 = 18;
 

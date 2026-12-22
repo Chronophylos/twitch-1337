@@ -2,11 +2,11 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use eyre::{Result, WrapErr};
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Map;
 
 use crate::APP_USER_AGENT;
-use crate::util::http::SendTraced as _;
+use twitch_1337_outbound::{SendTraced as _, TracedResponse, read_capped};
 
 pub const FILTERED_SUITE_CAP: usize = 3;
 
@@ -172,6 +172,18 @@ pub fn collapse_hits(
 const DEFAULT_BASE_URL: &str = "https://repology.org";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
+/// A project lists every repository that packages it: `linux` is 8.4 MB.
+const MAX_BODY_BYTES: u64 = 16 * 1024 * 1024;
+
+async fn read_json<T: DeserializeOwned>(resp: TracedResponse) -> Result<T, RepologyError> {
+    let body = read_capped(resp, MAX_BODY_BYTES)
+        .await
+        .wrap_err("read repology response")
+        .map_err(RepologyError::Unavailable)?;
+    serde_json::from_slice(&body)
+        .wrap_err("decode repology response")
+        .map_err(RepologyError::Unavailable)
+}
 
 struct RateGate {
     last_start: tokio::sync::Mutex<Option<std::time::Instant>>,
@@ -266,11 +278,7 @@ impl RepologyClient {
             )));
         }
 
-        let packages = resp
-            .json::<Vec<Package>>()
-            .await
-            .wrap_err("decode repology project")
-            .map_err(RepologyError::Unavailable)?;
+        let packages: Vec<Package> = read_json(resp).await?;
         Ok(ProjectLookup::Found {
             name: query.to_string(),
             packages,
@@ -300,11 +308,7 @@ impl RepologyClient {
             )));
         }
 
-        let map = resp
-            .json::<Map<String, serde_json::Value>>()
-            .await
-            .wrap_err("decode repology search")
-            .map_err(RepologyError::Unavailable)?;
+        let map: Map<String, serde_json::Value> = read_json(resp).await?;
 
         let Some((name, value)) = map.into_iter().next() else {
             return Ok(ProjectLookup::NotFound);

@@ -12,9 +12,8 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use twitch_irc::login::LoginCredentials;
 
-use crate::util::{
-    APP_USER_AGENT, clock::Clock, http::SendTraced as _, to_berlin, truncate_response,
-};
+use crate::util::{APP_USER_AGENT, clock::Clock, to_berlin, truncate_response};
+use twitch_1337_outbound::SendTraced as _;
 
 pub const FIRST_WHISPER_MAX_CHARS: usize = 500;
 pub const WHISPER_MAX_CHARS: usize = 10_000;

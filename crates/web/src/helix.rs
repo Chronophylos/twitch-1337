@@ -16,7 +16,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
-use twitch_1337_core::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 use crate::clock::Clock;
 

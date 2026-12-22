@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::ai::chat_history::{ChatHistory, ChatHistoryQuery, is_own};
 use crate::ai::memory::inject::{FenceLabel, fence_block, neutralize_sentinels};
 use crate::twitch::mouth::Agent;
-use crate::util::http::{SendTraced as _, read_capped};
+use twitch_1337_outbound::SendTraced as _;
 
 /// Model-facing wording for this module.
 pub mod msg {
@@ -73,9 +73,6 @@ const ARCHIVE_MAX_LIMIT: usize = 100;
 /// `user` without `date` reads this far back.
 const ARCHIVE_USER_WINDOW_DAYS: i64 = 365;
 const ARCHIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// 100 lines with rustlog's IRC tags run ~150 KiB; anything far beyond is not
-/// a rustlog answer.
-const ARCHIVE_MAX_BODY_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct SearchChatArgs {
@@ -293,7 +290,7 @@ impl ChatArchive {
             return Ok(None);
         }
         let response = response.error_for_status()?;
-        let body = read_capped(response, ARCHIVE_MAX_BODY_BYTES).await?;
+        let body = response.bytes().await?;
         let parsed: LogResponse =
             serde_json::from_slice(&body).wrap_err("parse chat archive response")?;
         Ok(Some(parsed.messages))

@@ -22,7 +22,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use tower_cookies::cookie::SameSite;
 use tower_cookies::{Cookie, Cookies, Key};
-use twitch_1337_core::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 use crate::auth::role_check::{GateOutcome, check_in_allowlist, recheck_mod};
 use crate::auth::session::TwitchRefreshToken;

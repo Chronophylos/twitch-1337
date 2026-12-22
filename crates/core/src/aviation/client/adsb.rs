@@ -10,7 +10,7 @@ use tracing::{debug, error, warn};
 
 use crate::aviation::FlightIdentifier;
 use crate::aviation::types::{AdsbAircraftResponse, NearbyAircraft};
-use crate::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 use super::AviationClient;
 
@@ -516,11 +516,11 @@ impl AviationClient {
             )));
         }
 
-        resp.json().await.map_err(|e| {
-            AdsbFetchError::Retryable(eyre::eyre!(
-                "Failed to parse {} response: {e}",
-                aggregator.name
-            ))
+        resp.json().await.map_err(|error| {
+            AdsbFetchError::Retryable(
+                eyre::Report::from(error)
+                    .wrap_err(format!("Failed to parse {} response", aggregator.name)),
+            )
         })
     }
 

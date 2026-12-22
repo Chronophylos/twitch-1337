@@ -39,8 +39,8 @@ use tracing::{Instrument as _, info_span};
 use crate::lifecycle::Lifecycle;
 use crate::settings::AlertsSettings;
 use crate::settings::alerts::class_rank;
-use crate::util::http::SendTraced as _;
 use state::SeenState;
+use twitch_1337_outbound::SendTraced as _;
 
 /// One event that survived parsing and threshold filtering, already
 /// rendered into the exact line that would go to chat (radiation: the
@@ -151,17 +151,6 @@ impl Feed {
             Self::F1 => f1::DEFAULT_URL.into(),
             Self::Bfs => radiation::BFS_URL.into(),
             Self::Paa => radiation::paa_url(now).into(),
-        }
-    }
-
-    fn max_bytes(self) -> u64 {
-        match self {
-            Self::Quake => quake::MAX_BODY_BYTES,
-            Self::Solar => solar::MAX_BODY_BYTES,
-            Self::Cme => cme::MAX_BODY_BYTES,
-            Self::F1 => f1::MAX_BODY_BYTES,
-            Self::Bfs => radiation::BFS_MAX_BODY_BYTES,
-            Self::Paa => radiation::PAA_MAX_BODY_BYTES,
         }
     }
 
@@ -393,7 +382,7 @@ async fn poll_feed(
     let fetched = tokio::select! {
         biased;
         _ = lifecycle.wait_for_cancellation() => return None,
-        fetched = fetch(http, name, url, feed.max_bytes()) => fetched,
+        fetched = fetch(http, name, url) => fetched,
     };
     let Some(body) = fetched else {
         return Some(Polled::default());
@@ -422,14 +411,9 @@ async fn poll_feed(
     })
 }
 
-/// Fetch a feed body of at most `max_bytes`. Any failure, an oversized body
-/// included, logs and yields `None`; the caller skips this tick.
-async fn fetch(
-    http: &reqwest::Client,
-    feed: &'static str,
-    url: &str,
-    max_bytes: u64,
-) -> Option<String> {
+/// Fetch a feed body. Any failure, an oversized body included, logs and
+/// yields `None`; the caller skips this tick.
+async fn fetch(http: &reqwest::Client, feed: &'static str, url: &str) -> Option<String> {
     let resp = match http.get(url).send_traced().await {
         Ok(r) => r,
         Err(error) => {
@@ -449,8 +433,8 @@ async fn fetch(
         tracing::warn!(%status, alerts.feed = feed, "alerts feed returned an unexpected status");
         return None;
     }
-    match crate::util::http::read_capped(resp, max_bytes).await {
-        Ok(b) => Some(String::from_utf8_lossy_owned(b)),
+    match resp.text().await {
+        Ok(body) => Some(body),
         Err(error) => {
             let error = error.without_url();
             crate::log_handled!(

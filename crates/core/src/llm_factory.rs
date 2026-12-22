@@ -26,7 +26,7 @@ use crate::config::AiBootstrap;
 use crate::settings::SettingsHandle;
 use crate::settings::ai::{AiProfile, ProfileKind};
 use crate::settings::provider::{AiProvider, ModelListing};
-use crate::util::http::{BodyError, SendTraced as _, read_capped};
+use twitch_1337_outbound::{BodyError, SendTraced as _, read_capped};
 
 /// One client per endpoint identity. Model, timeout, effort and tier are
 /// per-request, so two profiles differing only in those share a client.

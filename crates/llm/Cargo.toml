@@ -20,6 +20,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-opentelemetry = { workspace = true }
+twitch-1337-outbound = { path = "../outbound" }
 
 [dev-dependencies]
 # In-memory span exporter for the chat span status tests.

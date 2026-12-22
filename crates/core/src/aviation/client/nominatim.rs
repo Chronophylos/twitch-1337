@@ -5,7 +5,7 @@ use serde::Deserialize;
 use tracing::debug;
 
 use crate::aviation::location::ResolvedLocation;
-use crate::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 use super::AviationClient;
 

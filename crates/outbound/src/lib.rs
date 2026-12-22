@@ -1,4 +1,9 @@
-//! Shared HTTP client helpers: the traced send and capped body reads.
+//! Rules for every outbound HTTP request (ADR-0025): one traced send, and
+//! response bodies that are size-limited unless a caller names another limit.
+//!
+//! The crate name starts with `twitch-1337` on purpose: log and trace filters
+//! match targets by prefix, so `http.client` spans pass the same filters as
+//! our other crates.
 
 use futures_util::StreamExt as _;
 use reqwest::header::HeaderMap;
@@ -8,6 +13,11 @@ use tracing::{Instrument as _, Span, field::Empty, info_span};
 
 /// `server.address` for requests whose target a viewer or the model chose.
 const DYNAMIC_SERVER_ADDRESS: &str = "dynamic";
+
+/// Body limit of [`TracedResponse::bytes`], [`text`](TracedResponse::text)
+/// and [`json`](TracedResponse::json), in decompressed bytes. Upstreams that
+/// answer with more use [`read_capped`].
+pub const DEFAULT_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Send a request inside one `http.client` span.
 ///
@@ -85,9 +95,9 @@ async fn send(builder: RequestBuilder, target: Target) -> reqwest::Result<Traced
 }
 
 /// A response whose `http.client` span is still open. Reading the body
-/// ([`json`](Self::json), [`text`](Self::text), [`read_capped`]) runs inside
-/// the span and marks it failed on error; the span closes once the body is
-/// consumed or the response is dropped.
+/// ([`bytes`](Self::bytes), [`json`](Self::json), [`text`](Self::text),
+/// [`read_capped`]) runs inside the span and marks it failed on error; the
+/// span closes once the body is consumed or the response is dropped.
 pub struct TracedResponse {
     inner: Response,
     span: Span,
@@ -121,26 +131,26 @@ impl TracedResponse {
         }
     }
 
-    pub async fn json<T: DeserializeOwned>(self) -> reqwest::Result<T> {
-        let Self { inner, span } = self;
-        read_body(span, inner.json()).await
+    /// The body, at most [`DEFAULT_MAX_BYTES`].
+    pub async fn bytes(self) -> Result<Vec<u8>, BodyError> {
+        read_capped(self, DEFAULT_MAX_BYTES).await
     }
 
-    pub async fn text(self) -> reqwest::Result<String> {
-        let Self { inner, span } = self;
-        read_body(span, inner.text()).await
+    /// The body as JSON, at most [`DEFAULT_MAX_BYTES`].
+    pub async fn json<T: DeserializeOwned>(self) -> Result<T, JsonError> {
+        let span = self.span.clone();
+        let body = self.bytes().await?;
+        serde_json::from_slice(&body).map_err(|error| {
+            mark_failed(&span, "decode");
+            JsonError::Decode(error)
+        })
     }
-}
 
-async fn read_body<T>(
-    span: Span,
-    read: impl Future<Output = reqwest::Result<T>>,
-) -> reqwest::Result<T> {
-    let result = read.instrument(span.clone()).await;
-    if let Err(error) = &result {
-        mark_failed(&span, reqwest_error_type(error));
+    /// The body as text, invalid UTF-8 replaced, at most
+    /// [`DEFAULT_MAX_BYTES`].
+    pub async fn text(self) -> Result<String, BodyError> {
+        self.bytes().await.map(String::from_utf8_lossy_owned)
     }
-    result
 }
 
 /// Set `error.type` and span status Error (`otel.status_code`, which
@@ -169,7 +179,7 @@ fn reqwest_error_type(error: &reqwest::Error) -> &'static str {
     }
 }
 
-/// Why [`read_capped`] gave up on a response body.
+/// Why a response body could not be read.
 #[derive(Debug, thiserror::Error)]
 pub enum BodyError {
     #[error("response body exceeds {max_bytes} bytes")]
@@ -198,12 +208,30 @@ impl BodyError {
     }
 }
 
+/// Why [`TracedResponse::json`] failed.
+#[derive(Debug, thiserror::Error)]
+pub enum JsonError {
+    #[error(transparent)]
+    Body(#[from] BodyError),
+    #[error("response is not the expected JSON")]
+    Decode(#[source] serde_json::Error),
+}
+
+impl JsonError {
+    /// See [`BodyError::without_url`].
+    pub fn without_url(self) -> Self {
+        match self {
+            Self::Body(error) => Self::Body(error.without_url()),
+            decode @ Self::Decode(_) => decode,
+        }
+    }
+}
+
 /// Stream a body, bailing as soon as it would exceed `max_bytes`.
 ///
-/// Every external response body goes through this instead of
-/// [`TracedResponse::text`]/[`TracedResponse::json`], so a misbehaving
-/// upstream can make the bot buffer at most `max_bytes`, not an unbounded
-/// body. Runs inside the request's span and marks it failed on error.
+/// For upstreams whose answers do not fit [`DEFAULT_MAX_BYTES`], and for
+/// content a viewer or the model chose. Runs inside the request's span and
+/// marks it failed on error.
 pub async fn read_capped(response: TracedResponse, max_bytes: u64) -> Result<Vec<u8>, BodyError> {
     let TracedResponse { inner, span } = response;
     let result = read_capped_untraced(inner, max_bytes)
@@ -247,13 +275,13 @@ mod tests {
     use parking_lot::Mutex;
     use tracing::subscriber::DefaultGuard;
     use tracing_subscriber::Layer as _;
-    use tracing_subscriber::filter::Targets;
+    use tracing_subscriber::filter::EnvFilter;
     use tracing_subscriber::fmt::{self, format::FmtSpan};
     use tracing_subscriber::layer::SubscriberExt as _;
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{BodyError, SendTraced as _, read_capped};
+    use super::{BodyError, DEFAULT_MAX_BYTES, JsonError, SendTraced as _, read_capped};
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);
@@ -275,18 +303,21 @@ mod tests {
         }
     }
 
-    /// Capture closed spans of this module as text.
+    /// Capture closed spans as text, through the directive that lets our spans
+    /// into the exported traces: a crate name it does not match fails here.
     fn capture() -> (SharedBuf, DefaultGuard) {
-        crate::install_crypto_provider();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "Err only means a provider is already installed"
+        )]
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let buf = SharedBuf::default();
         let sink = buf.clone();
         let layer = fmt::layer()
             .with_ansi(false)
             .with_span_events(FmtSpan::CLOSE)
             .with_writer(move || sink.clone())
-            .with_filter(
-                Targets::new().with_target("twitch_1337_core::util::http", tracing::Level::INFO),
-            );
+            .with_filter(EnvFilter::new("warn,twitch_1337=info"));
         let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(layer));
         (buf, guard)
     }
@@ -368,6 +399,44 @@ mod tests {
         let out = buf.output();
         assert_eq!(out.matches("http.client{").count(), 1, "{out}");
         assert!(out.contains("error.type=\"TooLarge\""), "{out}");
+        assert!(out.contains("otel.status_code=\"ERROR\""), "{out}");
+    }
+
+    /// `json` and `text` must not be a way around the limit.
+    #[tokio::test]
+    async fn default_reads_are_limited() {
+        let limit = usize::try_from(DEFAULT_MAX_BYTES).unwrap();
+        let (_buf, _guard) = capture();
+        for (len, fits) in [(limit, true), (limit + 1, false)] {
+            let server = server(200, &format!("\"{}\"", "x".repeat(len - 2))).await;
+            let get = || async {
+                reqwest::Client::new()
+                    .get(server.uri())
+                    .send_traced()
+                    .await
+                    .unwrap()
+            };
+            assert_eq!(get().await.bytes().await.is_ok(), fits);
+            assert_eq!(get().await.text().await.is_ok(), fits);
+            assert_eq!(get().await.json::<String>().await.is_ok(), fits);
+        }
+    }
+
+    #[tokio::test]
+    async fn undecodable_json_marks_the_span_failed() {
+        let server = server(200, "<html>").await;
+        let (buf, _guard) = capture();
+
+        let response = reqwest::Client::new()
+            .get(server.uri())
+            .send_traced()
+            .await
+            .unwrap();
+        let error = response.json::<Vec<u8>>().await.unwrap_err();
+        assert!(matches!(error, JsonError::Decode(_)), "{error:?}");
+
+        let out = buf.output();
+        assert!(out.contains("error.type=\"decode\""), "{out}");
         assert!(out.contains("otel.status_code=\"ERROR\""), "{out}");
     }
 }

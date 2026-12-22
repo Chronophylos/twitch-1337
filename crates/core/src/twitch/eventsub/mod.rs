@@ -40,8 +40,9 @@ use twitch_irc::login::LoginCredentials;
 use self::messages::{Event, Frame, WHISPER_SUBSCRIPTION};
 use crate::{
     lifecycle::Lifecycle,
-    util::{APP_USER_AGENT, http::SendTraced as _, truncate_response},
+    util::{APP_USER_AGENT, truncate_response},
 };
+use twitch_1337_outbound::SendTraced as _;
 
 pub const EVENTSUB_WS_URL: &str = "wss://eventsub.wss.twitch.tv/ws";
 pub const HELIX_BASE_URL: &str = "https://api.twitch.tv";
