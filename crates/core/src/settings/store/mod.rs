@@ -17,7 +17,8 @@ use tracing::{info, warn};
 use super::audit::{AuditEntry, AuditLog, diff_changes};
 use super::knob::Knobs;
 use super::{SCHEMA_VERSION, Settings, SettingsError, SettingsHandle, SettingsOverrides};
-use load::{is_future_version, load_or_quarantine, load_overrides_async, quarantine};
+use crate::util::persist::quarantine;
+use load::{is_future_version, load_or_quarantine, load_overrides_async};
 
 const FILE_NAME: &str = "settings.ron";
 
