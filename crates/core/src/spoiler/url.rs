@@ -63,7 +63,7 @@ pub fn find_url(text: &str) -> Option<Url> {
 }
 
 fn token_url(token: &str) -> Option<Url> {
-    let token = token.trim_start_matches(LEADING).trim_end_matches(TRAILING);
+    let token = trim_trailing(token.trim_start_matches(LEADING));
     let lower = token.to_ascii_lowercase();
     let url = if lower.starts_with("http://") || lower.starts_with("https://") {
         Url::parse(token).ok()?
@@ -75,6 +75,25 @@ fn token_url(token: &str) -> Option<Url> {
         Url::parse(&format!("https://{token}")).ok()?
     };
     matches!(url.scheme(), "http" | "https").then_some(url)
+}
+
+/// Strip chat punctuation from the end, but keep a bracket the link itself
+/// opened (`/wiki/Foo_(Film)`).
+fn trim_trailing(mut token: &str) -> &str {
+    while let Some(last) = token.chars().next_back().filter(|c| TRAILING.contains(c)) {
+        let opening = match last {
+            ')' => Some('('),
+            ']' => Some('['),
+            _ => None,
+        };
+        if let Some(opening) = opening
+            && token.matches(opening).count() >= token.matches(last).count()
+        {
+            break;
+        }
+        token = &token[..token.len() - last.len_utf8()];
+    }
+    token
 }
 
 fn is_known_host(host: &str) -> bool {
@@ -172,6 +191,19 @@ mod tests {
         assert_eq!(find_url("ftp://a.b"), None);
         assert_eq!(find_url("example.com/page"), None);
         assert_eq!(find_url(""), None);
+    }
+
+    #[test]
+    fn find_url_keeps_brackets_the_link_opened() {
+        const LINK: &str = "https://de.wikipedia.org/wiki/Alien_(Film)";
+        for text in [
+            LINK.to_owned(),
+            format!("({LINK})"),
+            format!("{LINK}."),
+            format!("({LINK})!"),
+        ] {
+            assert_eq!(find_url(&text).expect(&text).as_str(), LINK, "{text}");
+        }
     }
 
     #[test]
