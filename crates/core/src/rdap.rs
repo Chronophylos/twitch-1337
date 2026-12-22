@@ -289,7 +289,10 @@ fn http_client() -> Result<reqwest::Client> {
 }
 
 fn redirect_allowed(url: &reqwest::Url) -> bool {
-    url.scheme() == "https" && !is_blocked_host_literal(url)
+    // `localhost.` with the DNS root dot passes the literal check, and this
+    // client has no resolver guard behind it. No registry uses such a name.
+    let rooted = url.host_str().is_some_and(|host| host.ends_with('.'));
+    url.scheme() == "https" && !rooted && !is_blocked_host_literal(url)
 }
 
 fn project_ip(w: WireIpNetwork) -> IpNetwork {
@@ -522,6 +525,8 @@ mod tests {
             "https://[::ffff:192.168.1.1]/",
             "https://localhost/",
             "https://rdap.localhost/",
+            "https://localhost./",
+            "https://rdap.localhost./",
             "file:///etc/passwd",
         ] {
             assert!(!redirect_allowed(&url(refused)), "{refused}");
