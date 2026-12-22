@@ -527,6 +527,8 @@ impl TurnRunner {
         // Aurora gets bodies injected; grok gets an index and pulls what it
         // needs. Two agents, two memory postures.
         input.cancellation.check()?;
+        // Before the bodies are read, so a Forget from here on is noticed.
+        let writable_user_ids = mem.store.list_user_ids().await.unwrap_or_default();
         let (recent_chat, recent_users, memory, scratch, readable_paths) = if grok_alias {
             let g = inject::build_grok_turn_context(
                 &mem.store,
@@ -660,7 +662,7 @@ impl TurnRunner {
             pronouns: Some(self.pronouns.clone()),
             // Existing sheets stay writable even when the subject is not in
             // this turn's chat window; an id that is in neither is invented.
-            writable_user_ids: mem.store.list_user_ids().await.unwrap_or_default(),
+            writable_user_ids,
         });
 
         let mut tools = if grok_alias {

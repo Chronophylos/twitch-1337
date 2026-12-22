@@ -258,12 +258,6 @@ fn transcript_speakers(text: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-fn transcript_user_ids(text: &str) -> BTreeSet<String> {
-    transcript_speakers(text)
-        .map(|(_, id)| id.to_string())
-        .collect()
-}
-
 /// Byte offset where the newest whole lines of `text` that fit in `max` bytes
 /// begin; `0` when everything fits. The cut always lands after a `\n`, so it
 /// is a char boundary.
@@ -455,13 +449,15 @@ async fn run_ritual_until(
         return Ok(());
     }
     let mut roster_lines: Vec<String> = Vec::with_capacity(users.len());
-    let mut writable_ids: BTreeSet<String> = BTreeSet::new();
+    // Starts with the sheets in the prompt: one forgotten since then is missing
+    // from `users`, but must still count as "existed".
+    let mut known_user_ids = mem_ctx.packed_user_ids.clone();
     let mut unseen_user_ids: BTreeSet<String> = BTreeSet::new();
     for f in &users {
         let FileKind::User { user_id } = &f.kind else {
             continue;
         };
-        writable_ids.insert(user_id.clone());
+        known_user_ids.insert(user_id.clone());
         let loaded = mem_ctx.packed_user_ids.contains(user_id);
         if !loaded {
             unseen_user_ids.insert(user_id.clone());
@@ -469,16 +465,16 @@ async fn run_ritual_until(
         let login = f.frontmatter.username.as_deref().filter(|l| !l.is_empty());
         roster_lines.push(msg::roster_line(user_id, login, loaded));
     }
-    // Ids seen in the transcript are real (IRC tags), so the dreamer may open a
-    // sheet for a newcomer. Everything outside roster ∪ transcript is invented.
-    writable_ids.extend(transcript_user_ids(&transcript_text));
     let roster = msg::roster(roster_lines.join("\n"));
     let system_prompt = format!("{head}\n\n{roster}\n\n{mem_block}\n{transcript_block}");
 
     let exec = DreamerExecutor::new(DreamerExecutorOpts {
         store: store.clone(),
         max_writes_per_turn,
-        known_user_ids: writable_ids,
+        known_user_ids,
+        // Ids seen in the transcript are real (IRC tags), so the dreamer may
+        // open a sheet for a newcomer. Everything outside roster ∪ transcript
+        // is invented.
         logins: transcript_speakers(&transcript_text)
             .map(|(login, id)| (id.to_string(), login.to_string()))
             .collect(),
@@ -549,7 +545,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn transcript_user_ids_reads_ids_and_ignores_bare_logins() {
+    fn transcript_speakers_reads_ids_and_ignores_bare_logins() {
         let text = "\
 13:37:00  alice#123: hi
 13:37:01  bob: no id here
@@ -557,14 +553,8 @@ mod tests {
 not a transcript line
 13:38:00  weird#abc: id must be numeric
 ";
-        let ids = transcript_user_ids(text);
-        assert_eq!(
-            ids,
-            BTreeSet::from(["123".to_string(), "456".to_string()]),
-            "got {ids:?}"
-        );
-        let logins: Vec<&str> = transcript_speakers(text).map(|(login, _)| login).collect();
-        assert_eq!(logins, ["alice", "aurora"]);
+        let speakers: Vec<_> = transcript_speakers(text).collect();
+        assert_eq!(speakers, [("alice", "123"), ("aurora", "456")]);
     }
 
     #[test]
