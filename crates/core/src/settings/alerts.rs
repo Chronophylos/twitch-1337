@@ -163,7 +163,11 @@ pub fn class_rank(class: &str) -> Option<(u8, f64)> {
     };
     let mag = match class[1..].trim() {
         "" => 0.0,
-        rest => rest.parse::<f64>().ok()?,
+        // `f64` also parses "NaN" and "inf", which no comparison filters.
+        rest => rest
+            .parse::<f64>()
+            .ok()
+            .filter(|mag| mag.is_finite() && *mag >= 0.0)?,
     };
     Some((rank, mag))
 }
@@ -185,6 +189,8 @@ mod tests {
         assert_eq!(class_rank("M6"), Some((3, 6.0)));
         assert_eq!(class_rank("Q1.0"), None);
         assert_eq!(class_rank(""), None);
-        assert_eq!(class_rank("Mbanana"), None);
+        for bad in ["Mbanana", "MNaN", "Minf", "M-1"] {
+            assert_eq!(class_rank(bad), None, "{bad}");
+        }
     }
 }
