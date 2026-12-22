@@ -1305,8 +1305,7 @@ type PollAttempt = Option<(FlightIdentifier, Observation)>;
 
 /// One poll child. Cancellation drops an in-flight provider request too: the
 /// child has no side effects (results are applied by the parent), and one
-/// fetch can take 2 × `POLL_TIMEOUT`, longer than the shutdown drain, so
-/// letting it finish turned every deploy during a poll into a `DrainTimeout`.
+/// fetch can take 2 × `POLL_TIMEOUT`, longer than the shutdown drain.
 async fn poll_child<P: AdsbProvider>(
     cancellation: tokio_util::sync::CancellationToken,
     id: FlightIdentifier,

@@ -149,6 +149,40 @@ async fn tracker_1337_first_sub_second_time_is_announced_and_persisted() {
     bot.shutdown().await;
 }
 
+/// The day's times exist only in memory until they are saved, and the next
+/// window is tomorrow: a stop in between must not lose them.
+#[tokio::test]
+async fn tracker_1337_saves_records_when_stopped_after_counting() {
+    let mut bot = TestBotBuilder::new()
+        .at(berlin(2026, 4, 18, 13, 35, 0))
+        .spawn()
+        .await;
+    advance_to_1337_window(&mut bot).await;
+    let line = privmsg_at(&bot.channel, "alice", "1337", TMI_TS_13_37_BERLIN + 234);
+    bot.transport.inject.send(line).await.expect("inject");
+    yield_a_bit().await;
+
+    // Holds the handler between counting and saving.
+    let leaderboard = bot.leaderboard.clone();
+    let held = leaderboard.write().await;
+    bot.clock.advance(SignedDuration::from_secs(91));
+    yield_a_bit().await;
+    bot.request_stop();
+    yield_a_bit().await;
+    drop(held);
+
+    let path = bot.data_dir.path().join("leaderboard.ron");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("today's record was not saved");
+
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn tracker_1337_announces_personal_best_when_record_is_held_by_another() {
     use common::seed_leaderboard;

@@ -644,7 +644,7 @@ impl Drop for LocalTaskGroup {
     }
 }
 
-/// The initial bounded cooperative-drain window for application-owned work.
+/// How long owned work may take to stop by itself before it is aborted.
 pub(crate) const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A failure reported by the top-level task supervisor.
@@ -681,9 +681,6 @@ pub(crate) enum SupervisorError {
     #[error("runtime lifecycle entered {state:?} without a task failure")]
     LifecycleFault { state: LifecycleState },
 
-    #[error("task teardown exceeded {timeout:?}; unfinished work was aborted and joined")]
-    DrainTimeout { timeout: Duration },
-
     #[error("lifecycle finalizer {finalizer:?} failed")]
     FinalizerFailed {
         finalizer: String,
@@ -700,6 +697,37 @@ enum OwnedTaskCompletion {
 struct OwnedTask {
     group: Option<String>,
     completion: OwnedTaskCompletion,
+}
+
+impl OwnedTask {
+    fn direct(completion: TaskCompletion<eyre::Result<()>>) -> Self {
+        Self {
+            group: None,
+            completion: OwnedTaskCompletion::Direct(completion),
+        }
+    }
+
+    fn child(completion: GlobalTaskCompletion) -> Self {
+        Self {
+            group: Some(completion.group),
+            completion: OwnedTaskCompletion::Child(TaskCompletion {
+                name: completion.task,
+                result: completion.result,
+            }),
+        }
+    }
+
+    /// The task's name if it ended because it was aborted.
+    fn aborted_name(&self) -> Option<String> {
+        let (name, error) = match &self.completion {
+            OwnedTaskCompletion::Direct(task) => (&task.name, task.result.as_ref().err()?),
+            OwnedTaskCompletion::Child(task) => (&task.name, task.result.as_ref().err()?),
+        };
+        error.is_cancelled().then(|| match &self.group {
+            Some(group) => format!("{group}: {name}"),
+            None => name.clone(),
+        })
+    }
 }
 
 struct NamedFinalizer {
@@ -803,8 +831,9 @@ impl TaskSupervisor {
     }
 
     /// Run until external shutdown, a lifecycle fault, or any direct task
-    /// completion. Then drain all owned work, run finalizers, and only then
-    /// enter terminal `Stopped`.
+    /// completion. Then drain all owned work, abort what is left after
+    /// [`DRAIN_TIMEOUT`], run finalizers, and only then enter terminal
+    /// `Stopped`. Having to abort work is not a fault.
     pub(crate) async fn run(
         mut self,
         mut shutdown: tokio::sync::oneshot::Receiver<()>,
@@ -832,47 +861,43 @@ impl TaskSupervisor {
             }
         };
 
+        // Collected outside the timeout: a panic seen before the window closed
+        // is still a fault when another task has to be aborted.
+        let mut completions = Vec::new();
         let drain = tokio::time::timeout(self.drain_timeout, async {
             // Cancellation registration is part of the same five-second
             // cooperative window as joining. Slow group registration must not
             // extend that window before work is even asked to stop.
             self.request_child_cancellation().await;
-            self.join_owned_work().await
+            self.join_owned_work(&mut completions).await;
         })
         .await;
-        match drain {
-            Ok(completions) => {
-                for owned in completions {
-                    let failure = match owned.completion {
-                        OwnedTaskCompletion::Direct(completion) => {
-                            direct_completion_error(completion)
-                        }
-                        OwnedTaskCompletion::Child(completion) => {
-                            child_completion_error(owned.group.as_deref(), completion)
-                        }
-                    };
-                    if let Some(failure) = failure {
-                        self.lifecycle.request_fault();
-                        if error.is_none() {
-                            error = Some(failure);
-                        }
-                    }
+        if drain.is_err() {
+            let aborted = self.abort_and_join_owned_work(&mut completions).await;
+            tracing::warn!(
+                tasks = ?aborted,
+                timeout = ?self.drain_timeout,
+                "Aborted tasks that were still running at shutdown"
+            );
+        }
+        for owned in completions {
+            let failure = match owned.completion {
+                OwnedTaskCompletion::Direct(completion) => direct_completion_error(completion),
+                OwnedTaskCompletion::Child(completion) => {
+                    child_completion_error(owned.group.as_deref(), completion)
                 }
-                if error.is_none() && self.lifecycle.is_faulted() {
-                    error = Some(SupervisorError::LifecycleFault {
-                        state: LifecycleState::Faulted,
-                    });
-                }
-            }
-            Err(_) => {
+            };
+            if let Some(failure) = failure {
                 self.lifecycle.request_fault();
                 if error.is_none() {
-                    error = Some(SupervisorError::DrainTimeout {
-                        timeout: self.drain_timeout,
-                    });
+                    error = Some(failure);
                 }
-                self.abort_and_join_owned_work().await;
             }
+        }
+        if error.is_none() && self.lifecycle.is_faulted() {
+            error = Some(SupervisorError::LifecycleFault {
+                state: LifecycleState::Faulted,
+            });
         }
 
         // Every finalizer failure Faults the runtime. The first becomes the
@@ -887,8 +912,8 @@ impl TaskSupervisor {
             }
         }
 
-        // A timeout or finalizer fault still enters Stopped only after every
-        // owned task and finalizer has completed or been joined.
+        // Stopped is entered only after every owned task and finalizer has
+        // completed or been joined.
         self.lifecycle.mark_stopped();
         let lifecycle_faulted = self.lifecycle.is_faulted();
         match error {
@@ -964,38 +989,38 @@ impl TaskSupervisor {
         self.lifecycle.child_tasks.request_cancellation().await;
     }
 
-    async fn join_owned_work(&mut self) -> Vec<OwnedTask> {
-        let mut completions = self
-            .tasks
-            .join_all()
-            .await
-            .into_iter()
-            .map(|completion| OwnedTask {
-                group: None,
-                completion: OwnedTaskCompletion::Direct(completion),
-            })
-            .collect::<Vec<_>>();
-
-        completions.extend(self.lifecycle.child_tasks.join_all().await.into_iter().map(
-            |completion| OwnedTask {
-                group: Some(completion.group),
-                completion: OwnedTaskCompletion::Child(TaskCompletion {
-                    name: completion.task,
-                    result: completion.result,
-                }),
-            },
-        ));
-        completions
+    async fn join_owned_work(&mut self, completions: &mut Vec<OwnedTask>) {
+        while let Some(completion) = self.tasks.join_next().await {
+            completions.push(OwnedTask::direct(completion));
+        }
+        while let Some(completion) = self.lifecycle.child_tasks.join_next().await {
+            completions.push(OwnedTask::child(completion));
+        }
     }
 
-    async fn abort_and_join_owned_work(&mut self) {
+    /// Returns the names of the tasks that were aborted. A task that ended by
+    /// itself in the meantime goes to `completions`.
+    async fn abort_and_join_owned_work(&mut self, completions: &mut Vec<OwnedTask>) -> Vec<String> {
         // Abort and join direct tasks first. Dropping each aborted parent
         // releases any registry lock held while that parent joined a child.
         // The child handles then remain owned by the global registry and are
         // explicitly aborted and joined here as a complete descendant graph.
-        let _ = self.tasks.abort_and_join().await;
+        let direct = self.tasks.abort_and_join().await;
         self.lifecycle.child_tasks.abort_all().await;
-        let _ = self.lifecycle.child_tasks.join_all().await;
+        let children = self.lifecycle.child_tasks.join_all().await;
+
+        let mut aborted = Vec::new();
+        for task in direct
+            .into_iter()
+            .map(OwnedTask::direct)
+            .chain(children.into_iter().map(OwnedTask::child))
+        {
+            match task.aborted_name() {
+                Some(name) => aborted.push(name),
+                None => completions.push(task),
+            }
+        }
+        aborted
     }
 
     async fn run_finalizers(&mut self) -> Vec<(String, eyre::Report)> {
@@ -1326,6 +1351,27 @@ mod tests {
         ));
     }
 
+    /// The panic is joined before the window closes, the stuck task after it.
+    #[tokio::test(start_paused = true)]
+    async fn task_panic_is_a_fault_even_when_other_work_is_aborted() {
+        let lifecycle = Lifecycle::new();
+        let mut supervisor = TaskSupervisor::new(lifecycle.clone());
+        supervisor.spawn("stuck", std::future::pending());
+        supervisor.spawn("panic-on-stop", async move {
+            lifecycle.wait_for_cancellation().await;
+            panic!("failed during drain");
+        });
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        shutdown_tx.send(()).unwrap();
+
+        let error = supervisor.run(shutdown_rx).await.unwrap_err();
+
+        assert!(matches!(
+            error,
+            SupervisorError::TaskFailed { task, .. } if task == "panic-on-stop"
+        ));
+    }
+
     #[tokio::test]
     async fn lifecycle_fault_during_graceful_drain_remains_a_fault() {
         let lifecycle = Lifecycle::new();
@@ -1432,9 +1478,8 @@ mod tests {
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         shutdown_tx.send(()).unwrap();
 
-        let error = supervisor.run(shutdown_rx).await.unwrap_err();
+        supervisor.run(shutdown_rx).await.unwrap();
 
-        assert!(matches!(error, SupervisorError::DrainTimeout { .. }));
         assert!(descendant_dropped.load(Ordering::SeqCst));
         assert_eq!(lifecycle.state(), LifecycleState::Stopped);
     }
@@ -1508,7 +1553,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn exact_drain_timeout_aborts_and_joins_a_pre_spawned_handle() {
+    async fn work_that_outlives_the_drain_window_is_aborted_without_a_fault() {
         struct DropFlag(Arc<AtomicBool>);
 
         impl Drop for DropFlag {
@@ -1532,13 +1577,10 @@ mod tests {
         shutdown_tx.send(()).unwrap();
         let started = Instant::now();
 
-        let error = supervisor.run(shutdown_rx).await.unwrap_err();
+        supervisor.run(shutdown_rx).await.unwrap();
 
         assert_eq!(started.elapsed(), DRAIN_TIMEOUT);
-        assert!(matches!(
-            error,
-            SupervisorError::DrainTimeout { timeout } if timeout == DRAIN_TIMEOUT
-        ));
+        assert!(!lifecycle.is_faulted());
         assert!(dropped.load(Ordering::SeqCst));
         assert_eq!(lifecycle.state(), LifecycleState::Stopped);
     }

@@ -87,7 +87,7 @@ We use option 1, because <reasons>.
 | [ADR-0012](0012-error-design.md) | accepted | Errors are Rejections, operational failures or bugs; Faults fail fast; each Surface owns its wording |
 | [ADR-0013](0013-observability-pipeline.md) | accepted | Logs, traces and metrics over OTLP, one trace per inbound message, per-sink filters |
 | [ADR-0014](0014-automated-emote-meanings-with-curated-overrides.md) | accepted | An Emotes agent generates Emote Meanings; curated overrides win per field |
-| [ADR-0015](0015-lifecycle-supervision.md) | accepted | TaskSupervisor owns every task; one latched lifecycle state; bounded drain, then abort |
+| [ADR-0015](0015-lifecycle-supervision.md) | accepted | TaskSupervisor owns every task; one latched lifecycle state; bounded drain, then a normal abort |
 | [ADR-0016](0016-feedback-to-github-issues.md) | accepted | Chat feedback becomes GitHub issues only through Mod Promote/Attach, with viewer text fenced |
 | [ADR-0017](0017-ping-cooldowns-in-memory.md) | accepted | Ping and per-user command cooldowns live in memory and reset on restart |
 | [ADR-0018](0018-rat-anonymity-guarantee.md) | accepted | No record, log or export ties a Rat Message's sender to its content |

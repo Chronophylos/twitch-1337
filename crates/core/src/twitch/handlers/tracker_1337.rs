@@ -704,9 +704,8 @@ where
             stop_monitor(&mut monitor_tasks)
                 .await
                 .wrap_err(MONITOR_CHILD_FAILED)?;
-            if lifecycle.is_cancelled() {
-                return Ok(false);
-            }
+            // From here on a stop no longer interrupts: today's times exist
+            // only in memory, and the next window is tomorrow.
 
             // Get user list, count, fastest, and slowest
             let (count, user_list, fastest, slowest) = {
@@ -758,9 +757,6 @@ where
                 message.push_str(&msg::slowest(&slowest_login, remaining));
             }
 
-            if lifecycle.is_cancelled() {
-                return Ok(false);
-            }
             // Update leaderboard with today's sub-1s times
             let today = to_berlin(clock.now_utc()).date();
             {
@@ -781,9 +777,6 @@ where
                 save_leaderboard(&leaderboard_guard, &data_dir).await;
             }
 
-            if lifecycle.is_cancelled() {
-                return Ok(false);
-            }
             {
                 let users = total_users.lock().await;
                 let mut shame = hall_of_shame.write().await;
@@ -802,9 +795,6 @@ where
                 save_hall_of_shame(&shame, &data_dir).await;
             }
 
-            if lifecycle.is_cancelled() {
-                return Ok(false);
-            }
             // Post stats message
             info!(count = count, "Posting stats to channel");
             sender.say(channel.clone(), message).await;
