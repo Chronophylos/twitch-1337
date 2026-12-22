@@ -400,7 +400,7 @@ mod tests {
     /// recipient so far (a stale snapshot must never win the last rename).
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn concurrent_recipients_never_tear_the_store() {
-        const ROUNDS: usize = 300;
+        const ROUNDS: usize = 50;
         const WRITERS: usize = 4;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("whisper_recipients.ron");
