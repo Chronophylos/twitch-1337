@@ -51,14 +51,41 @@ impl FileAuditLog {
     /// audit logs use the identical create+append+sync writer.
     pub fn append_serializable<S: serde::Serialize>(&self, entry: &S) -> Result<(), AuditError> {
         use std::io::Write as _;
-        let line = serde_json::to_string(entry)?;
+        // One write per line: `O_APPEND` keeps single writes whole, so entries
+        // saved at the same time cannot run into each other.
+        let mut line = serde_json::to_vec(entry)?;
+        line.push(b'\n');
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)?;
-        writeln!(f, "{line}")?;
+        f.write_all(&line)?;
         f.sync_all()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn concurrent_entries_stay_on_their_own_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("audit.jsonl");
+    std::thread::scope(|scope| {
+        for writer in 0..8 {
+            let path = &path;
+            scope.spawn(move || {
+                for n in 0..50 {
+                    FileAuditLog::new(path)
+                        .append_serializable(&serde_json::json!({ "writer": writer, "n": n }))
+                        .unwrap();
+                }
+            });
+        }
+    });
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 400);
+    for line in text.lines() {
+        serde_json::from_str::<serde_json::Value>(line).expect(line);
     }
 }
 
