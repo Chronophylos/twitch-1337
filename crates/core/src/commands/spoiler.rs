@@ -162,7 +162,7 @@ where
         }
 
         let budget = prepared.overall_timeout();
-        let (outcome, timed_out) = match tokio::time::timeout(
+        let check = tokio::time::timeout(
             budget,
             spoiler::check(
                 &self.http,
@@ -172,9 +172,8 @@ where
                 &url,
                 game,
             ),
-        )
-        .await
-        {
+        );
+        let (outcome, timed_out) = match ctx.cancellation.race(check).await? {
             Ok(outcome) => (outcome, false),
             Err(_) => {
                 // The fetch steps have their own shorter budgets, so an outer

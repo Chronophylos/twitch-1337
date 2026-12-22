@@ -159,7 +159,11 @@ where
         }
 
         let settings = self.settings.load().reupload.clone();
-        let line = match reupload(&self.http, &self.hosts, url, &settings).await {
+        let line = match ctx
+            .cancellation
+            .race(reupload(&self.http, &self.hosts, url, &settings))
+            .await?
+        {
             Ok(link) => link.to_string(),
             Err(error) => {
                 match &error {

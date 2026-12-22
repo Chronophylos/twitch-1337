@@ -172,7 +172,11 @@ impl NewsCommand {
                     "News whisper budget exhausted; falling back to chat"
                 );
             } else {
-                match whisper.send_whisper(recipient, response).await {
+                match ctx
+                    .cancellation
+                    .race(whisper.send_whisper(recipient, response))
+                    .await?
+                {
                     Ok(sent) => return Ok(sent),
                     Err(error) => {
                         crate::log_handled!(warn, error, user = %ctx.privmsg.sender.login,
@@ -334,19 +338,20 @@ where
             },
         };
 
-        ctx.cancellation.check()?;
-        let result = observability::with_turn(
-            agent,
-            &profile.name,
-            &session_id,
-            Some(user.as_str()),
-            metrics::with_llm_scope(
+        let result = ctx
+            .cancellation
+            .race(observability::with_turn(
                 agent,
                 &profile.name,
-                tokio::time::timeout(timeout, llm_client.chat_completion(request)),
-            ),
-        )
-        .await;
+                &session_id,
+                Some(user.as_str()),
+                metrics::with_llm_scope(
+                    agent,
+                    &profile.name,
+                    tokio::time::timeout(timeout, llm_client.chat_completion(request)),
+                ),
+            ))
+            .await?;
 
         let (response, success) = match result {
             Ok(Ok(text)) => (

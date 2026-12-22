@@ -102,7 +102,10 @@ where
     cancellation.check()?;
 
     // Resolve location
-    let location = match resolve_location(input, aviation_client).await {
+    let location = match cancellation
+        .race(resolve_location(input, aviation_client))
+        .await?
+    {
         Ok(ResolveResult::Found(loc)) => loc,
         Ok(ResolveResult::PlzNotFound) => {
             cancellation.check()?;
@@ -146,7 +149,7 @@ where
     debug!(input = %input, lat = %lat, lon = %lon, display = %display_name, "Looking up aircraft");
 
     // Wrap entire API flow in overall timeout
-    let result = tokio::time::timeout(UP_COMMAND_TIMEOUT, async {
+    let lookup = tokio::time::timeout(UP_COMMAND_TIMEOUT, async {
         cancellation.check()?;
         // Fetch nearby aircraft
         #[expect(
@@ -234,11 +237,13 @@ where
                 }
                 let route = match callsign_owned {
                     Some(cs) => {
-                        let res = tokio::time::timeout(
+                        let lookup = tokio::time::timeout(
                             UP_ADSBDB_TIMEOUT,
                             av_client.get_flight_route(&cs),
-                        )
-                        .await;
+                        );
+                        let Ok(res) = route_cancellation.race(lookup).await else {
+                            return (id_owned, icao_type, alt, None, dist, direction);
+                        };
                         match res {
                             Ok(Ok(r)) => r,
                             Ok(Err(e)) => {
@@ -274,10 +279,8 @@ where
         results.sort_by(|a, b| a.4.partial_cmp(&b.4).unwrap_or(std::cmp::Ordering::Equal));
 
         Ok::<_, eyre::Report>(results)
-    })
-    .await;
-
-    cancellation.check()?;
+    });
+    let result = cancellation.race(lookup).await?;
     let response = match result {
         Ok(Ok(entries)) if entries.is_empty() => msg::nothing_above(display_name),
         Ok(Ok(entries)) => {

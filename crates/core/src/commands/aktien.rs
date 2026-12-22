@@ -407,10 +407,10 @@ where
         }
         let query = normalize_query(&ctx.args.join(" "));
         let (reply, emote) = if query.is_empty() {
-            let (reply, is_error) = self.categorized_reply().await;
+            let (reply, is_error) = ctx.cancellation.race(self.categorized_reply()).await?;
             (reply, is_error.then_some(ReplyEmoteCategory::Failure))
         } else {
-            self.lookup_reply(&query).await
+            ctx.cancellation.race(self.lookup_reply(&query)).await?
         };
         ctx.cancellation.check()?;
         let reply = match emote {
