@@ -544,7 +544,13 @@ pub async fn run_recap_batcher(
                     last_seen_profile: &mut last_seen_profile,
                     backoff: &mut backoff,
                 });
-                crate::util::observability::metrics::with_llm_scope("recap", name, tick).await;
+                let tick = crate::util::observability::metrics::with_llm_scope("recap", name, tick);
+                // A provider call can outlast the drain window. An unfinished
+                // note is simply written after the restart.
+                tokio::select! {
+                    () = shutdown.notified() => break,
+                    () = tick => {}
+                }
             }
         }
     }
@@ -918,6 +924,49 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(100));
         assert!(suffix.contains("live"));
         tick.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn shutdown_drops_a_pending_provider_call() {
+        struct Stalled(Notify);
+        #[async_trait]
+        impl LlmClient for Stalled {
+            async fn chat_completion(&self, _: ChatCompletionRequest) -> LlmResult<String> {
+                self.0.notify_one();
+                std::future::pending().await
+            }
+            async fn chat_completion_with_tools(
+                &self,
+                _: llm::ToolChatCompletionRequest,
+            ) -> LlmResult<llm::ToolChatCompletionResponse> {
+                unimplemented!()
+            }
+        }
+
+        let settings = test_settings("tiny-model");
+        let primary = seeded_primary(&settings).await;
+        let dir = tempfile::tempdir().unwrap();
+        let handle = RecapHandle::load(dir.path().to_path_buf()).await;
+        let llm = Arc::new(Stalled(Notify::new()));
+        let registry = Arc::new(crate::llm_factory::LlmRegistry::fixed(
+            llm.clone(),
+            settings.clone(),
+        ));
+        let shutdown = Arc::new(Notify::new());
+        let batcher = tokio::spawn(run_recap_batcher(
+            handle,
+            settings,
+            registry,
+            primary,
+            Vec::new(),
+            shutdown.clone(),
+        ));
+        llm.0.notified().await;
+        shutdown.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), batcher)
+            .await
+            .expect("recap batcher outlived shutdown")
+            .unwrap();
     }
 
     #[tokio::test]
