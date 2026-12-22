@@ -197,10 +197,7 @@ where
         let store_path = data_dir.as_ref().join("whisper_recipients.ron");
         let known_recipients =
             crate::util::persist::load_or_set_aside(&store_path)?.unwrap_or_default();
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .build()
-            .wrap_err("failed to build Twitch whisper HTTP client")?;
+        let http = http_client()?;
 
         Ok(Self {
             http,
@@ -275,6 +272,15 @@ where
     }
 }
 
+/// Whispers are sent one after another, so a stalled request holds up every
+/// later one.
+fn http_client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(APP_USER_AGENT)
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .wrap_err("failed to build Twitch whisper HTTP client")
+}
 async fn save_known_recipients(path: &Path, recipients: &HashSet<String>) -> Result<()> {
     crate::util::persist::atomic_save_ron_async(recipients, path)
         .await
@@ -286,6 +292,21 @@ mod tests {
     use twitch_irc::login::StaticLoginCredentials;
 
     use super::*;
+
+    /// Accepts the connection, never answers. The paused clock jumps to
+    /// whichever timeout fires first.
+    #[tokio::test(start_paused = true)]
+    async fn stalled_request_times_out() {
+        crate::install_crypto_provider();
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        let sent = http_client().unwrap().post(url).send();
+        let error = tokio::time::timeout(std::time::Duration::from_secs(60), sent)
+            .await
+            .expect("whisper request has no timeout")
+            .unwrap_err();
+        assert!(error.is_timeout());
+    }
 
     struct StepClock(parking_lot::Mutex<jiff::Timestamp>);
 
