@@ -43,7 +43,10 @@ pub struct PronounsClient {
 
 impl PronounsClient {
     pub fn new() -> reqwest::Result<Self> {
-        let http = twitch_1337_outbound::client().timeout(TIMEOUT).build()?;
+        let http = twitch_1337_outbound::client()
+            .timeout(TIMEOUT)
+            .retry(twitch_1337_outbound::retry_reads(None))
+            .build()?;
         Ok(Self::with_base_url(http, DEFAULT_BASE_URL))
     }
 

@@ -77,7 +77,8 @@ dropped, so a failed body read lands on it. An HTTP client span is failed on
 a transport error, a 5xx, a failed body read, or a status the caller rejects
 through `error_for_status`. A 4xx alone is not a failure: several upstreams
 answer 404 for "no such thing". (OTel semconv says client 4xx SHOULD be
-Error; we deviate on purpose.)
+Error; we deviate on purpose.) A retried lookup (`retry_reads`) is still one
+span, with the outcome of the last attempt.
 
 A failed child span carries `error.type` and span status Error
 (`otel.status_code = "ERROR"`); `error.type` is never set without it.

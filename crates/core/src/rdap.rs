@@ -278,6 +278,7 @@ fn http_client() -> Result<reqwest::Client> {
     });
     twitch_1337_outbound::client()
         .redirect(policy)
+        .retry(twitch_1337_outbound::retry_reads(None))
         .build()
         .wrap_err("build RDAP HTTP client")
 }

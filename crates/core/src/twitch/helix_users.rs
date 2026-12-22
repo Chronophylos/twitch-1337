@@ -65,6 +65,7 @@ where
         let http = twitch_1337_outbound::client()
             .connect_timeout(std::time::Duration::from_secs(3))
             .timeout(std::time::Duration::from_secs(5))
+            .retry(twitch_1337_outbound::retry_reads(None))
             .build()
             .wrap_err("failed to build Helix users HTTP client")?;
         Ok(Self {

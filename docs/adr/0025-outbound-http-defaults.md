@@ -37,9 +37,10 @@ not a wrapper client. Each upstream keeps its own error type (ADR-0012).
 | Redirects | refused, as an error | RDAP, link correction, GitHub (it answers 301 for a transferred issue), and the guarded client for viewer and model links |
 | Retry | none | one, for pronouns, adsbdb, RDAP and Helix user lookups |
 
-**A retry** is a single one, for a GET that failed to connect or got a 502, 503
-or 504. Never after a timeout (the viewer already waited) or a 429, never for a
-write (it could be sent or billed twice), never where a quota counts requests.
+**A retry** is a single, immediate one, for a GET whose connection failed or
+that got a 502, 503 or 504. Never after a timeout (the viewer already waited) or
+a 429, never for a write (it could be sent or billed twice), never where a quota
+counts requests or the client spaces them out.
 
 **No shared backoff or rate limiter.** Long-running loops own their backoff,
 because it is tied to reconnecting and skipping work. A 429 needs a different
@@ -57,5 +58,3 @@ match by prefix and can be overridden in `settings.ron`, include its spans.
 - Accepted cost: an upstream that moves behind a redirect stops working until
   its address is updated.
 - Accepted cost: an answer over 4 MiB fails until its caller names a limit.
-- Follow-up: the rules arrive in three releases. The crate and the body limit
-  come first, then timeouts, redirects and the lint, then the retry.

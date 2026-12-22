@@ -11,7 +11,7 @@ use std::time::Duration;
 use futures_util::StreamExt as _;
 use reqwest::header::HeaderMap;
 use reqwest::redirect::Policy;
-use reqwest::{ClientBuilder, RequestBuilder, Response, StatusCode, Url};
+use reqwest::{ClientBuilder, Method, RequestBuilder, Response, StatusCode, Url, retry};
 use serde::de::DeserializeOwned;
 use tracing::{Instrument as _, Span, field::Empty, info_span};
 
@@ -30,7 +30,8 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 /// the address is outdated, and a key in a custom header would follow it to
 /// another host.
 ///
-/// Override with [`ClientBuilder::timeout`] or [`ClientBuilder::redirect`].
+/// Override with [`ClientBuilder::timeout`] or [`ClientBuilder::redirect`], and
+/// add [`retry_reads`] where a viewer waits on a harmless lookup.
 /// Install a crypto provider before `build`.
 pub fn client() -> ClientBuilder {
     #[expect(
@@ -51,6 +52,52 @@ pub fn client() -> ClientBuilder {
 #[error("refused a redirect to {host}")]
 struct RedirectRefused {
     host: String,
+}
+
+/// One immediate second attempt for [`ClientBuilder::retry`]: a GET whose
+/// connection failed, or that got a 502, 503 or 504. `host` limits it to one
+/// upstream of a shared client.
+///
+/// Never after a timeout or a 429, and not for upstreams that count requests
+/// against a quota or space them out. Both attempts share the client's timeout
+/// and one `http.client` span.
+pub fn retry_reads(host: Option<&'static str>) -> retry::Builder {
+    let host = RetryHost(host);
+    retry::for_host(host)
+        .max_retries_per_request(1)
+        .classify_fn(move |attempt| {
+            let transient = match attempt.status() {
+                Some(status) => matches!(
+                    status,
+                    StatusCode::BAD_GATEWAY
+                        | StatusCode::SERVICE_UNAVAILABLE
+                        | StatusCode::GATEWAY_TIMEOUT
+                ),
+                None => attempt
+                    .error()
+                    .and_then(|error| error.downcast_ref::<reqwest::Error>())
+                    .is_some_and(|error| !error.is_timeout()),
+            };
+            // reqwest checks `for_host` only from the second retry on.
+            if transient
+                && attempt.method() == Method::GET
+                && host == attempt.uri().host().unwrap_or_default()
+            {
+                attempt.retryable()
+            } else {
+                attempt.success()
+            }
+        })
+}
+
+/// `None` matches every host.
+#[derive(Clone, Copy)]
+struct RetryHost(Option<&'static str>);
+
+impl PartialEq<&str> for RetryHost {
+    fn eq(&self, other: &&str) -> bool {
+        self.0.is_none_or(|host| host == *other)
+    }
 }
 
 /// `server.address` for requests whose target a viewer or the model chose.
@@ -313,6 +360,7 @@ async fn read_capped_untraced(response: Response, max_bytes: u64) -> Result<Vec<
 mod tests {
     use std::io;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use parking_lot::Mutex;
     use tracing::subscriber::DefaultGuard;
@@ -323,7 +371,9 @@ mod tests {
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{BodyError, DEFAULT_MAX_BYTES, JsonError, SendTraced as _, client, read_capped};
+    use super::{
+        BodyError, DEFAULT_MAX_BYTES, JsonError, SendTraced as _, client, read_capped, retry_reads,
+    };
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);
@@ -526,5 +576,90 @@ mod tests {
         assert!(error.contains("RedirectRefused"), "{error}");
         assert!(!error.contains("SECRET"), "{error}");
         assert!(buf.output().contains("error.type=\"redirect\""));
+    }
+
+    #[tokio::test]
+    async fn only_a_transient_read_is_retried_and_only_once() {
+        use reqwest::Method;
+
+        let (_buf, _guard) = capture();
+        let local = Some("127.0.0.1");
+        // (first status, method, host, requests, final status)
+        for (first, verb, host, requests, last) in [
+            (503, Method::GET, None, 2, 200),
+            (502, Method::GET, local, 2, 200),
+            (504, Method::GET, None, 2, 200),
+            (503, Method::GET, Some("api.example"), 1, 503),
+            (503, Method::POST, None, 1, 503),
+            (500, Method::GET, None, 1, 500),
+            (429, Method::GET, None, 1, 429),
+            (404, Method::GET, None, 1, 404),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(wiremock::matchers::any())
+                .respond_with(ResponseTemplate::new(first))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            Mock::given(wiremock::matchers::any())
+                .respond_with(ResponseTemplate::new(200))
+                .mount(&server)
+                .await;
+            let http = client().retry(retry_reads(host)).build().unwrap();
+            let response = http
+                .request(verb.clone(), server.uri())
+                .send_traced()
+                .await
+                .unwrap();
+            let sent = server.received_requests().await.unwrap().len();
+            assert_eq!(
+                (sent, response.status().as_u16()),
+                (requests, last),
+                "{verb} {first} {host:?}"
+            );
+        }
+
+        let down = server(503, "").await;
+        let http = client().retry(retry_reads(None)).build().unwrap();
+        let response = http.get(down.uri()).send_traced().await.unwrap();
+        assert_eq!(response.status(), 503);
+        assert_eq!(down.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_connection_is_retried_but_a_timeout_is_not() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let (_buf, _guard) = capture();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let upstream = async {
+            drop(listener.accept().await.unwrap());
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let read = stream.read(&mut [0; 1024]).await.unwrap();
+            assert!(read > 0);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                .await
+                .unwrap();
+            stream
+        };
+        let http = client().retry(retry_reads(None)).build().unwrap();
+        let (response, _stream) = tokio::join!(http.get(url).send_traced(), upstream);
+        assert_eq!(response.unwrap().text().await.unwrap(), "ok");
+
+        let slow = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+            .mount(&slow)
+            .await;
+        let http = client()
+            .timeout(Duration::from_millis(200))
+            .retry(retry_reads(None))
+            .build()
+            .unwrap();
+        let result = http.get(slow.uri()).send_traced().await;
+        assert!(result.err().unwrap().is_timeout());
+        assert_eq!(slow.received_requests().await.unwrap().len(), 1);
     }
 }
