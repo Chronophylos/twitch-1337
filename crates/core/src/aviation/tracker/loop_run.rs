@@ -75,7 +75,8 @@ where
                 return Ok(());
             }
             let span = command_span(&cmd);
-            process_command(
+            let lookup = waits_on_lookup(&cmd);
+            let work = process_command(
                 cmd,
                 &mut state,
                 &sender,
@@ -84,8 +85,8 @@ where
                 &data_dir,
                 &*clock,
             )
-            .instrument(span)
-            .await;
+            .instrument(span);
+            run_until_shutdown(&lifecycle, lookup, work).await;
         } else {
             loop {
                 if lifecycle.is_cancelled() {
@@ -94,7 +95,8 @@ where
                 match cmd_rx.try_recv() {
                     Ok(cmd) => {
                         let span = command_span(&cmd);
-                        process_command(
+                        let lookup = waits_on_lookup(&cmd);
+                        let work = process_command(
                             cmd,
                             &mut state,
                             &sender,
@@ -103,8 +105,8 @@ where
                             &data_dir,
                             &*clock,
                         )
-                        .instrument(span)
-                        .await;
+                        .instrument(span);
+                        run_until_shutdown(&lifecycle, lookup, work).await;
                     }
                     Err(mpsc::error::TryRecvError::Empty) => break,
                     Err(mpsc::error::TryRecvError::Disconnected) => {
@@ -142,7 +144,8 @@ where
                     if lifecycle.is_cancelled() {
                         return Ok(None);
                     }
-                    process_command(
+                    let lookup = waits_on_lookup(&cmd);
+                    let work = process_command(
                         cmd,
                         &mut state,
                         &sender,
@@ -150,8 +153,8 @@ where
                         &aviation_client,
                         &data_dir,
                         &*clock,
-                    )
-                    .await;
+                    );
+                    run_until_shutdown(&lifecycle, lookup, work).await;
                 }
 
                 if lifecycle.is_cancelled() {
@@ -189,7 +192,8 @@ where
                 return Ok(());
             }
             let span = command_span(&cmd);
-            process_command(
+            let lookup = waits_on_lookup(&cmd);
+            let work = process_command(
                 cmd,
                 &mut state,
                 &sender,
@@ -198,9 +202,31 @@ where
                 &data_dir,
                 &*clock,
             )
-            .instrument(span)
-            .await;
+            .instrument(span);
+            run_until_shutdown(&lifecycle, lookup, work).await;
         }
+    }
+}
+
+/// Commands that ask remote services before they answer.
+fn waits_on_lookup(cmd: &TrackerCommand) -> bool {
+    matches!(
+        cmd,
+        TrackerCommand::Track { .. } | TrackerCommand::Info { .. }
+    )
+}
+
+/// Run one command. Shutdown drops a pending lookup, which can outlast the
+/// supervisor's drain window; the other commands only touch local state and
+/// finish their write.
+async fn run_until_shutdown(lifecycle: &Lifecycle, lookup: bool, work: impl Future<Output = ()>) {
+    if !lookup {
+        return work.await;
+    }
+    tokio::select! {
+        biased;
+        _ = lifecycle.wait_for_cancellation() => {}
+        () = work => {}
     }
 }
 
