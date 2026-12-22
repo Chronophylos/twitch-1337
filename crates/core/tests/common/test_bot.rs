@@ -1090,6 +1090,13 @@ impl TestBot {
         }
     }
 
+    /// The live primary chat-history buffer. Holding its lock pauses whoever
+    /// records next. Panics when AI / chat history are disabled.
+    pub async fn primary_history(&self) -> twitch_1337::ai::chat_history::ChatHistory {
+        let tap = self.primary_history_tap.lock().await;
+        tap.clone().expect("chat history enabled")
+    }
+
     /// Snapshot the primary chat-history buffer. Returns an empty `Vec` when
     /// AI / chat history are disabled (the tap is never filled in that case).
     /// Used to assert chat-history identity (`display_name`, `user_id`, etc.).

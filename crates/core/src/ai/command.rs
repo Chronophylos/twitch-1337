@@ -133,7 +133,6 @@ where
     /// on the way in, mouth / EchoGuard / history / transcript on the way
     /// out. Everything between is the Turn's business.
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         let turn_started = Instant::now();
         let user = &ctx.privmsg.sender.login;
         let grok_alias = is_grok_alias(&ctx.trigger);
@@ -154,7 +153,6 @@ where
             } else {
                 msg::USAGE_AI
             };
-            ctx.cancellation.check()?;
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -167,7 +165,6 @@ where
         // Usage replies stay free; everything past here costs the cooldown,
         // charged before any outbound I/O.
         if let Err(remaining) = self.cooldown.try_acquire(user).await {
-            ctx.cancellation.check()?;
             debug!(user = %user, remaining_secs = remaining.as_secs(), "AI command on cooldown");
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&self.settings, remaining))
@@ -176,7 +173,6 @@ where
         }
 
         debug!(user = %user, instruction = %instruction, "Processing AI command");
-        ctx.cancellation.check()?;
 
         let input = TurnInput {
             agent,
@@ -198,7 +194,6 @@ where
         };
 
         let outcome = Box::pin(self.turn.run_turn(input)).await?;
-        ctx.cancellation.check()?;
         let (line, display_name, min_response_delay) = match outcome {
             TurnOutcome::Reply {
                 text,
@@ -206,7 +201,6 @@ where
                 min_response_delay,
             } => (text, display_name, min_response_delay),
             TurnOutcome::Notice { text, category } => {
-                ctx.cancellation.check()?;
                 ctx.sender
                     .reply(&ctx.privmsg, error_reply(&self.settings, category, text))
                     .await;
@@ -218,12 +212,8 @@ where
         // Pad the tail so a sub-second turn still reads as thinking.
         if let Some(pad) = min_response_delay.checked_sub(turn_started.elapsed()) {
             debug!(pad_ms = pad.as_millis(), "padding AI response delay");
-            tokio::select! {
-                () = ctx.cancellation.cancelled() => {}
-                () = tokio::time::sleep(pad) => {}
-            }
+            ctx.cancellation.race(tokio::time::sleep(pad)).await?;
         }
-        ctx.cancellation.check()?;
         let ts = Timestamp::now();
         let req = crate::twitch::mouth::SpeakRequest {
             broadcaster_id: &ctx.privmsg.channel_id,
@@ -234,7 +224,6 @@ where
         let recorded_login = match self.turn.speak(agent, req).await {
             Ok(Some(login)) => login,
             Ok(None) => {
-                ctx.cancellation.check()?;
                 // Same rule as the Mouth Err arm: chat saw nothing, so no
                 // history or transcript write (the sender already logged it).
                 if !ctx
@@ -261,17 +250,9 @@ where
                 return Ok(());
             }
         };
-        ctx.cancellation.check()?;
         self.turn
-            .record_reply(
-                agent,
-                &recorded_login,
-                &display_name,
-                &line,
-                ts,
-                &ctx.cancellation,
-            )
-            .await?;
+            .record_reply(agent, &recorded_login, &display_name, &line, ts)
+            .await;
 
         Ok(())
     }

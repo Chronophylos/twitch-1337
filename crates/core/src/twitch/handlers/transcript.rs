@@ -23,9 +23,6 @@ pub async fn run_transcript_tap(
             _ = lifecycle.wait_for_cancellation() => return,
             result = rx.recv() => result,
         };
-        if lifecycle.is_cancelled() {
-            return;
-        }
         let inbound = match message {
             Ok(inbound) => inbound,
             Err(broadcast::error::RecvError::Lagged(skipped)) => {

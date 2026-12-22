@@ -82,6 +82,40 @@ async fn shutdown_cuts_the_response_delay_short() {
     bot.shutdown().await;
 }
 
+/// Chat has seen the reply, so a stop right after it must not leave it out of
+/// the Transcript.
+#[tokio::test]
+async fn reply_sent_during_a_stop_is_still_transcribed() {
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|o| {
+            o.ai.history.length = Some(10);
+            o.ai.aurora.min_response_delay_ms = Some(500);
+        })
+        .spawn()
+        .await;
+    bot.llm.push_tool_message("letzte worte");
+    bot.send("alice", "!ai frage").await;
+    while bot.llm.tool_calls().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Holds the command between sending and recording the reply.
+    let history = bot.primary_history().await;
+    let held = history.lock().await;
+    assert_eq!(
+        bot.expect_reply(Duration::from_secs(5)).await,
+        "letzte worte"
+    );
+    bot.request_stop();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(held);
+
+    bot.wait_until_transcript_contains("letzte worte", Duration::from_secs(5))
+        .await;
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn ai_command_empty_shows_usage() {
     let mut bot = TestBotBuilder::new().with_ai().spawn().await;

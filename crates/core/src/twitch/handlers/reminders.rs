@@ -22,9 +22,6 @@ pub async fn run_reminders<T, L>(
     let clock = handle.clock();
     let changes = handle.changes();
     loop {
-        if lifecycle.is_cancelled() {
-            return;
-        }
         let changed = changes.notified();
         tokio::pin!(changed);
         changed.as_mut().enable();
@@ -39,9 +36,6 @@ pub async fn run_reminders<T, L>(
                     None => std::future::pending().await,
                 }
             } => {}
-        }
-        if lifecycle.is_cancelled() {
-            return;
         }
         let reminder = match handle.take_due(clock.now_utc()).await {
             Ok(Some((id, reminder))) => (id, reminder),

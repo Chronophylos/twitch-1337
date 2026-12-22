@@ -429,15 +429,11 @@ async fn drain_latency_sensitive_commands(
     data_dir: &Path,
     clock: &dyn Clock,
     deferred_commands: &mut Vec<TrackerCommand>,
-    lifecycle: &Lifecycle,
 ) {
     let Some(cmd_rx) = cmd_rx.as_mut() else {
         return;
     };
-    while !lifecycle.is_cancelled() {
-        let Ok(cmd) = cmd_rx.try_recv() else {
-            return;
-        };
+    while let Ok(cmd) = cmd_rx.try_recv() {
         if let Some(deferred) = process_latency_sensitive_command(cmd, state, data_dir, clock).await
         {
             deferred_commands.push(deferred);
@@ -1059,9 +1055,6 @@ where
     L: LoginCredentials,
     P: AdsbProvider + Clone + Send + Sync + 'static,
 {
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     let now = clock.now_utc();
     let mut changed = false;
     let mut removals: Vec<FlightIdentifier> = Vec::new();
@@ -1110,9 +1103,6 @@ where
             PollPlan::Due => {}
         }
 
-        if lifecycle.is_cancelled() {
-            return Ok(None);
-        }
         let ac = aviation_client.clone();
         let id = flight.identifier.clone();
         let plan = plan_adsb_lookup(flight);
@@ -1144,9 +1134,7 @@ where
                 cmd = cmd_rx.recv(), if command_channel_open => {
                     match cmd {
                         Some(cmd) => {
-                            if lifecycle.is_cancelled() {
-                                JoinWait::Cancelled
-                            } else if let Some(deferred) = process_latency_sensitive_command(
+                            if let Some(deferred) = process_latency_sensitive_command(
                                 cmd,
                                 state,
                                 data_dir,
@@ -1155,10 +1143,8 @@ where
                             .await
                             {
                                 deferred_commands.push(deferred);
-                                continue;
-                            } else {
-                                continue;
                             }
+                            continue;
                         }
                         None => {
                             command_channel_open = false;
@@ -1194,7 +1180,7 @@ where
     // Join errors win even when cancellation was observed, so a panicking
     // provider child still faults the parent task.
     fetch_results.extend(collect_poll_results(completions)?);
-    if poll_cancelled || lifecycle.is_cancelled() {
+    if poll_cancelled {
         return Ok(None);
     }
 
@@ -1202,16 +1188,12 @@ where
         let Some((identifier, observation)) = attempt else {
             continue;
         };
-        if lifecycle.is_cancelled() {
-            return Ok(None);
-        }
         drain_latency_sensitive_commands(
             &mut cmd_rx,
             state,
             data_dir,
             clock,
             &mut deferred_commands,
-            lifecycle,
         )
         .await;
 
@@ -1219,15 +1201,21 @@ where
             continue;
         };
 
-        let Some(update) = ({
-            let flight = &mut state.flights[idx];
-            complete_poll_cycle(flight, observation, now, aviation_client).await
-        }) else {
+        // A route lookup can outlast the drain window. Nothing of this cycle is
+        // saved or announced yet, so the next start repeats it.
+        let update = tokio::select! {
+            biased;
+            update = complete_poll_cycle(
+                &mut state.flights[idx],
+                observation,
+                now,
+                aviation_client,
+            ) => update,
+            _ = lifecycle.wait_for_cancellation() => return Ok(None),
+        };
+        let Some(update) = update else {
             continue;
         };
-        if lifecycle.is_cancelled() {
-            return Ok(None);
-        }
         changed = true;
 
         for event in &update.debug {
@@ -1259,9 +1247,6 @@ where
         }
     }
 
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     for identifier in removals {
         if let Some(idx) = find_index_by_identifier(&state.flights, &identifier) {
             state.flights.remove(idx);
@@ -1269,32 +1254,16 @@ where
         }
     }
 
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
-    drain_latency_sensitive_commands(
-        &mut cmd_rx,
-        state,
-        data_dir,
-        clock,
-        &mut deferred_commands,
-        lifecycle,
-    )
-    .await;
+    drain_latency_sensitive_commands(&mut cmd_rx, state, data_dir, clock, &mut deferred_commands)
+        .await;
 
     // Save before announcing so a restart after the say cannot re-emit the
-    // same phase change. At-most-once: cancellation mid-loop drops the rest.
+    // same phase change.
     if changed {
-        if lifecycle.is_cancelled() {
-            return Ok(None);
-        }
         save_tracker_state(data_dir, state).await;
     }
 
     for msg in messages {
-        if lifecycle.is_cancelled() {
-            return Ok(None);
-        }
         sender.say(channel.to_string(), msg).await;
     }
 

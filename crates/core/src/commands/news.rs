@@ -159,7 +159,6 @@ impl NewsCommand {
         T: Transport,
         L: LoginCredentials,
     {
-        ctx.cancellation.check()?;
         if let Some(whisper) = &self.whisper {
             let recipient = ctx.privmsg.sender.id.as_str();
             if self
@@ -191,7 +190,6 @@ impl NewsCommand {
             );
         }
 
-        ctx.cancellation.check()?;
         ctx.sender.reply(&ctx.privmsg, response).await;
         Ok(response.to_string())
     }
@@ -244,13 +242,10 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         let user = &ctx.privmsg.sender.login;
 
-        ctx.cancellation.check()?;
         let Some(history_lines) = self.relevant_history(user, &ctx.privmsg.message_text).await
         else {
-            ctx.cancellation.check()?;
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -265,7 +260,6 @@ where
         };
 
         if history_lines.is_empty() {
-            ctx.cancellation.check()?;
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -283,7 +277,6 @@ where
         }
 
         if let Err(remaining) = self.cooldown.try_acquire(user).await {
-            ctx.cancellation.check()?;
             debug!(user = %user, remaining_secs = remaining.as_secs(), "News command on cooldown");
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&self.settings, remaining))
@@ -297,7 +290,6 @@ where
             .resolve_named(&self.settings.load().ai.aurora.profile)
         else {
             error!("News AI skipped, no usable LLM profile");
-            ctx.cancellation.check()?;
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -379,10 +371,8 @@ where
         };
 
         if success {
-            ctx.cancellation.check()?;
             self.send_news_response(&ctx, &response).await?;
         } else {
-            ctx.cancellation.check()?;
             ctx.sender.reply(&ctx.privmsg, response).await;
         }
 

@@ -297,7 +297,6 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         let script = script_of(&ctx);
         if script.is_empty() {
             ctx.sender
@@ -358,23 +357,19 @@ where
 
         match result {
             Ok(output) => {
-                ctx.cancellation.check()?;
                 ctx.sender
                     .reply(&ctx.privmsg, reply_for(&output, &self.settings))
                     .await;
                 Ok(())
             }
-            Err(error) => {
-                ctx.cancellation.check()?;
-                match classify(&error, &self.settings) {
-                    Failure::Reply(reply) => {
-                        ctx.sender.reply(&ctx.privmsg, reply).await;
-                        Ok(())
-                    }
-                    Failure::Cancelled => Err(CommandCancelled.into()),
-                    Failure::Unexpected => Err(error.into()),
+            Err(error) => match classify(&error, &self.settings) {
+                Failure::Reply(reply) => {
+                    ctx.sender.reply(&ctx.privmsg, reply).await;
+                    Ok(())
                 }
-            }
+                Failure::Cancelled => Err(CommandCancelled.into()),
+                Failure::Unexpected => Err(error.into()),
+            },
         }
     }
 }

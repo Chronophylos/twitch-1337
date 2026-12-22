@@ -154,9 +154,6 @@ pub async fn run_latency_handler<T, L>(
                 });
             }
             () = sub.next() => {
-                if lifecycle.is_cancelled() {
-                    return;
-                }
                 // Every commit notifies, including no-op writes and unrelated
                 // edits (cooldowns, toggles). Only a genuine change to
                 // `twitch.expected_latency` re-bases the EMA; the new value is

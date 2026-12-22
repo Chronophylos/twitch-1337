@@ -271,9 +271,6 @@ pub async fn run_volanta_handler<T, L>(
             _ = tokio::time::sleep(TICK) => {}
             _ = changes.next() => {}
         }
-        if lifecycle.is_cancelled() {
-            return;
-        }
         let cfg = settings.load().volanta.clone();
         if !cfg.enabled || cfg.pilots.is_empty() {
             hub.clear_live().await;
@@ -290,9 +287,6 @@ pub async fn run_volanta_handler<T, L>(
             .await;
         let Some(lines) = lines else { return };
         for line in lines {
-            if lifecycle.is_cancelled() {
-                return;
-            }
             sender.say(channel.clone(), line).await;
         }
     }

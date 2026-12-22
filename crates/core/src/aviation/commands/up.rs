@@ -75,13 +75,11 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    cancellation.check()?;
     let user = &privmsg.sender.login;
     let input = input.trim();
 
     // Empty input
     if input.is_empty() {
-        cancellation.check()?;
         sender
             .reply(
                 privmsg,
@@ -92,14 +90,12 @@ where
     }
 
     if let Err(remaining) = cooldown.try_acquire(user).await {
-        cancellation.check()?;
         debug!(user = %user, remaining_secs = remaining.as_secs(), "!up on cooldown");
         sender
             .reply(privmsg, cooldown_reply(settings, remaining))
             .await;
         return Ok(());
     }
-    cancellation.check()?;
 
     // Resolve location
     let location = match cancellation
@@ -108,7 +104,6 @@ where
     {
         Ok(ResolveResult::Found(loc)) => loc,
         Ok(ResolveResult::PlzNotFound) => {
-            cancellation.check()?;
             sender
                 .reply(
                     privmsg,
@@ -118,7 +113,6 @@ where
             return Ok(());
         }
         Ok(ResolveResult::NotFound) => {
-            cancellation.check()?;
             sender
                 .reply(
                     privmsg,
@@ -128,7 +122,6 @@ where
             return Ok(());
         }
         Err(e) => {
-            cancellation.check()?;
             crate::log_handled!(error, e, input = %input, "Location resolution failed");
             sender
                 .reply(
@@ -140,7 +133,6 @@ where
         }
     };
 
-    cancellation.check()?;
     let ResolvedLocation {
         lat,
         lon,
@@ -150,7 +142,6 @@ where
 
     // Wrap entire API flow in overall timeout
     let lookup = tokio::time::timeout(UP_COMMAND_TIMEOUT, async {
-        cancellation.check()?;
         // Fetch nearby aircraft
         #[expect(
             clippy::map_err_ignore,
@@ -163,7 +154,6 @@ where
         .await
         .map_err(|_| eyre::eyre!("ADS-B request timed out"))?
         .wrap_err("ADS-B request failed")?;
-        cancellation.check()?;
 
         // Filter by cone visibility, then by identifier (callsign → registration → hex)
         let candidates: Vec<_> = aircraft
@@ -232,9 +222,6 @@ where
                 _ => "?",
             };
             let receiver = group.spawn_child(async move {
-                if route_cancellation.is_cancelled() {
-                    return (id_owned, icao_type, alt, None, dist, direction);
-                }
                 let route = match callsign_owned {
                     Some(cs) => {
                         let lookup = tokio::time::timeout(
@@ -314,7 +301,6 @@ where
         }
     };
 
-    cancellation.check()?;
     sender.reply(privmsg, response).await;
 
     Ok(())

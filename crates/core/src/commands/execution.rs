@@ -1058,7 +1058,13 @@ impl CommandTaskGroup {
             let sender = context.sender.clone();
             let settings = context.settings.clone();
             let cancellation = context.cancellation.clone();
-            let result = match command.execute(context).await {
+            // The one start check: a completion during the drain may still
+            // start a queued command.
+            let executed = match cancellation.check() {
+                Ok(()) => command.execute(context).await,
+                Err(cancelled) => Err(cancelled.into()),
+            };
+            let result = match executed {
                 Ok(()) => TaskResult::Succeeded,
                 Err(error) if error.downcast_ref::<CommandCancelled>().is_some() => {
                     TaskResult::Cancelled

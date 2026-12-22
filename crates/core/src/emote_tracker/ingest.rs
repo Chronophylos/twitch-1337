@@ -48,13 +48,11 @@ fn watchdog_grace(heartbeat_interval_ms: Option<u64>) -> Duration {
     Duration::from_millis(interval_ms.saturating_mul(MISSED_HEARTBEATS))
 }
 
-/// How an EventAPI websocket session ended.
+/// The server asked for a reconnect (soft); REST reconcile without a gap stamp.
 #[derive(Debug)]
-enum SessionEnd {
-    /// Lifecycle cancellation won at an operation boundary.
-    Cancelled,
-    /// Server asked for a reconnect (soft); REST reconcile without a gap stamp.
-    ExpectedReconnect { code: u16, message: String },
+struct ExpectedReconnect {
+    code: u16,
+    message: String,
 }
 
 /// Runtime configuration for the emote-set ingest task.
@@ -100,66 +98,31 @@ pub struct StartupReconcileResult {
 ///
 /// `gap_started_at`: `None` on cold start; `Some(ms)` on reconnect or set-switch
 /// continuity breaks so reconcile writes an explicit gap row.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "compatibility seam for callers outside the production loop"
-    )
-)]
 pub async fn startup_reconcile_once(
     handle: &EmoteTrackerHandle,
     http: &reqwest::Client,
     cfg: &IngestConfig,
     gap_started_at: Option<i64>,
 ) -> Result<StartupReconcileResult> {
-    let lifecycle = Lifecycle::new();
-    startup_reconcile_once_until(handle, http, cfg, gap_started_at, &lifecycle)
-        .await?
-        .ok_or_else(|| eyre!("startup reconcile unexpectedly cancelled"))
-}
-
-async fn startup_reconcile_once_until(
-    handle: &EmoteTrackerHandle,
-    http: &reqwest::Client,
-    cfg: &IngestConfig,
-    gap_started_at: Option<i64>,
-    lifecycle: &Lifecycle,
-) -> Result<Option<StartupReconcileResult>> {
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     let snapshot = fetch_channel_set(http, &cfg.rest_base_url, &cfg.twitch_channel_id).await?;
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     let at = Timestamp::now().as_millisecond();
 
     let empty = handle.catalog_is_empty().await?;
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     let batch = if empty {
         bootstrap_batch(at, &snapshot.emotes)
     } else {
         let current = handle.list_active_emotes().await?;
-        if lifecycle.is_cancelled() {
-            return Ok(None);
-        }
         let gap = gap_started_at.map(|from| (from, at));
         reconcile_batch(at, &current, &snapshot.emotes, gap)
     };
 
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     handle.apply_set_changes(batch).await?;
 
-    Ok(Some(StartupReconcileResult {
+    Ok(StartupReconcileResult {
         user_id: snapshot.user_id,
         emote_count: snapshot.emotes.len(),
         set_id: snapshot.set_id,
-    }))
+    })
 }
 
 /// Long-running ingest: REST on startup/reconnect, EventAPI live updates.
@@ -172,14 +135,14 @@ pub async fn run_set_ingest(
     settings: SettingsHandle,
     lifecycle: Lifecycle,
 ) {
-    // REST and websocket waits can outlast the drain window, so shutdown drops
-    // them. Database writes run as whole transactions on the blocking pool.
+    // The one place that watches the lifecycle: shutdown drops the loop at any
+    // wait. Database writes run as whole transactions on the blocking pool.
     tokio::select! {
         biased;
         _ = lifecycle.wait_for_cancellation() => {
             info!("emote set ingest lifecycle cancelled, shutting down");
         }
-        () = ingest_loop(handle, cfg, http, settings, lifecycle.clone()) => {}
+        () = ingest_loop(handle, cfg, http, settings) => {}
     }
 }
 
@@ -188,19 +151,15 @@ async fn ingest_loop(
     cfg: IngestConfig,
     http: reqwest::Client,
     settings: SettingsHandle,
-    lifecycle: Lifecycle,
 ) {
     let mut backoff = INITIAL_BACKOFF;
     let mut gap_started_at: Option<i64> = None;
 
     loop {
-        if lifecycle.is_cancelled() {
-            return;
-        }
         // A server-requested reconnect is routine; only unexpected exits warn.
         let mut expected = false;
-        match startup_reconcile_once_until(&handle, &http, &cfg, gap_started_at, &lifecycle).await {
-            Ok(Some(result)) => {
+        match startup_reconcile_once(&handle, &http, &cfg, gap_started_at).await {
+            Ok(result) => {
                 debug!(
                     user_id = %result.user_id,
                     set_id = %result.set_id,
@@ -218,12 +177,10 @@ async fn ingest_loop(
                     &result.user_id,
                     &result.set_id,
                     &mut gap_started_at,
-                    &lifecycle,
                 )
                 .await
                 {
-                    Ok(SessionEnd::Cancelled) => return,
-                    Ok(SessionEnd::ExpectedReconnect { code, message }) => {
+                    Ok(ExpectedReconnect { code, message }) => {
                         // Soft reconnect: keep listening without stamping a gap.
                         // Next loop REST-reconciles (gap=None) to catch anything
                         // missed in the brief window.
@@ -245,7 +202,6 @@ async fn ingest_loop(
                     }
                 }
             }
-            Ok(None) => return,
             Err(error) => {
                 error!(?error, "emote set ingest REST reconcile failed");
                 if gap_started_at.is_none() {
@@ -265,19 +221,11 @@ async fn ingest_loop(
                 "emote set ingest backing off before reconnect"
             );
         }
-        tokio::select! {
-            biased;
-            _ = lifecycle.wait_for_cancellation() => return,
-            _ = tokio::time::sleep(backoff) => {}
-        }
+        tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one EventAPI session retains its store, clients, config, state, and lifecycle"
-)]
 async fn run_eventapi_session(
     handle: &EmoteTrackerHandle,
     http: &reqwest::Client,
@@ -286,17 +234,10 @@ async fn run_eventapi_session(
     seventv_user_id: &str,
     initial_set_id: &str,
     gap_started_at: &mut Option<i64>,
-    lifecycle: &Lifecycle,
-) -> Result<SessionEnd> {
-    if lifecycle.is_cancelled() {
-        return Ok(SessionEnd::Cancelled);
-    }
+) -> Result<ExpectedReconnect> {
     let mut remembered_set_id = initial_set_id.to_string();
     // Connection plus initial subscriptions form one atomic network operation.
     let mut conn = connect_eventapi(&cfg.eventapi_url, &remembered_set_id, seventv_user_id).await?;
-    if lifecycle.is_cancelled() {
-        return Ok(SessionEnd::Cancelled);
-    }
     // Any inbound frame proves the socket is alive; silence past the grace
     // means a half-open socket, so the session ends and the outer loop
     // reconnects through its usual gap-stamping backoff path.
@@ -306,7 +247,6 @@ async fn run_eventapi_session(
     loop {
         let frame = tokio::select! {
             biased;
-            _ = lifecycle.wait_for_cancellation() => return Ok(SessionEnd::Cancelled),
             frame = conn.stream.next() => frame,
             () = tokio::time::sleep_until(watchdog_deadline) => {
                 *gap_started_at = Some(gap_started_at.unwrap_or_else(now_ms));
@@ -319,9 +259,6 @@ async fn run_eventapi_session(
         let Some(frame) = frame else {
             break;
         };
-        if lifecycle.is_cancelled() {
-            return Ok(SessionEnd::Cancelled);
-        }
         watchdog_deadline = tokio::time::Instant::now() + watchdog_grace(heartbeat_interval_ms);
         let msg = match frame {
             Ok(m) => m,
@@ -356,7 +293,7 @@ async fn run_eventapi_session(
                         if dispatch.set_id != remembered_set_id {
                             // Defense in depth: object_id sub should only deliver the
                             // active set. Confirm via REST before treating as a switch.
-                            if handle_possible_set_switch(
+                            handle_possible_set_switch(
                                 handle,
                                 http,
                                 cfg,
@@ -364,34 +301,20 @@ async fn run_eventapi_session(
                                 &mut remembered_set_id,
                                 Some(&mut conn.sink),
                                 &dispatch.set_id,
-                                lifecycle,
                             )
-                            .await?
-                            .is_none()
-                            {
-                                return Ok(SessionEnd::Cancelled);
-                            }
+                            .await?;
                         } else {
                             let at = now_ms();
                             let mut batch = live_change_to_batch(at, &dispatch);
-                            if !maybe_attribute_batch_until(
-                                http, settings, cfg, &mut batch, lifecycle,
-                            )
-                            .await
-                            {
-                                return Ok(SessionEnd::Cancelled);
-                            }
+                            maybe_attribute_batch(http, settings, cfg, &mut batch).await;
                             if !batch.mutations.is_empty() {
-                                if lifecycle.is_cancelled() {
-                                    return Ok(SessionEnd::Cancelled);
-                                }
                                 handle.apply_set_changes(batch).await?;
                             }
                         }
                     }
                     ParsedEvent::UserActiveSetChanged(change) => {
-                        if change.new_set_id != remembered_set_id
-                            && handle_possible_set_switch(
+                        if change.new_set_id != remembered_set_id {
+                            handle_possible_set_switch(
                                 handle,
                                 http,
                                 cfg,
@@ -399,12 +322,8 @@ async fn run_eventapi_session(
                                 &mut remembered_set_id,
                                 Some(&mut conn.sink),
                                 &change.new_set_id,
-                                lifecycle,
                             )
-                            .await?
-                            .is_none()
-                        {
-                            return Ok(SessionEnd::Cancelled);
+                            .await?;
                         }
                     }
                     ParsedEvent::Error { code, message } => {
@@ -412,7 +331,7 @@ async fn run_eventapi_session(
                     }
                     ParsedEvent::EndOfStream { code, message } => {
                         if is_expected_reconnect(code) {
-                            return Ok(SessionEnd::ExpectedReconnect { code, message });
+                            return Ok(ExpectedReconnect { code, message });
                         }
                         *gap_started_at = Some(gap_started_at.unwrap_or_else(now_ms));
                         return Err(eyre!(
@@ -426,7 +345,7 @@ async fn run_eventapi_session(
                 if let Some(close) = &frame {
                     let code = u16::from(close.code);
                     if is_expected_reconnect(code) {
-                        return Ok(SessionEnd::ExpectedReconnect {
+                        return Ok(ExpectedReconnect {
                             code,
                             message: close.reason.to_string(),
                         });
@@ -443,9 +362,6 @@ async fn run_eventapi_session(
                 });
             }
             Message::Ping(payload) => {
-                if lifecycle.is_cancelled() {
-                    return Ok(SessionEnd::Cancelled);
-                }
                 if let Err(error) = conn.sink.send(Message::Pong(payload)).await {
                     warn!(?error, "failed to answer EventAPI ping");
                 }
@@ -454,9 +370,6 @@ async fn run_eventapi_session(
         }
     }
 
-    if lifecycle.is_cancelled() {
-        return Ok(SessionEnd::Cancelled);
-    }
     *gap_started_at = Some(gap_started_at.unwrap_or_else(now_ms));
     Err(eyre!("EventAPI websocket stream ended"))
 }
@@ -542,73 +455,44 @@ async fn fetch_with_retry(
     batch: &SetChangeBatch,
     potat: &PotatAttributionSettings,
     soft_cap: u64,
-    lifecycle: &Lifecycle,
-) -> eyre::Result<Option<Vec<super::potat_attribution::PotatHistoryItem>>> {
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
+) -> eyre::Result<Vec<super::potat_attribution::PotatHistoryItem>> {
     let first =
         fetch_potat_history(http, &cfg.potat_history_base_url, &cfg.twitch_channel_login).await?;
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     if any_step_b_hit(batch, &first, potat, soft_cap) {
-        return Ok(Some(first));
+        return Ok(first);
     }
-    tokio::select! {
-        biased;
-        _ = lifecycle.wait_for_cancellation() => return Ok(None),
-        _ = tokio::time::sleep(HISTORY_RETRY_DELAY) => {}
-    }
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
-    fetch_potat_history(http, &cfg.potat_history_base_url, &cfg.twitch_channel_login)
-        .await
-        .map(Some)
+    tokio::time::sleep(HISTORY_RETRY_DELAY).await;
+    fetch_potat_history(http, &cfg.potat_history_base_url, &cfg.twitch_channel_login).await
 }
 
-async fn maybe_attribute_batch_until(
+async fn maybe_attribute_batch(
     http: &reqwest::Client,
     settings: &SettingsHandle,
     cfg: &IngestConfig,
     batch: &mut SetChangeBatch,
-    lifecycle: &Lifecycle,
-) -> bool {
-    if lifecycle.is_cancelled() {
-        return false;
-    }
+) {
     let snap = settings.load();
     let potat = &snap.emote_tracker.potat_attribution;
     if !potat.enabled {
-        return true;
+        return;
     }
     if !batch_needs_history_fetch(batch, &potat.potat_7tv_user_id) {
-        return true;
+        return;
     }
     let soft_cap = potat.window_secs.saturating_add(SMALL_SLACK_SECS);
-    let history = match fetch_with_retry(http, cfg, batch, potat, soft_cap, lifecycle).await {
-        Ok(Some(history)) => history,
-        Ok(None) => return false,
+    let history = match fetch_with_retry(http, cfg, batch, potat, soft_cap).await {
+        Ok(history) => history,
         Err(error) => {
             warn!(?error, "potat history fetch failed; skipping attribution");
-            return !lifecycle.is_cancelled();
+            return;
         }
     };
-    if lifecycle.is_cancelled() {
-        return false;
-    }
     for event in &mut batch.events {
         attribute_one(event, &history, potat, soft_cap);
     }
     if let Some(users) = &cfg.user_lookup {
-        tokio::select! {
-            biased;
-            _ = lifecycle.wait_for_cancellation() => return false,
-            () = resolve_requester_ids(users.as_ref(), batch) => {}
-        }
+        resolve_requester_ids(users.as_ref(), batch).await;
     }
-    !lifecycle.is_cancelled()
 }
 
 /// Logins change hands, so the event also keeps the user id. A failed lookup
@@ -650,10 +534,6 @@ fn classify_set_id_mismatch(remembered_set_id: &str, rest_active_set_id: &str) -
 }
 
 /// Confirm a hinted set-id change via REST; on real switch, reconcile + resubscribe.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "set switching coordinates fetched state, active catalog, websocket, and lifecycle"
-)]
 async fn handle_possible_set_switch(
     handle: &EmoteTrackerHandle,
     http: &reqwest::Client,
@@ -662,15 +542,8 @@ async fn handle_possible_set_switch(
     remembered_set_id: &mut String,
     sink: Option<&mut EventApiSink>,
     hinted_set_id: &str,
-    lifecycle: &Lifecycle,
-) -> Result<Option<()>> {
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
+) -> Result<()> {
     let snapshot = fetch_channel_set(http, &cfg.rest_base_url, &cfg.twitch_channel_id).await?;
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     match classify_set_id_mismatch(remembered_set_id, &snapshot.set_id) {
         SetIdMismatch::Foreign => {
             debug!(
@@ -678,7 +551,7 @@ async fn handle_possible_set_switch(
                 hinted_set_id = %hinted_set_id,
                 "ignoring EventAPI hint for non-active set"
             );
-            Ok(Some(()))
+            Ok(())
         }
         SetIdMismatch::ActiveSetChanged { active_set_id } => {
             warn!(
@@ -695,26 +568,16 @@ async fn handle_possible_set_switch(
 
             let at = now_ms();
             let current = handle.list_active_emotes().await?;
-            if lifecycle.is_cancelled() {
-                return Ok(None);
-            }
             let batch = reconcile_batch(at, &current, &snapshot.emotes, Some((gap_from, at)));
             handle.apply_set_changes(batch).await?;
-            if lifecycle.is_cancelled() {
-                return Ok(None);
-            }
 
-            if let Some(sink) = sink
-                && resubscribe_emote_set(sink, remembered_set_id, &active_set_id, lifecycle)
-                    .await?
-                    .is_none()
-            {
-                return Ok(None);
+            if let Some(sink) = sink {
+                resubscribe_emote_set(sink, remembered_set_id, &active_set_id).await?;
             }
 
             *remembered_set_id = active_set_id;
             *gap_started_at = None;
-            Ok(Some(()))
+            Ok(())
         }
     }
 }
@@ -723,26 +586,19 @@ async fn resubscribe_emote_set(
     sink: &mut EventApiSink,
     old_set_id: &str,
     new_set_id: &str,
-    lifecycle: &Lifecycle,
-) -> Result<Option<()>> {
+) -> Result<()> {
     if old_set_id == new_set_id {
-        return Ok(Some(()));
-    }
-    if lifecycle.is_cancelled() {
-        return Ok(None);
+        return Ok(());
     }
     let unsub = unsubscribe_emote_set_update_message(old_set_id);
     if let Err(error) = sink.send(Message::Text(unsub.into())).await {
         warn!(?error, old_set_id, "failed to unsubscribe old emote set");
     }
-    if lifecycle.is_cancelled() {
-        return Ok(None);
-    }
     let sub = subscribe_emote_set_update_message(new_set_id);
     sink.send(Message::Text(sub.into()))
         .await
         .wrap_err("failed to subscribe new emote set after switch")?;
-    Ok(Some(()))
+    Ok(())
 }
 
 async fn connect_eventapi(
@@ -789,12 +645,11 @@ mod tests {
     use wiremock::{Mock, MockBuilder, MockServer, ResponseTemplate};
 
     async fn attribute(settings: &SettingsHandle, cfg: &IngestConfig, batch: &mut SetChangeBatch) {
-        maybe_attribute_batch_until(
+        maybe_attribute_batch(
             &twitch_1337_outbound::client().build().unwrap(),
             settings,
             cfg,
             batch,
-            &Lifecycle::new(),
         )
         .await;
     }
@@ -974,38 +829,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancellation_before_startup_reconcile_prevents_rest_and_sqlite_effects() {
-        crate::install_crypto_provider();
-        let mock = MockServer::start().await;
-        let channel_id = "12345";
-        rest_mock(channel_id)
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&mock)
-            .await;
-
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join(DB_FILENAME);
-        let handle = EmoteTrackerHandle::open(&db_path).unwrap();
-        let cfg = rest_cfg(&mock, channel_id);
-        let lifecycle = Lifecycle::new();
-        lifecycle.request_graceful_stop();
-
-        let result = startup_reconcile_once_until(
-            &handle,
-            &twitch_1337_outbound::client().build().unwrap(),
-            &cfg,
-            None,
-            &lifecycle,
-        )
-        .await
-        .unwrap();
-
-        assert!(result.is_none());
-        assert_eq!(count_events(&db_path, SetEventKind::Bootstrap), 0);
-    }
-
-    #[tokio::test]
     async fn foreign_set_dispatch_does_not_write_gap() {
         crate::install_crypto_provider();
         let mock = MockServer::start().await;
@@ -1042,11 +865,9 @@ mod tests {
             &mut remembered,
             None,
             "01JEY2SMVTRMC4ZHWCYKBA6M5R", // NNYS 2024 — not the active set
-            &Lifecycle::new(),
         )
         .await
-        .unwrap()
-        .expect("running set-switch helper should complete");
+        .unwrap();
 
         assert_eq!(remembered, active_set);
         assert_eq!(count_events(&db_path, SetEventKind::Gap), 0);
@@ -1103,11 +924,9 @@ mod tests {
             &mut remembered,
             None,
             new_set,
-            &Lifecycle::new(),
         )
         .await
-        .unwrap()
-        .expect("running set-switch helper should complete");
+        .unwrap();
 
         assert_eq!(remembered, new_set);
         assert_eq!(count_events(&db_path, SetEventKind::Gap), 1);
@@ -1449,7 +1268,6 @@ mod tests {
                 user_id,
                 old_set,
                 &mut gap_started_at,
-                &Lifecycle::new(),
             ),
         )
         .await
@@ -1458,7 +1276,7 @@ mod tests {
 
         // A confirmed set switch keeps the session alive; it ends only on 4000.
         assert!(
-            matches!(end, SessionEnd::ExpectedReconnect { code: 4000, .. }),
+            matches!(end, ExpectedReconnect { code: 4000, .. }),
             "{end:?}"
         );
         let adds = handle

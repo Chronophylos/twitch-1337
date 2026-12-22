@@ -46,12 +46,10 @@ impl RemindCommand {
         ctx: &CommandContext<T, L>,
         text: String,
     ) {
-        if !ctx.cancellation.is_cancelled() {
-            tokio::select! {
-                biased;
-                _ = ctx.cancellation.cancelled() => {},
-                _ = ctx.sender.reply(&ctx.privmsg, text) => {},
-            }
+        tokio::select! {
+            biased;
+            _ = ctx.cancellation.cancelled() => {},
+            _ = ctx.sender.reply(&ctx.privmsg, text) => {},
         }
     }
 
@@ -176,7 +174,6 @@ impl<T: Transport, L: LoginCredentials> Command<T, L> for RemindCommand {
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
         use ReplyEmoteCategory::*;
-        ctx.cancellation.check()?;
         let raw = argument_remainder(
             &ctx.privmsg.message_text,
             &ctx.trigger,
@@ -209,7 +206,6 @@ impl<T: Transport, L: LoginCredentials> Command<T, L> for RemindCommand {
                 self.refuse(&ctx, Invalid, msg::USAGE).await;
                 return Ok(());
             };
-            ctx.cancellation.check()?;
             match self.reminders.delete(id, &sender.id, admin).await {
                 Ok(()) => self.reply(&ctx, msg::deletion(id)).await,
                 Err(error) => self.store_error(&ctx, error).await,
@@ -295,7 +291,6 @@ impl<T: Transport, L: LoginCredentials> Command<T, L> for RemindCommand {
             self.refuse(&ctx, Invalid, msg::INVALID_WHEN).await;
             return Ok(());
         };
-        ctx.cancellation.check()?;
         let setter = (sender.id.as_str(), sender.login.as_str());
         let target = (target_id.as_str(), target_login.as_str());
         let note = note.trim_matches(' ');
