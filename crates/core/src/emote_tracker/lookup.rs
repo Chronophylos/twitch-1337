@@ -49,8 +49,17 @@ pub fn parse_emote_query<'a>(args: &'a [&'a str]) -> EmoteQueryParse<'a> {
     EmoteQueryParse::Query(query)
 }
 
+/// 7TV ids are ULIDs (26 characters of Crockford base32); older ones are 24
+/// hex digits.
 fn looks_like_emote_id(s: &str) -> bool {
-    s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit())
+    let ulid = |b: u8| {
+        b.is_ascii_digit() || (b.is_ascii_uppercase() && !matches!(b, b'I' | b'L' | b'O' | b'U'))
+    };
+    match s.len() {
+        24 => s.bytes().all(|b| b.is_ascii_hexdigit()),
+        26 => s.bytes().all(ulid),
+        _ => false,
+    }
 }
 
 fn extract_id_from_7tv_url(s: &str) -> Option<String> {
@@ -58,8 +67,11 @@ fn extract_id_from_7tv_url(s: &str) -> Option<String> {
     let prefix = "7tv.app/emotes/";
     let idx = lower.find(prefix)?;
     let rest = &s[idx + prefix.len()..];
-    let id: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
-    if id.len() == 24 { Some(id) } else { None }
+    let id: String = rest
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect();
+    looks_like_emote_id(&id).then_some(id)
 }
 
 pub fn resolve_emote_query(conn: &Connection, query: &str) -> Result<Option<EmoteRow>> {
@@ -212,6 +224,18 @@ mod tests {
         const UNKNOWN_ID: &str = "fedcba9876543210fedcba98";
         upsert_emote(&conn, "other", UNKNOWN_ID, true, 1).unwrap();
         assert!(resolve_emote_query(&conn, UNKNOWN_ID).unwrap().is_none());
+    }
+
+    #[test]
+    fn resolve_by_ulid_and_its_url() {
+        const ID: &str = "01F6MZGCNG000255K4X1K7NTHR";
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        upsert_emote(&conn, ID, "Current", true, 1).unwrap();
+        for query in [ID.to_owned(), format!("https://7tv.app/emotes/{ID}?x=1")] {
+            let row = resolve_emote_query(&conn, &query).unwrap();
+            assert_eq!(row.expect(&query).emote_id, ID);
+        }
     }
 
     #[test]
