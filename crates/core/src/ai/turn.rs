@@ -17,8 +17,9 @@ use eyre::Result;
 use tracing::{error, info, warn};
 
 use llm::{
-    AgentOpts, AgentOutcome, LlmError, ToolCall, ToolChatCompletionRequest, ToolExecutor,
-    ToolResultMessage, TraceIds, run_agent,
+    AgentOpts, AgentOutcome, ChatCompletionRequest, LlmClient, LlmError, ToolCall,
+    ToolChatCompletionRequest, ToolChatCompletionResponse, ToolExecutor, ToolResultMessage,
+    TraceIds, run_agent,
 };
 
 use crate::ai::chat_context::ChatContext;
@@ -423,9 +424,11 @@ impl TurnRunner {
         let recap = snap.ai.recap.clone();
         drop(snap);
 
-        input.cancellation.check()?;
-        let model_display = self.model_catalog.display_name(&connection, &model).await;
-        input.cancellation.check()?;
+        let model_display = tokio::select! {
+            biased;
+            () = input.cancellation.cancelled() => return Err(crate::commands::CommandCancelled.into()),
+            name = self.model_catalog.display_name(&connection, &model) => name,
+        };
 
         let mem = &self.memory;
         let cc = self.chat_ctx.as_ref();
@@ -782,8 +785,13 @@ impl TurnRunner {
                     if input.cancellation.is_cancelled() {
                         return TurnOutcome::Silent;
                     }
-                    let final_text = match run_agent(&*llm_client, req, &combined_exec, opts).await
+                    let agent_client = CancellableClient {
+                        inner: &*llm_client,
+                        cancellation: &input.cancellation,
+                    };
+                    let final_text = match run_agent(&agent_client, req, &combined_exec, opts).await
                     {
+                        Err(LlmError::Cancelled) => return TurnOutcome::Silent,
                         Ok(AgentOutcome::Text { text, prior_rounds }) => {
                             Ok(Some((text, prior_rounds)))
                         }
@@ -820,24 +828,25 @@ impl TurnRunner {
 
                     match final_text {
                         Ok(Some((text, prior_rounds))) => {
-                            if input.cancellation.is_cancelled() {
-                                return TurnOutcome::Silent;
-                            }
-                            let line = prepare_agent_reply(
-                                &*llm_client,
-                                &text,
-                                &RewordOpts {
-                                    model: model.clone(),
-                                    timeout: turn_timeout,
-                                    reasoning_effort: reasoning_effort.clone(),
-                                    service_tier: service_tier.clone(),
-                                    trace: trace.clone(),
-                                    messages: messages.clone(),
-                                    prior_rounds,
-                                },
-                                &reply_limits,
-                            )
-                            .await;
+                            let reword_opts = RewordOpts {
+                                model: model.clone(),
+                                timeout: turn_timeout,
+                                reasoning_effort: reasoning_effort.clone(),
+                                service_tier: service_tier.clone(),
+                                trace: trace.clone(),
+                                messages: messages.clone(),
+                                prior_rounds,
+                            };
+                            let line = tokio::select! {
+                                biased;
+                                () = input.cancellation.cancelled() => return TurnOutcome::Silent,
+                                line = prepare_agent_reply(
+                                    &*llm_client,
+                                    &text,
+                                    &reword_opts,
+                                    &reply_limits,
+                                ) => line,
+                            };
                             if line.is_empty() {
                                 TurnOutcome::Silent
                             } else {
@@ -872,6 +881,35 @@ impl TurnRunner {
             "Turn completed"
         );
         Ok(outcome)
+    }
+}
+
+/// Drops a pending model request once shutdown starts. Wraps the client and
+/// not the whole agent loop, so a memory write in flight still finishes.
+struct CancellableClient<'a> {
+    inner: &'a dyn LlmClient,
+    cancellation: &'a CommandCancellation,
+}
+
+#[async_trait]
+impl LlmClient for CancellableClient<'_> {
+    async fn chat_completion(&self, request: ChatCompletionRequest) -> llm::Result<String> {
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => Err(LlmError::Cancelled),
+            result = self.inner.chat_completion(request) => result,
+        }
+    }
+
+    async fn chat_completion_with_tools(
+        &self,
+        request: ToolChatCompletionRequest,
+    ) -> llm::Result<ToolChatCompletionResponse> {
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => Err(LlmError::Cancelled),
+            result = self.inner.chat_completion_with_tools(request) => result,
+        }
     }
 }
 
@@ -959,6 +997,36 @@ impl ToolExecutor for V2Executor<'_> {
         if self.cancellation.is_cancelled() {
             return ToolResultMessage::for_call(call, "cancelled".to_string());
         }
+        // Lookups only read, so shutdown may drop them. Everything else runs to
+        // its end: writes must not be cut, bash and flight cancel themselves.
+        if !is_remote_lookup(&call.name) {
+            return self.dispatch(call).await;
+        }
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => {
+                ToolResultMessage::for_call(call, "cancelled".to_string())
+            }
+            result = self.dispatch(call) => result,
+        }
+    }
+}
+
+/// Tools that wait on a remote service and change nothing.
+fn is_remote_lookup(name: &str) -> bool {
+    content::is_web_tool(name)
+        || [
+            crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
+            crate::ai::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
+            crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
+            crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME,
+            crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
+        ]
+        .contains(&name)
+}
+
+impl V2Executor<'_> {
+    async fn dispatch(&self, call: &ToolCall) -> ToolResultMessage {
         if !self.registered_tools.contains(&call.name) {
             warn!(tool = %call.name, "model called a tool not offered this turn");
             return ToolResultMessage::for_call(call, "unknown_tool".to_string());
@@ -1182,10 +1250,6 @@ mod turn_tests {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use llm::{
-        ChatCompletionRequest, LlmClient, LlmError, ToolChatCompletionRequest,
-        ToolChatCompletionResponse,
-    };
     use tempfile::TempDir;
 
     use super::*;
@@ -1209,6 +1273,8 @@ mod turn_tests {
     #[derive(Clone)]
     enum Answer {
         Text(String),
+        /// The provider never answers.
+        Pending,
         Discovery(Vec<Vec<(&'static str, &'static str)>>),
         Provider(u16),
         /// First round: `n` distinct calls to the named tool, each with a
@@ -1252,6 +1318,7 @@ mod turn_tests {
                     None => Ok(ToolChatCompletionResponse::Message("fertig".into())),
                 },
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
+                Answer::Pending => std::future::pending().await,
                 Answer::Provider(status) => Err(LlmError::Provider {
                     status: *status,
                     body: "nope".into(),
@@ -1912,6 +1979,47 @@ mod turn_tests {
                 .count(),
             4
         );
+    }
+
+    /// Shutdown must not wait out a slow model or lookup: the supervisor
+    /// drains for seconds, a profile timeout is far longer.
+    #[tokio::test]
+    async fn shutdown_ends_a_turn_waiting_on_a_model_or_lookup() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let rdap = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+            .mount(&rdap)
+            .await;
+        for answer in [
+            Answer::Pending,
+            Answer::Calls(crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME, 1),
+        ] {
+            let f = Box::pin(fixture_with(answer, 600, None, &rdap.uri())).await;
+            let input = input(Agent::Aurora, "hi");
+            let cancellation = input.cancellation.clone();
+            let stop = async {
+                while f.llm.calls.lock().unwrap().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                cancellation.cancel();
+            };
+
+            let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(f.runner.run_turn(input), stop)
+            })
+            .await
+            .expect("turn kept running after shutdown");
+
+            assert!(
+                result
+                    .unwrap_err()
+                    .is::<crate::commands::CommandCancelled>()
+            );
+        }
     }
 
     /// Security audit M1: a turn must not be able to loop `lookup_network`.

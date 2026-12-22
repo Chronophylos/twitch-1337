@@ -218,7 +218,10 @@ where
         // Pad the tail so a sub-second turn still reads as thinking.
         if let Some(pad) = min_response_delay.checked_sub(turn_started.elapsed()) {
             debug!(pad_ms = pad.as_millis(), "padding AI response delay");
-            tokio::time::sleep(pad).await;
+            tokio::select! {
+                () = ctx.cancellation.cancelled() => {}
+                () = tokio::time::sleep(pad) => {}
+            }
         }
         ctx.cancellation.check()?;
         let ts = Timestamp::now();
