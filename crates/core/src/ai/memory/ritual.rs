@@ -3,6 +3,7 @@
 //! plus yesterday's transcript inside nonce-fenced blocks.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -70,6 +71,11 @@ const MAX_DREAMER_TRANSCRIPT_BYTES: usize = 256 * 1024;
 /// Dated transcripts older than this are deleted after each rotation. The
 /// emotes agent samples the last 30 days, so this must stay above that.
 const TRANSCRIPT_RETENTION_DAYS: i64 = 90;
+
+/// Runs per night. A rotated day is never dreamed again, so one provider
+/// hiccup would otherwise lose it.
+const MAX_ATTEMPTS: u32 = 3;
+const RETRY_PAUSE: Duration = Duration::from_secs(300);
 
 /// Resolve `run_at` on `date` to a Berlin `ZonedDateTime`, bumping forward an
 /// hour when the requested local time is not unambiguous: across the
@@ -311,23 +317,6 @@ async fn run_ritual_until(
         return Ok(());
     }
 
-    // Snapshot once at top; build local config from live settings values.
-    let snap = settings.load();
-    let ai = &snap.ai;
-    let dreamer_profile = ai.dreamer.profile.clone();
-    let timeout_secs = ai.dreamer.timeout_secs;
-    let max_rounds = ai.dreamer.max_rounds;
-    let max_writes_per_turn = ai.dreamer.max_writes_per_turn;
-    let inject_byte_budget = ai.memory.inject_byte_budget;
-    // Caps are dashboard-tunable, so the prompt has to carry the live numbers.
-    // Hardcoding them in dreamer.md made every raise a no-op: the model kept
-    // compressing to the stale figures.
-    let caps_line = format!(
-        "SOUL {} B, LORE {} B, user {} B, scratch {} B",
-        ai.memory.soul_bytes, ai.memory.lore_bytes, ai.memory.user_bytes, ai.memory.scratch_bytes
-    );
-    drop(snap);
-
     // A date is rotated once. When `run_at` moves later in the day, the next
     // wake-up names the date that was just rotated, and renaming over it would
     // replace the archived day with the hours since. today.md keeps growing
@@ -356,22 +345,66 @@ async fn run_ritual_until(
             Err(e) => crate::log_handled!(warn, e, "transcript prune failed"),
         }
     }
+
+    let mut attempt = 1;
+    while dream(registry, store, settings, &dated, rotate_to, lifecycle).await? {
+        if attempt == MAX_ATTEMPTS {
+            tracing::error!(attempt, date = %rotate_to, "dreamer gave up, this day is not in memory");
+            break;
+        }
+        attempt += 1;
+        tokio::select! {
+            biased;
+            _ = lifecycle.wait_for_cancellation() => break,
+            _ = tokio::time::sleep(RETRY_PAUSE) => {}
+        }
+    }
+    Ok(())
+}
+
+/// One attempt at the rotated day `dated`. `Ok(true)` when it failed before
+/// writing anything, so running it again is safe and worthwhile. Settings and
+/// memory are read fresh, since both can change between attempts.
+async fn dream(
+    registry: &LlmRegistry,
+    store: &MemoryStore,
+    settings: &SettingsHandle,
+    dated: &Path,
+    rotate_to: Date,
+    lifecycle: &Lifecycle,
+) -> Result<bool> {
+    let snap = settings.load();
+    let ai = &snap.ai;
+    let dreamer_profile = ai.dreamer.profile.clone();
+    let timeout_secs = ai.dreamer.timeout_secs;
+    let max_rounds = ai.dreamer.max_rounds;
+    let max_writes_per_turn = ai.dreamer.max_writes_per_turn;
+    let inject_byte_budget = ai.memory.inject_byte_budget;
+    // Caps are dashboard-tunable, so the prompt has to carry the live numbers.
+    // Hardcoding them in dreamer.md made every raise a no-op: the model kept
+    // compressing to the stale figures.
+    let caps_line = format!(
+        "SOUL {} B, LORE {} B, user {} B, scratch {} B",
+        ai.memory.soul_bytes, ai.memory.lore_bytes, ai.memory.user_bytes, ai.memory.scratch_bytes
+    );
+    drop(snap);
+
     // Resolve fresh on every run, not once at spawn, so a dashboard profile
     // switch (or an edit to ai.dreamer.profile) applies to the next run.
     let Some((llm, base_profile)) = registry.resolve_named(&dreamer_profile) else {
         warn!("dreamer skipped, no usable LLM profile");
-        return Ok(());
+        return Ok(false);
     };
     let model = base_profile.model;
     let reasoning_effort = base_profile.reasoning_effort;
     let service_tier = base_profile.service_tier;
     if model.trim().is_empty() {
         warn!("dreamer skipped, AI model is empty in settings");
-        return Ok(());
+        return Ok(false);
     }
     // No default: a dreamer without the day's transcript would rewrite memory
     // from nothing.
-    let full_text = tokio::fs::read_to_string(&dated)
+    let full_text = tokio::fs::read_to_string(dated)
         .await
         .wrap_err_with(|| format!("read rotated transcript {}", dated.display()))?;
     let start = tail_start(&full_text, MAX_DREAMER_TRANSCRIPT_BYTES);
@@ -419,7 +452,7 @@ async fn run_ritual_until(
     )
     .await?;
     if lifecycle.is_cancelled() {
-        return Ok(());
+        return Ok(false);
     }
     let date_str = rotate_to.strftime("%Y-%m-%d").to_string();
     // The transcript is viewer-written chat: defuse sentinels in place so one
@@ -439,7 +472,7 @@ async fn run_ritual_until(
         minijinja::context! { date => &now_str, caps => &caps_line },
     )?;
     if lifecycle.is_cancelled() {
-        return Ok(());
+        return Ok(false);
     }
     // Roster of every user sheet, listed independently of the byte budget that
     // packed `mem_block`. A sheet dropped for space used to read as "this
@@ -449,7 +482,7 @@ async fn run_ritual_until(
     // it blind would erase everything the dreamer was not shown.
     let users = store.list_users().await?;
     if lifecycle.is_cancelled() {
-        return Ok(());
+        return Ok(false);
     }
     let mut roster_lines: Vec<String> = Vec::with_capacity(users.len());
     // Starts with the sheets in the prompt: one forgotten since then is missing
@@ -514,14 +547,14 @@ async fn run_ritual_until(
         max_calls_per_round: None,
         deadline: None,
     };
-    observability::with_turn(
+    let retry = observability::with_turn(
         "dreamer",
         &base_profile.name,
         &session_id,
         None,
         metrics::with_llm_scope("dreamer", &base_profile.name, async {
             if lifecycle.is_cancelled() {
-                return;
+                return false;
             }
             let lifecycle_client = LifecycleLlmClient {
                 inner: &*llm,
@@ -531,23 +564,32 @@ async fn run_ritual_until(
                 inner: &exec,
                 lifecycle,
             };
-            match run_agent(&lifecycle_client, req, &lifecycle_executor, opts).await {
-                Ok(AgentOutcome::Text { .. }) => {
-                    info!(rotated = %dated.display(), "dreamer ritual finished");
+            let result = run_agent(&lifecycle_client, req, &lifecycle_executor, opts).await;
+            let writes = exec.writes();
+            let finished = matches!(result, Ok(AgentOutcome::Text { .. }));
+            match result {
+                Ok(AgentOutcome::Text { .. }) if writes == 0 => {
+                    warn!(rotated = %dated.display(), "dreamer finished without writing anything");
                 }
-                Ok(AgentOutcome::MaxRoundsExceeded) => warn!("dreamer max_rounds reached"),
+                Ok(AgentOutcome::Text { .. }) => {
+                    info!(rotated = %dated.display(), writes, "dreamer ritual finished");
+                }
+                Ok(AgentOutcome::MaxRoundsExceeded) => {
+                    warn!(writes, "dreamer max_rounds reached");
+                }
                 Ok(AgentOutcome::Timeout { round } | AgentOutcome::DeadlineExceeded { round }) => {
-                    warn!(round, "dreamer per-round timeout");
+                    warn!(round, writes, timeout_secs, "dreamer per-round timeout");
                 }
                 Err(_error) if lifecycle.is_cancelled() => {
                     info!("dreamer ritual cancelled at an operation boundary");
                 }
-                Err(error) => crate::log_handled!(error, error, "dreamer llm error"),
+                Err(error) => crate::log_handled!(error, error, writes, "dreamer llm error"),
             }
+            !finished && writes == 0 && !lifecycle.is_cancelled()
         }),
     )
     .await;
-    Ok(())
+    Ok(retry)
 }
 
 #[cfg(test)]
@@ -1225,5 +1267,82 @@ not a transcript line
             .await
             .unwrap();
         assert!(today.contains("five more hours"), "got {today}");
+    }
+
+    /// Production lost every day from 2026-11-27 on: the first model call hit
+    /// the per-round timeout and the rotated day was never tried again.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_day_is_retried_until_something_was_written() {
+        use std::collections::VecDeque;
+
+        use llm::ChatCompletionRequest;
+        use parking_lot::Mutex;
+
+        enum Step {
+            Hang,
+            WriteLore,
+        }
+        /// Plays its steps, then fails every further call.
+        struct Scripted {
+            steps: Mutex<VecDeque<Step>>,
+            calls: Mutex<u32>,
+        }
+        #[async_trait]
+        impl LlmClient for Scripted {
+            async fn chat_completion(&self, _req: ChatCompletionRequest) -> llm::Result<String> {
+                unreachable!("ritual uses the tool-calling client")
+            }
+            async fn chat_completion_with_tools(
+                &self,
+                _req: ToolChatCompletionRequest,
+            ) -> llm::Result<ToolChatCompletionResponse> {
+                *self.calls.lock() += 1;
+                let step = self.steps.lock().pop_front();
+                match step {
+                    Some(Step::Hang) => std::future::pending().await,
+                    Some(Step::WriteLore) => Ok(ToolChatCompletionResponse::ToolCalls {
+                        calls: vec![ToolCall {
+                            id: "w".into(),
+                            name: "write_file".into(),
+                            arguments: serde_json::json!({"path": "LORE.md", "body": "dreamed"}),
+                            arguments_parse_error: None,
+                        }],
+                        reasoning_content: None,
+                    }),
+                    None => Err(LlmError::EmptyResponse),
+                }
+            }
+        }
+
+        for (steps, expected_calls, expected_lore) in [
+            // Timeout, then a run that writes and fails: not repeated.
+            (vec![Step::Hang, Step::WriteLore], 3, "dreamed"),
+            (vec![], MAX_ATTEMPTS, ""),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut settings = crate::settings::Settings::compiled_defaults();
+            settings.ai.profiles[0].model = "m".into();
+            let settings = SettingsHandle::from_settings(settings);
+            let store = MemoryStore::open(dir.path(), settings.clone())
+                .await
+                .unwrap();
+            let transcript = TranscriptWriter::open(store.memories_dir()).await.unwrap();
+            let client = Arc::new(Scripted {
+                steps: Mutex::new(steps.into()),
+                calls: Mutex::new(0),
+            });
+            let registry =
+                LlmRegistry::fixed(client.clone() as Arc<dyn LlmClient>, settings.clone());
+            let date = jiff::civil::date(2026, 4, 17);
+
+            run_ritual(&registry, &store, &transcript, &settings, date)
+                .await
+                .unwrap();
+
+            assert_eq!(*client.calls.lock(), expected_calls);
+            let lore = store.read_kind(&FileKind::Lore).await.unwrap().body;
+            assert_eq!(lore.trim(), expected_lore);
+            assert!(transcript.dated_path_for(date).exists());
+        }
     }
 }

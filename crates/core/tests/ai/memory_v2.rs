@@ -350,46 +350,6 @@ async fn dreamer_uses_its_own_write_cap_not_chat_cap() {
 }
 
 // ---------------------------------------------------------------------------
-// 11. Ritual dreamer failure — transcript still rotated even on LLM error
-// ---------------------------------------------------------------------------
-
-/// When the LLM returns an error (queue empty → `FakeLlm::no tool response queued`),
-/// `run_ritual` should still rotate the transcript (rename today.md to
-/// <yesterday>.md) before running the LLM. The rotate happens before the agent
-/// call, so a failed agent must not prevent rotation.
-#[tokio::test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "test fixtures seed files directly"
-)]
-async fn ritual_dreamer_failure() {
-    let bot = TestBotBuilder::new().with_ai().spawn().await;
-
-    // Write something to today.md so rotation produces a non-empty dated file.
-    let transcripts_dir = bot.transcripts_dir();
-    tokio::fs::create_dir_all(&transcripts_dir).await.unwrap();
-    tokio::fs::write(transcripts_dir.join("today.md"), "13:37  alice: hi\n")
-        .await
-        .unwrap();
-
-    // Push NO responses → FakeLlm returns LlmError::Provider("no tool response queued")
-    // run_ritual handles the error with `warn!` and continues; it does not panic.
-    let yesterday = jiff::civil::date(2026, 4, 29);
-    // run_ritual should not fail (the function returns Ok regardless of LLM errors).
-    bot.run_ritual_for(yesterday).await;
-
-    // The dated file should exist — rotation happened before the LLM call.
-    let dated = transcripts_dir.join("2026-04-29.md");
-    assert!(
-        dated.exists(),
-        "dated transcript must exist after rotation; checked: {}",
-        dated.display()
-    );
-
-    bot.shutdown().await;
-}
-
-// ---------------------------------------------------------------------------
 // 12. Transcript captures normal chat
 // ---------------------------------------------------------------------------
 

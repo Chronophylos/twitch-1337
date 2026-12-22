@@ -22,7 +22,9 @@
 //!
 //! Dreamer: `enabled`/`run_at` are re-read when the sleep ends; a date already
 //! rotated is never rotated again (a later `run_at` would rename today.md
-//! over it). A file that fails to parse is skipped with a `warn`, never
+//! over it). A night that fails before its first write is retried twice, five
+//! minutes apart; one that fails later is not, since the day is partly in
+//! memory already. A file that fails to parse is skipped with a `warn`, never
 //! failing a turn or the dashboard list.
 //!
 //! Recap is not Memory: its notes (`chat-recap.ron`) are viewer-steerable, so
