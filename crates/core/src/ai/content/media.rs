@@ -16,7 +16,10 @@ use serde_json::{Value, json};
 use tracing::{Span, field::Empty, instrument};
 
 use crate::ai::content::client::Payload;
-use crate::util::http::SendTraced as _;
+use crate::util::http::{BodyError, SendTraced as _, read_capped};
+
+/// Far above any chat-completions answer.
+const ANSWER_BODY_CAP: u64 = 4 * 1024 * 1024;
 
 /// Why a media analysis call failed. `Display` is for logs only.
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +28,10 @@ pub enum MediaError {
     Timeout(#[source] reqwest::Error),
     #[error("media chat-completions request failed")]
     Upstream(#[source] reqwest::Error),
+    #[error("media chat-completions response could not be read")]
+    Body(#[source] BodyError),
+    #[error("media chat-completions response is not JSON")]
+    Decode(#[from] serde_json::Error),
     #[error("media response missing assistant content")]
     EmptyAnswer,
 }
@@ -45,6 +52,8 @@ impl MediaError {
         match self {
             Self::Timeout(_) => "Timeout",
             Self::Upstream(_) => "Upstream",
+            Self::Body(_) => "Body",
+            Self::Decode(_) => "Decode",
             Self::EmptyAnswer => "EmptyAnswer",
         }
     }
@@ -178,7 +187,13 @@ impl MediaClient {
         }
         let response = req.send_traced().await?.error_for_status()?;
 
-        let value: Value = response.json().await?;
+        let body = read_capped(response, ANSWER_BODY_CAP)
+            .await
+            .map_err(|error| match error {
+                BodyError::Read(error) => error.into(),
+                error @ BodyError::TooLarge { .. } => MediaError::Body(error),
+            })?;
+        let value: Value = serde_json::from_slice(&body)?;
 
         if let Some(usage) = value.get("usage") {
             let span = Span::current();
@@ -365,6 +380,39 @@ mod tests {
             .await
             .expect("ok");
         assert_eq!(answer, "It is a cat.");
+    }
+
+    #[tokio::test]
+    async fn oversized_answer_is_refused() {
+        crate::install_crypto_provider();
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [{ "message": { "content": "x".repeat(5 * 1024 * 1024) } }]
+                })),
+            )
+            .mount(&server)
+            .await;
+        let c = MediaClient::new(
+            reqwest::Client::new(),
+            "open_ai_compatible",
+            "media".to_string(),
+            server.uri(),
+            None,
+            "x".into(),
+            Duration::from_secs(10),
+        );
+        let result = c
+            .request_answer(
+                "text/plain",
+                &Payload::Text("x".into()),
+                None,
+                "system",
+                &TraceIds::default(),
+            )
+            .await;
+        assert!(matches!(result, Err(MediaError::Body(_))));
     }
 
     #[tokio::test]
