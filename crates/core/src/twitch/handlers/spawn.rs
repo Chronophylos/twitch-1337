@@ -83,10 +83,12 @@ where
         Arc::new(commands::suspend::SuspendCommand::new(
             services.suspension.clone(),
             services.settings.clone(),
+            services.command_catalog.clone(),
         )),
         Arc::new(commands::suspend::UnsuspendCommand::new(
             services.suspension.clone(),
             services.settings.clone(),
+            services.command_catalog.clone(),
         )),
         Arc::new(aviation::commands::random_flight::RandomFlightCommand),
         Arc::new(aviation::commands::flights_above::FlightsAboveCommand::new(

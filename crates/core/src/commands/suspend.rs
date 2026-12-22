@@ -11,8 +11,8 @@
 //! ## Suspension key contract
 //!
 //! `SuspendCommand` normalizes the user-supplied command name via
-//! [`super::normalize_command_name`] (strip leading `!`s, lowercase, collapse
-//! known aliases) and stores that string in the [`SuspensionManager`]. The
+//! [`super::normalize_command_name`] (strip leading `!`s, lowercase), resolves
+//! aliases to the command's name through the command catalog, and stores that string in the [`SuspensionManager`]. The
 //! dispatcher looks up suspensions by [`super::Command::suspend_key`], which
 //! must produce the same string. The default implementation normalizes the
 //! dispatched trigger word, which matches what users type for single-trigger
@@ -31,6 +31,7 @@ use super::{
     Command, CommandContext, ExecutionClass, Permission, is_admin, normalize_command_name,
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
+use crate::ai::commands_tool::CatalogCell;
 use crate::cooldown::format_cooldown_remaining;
 use crate::settings::SettingsHandle;
 use crate::suspend::{SuspensionManager, parse_duration};
@@ -73,14 +74,33 @@ pub mod msg {
 /// passed from user input is normalized the same way before comparison.
 const EXEMPT_COMMANDS: &[&str] = &["suspend", "unsuspend", "p"];
 
+/// The key the dispatcher checks: the command's own name when `raw` is one of
+/// its triggers or aliases, else (a ping, say) the normalized word itself.
+fn suspension_key(catalog: &CatalogCell, raw: &str) -> String {
+    let word = normalize_command_name(raw);
+    match catalog.get().and_then(|catalog| catalog.lookup(&word)) {
+        Some(command) => normalize_command_name(&command.name),
+        None => word,
+    }
+}
+
 pub struct SuspendCommand {
     manager: Arc<SuspensionManager>,
     settings: SettingsHandle,
+    catalog: CatalogCell,
 }
 
 impl SuspendCommand {
-    pub fn new(manager: Arc<SuspensionManager>, settings: SettingsHandle) -> Self {
-        Self { manager, settings }
+    pub fn new(
+        manager: Arc<SuspensionManager>,
+        settings: SettingsHandle,
+        catalog: CatalogCell,
+    ) -> Self {
+        Self {
+            manager,
+            settings,
+            catalog,
+        }
     }
 }
 
@@ -155,7 +175,7 @@ where
             }
         };
 
-        let cmd = normalize_command_name(raw_cmd);
+        let cmd = suspension_key(&self.catalog, raw_cmd);
 
         if EXEMPT_COMMANDS.contains(&cmd.as_str()) {
             ctx.sender
@@ -203,11 +223,20 @@ where
 pub struct UnsuspendCommand {
     manager: Arc<SuspensionManager>,
     settings: SettingsHandle,
+    catalog: CatalogCell,
 }
 
 impl UnsuspendCommand {
-    pub fn new(manager: Arc<SuspensionManager>, settings: SettingsHandle) -> Self {
-        Self { manager, settings }
+    pub fn new(
+        manager: Arc<SuspensionManager>,
+        settings: SettingsHandle,
+        catalog: CatalogCell,
+    ) -> Self {
+        Self {
+            manager,
+            settings,
+            catalog,
+        }
     }
 }
 
@@ -279,7 +308,7 @@ where
             }
         };
 
-        let cmd = normalize_command_name(raw_cmd);
+        let cmd = suspension_key(&self.catalog, raw_cmd);
 
         let reply = if self.manager.unsuspend(&cmd).await {
             msg::unsuspended(&cmd)
