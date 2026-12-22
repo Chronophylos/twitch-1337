@@ -314,7 +314,7 @@ impl Eq for AiChatLogs {}
 pub struct AiWeb {
     #[knob(restart)]
     pub base_url: String,
-    #[knob(restart)]
+    #[knob(min = 1, restart)]
     pub timeout: u64,
     #[knob(min = 1, max = 10)]
     pub max_results: usize,
@@ -356,6 +356,7 @@ pub struct AiMedia {
     /// Required profile name to run this agent on.
     #[knob(required_profile)]
     pub profile: String,
+    #[knob(min = 1)]
     pub timeout: u64,
     #[knob(min = bytesize::ByteSize::b(1))]
     pub max_image_size: bytesize::ByteSize,

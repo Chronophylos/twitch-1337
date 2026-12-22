@@ -807,6 +807,7 @@ mod tests {
         let cases: &[(&str, Edit)] = &[
             // Knob ranges, one inside an optional section.
             ("cooldowns.spoiler", |s| s.cooldowns.spoiler = 0),
+            ("ai.media.timeout", |s| s.ai.media.timeout = 0),
             ("ai.memory.inject_byte_budget", |s| {
                 s.ai.memory.soul_bytes = usize::MAX;
                 s.ai.memory.inject_byte_budget = usize::MAX;
