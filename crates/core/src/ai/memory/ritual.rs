@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use eyre::Result;
+use eyre::{Result, WrapErr as _};
 use jiff::civil::{Date, DateTime, Time};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use llm::{
@@ -363,7 +363,11 @@ async fn run_ritual_until(
         warn!("dreamer skipped, AI model is empty in settings");
         return Ok(());
     }
-    let full_text = tokio::fs::read_to_string(&dated).await.unwrap_or_default();
+    // No default: a dreamer without the day's transcript would rewrite memory
+    // from nothing.
+    let full_text = tokio::fs::read_to_string(&dated)
+        .await
+        .wrap_err_with(|| format!("read rotated transcript {}", dated.display()))?;
     let start = tail_start(&full_text, MAX_DREAMER_TRANSCRIPT_BYTES);
     let transcript_text = if start == 0 {
         full_text
@@ -1107,6 +1111,61 @@ not a transcript line
         // Multi-byte text never splits a character.
         let umlauts = "ä\nöö\n";
         assert_eq!(umlauts.get(tail_start(umlauts, 5)..), Some("öö\n"));
+    }
+
+    /// An unreadable transcript is not an empty day: the dreamer must not
+    /// rewrite memory without its input.
+    #[tokio::test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test seeds an unreadable transcript"
+    )]
+    async fn unreadable_transcript_stops_before_the_dreamer() {
+        use std::sync::Arc;
+
+        use async_trait::async_trait;
+        use llm::{
+            ChatCompletionRequest, LlmClient, ToolChatCompletionRequest, ToolChatCompletionResponse,
+        };
+
+        use crate::settings::{Settings, SettingsHandle};
+
+        struct Unused;
+        #[async_trait]
+        impl LlmClient for Unused {
+            async fn chat_completion(&self, _req: ChatCompletionRequest) -> llm::Result<String> {
+                unreachable!("no transcript, no provider call");
+            }
+            async fn chat_completion_with_tools(
+                &self,
+                _req: ToolChatCompletionRequest,
+            ) -> llm::Result<ToolChatCompletionResponse> {
+                Ok(ToolChatCompletionResponse::Message("done".into()))
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = Settings::compiled_defaults();
+        settings.ai.profiles[0].model = "m".into();
+        let settings = SettingsHandle::from_settings(settings);
+        let store = MemoryStore::open(dir.path(), settings.clone())
+            .await
+            .unwrap();
+        let transcript = TranscriptWriter::open(store.memories_dir()).await.unwrap();
+        let registry = LlmRegistry::fixed(Arc::new(Unused) as Arc<dyn LlmClient>, settings.clone());
+        tokio::fs::write(
+            store.memories_dir().join("transcripts/today.md"),
+            [0xff, 0xfe, b'x'],
+        )
+        .await
+        .unwrap();
+
+        let date = jiff::civil::date(2026, 4, 17);
+        assert!(
+            run_ritual(&registry, &store, &transcript, &settings, date)
+                .await
+                .is_err()
+        );
     }
 
     /// Moving `run_at` later makes the next wake-up name a date that was just
