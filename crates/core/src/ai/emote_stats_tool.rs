@@ -557,8 +557,10 @@ pub async fn execute_emote_stats(
             Err(error) => return invalid(call, &error.to_string()),
         },
     };
+    // `0` queries the whole history, like no window at all.
     let label = args
         .window_days
+        .filter(|days| *days > 0)
         .map_or_else(|| msg::WINDOW_ALL.to_string(), msg::window_days);
     let limit = stats_limit(args.limit);
     // Chat habit: viewers are named as `@login`.
@@ -691,6 +693,19 @@ mod tests {
             !out.lines().any(|l| l.contains("5x")),
             "flagged spam must not inflate: {out}"
         );
+    }
+
+    #[tokio::test]
+    async fn zero_day_window_is_labelled_as_all_time() {
+        let (tracker, _dir) = tracker().await;
+        let text = content(
+            execute_emote_stats(
+                tracker,
+                &call(serde_json::json!({"kind": "top", "window_days": 0})),
+            )
+            .await,
+        );
+        assert!(text.contains(msg::WINDOW_ALL), "{text}");
     }
 
     #[tokio::test]
