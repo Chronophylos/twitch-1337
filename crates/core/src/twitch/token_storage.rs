@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use color_eyre::eyre::{self, Result, WrapErr as _};
 use jiff::Timestamp;
 use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
 use tokio::fs;
 use tracing::{debug, instrument, warn};
 use twitch_irc::login::{TokenStorage, UserAccessToken};
@@ -15,6 +16,20 @@ use crate::util::get_data_dir;
 pub struct FileBasedTokenStorage {
     path: std::path::PathBuf,
     initial_refresh_token: SecretString,
+}
+
+/// The token file: [`UserAccessToken`] plus the config token it descends from.
+#[derive(Serialize, Deserialize)]
+struct StoredToken {
+    access_token: String,
+    refresh_token: String,
+    created_at: Timestamp,
+    expires_at: Option<Timestamp>,
+    /// `twitch.refresh_token` when this was saved. Twitch may rotate the
+    /// refresh token, so this, not `refresh_token`, tells whether the operator
+    /// has put a new one into `config.toml`. Absent in older files.
+    #[serde(default)]
+    config_refresh_token: Option<String>,
 }
 
 impl FileBasedTokenStorage {
@@ -56,9 +71,7 @@ impl TokenStorage for FileBasedTokenStorage {
                     "Loading user access token from file"
                 );
                 // A torn or empty file (crash mid-save) must not block login.
-                // The stored token is only used when it matches the config one,
-                // so falling back loses nothing that would have been used.
-                let token: UserAccessToken = match ron::de::from_bytes(&contents) {
+                let token: StoredToken = match ron::de::from_bytes(&contents) {
                     Ok(token) => token,
                     Err(error) => {
                         crate::util::persist::set_aside(&self.path, error.into())?;
@@ -67,11 +80,20 @@ impl TokenStorage for FileBasedTokenStorage {
                     }
                 };
                 let config_token = self.initial_refresh_token.expose_secret();
-                if token.refresh_token != config_token {
-                    warn!("Refresh token in config differs from stored token; using config token");
+                let origin = token
+                    .config_refresh_token
+                    .as_ref()
+                    .unwrap_or(&token.refresh_token);
+                if origin != config_token {
+                    warn!("Refresh token in config was replaced; using config token");
                     return Ok(self.fresh_token_from_config());
                 }
-                Ok(token)
+                Ok(UserAccessToken {
+                    access_token: token.access_token,
+                    refresh_token: token.refresh_token,
+                    created_at: token.created_at,
+                    expires_at: token.expires_at,
+                })
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 warn!("Token file not found, using refresh token from configuration");
@@ -84,7 +106,14 @@ impl TokenStorage for FileBasedTokenStorage {
     #[instrument(skip_all)]
     async fn update_token(&mut self, token: &UserAccessToken) -> Result<(), Self::UpdateError> {
         debug!(path = %self.path.display(), "Updating token in file");
-        crate::util::persist::atomic_save_ron_private_async(token, &self.path)
+        let stored = StoredToken {
+            access_token: token.access_token.clone(),
+            refresh_token: token.refresh_token.clone(),
+            created_at: token.created_at,
+            expires_at: token.expires_at,
+            config_refresh_token: Some(self.initial_refresh_token.expose_secret().to_owned()),
+        };
+        crate::util::persist::atomic_save_ron_private_async(&stored, &self.path)
             .await
             .wrap_err("Failed to save token")
     }
@@ -93,6 +122,33 @@ impl TokenStorage for FileBasedTokenStorage {
 #[cfg(test)]
 mod tests {
     use twitch_irc::login::UserAccessToken;
+
+    /// A rotated refresh token must survive a restart; Twitch may have revoked
+    /// the one in `config.toml`. A new config token still wins.
+    #[tokio::test]
+    async fn rotated_refresh_token_survives_a_restart() {
+        use twitch_irc::login::TokenStorage as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("token.ron");
+        let open = |config: &str| {
+            super::FileBasedTokenStorage::with_path(path.clone(), config.to_owned().into())
+        };
+        let rotated = UserAccessToken {
+            access_token: "acc".to_owned(),
+            refresh_token: "rotated".to_owned(),
+            created_at: jiff::Timestamp::UNIX_EPOCH,
+            expires_at: None,
+        };
+        open("config").update_token(&rotated).await.unwrap();
+
+        let loaded = open("config").load_token().await.unwrap();
+        assert_eq!(loaded.refresh_token, "rotated");
+        assert_eq!(loaded.access_token, "acc");
+        let replaced = open("replaced").load_token().await.unwrap();
+        assert_eq!(replaced.refresh_token, "replaced");
+        assert!(replaced.access_token.is_empty());
+    }
 
     /// The token file holds a live access + refresh token, so it must be
     /// owner-only, also when an older build left it world-readable.
@@ -159,7 +215,7 @@ mod tests {
     /// bot falls back to the config refresh token on every start.
     #[test]
     fn chrono_era_token_file_loads() {
-        let t: UserAccessToken = ron::from_str(
+        let t: super::StoredToken = ron::from_str(
             r#"(access_token: "acc", refresh_token: "ref",
                 created_at: "2026-07-19T12:00:00.123456789Z",
                 expires_at: Some("2026-07-19T16:00:00Z"))"#,
