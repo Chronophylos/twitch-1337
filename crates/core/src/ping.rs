@@ -24,7 +24,7 @@ use eyre::{Result, WrapErr};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, watch};
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use crate::twitch::helix_users::UserLookup;
 
@@ -349,21 +349,11 @@ struct PingManager {
 impl PingManager {
     async fn load(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join(PINGS_FILENAME);
-        let pings = match std::fs::read_to_string(&path) {
-            Ok(data) => {
-                ron::from_str::<PingStore>(&data)
-                    .wrap_err("Failed to parse pings.ron")?
-                    .pings
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                info!("No pings.ron found, starting with empty ping store");
-                HashMap::new()
-            }
-            Err(error) => return Err(error).wrap_err("Failed to read pings.ron"),
-        };
+        let pings = crate::util::persist::load_or_refuse::<PingStore>(&path)?
+            .map_or_else(HashMap::new, |store| store.pings);
         let manager = Self {
             store: PingStore {
-                pings: sanitize_loaded(pings),
+                pings: check_loaded(pings)?,
             },
             last_triggered: HashMap::new(),
             path,
@@ -662,37 +652,40 @@ fn take_fitting(mentions: &[String], fits: impl Fn(&str) -> bool) -> (String, &[
     (chunk, mentions.get(taken..).unwrap_or_default())
 }
 
-/// Apply the create/add rules to a file that may predate them: names are
-/// lowercased (the trigger lowercases before lookup, so an uppercase key
-/// never fired), and pings with an invalid name or template and members
-/// whose id is not a Twitch user id or whose snapshot is not a Twitch login
-/// (they end up in dashboard URL paths and mentions) are dropped with a
-/// warning. On a lowercase collision the key that was already lowercase wins.
-fn sanitize_loaded(pings: HashMap<String, Ping>) -> HashMap<String, Ping> {
-    let mut entries: Vec<(String, Ping)> = pings.into_iter().collect();
-    entries.sort_by_key(|(name, _)| *name != name.to_ascii_lowercase());
-    let mut out = HashMap::with_capacity(entries.len());
-    for (raw_name, mut ping) in entries {
+/// Apply the create/add rules to a loaded file. Names and logins are
+/// lowercased, which older files may lack (the trigger lowercases before
+/// lookup). An entry that breaks a rule is an error naming it: dropping it
+/// here would delete it for good with the next save (ADR-0024).
+fn check_loaded(pings: HashMap<String, Ping>) -> Result<HashMap<String, Ping>> {
+    let mut out = HashMap::with_capacity(pings.len());
+    let mut invalid = Vec::new();
+    for (raw_name, mut ping) in pings {
         let name = raw_name.to_ascii_lowercase();
         if let Err(error) = validate_name(&name).and_then(|()| validate_template(&ping.template)) {
-            crate::log_handled!(warn, error, ping = %raw_name, "Dropping invalid ping on load");
-            continue;
+            invalid.push(format!("ping {raw_name:?}: {error}"));
         }
-        if out.contains_key(&name) {
-            warn!(ping = %raw_name, "Dropping ping whose lowercased name is taken on load");
-            continue;
-        }
-        ping.members.retain(|id, login| {
+        // Both end up in dashboard URL paths and mentions.
+        for (id, login) in &mut ping.members {
             login.make_ascii_lowercase();
-            let valid = is_user_id(id) && is_valid_twitch_login(login);
-            if !valid {
-                warn!(ping = %name, user_id = %id, member = %login, "Dropping invalid member on load");
+            if !is_user_id(id) || !is_valid_twitch_login(login) {
+                invalid.push(format!(
+                    "ping {raw_name:?}: member {id:?} ({login:?}) is not a valid Twitch user"
+                ));
             }
-            valid
-        });
-        out.insert(name, ping);
+        }
+        if out.insert(name, ping).is_some() {
+            invalid.push(format!(
+                "ping {raw_name:?}: another ping has this name in different case"
+            ));
+        }
     }
-    out
+    invalid.sort_unstable();
+    eyre::ensure!(
+        invalid.is_empty(),
+        "refusing to start: {PINGS_FILENAME} has invalid entries: {}",
+        invalid.join("; ")
+    );
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1008,50 +1001,41 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn load_drops_pings_with_invalid_template_on_disk() {
+    async fn invalid_entries_refuse_to_load_and_are_all_named() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(PINGS_FILENAME);
-        let raw = "(pings: {\n  \"good\": (template: \"Hey {mentions}!\", members: {}, cooldown: None, created_by: \"admin\"),\n  \"bad\": (template: \"Hey {mentions}\\r\\nPRIVMSG #other :pwned\", members: {}, cooldown: None, created_by: \"admin\"),\n})\n";
+        let raw = r#"(pings: {
+            "fine": (template: "{mentions}", members: {"1": "alice"}, cooldown: None, created_by: "admin"),
+            "crlf": (template: "Hey\r\nPRIVMSG #other :pwned", members: {}, cooldown: None, created_by: "admin"),
+            "bad name": (template: "{mentions}", members: {}, cooldown: None, created_by: "admin"),
+            "Kaffee": (template: "{mentions}", members: {}, cooldown: None, created_by: "admin"),
+            "kaffee": (template: "{mentions}", members: {}, cooldown: None, created_by: "admin"),
+            "tee": (template: "{mentions}", members: {"2": "../../victim/delete?", "../x": "eve"}, cooldown: None, created_by: "admin"),
+        })"#;
         std::fs::write(&path, raw).unwrap();
-        let mgr = load(dir.path()).await.unwrap();
-        assert!(mgr.store.pings.contains_key("good"));
-        assert!(
-            !mgr.store.pings.contains_key("bad"),
-            "ping with control chars must be dropped on load"
-        );
+
+        let Err(error) = load(dir.path()).await else {
+            panic!("invalid entries must not load");
+        };
+        let error = error.to_string();
+        for named in ["crlf", "bad name", "affee", "victim", "../x"] {
+            assert!(error.contains(named), "{named} missing in: {error}");
+        }
+        assert!(!error.contains("fine"), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
     }
 
     #[tokio::test]
-    async fn load_lowercases_names_and_drops_invalid_members() {
+    async fn load_lowercases_names_and_logins() {
         let dir = tempfile::tempdir().unwrap();
         let raw = r#"(pings: {
-            "Kaffee": (template: "{mentions}", members: {"1": "Alice", "2": "../../victim/delete?"}, cooldown: None, created_by: "admin"),
-            "kaffee": (template: "{mentions}", members: {"3": "bob"}, cooldown: None, created_by: "admin"),
-            "bad name": (template: "{mentions}", members: {"4": "carol"}, cooldown: None, created_by: "admin"),
-            "Tee": (template: "{mentions}", members: {"5": "Dora", "../x": "eve"}, cooldown: None, created_by: "admin"),
+            "Tee": (template: "{mentions}", members: {"5": "Dora"}, cooldown: None, created_by: "admin"),
         })"#;
         std::fs::write(dir.path().join(PINGS_FILENAME), raw).unwrap();
         let mgr = load(dir.path()).await.unwrap();
-        let mut names: Vec<&str> = mgr.store.pings.keys().map(String::as_str).collect();
-        names.sort_unstable();
-        assert_eq!(names, ["kaffee", "tee"]);
-        assert!(
-            mgr.is_member("kaffee", "3"),
-            "the key that was already lowercase wins a collision"
-        );
         assert_eq!(
             mgr.store.pings["tee"].members,
             BTreeMap::from([("5".to_owned(), "dora".to_owned())])
-        );
-    }
-
-    #[tokio::test]
-    async fn unparseable_file_is_an_error_not_an_empty_store() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(PINGS_FILENAME), "not ron").unwrap();
-        assert!(
-            load(dir.path()).await.is_err(),
-            "starting empty would overwrite every ping on the next save"
         );
     }
 

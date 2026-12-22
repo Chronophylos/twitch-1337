@@ -281,14 +281,7 @@ impl FeedbackHub {
         settings: SettingsHandle,
     ) -> eyre::Result<Arc<FeedbackHub>> {
         let path = data_dir.join(FILENAME);
-        let mut inbox = match tokio::fs::read_to_string(&path).await {
-            Ok(text) => ron::from_str::<Inbox>(&text)
-                .wrap_err_with(|| format!("parse {}", path.display()))?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Inbox::default(),
-            Err(error) => {
-                return Err(error).wrap_err_with(|| format!("read {}", path.display()));
-            }
-        };
+        let mut inbox: Inbox = crate::util::persist::load_or_refuse(&path)?.unwrap_or_default();
         let recovered = inbox.recover_in_flight();
         let pruned = inbox.prune(Timestamp::now());
         let entries = inbox.entries.len();
