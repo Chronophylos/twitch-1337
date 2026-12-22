@@ -34,6 +34,7 @@ fn an_unlisted_destination_clears_the_old_coordinates() {
     assert!(flight.dest_lat.is_some() && flight.dest_lon.is_some());
     set_route(&mut flight, "EDDF", "QQQQ");
     assert_eq!((flight.dest_lat, flight.dest_lon), (None, None));
+}
 fn an_earlier_flight_does_not_lend_its_times() {
     let mut flight = super::test_support::pending_flight();
     flight.takeoff_at = None;
