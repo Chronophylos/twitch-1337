@@ -219,6 +219,31 @@ async fn promote_while_in_flight_is_busy() {
     );
 }
 
+/// ADR-0016: the in-flight state must be on disk before GitHub is called, or
+/// a crash forgets the marker search and the next Promote creates a duplicate.
+#[tokio::test]
+async fn promote_and_attach_stop_when_the_state_cannot_be_saved() {
+    let server = MockServer::start().await;
+    let f = fixture(Some(&server)).await;
+    let id = f.hub.submit("u1", "alice", "x").await.expect("submit");
+    std::fs::remove_dir_all(f.dir.path()).expect("remove data dir");
+
+    assert!(matches!(
+        f.hub.promote(id, form(), "modbert").await,
+        Err(ActionError::NotSaved)
+    ));
+    assert!(matches!(
+        f.hub.attach(id, 5, "modbert").await,
+        Err(ActionError::NotSaved)
+    ));
+    assert_eq!(state(&f.hub, id), EntryState::New);
+    assert!(
+        requests(&server, "POST", "/repos/o/r/issues")
+            .await
+            .is_empty()
+    );
+}
+
 #[tokio::test]
 async fn ambiguous_promote_holds_off_then_creates_once() {
     let server = MockServer::start().await;

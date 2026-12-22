@@ -196,6 +196,8 @@ pub enum ActionError {
     InvalidState,
     #[error("GitHub is not configured")]
     GithubUnconfigured,
+    #[error("the entry could not be saved, so GitHub was not called")]
+    NotSaved,
     #[error("invalid {field}: {reason:?}")]
     Invalid {
         field: &'static str,
@@ -470,7 +472,10 @@ impl FeedbackHub {
             };
             Ok((prev, e.clone()))
         })?;
-        self.save_logged(snap).await;
+        let restore = prev
+            .as_ref()
+            .map_or(EntryState::New, |(_, state)| state.clone());
+        self.save_before_github(id, snap, restore).await?;
 
         if let Some((failed_at, prev)) = prev {
             match gh.find_marker(&marker(id), MarkerScope::Body).await {
@@ -574,7 +579,7 @@ impl FeedbackHub {
             };
             Ok((prev, e.clone()))
         })?;
-        self.save_logged(snap).await;
+        self.save_before_github(id, snap, prev.clone()).await?;
 
         let target = match gh.get_issue(issue).await {
             Ok(target) => target,
@@ -840,6 +845,27 @@ impl FeedbackHub {
             .wrap_err("write feedback.ron")?;
         *written = snap.version;
         Ok(())
+    }
+
+    /// Save the in-flight state before anything goes to GitHub. Without it on
+    /// disk, a crash after the write forgets that the marker search is due
+    /// (ADR-0016), so a failed save undoes the state and stops the action.
+    async fn save_before_github(
+        &self,
+        id: EntryId,
+        snap: Snapshot,
+        restore: EntryState,
+    ) -> Result<(), ActionError> {
+        let Err(error) = self.save(snap).await else {
+            return Ok(());
+        };
+        crate::log_handled!(error, error, entry = id, "Failed to save feedback inbox");
+        self.mutate_ok(|inbox| {
+            if let Some(entry) = inbox.entry_mut(id) {
+                entry.state = restore;
+            }
+        });
+        Err(ActionError::NotSaved)
     }
 
     /// [`Self::save`] for actions whose effect already happened: the
