@@ -910,6 +910,25 @@ async fn tracker_answers_dashboard_commands_while_polling() {
         .unwrap();
 }
 
+/// `ZZ` is not in the baked airline table, so the lookup chain starts with a
+/// five-second airline request. A stop must not wait for it.
+#[tokio::test]
+async fn shutdown_drops_a_stalled_track_lookup() {
+    let bot = TestBotBuilder::new().spawn().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+        .mount(&bot.adsb_mock)
+        .await;
+    bot.send("alice", "!track ZZ123").await;
+    while bot.adsb_mock.received_requests().await.unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The supervisor drains for five seconds.
+    tokio::time::timeout(Duration::from_secs(4), bot.shutdown())
+        .await
+        .expect("a stalled lookup held up the shutdown");
+}
+
 /// Repro: `!track DE1513` (IATA, Condor) must find the aircraft that broadcasts
 /// the resolved ICAO callsign `CFG1513` on ADS-B, exactly like `!track CFG1513`.
 #[tokio::test]
