@@ -110,6 +110,8 @@ struct EditorTpl<'a> {
     /// User-only: one `platform url` per line. Authoritative on save — an
     /// empty textarea clears every link.
     fm_links: &'a str,
+    /// Slug typed into the new-scratch form, kept on a re-render.
+    new_slug: &'a str,
 }
 
 struct ScratchRow {
@@ -401,6 +403,7 @@ async fn view_kind(
         fm_display_name: mf.frontmatter.display_name.as_deref().unwrap_or(""),
         fm_created_by: mf.frontmatter.created_by.as_deref().unwrap_or(""),
         fm_links: &links,
+        new_slug: "",
     })
 }
 
@@ -653,6 +656,7 @@ async fn new_scratch_form(
     render_scratch_create(
         StatusCode::OK,
         "",
+        "",
         None,
         cap,
         &csrf_hex,
@@ -855,6 +859,7 @@ async fn save_kind(
                         fm_display_name: &form.fm_display_name,
                         fm_created_by: &form.fm_created_by,
                         fm_links: &form.fm_links,
+                        new_slug: "",
                     },
                 );
             }
@@ -999,6 +1004,7 @@ async fn save_kind(
                     fm_display_name: &form.fm_display_name,
                     fm_created_by: &form.fm_created_by,
                     fm_links: &form.fm_links,
+                    new_slug: "",
                 },
             )
         }
@@ -1126,6 +1132,7 @@ async fn create_scratch(
     if validate_scratch_slug(&form.slug).is_err() {
         return render_scratch_create(
             StatusCode::BAD_REQUEST,
+            &form.slug,
             &form.body,
             Some(SLUG_VALIDATION_MSG.to_owned()),
             cap,
@@ -1140,14 +1147,34 @@ async fn create_scratch(
     let slug = form.slug.clone();
     match state
         .memory_store
-        .write_scratch(
-            &FileKind::Scratch { slug: slug.clone() },
+        .write_with_guard(
+            FileKind::Scratch { slug: slug.clone() },
             &form.body,
-            Some(&session.user_id),
+            // Mtime 0: only a slug that has no file yet.
+            Some(0),
+            FrontmatterOverride {
+                created_by: Some(session.user_id.clone()),
+                ..Default::default()
+            },
         )
         .await
     {
-        Ok(()) => {
+        Ok(WriteOutcome::Conflict { .. }) => render_scratch_create(
+            StatusCode::CONFLICT,
+            &form.slug,
+            &form.body,
+            Some(format!(
+                "a scratch note named `{slug}` already exists; pick another slug or edit that note"
+            )),
+            cap,
+            &csrf_hex,
+            &session.user_login,
+            session.avatar_url.as_deref(),
+            session.is_mod(),
+            session.is_broadcaster,
+            matches!(session.role, crate::auth::Role::Owner),
+        ),
+        Ok(WriteOutcome::Written { .. }) => {
             tracing::info!(
                 target: "twitch_1337_web",
                 user_id = %session.user_id,
@@ -1196,6 +1223,7 @@ async fn create_scratch(
             let msg = write_error_for_form(err)?;
             render_scratch_create(
                 StatusCode::BAD_REQUEST,
+                &form.slug,
                 &form.body,
                 Some(msg),
                 cap,
@@ -1218,6 +1246,7 @@ async fn create_scratch(
 // obscure the call sites without trimming any state; allow it locally.
 fn render_scratch_create(
     status: StatusCode,
+    slug: &str,
     body: &str,
     error: Option<String>,
     cap: usize,
@@ -1256,6 +1285,7 @@ fn render_scratch_create(
             fm_display_name: "",
             fm_created_by: "",
             fm_links: "",
+            new_slug: slug,
         },
     )
 }
