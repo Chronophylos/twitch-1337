@@ -16,10 +16,14 @@
 
 {% if let Some(msg) = flash %}<div class="flash">{{ msg }}</div>{% endif %}
 
-<form method="get" action="/emotes/meanings" class="filters">
-  <label>Search <input type="search" name="q" value="{{ query }}" placeholder="Emote name or id"></label>
-  <label>Filter
-    <select name="filter">
+<form method="get" action="/emotes/meanings" class="filters emote-filters">
+  <label class="filter-field">
+    <span class="filter-label">Search</span>
+    <input type="search" name="q" class="input" value="{{ query }}" placeholder="Emote name or id">
+  </label>
+  <label class="filter-field">
+    <span class="filter-label">Filter</span>
+    <select name="filter" class="input">
       <option value=""{% if filter.is_empty() %} selected{% endif %}>All</option>
       <option value="no_row"{% if filter == "no_row" %} selected{% endif %}>No row</option>
       <option value="no_context"{% if filter == "no_context" %} selected{% endif %}>No chat context yet</option>
@@ -36,48 +40,49 @@
 {% else if rows.is_empty() %}
   <div class="empty">No Emote Meanings match these filters.</div>
 {% else %}
-<div class="card-grid">
+<div class="meaning-grid">
 {% for row in rows %}
-  <article class="card" id="meaning-{{ row.emote_id }}">
-    <header class="card-head">
+  <article class="meaning-card" id="meaning-{{ row.emote_id }}">
+    <header class="meaning-head">
       <img src="{{ row.image_url }}" alt="{{ row.name }}" width="64" height="64" loading="lazy">
       <div>
         <h2>{{ row.name }}</h2>
-        <p class="mono">{{ row.emote_id }}</p>
+        <p class="meaning-id">{{ row.emote_id }}</p>
       </div>
     </header>
-    <p>Last generated: {{ row.generated_at }} · Post-window usage (30 days): {{ row.usage_count }}</p>
-    {% if !row.has_row %}<p class="badge">no row</p>{% endif %}
+    <p class="meaning-meta">Last generated: {{ row.generated_at }} · Post-window usage (30 days): {{ row.usage_count }}{% if !row.has_row %} <span class="badge">no row</span>{% endif %}</p>
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/edit">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {% for field in row.fields %}
       <input type="hidden" name="original_{{ field.key }}" value="{{ field.value }}">
       <div class="field">
-        <label for="{{ row.emote_id }}-{{ field.key }}">
+        <label class="field-label" for="{{ row.emote_id }}-{{ field.key }}">
           {{ field.key }}
           {% if field.curated %}<span class="badge">curated</span>{% else %}<span class="badge">auto</span>{% endif %}
         </label>
-        <textarea id="{{ row.emote_id }}-{{ field.key }}" name="{{ field.key }}" rows="2" maxlength="300"{% if field.key == "appearance" %} required{% endif %}>{{ field.value }}</textarea>
+        <textarea class="input" id="{{ row.emote_id }}-{{ field.key }}" name="{{ field.key }}" rows="2" maxlength="300"{% if field.key == "appearance" %} required{% endif %}>{{ field.value }}</textarea>
 
       </div>
       {% endfor %}
       <button class="btn primary" type="submit">Save changes</button>
     </form>
-    {% for field in row.fields %}
-      {% if field.curated %}
-      <form method="post" action="/emotes/meanings/{{ row.emote_id }}/unlock" class="inline-form">
+    <div class="meaning-actions">
+    {%- for field in row.fields %}
+      {%- if field.curated %}
+      <form method="post" action="/emotes/meanings/{{ row.emote_id }}/unlock">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <input type="hidden" name="field" value="{{ field.key }}">
         <button class="btn ghost" type="submit">Unlock {{ field.key }}</button>
       </form>
-      {% endif %}
-    {% endfor %}
-    {% if row.can_regenerate %}
+      {%- endif %}
+    {%- endfor %}
+    {%- if row.can_regenerate %}
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/regenerate">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <button class="btn" type="submit">Regenerate uncurated fields</button>
     </form>
-    {% endif %}
+    {%- endif -%}
+    </div>
   </article>
 {% endfor %}
 </div>
