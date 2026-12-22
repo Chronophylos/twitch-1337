@@ -166,7 +166,13 @@ impl VolantaHub {
     }
 
     /// Track `name`'s current flight, or arm their next one.
-    pub async fn track(&self, name: &str, requested_by: &str, now: Timestamp) -> TrackOutcome {
+    pub async fn track(
+        &self,
+        name: &str,
+        requested_by: &str,
+        requested_by_id: &str,
+        now: Timestamp,
+    ) -> TrackOutcome {
         let mut inner = self.inner.lock().await;
         let Some(id) = inner.state.ids.get(&name.to_ascii_lowercase()).cloned() else {
             return TrackOutcome::Unresolved;
@@ -186,6 +192,7 @@ impl VolantaHub {
             Track {
                 pilot,
                 requested_by: requested_by.to_owned(),
+                requested_by_id: Some(requested_by_id.to_owned()),
                 tracked_at: now,
                 flight: live.as_ref().map(|f| Progress::from_sample(f, now)),
             },
@@ -195,7 +202,13 @@ impl VolantaHub {
     }
 
     /// Stop tracking `name`. Allowed for whoever tracked it, or a moderator.
-    pub async fn untrack(&self, name: &str, requester: &str, is_mod: bool) -> UntrackOutcome {
+    pub async fn untrack(
+        &self,
+        name: &str,
+        requester: &str,
+        requester_id: &str,
+        is_mod: bool,
+    ) -> UntrackOutcome {
         let mut inner = self.inner.lock().await;
         let Some(id) = inner.state.ids.get(&name.to_ascii_lowercase()).cloned() else {
             return UntrackOutcome::Unresolved;
@@ -203,7 +216,11 @@ impl VolantaHub {
         let Some(track) = inner.state.tracks.get(&id) else {
             return UntrackOutcome::NotTracked;
         };
-        if !is_mod && !track.requested_by.eq_ignore_ascii_case(requester) {
+        let is_owner = match &track.requested_by_id {
+            Some(id) => id == requester_id,
+            None => track.requested_by.eq_ignore_ascii_case(requester),
+        };
+        if !is_mod && !is_owner {
             return UntrackOutcome::NotAllowed {
                 by: track.requested_by.clone(),
             };
@@ -778,11 +795,11 @@ mod tests {
             .await;
 
         assert!(matches!(
-            hub.track("echris", "viewer", at(0)).await,
+            hub.track("echris", "viewer", "id-viewer", at(0)).await,
             TrackOutcome::Tracking(_)
         ));
         assert_eq!(
-            hub.track("EChris", "other", at(0)).await,
+            hub.track("EChris", "other", "id-other", at(0)).await,
             TrackOutcome::AlreadyTracked {
                 by: "viewer".into()
             }
@@ -853,7 +870,7 @@ mod tests {
         };
         assert_eq!(lines, vec![state::render(&arrived)]);
         assert_eq!(
-            hub.untrack("echris", "viewer", false).await,
+            hub.untrack("echris", "viewer", "id-viewer", false).await,
             UntrackOutcome::NotTracked
         );
     }
@@ -945,24 +962,29 @@ mod tests {
         );
 
         assert_eq!(
-            hub.track("pilot", "alice", at(0)).await,
+            hub.track("pilot", "alice", "id-alice", at(0)).await,
             TrackOutcome::Armed
         );
         assert_eq!(
-            hub.untrack("pilot", "bob", false).await,
+            hub.untrack("pilot", "bob", "id-bob", false).await,
+            UntrackOutcome::NotAllowed { by: "alice".into() }
+        );
+        // Same login, other account: a freed name claimed by someone else.
+        assert_eq!(
+            hub.untrack("pilot", "alice", "id-new-alice", false).await,
             UntrackOutcome::NotAllowed { by: "alice".into() }
         );
         assert_eq!(
-            hub.untrack("pilot", "bob", true).await,
+            hub.untrack("pilot", "bob", "id-bob", true).await,
             UntrackOutcome::Removed
         );
-        hub.track("pilot", "alice", at(0)).await;
+        hub.track("pilot", "alice", "id-alice", at(0)).await;
         assert_eq!(
-            hub.untrack("pilot", "ALICE", false).await,
+            hub.untrack("pilot", "ALICE", "id-alice", false).await,
             UntrackOutcome::Removed
         );
         assert_eq!(
-            hub.track("ghost", "alice", at(0)).await,
+            hub.track("ghost", "alice", "id-alice", at(0)).await,
             TrackOutcome::Unresolved
         );
     }

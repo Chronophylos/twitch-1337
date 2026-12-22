@@ -79,6 +79,7 @@ async fn vol_untrack_checks_watchlist_and_owner_or_mod() {
         Track {
             pilot: "Chris".into(),
             requested_by: "bob".into(),
+            requested_by_id: None,
             tracked_at: jiff::Timestamp::now(),
             flight: None,
         },
