@@ -153,7 +153,8 @@ _Avoid_: log, raw memory, chat history, recent chat.
 
 **Recent Chat**:
 The uncompressed tail shown verbatim on a chat turn — other people's last N
-lines plus the speaking agent's latest own reply. Distinct from Recap
+lines plus the speaking agent's latest own reply. For Aurora it starts after
+the last silence of 15 minutes or more. Distinct from Recap
 (paraphrased older lines) and from the Transcript. Never curated, never read
 by the Ritual.
 _Avoid_: history, transcript, context window, recap.

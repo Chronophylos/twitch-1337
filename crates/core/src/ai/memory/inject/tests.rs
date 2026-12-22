@@ -243,6 +243,44 @@ async fn recap_off_keeps_only_tail_and_latest_own_line() {
     assert!(ctx.recent_chat.contains("own line"));
 }
 
+/// Aurora must not answer with the topic from before a long silence. Grok
+/// checks claims, so it keeps the whole window.
+#[tokio::test]
+async fn aurora_sees_only_chat_after_the_last_long_pause() {
+    let (store, _tmp) = test_store().await;
+    let now = jiff::Timestamp::now();
+    let ago = |mins: i64| now - jiff::SignedDuration::from_mins(mins);
+    for (agent, sees_old) in [(Agent::Aurora, false), (Agent::Grok, true)] {
+        let buf = history_buffer();
+        {
+            let mut h = buf.lock().await;
+            h.push_user_at("moom", "older topic", ago(80));
+            h.push_bot_at("bot", "own old line", agent, ago(60));
+            h.push_user_at("moom", "shopping list", ago(30));
+            h.push_user_at("jan", "short lull", ago(14));
+            h.push_user_at("jan", "trigger", now);
+        }
+        let ctx = build_chat_turn_context(
+            &store,
+            BuildOpts {
+                primary_history: Some(buf),
+                current_agent: agent,
+                speaker_login: "jan".into(),
+                ..build_opts()
+            },
+        )
+        .await
+        .unwrap();
+        let chat = ctx.recent_chat;
+        for old in ["older topic", "own old line", "shopping list"] {
+            assert_eq!(chat.contains(old), sees_old, "{agent:?} {old}: {chat}");
+        }
+        for new in ["short lull", "trigger"] {
+            assert!(chat.contains(new), "{agent:?} {new}: {chat}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn grok_manifest_lists_paths_without_bodies() {
     let (store, _tmp) = test_store().await;
