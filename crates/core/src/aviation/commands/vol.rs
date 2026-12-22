@@ -259,7 +259,16 @@ where
                 PilotStatus::NotFlying => msg::not_flying(&pilot),
             },
             Request::Track(_) => {
-                match self.hub.track(&pilot, &ctx.privmsg.sender.login, now).await {
+                match self
+                    .hub
+                    .track(
+                        &pilot,
+                        &ctx.privmsg.sender.login,
+                        &ctx.privmsg.sender.id,
+                        now,
+                    )
+                    .await
+                {
                     TrackOutcome::Tracking(f) => msg::tracking(&pilot, route(&f)),
                     TrackOutcome::Armed => msg::armed(&pilot),
                     TrackOutcome::AlreadyTracked { by } => err(
@@ -277,7 +286,12 @@ where
                     .any(|b| b.name == "moderator" || b.name == "broadcaster");
                 match self
                     .hub
-                    .untrack(&pilot, &ctx.privmsg.sender.login, is_mod)
+                    .untrack(
+                        &pilot,
+                        &ctx.privmsg.sender.login,
+                        &ctx.privmsg.sender.id,
+                        is_mod,
+                    )
                     .await
                 {
                     UntrackOutcome::Removed => msg::untracked(&pilot),

@@ -83,6 +83,12 @@ pub struct Track {
     pub pilot: String,
     /// Twitch login of whoever tracked it (may untrack without being a mod).
     pub requested_by: String,
+    /// Twitch user id of the same person; decides who may untrack (ADR-0021).
+    /// MIGRATION(volanta-owner-id): `None` on tracks saved before this field,
+    /// which fall back to the login. Remove the fallback when `volanta.ron`
+    /// holds no track without an id.
+    #[serde(default)]
+    pub requested_by_id: Option<String>,
     pub tracked_at: Timestamp,
     /// `None` while armed for the pilot's next flight.
     pub flight: Option<Progress>,
@@ -619,6 +625,7 @@ mod tests {
             Track {
                 pilot: "Chris".into(),
                 requested_by: "viewer".into(),
+                requested_by_id: Some("id-viewer".into()),
                 tracked_at: now,
                 flight: None,
             },
