@@ -76,7 +76,7 @@ pub fn retry_reads(host: Option<&'static str>) -> retry::Builder {
                 None => attempt
                     .error()
                     .and_then(|error| error.downcast_ref::<reqwest::Error>())
-                    .is_some_and(|error| !error.is_timeout()),
+                    .is_some_and(reqwest::Error::is_connect),
             };
             // reqwest checks `for_host` only from the second retry on.
             if transient
@@ -576,6 +576,30 @@ mod tests {
         assert!(error.contains("RedirectRefused"), "{error}");
         assert!(!error.contains("SECRET"), "{error}");
         assert!(buf.output().contains("error.type=\"redirect\""));
+    }
+    #[tokio::test]
+    async fn a_refused_redirect_is_not_retried() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "another test may have installed the provider already"
+        )]
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let first = MockServer::start().await;
+        let target = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", target.uri()))
+            .mount(&first)
+            .await;
+        let http = client().retry(retry_reads(None)).build().unwrap();
+
+        let result = http.get(first.uri()).send_traced().await;
+
+        assert!(result.is_err());
+        let error = result.err().unwrap();
+
+        assert!(error.is_redirect());
+        assert_eq!(first.received_requests().await.unwrap().len(), 1);
+        assert_eq!(target.received_requests().await.unwrap().len(), 0);
     }
 
     #[tokio::test]
