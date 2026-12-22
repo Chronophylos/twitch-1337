@@ -350,6 +350,7 @@ pub async fn run_emote_usage_handler(
                     let events: Vec<NewUsageEvent> = emote_ids
                         .into_iter()
                         .map(|emote_id| NewUsageEvent {
+                            message_id: Some(p.message_id.clone()),
                             at,
                             emote_id,
                             twitch_user_id: user_id.to_owned(),
@@ -482,6 +483,7 @@ mod tests {
             .await;
         events_tx
             .send(vec![NewUsageEvent {
+                message_id: None,
                 at: 0,
                 emote_id: "emote".to_owned(),
                 twitch_user_id: "user".to_owned(),

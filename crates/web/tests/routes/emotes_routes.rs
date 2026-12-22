@@ -67,6 +67,7 @@ async fn seeded_tracker() -> (Arc<EmoteTrackerHandle>, TempDir) {
     .unwrap();
     h.insert_usage_events(vec![
         NewUsageEvent {
+            message_id: None,
             at: 200,
             emote_id: id.into(),
             twitch_user_id: "1".into(),
@@ -74,6 +75,7 @@ async fn seeded_tracker() -> (Arc<EmoteTrackerHandle>, TempDir) {
             flagged: false,
         },
         NewUsageEvent {
+            message_id: None,
             at: 201,
             emote_id: id.into(),
             twitch_user_id: "2".into(),
@@ -166,6 +168,7 @@ async fn tracker_with_250_events() -> (Arc<EmoteTrackerHandle>, TempDir) {
     h.upsert_emote(id, "Kappa", true, 1).await.unwrap();
     let events = (0..250)
         .map(|i| NewUsageEvent {
+            message_id: None,
             at: 1_000 + i / 3,
             emote_id: id.into(),
             twitch_user_id: i.to_string(),

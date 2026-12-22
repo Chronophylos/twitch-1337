@@ -231,7 +231,7 @@ pub fn post_window_usage_counts(
 ) -> Result<std::collections::HashMap<String, i64>> {
     let mut sql = String::from(
         "SELECT emote_id, COUNT(*) FROM (
-           SELECT DISTINCT u.emote_id, u.at, u.twitch_user_id FROM usage_events u WHERE 1=1",
+           SELECT DISTINCT u.emote_id, u.at, u.twitch_user_id, u.message_id FROM usage_events u WHERE 1=1",
     );
     let mut params: SqlParams = Vec::new();
     push_post_window_conditions(filter, &mut sql, &mut params);
@@ -253,7 +253,7 @@ pub fn post_window_usage_count(
 ) -> Result<i64> {
     let mut sql = String::from(
         "SELECT COUNT(*) FROM (
-           SELECT DISTINCT u.at, u.twitch_user_id FROM usage_events u
+           SELECT DISTINCT u.at, u.twitch_user_id, u.message_id FROM usage_events u
            WHERE u.emote_id = ?",
     );
     let mut params: SqlParams = vec![Box::new(emote_id.to_owned())];
@@ -277,7 +277,7 @@ pub fn sample_post_window_usage(
     );
     let mut params: SqlParams = vec![Box::new(emote_id.to_owned())];
     push_post_window_conditions(filter, &mut sql, &mut params);
-    sql.push_str(" GROUP BY u.at, u.twitch_user_id ORDER BY u.at DESC LIMIT ?");
+    sql.push_str(" GROUP BY u.at, u.twitch_user_id, u.message_id ORDER BY u.at DESC LIMIT ?");
     params.push(Box::new(i64::from(clamp_limit(limit))));
     let mut stmt = conn.prepare(&sql)?;
     let param_refs: Vec<&dyn rusqlite::types::ToSql> =
@@ -389,8 +389,8 @@ pub fn insert_usage_events(conn: &Connection, events: &[NewUsageEvent]) -> Resul
     let tx = conn.unchecked_transaction()?;
     {
         let mut stmt = tx.prepare(
-            "INSERT INTO usage_events (at, emote_id, twitch_user_id, login, flagged)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO usage_events (at, emote_id, twitch_user_id, login, flagged, message_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for event in events {
             stmt.execute(params![
@@ -399,6 +399,7 @@ pub fn insert_usage_events(conn: &Connection, events: &[NewUsageEvent]) -> Resul
                 event.twitch_user_id,
                 event.login,
                 i32::from(event.flagged),
+                event.message_id,
             ])?;
         }
     }
@@ -1196,6 +1197,7 @@ mod tests {
         };
         insert_set_event(&conn, &add(0)).unwrap();
         let use_at = |at: i64, uid: &str, login: &str, flagged: bool| NewUsageEvent {
+            message_id: None,
             at,
             emote_id: "e1".into(),
             twitch_user_id: uid.into(),
@@ -1219,6 +1221,22 @@ mod tests {
             deny_user_ids: vec!["3".into()],
         };
         assert_eq!(post_window_usage_counts(&conn, &filter).unwrap()["e1"], 1);
+
+        // Two messages by one user in the same millisecond, one of them with
+        // the emote twice.
+        let message = |id: &str| NewUsageEvent {
+            message_id: Some(id.into()),
+            ..use_at(200 * H, "1", "alice", false)
+        };
+        insert_usage_events(&conn, &[message("m1"), message("m1"), message("m2")]).unwrap();
+        assert_eq!(post_window_usage_counts(&conn, &filter).unwrap()["e1"], 3);
+        assert_eq!(post_window_usage_count(&conn, "e1", &filter).unwrap(), 3);
+        assert_eq!(
+            sample_post_window_usage(&conn, "e1", &filter, 10)
+                .unwrap()
+                .len(),
+            3
+        );
 
         // Re-add restarts the window: a use 1h after it is try-out again.
         insert_set_event(&conn, &add(200 * H)).unwrap();
@@ -1305,6 +1323,7 @@ mod tests {
         let err = insert_usage_events(
             &conn,
             &[NewUsageEvent {
+                message_id: None,
                 at: 1,
                 emote_id: "missing".into(),
                 twitch_user_id: "u".into(),
@@ -1564,6 +1583,7 @@ mod tests {
             &conn,
             &[
                 NewUsageEvent {
+                    message_id: None,
                     at: 10,
                     emote_id: "aaaaaaaaaaaaaaaaaaaaaaaa".into(),
                     twitch_user_id: "1".into(),
@@ -1571,6 +1591,7 @@ mod tests {
                     flagged: false,
                 },
                 NewUsageEvent {
+                    message_id: None,
                     at: 11,
                     emote_id: "aaaaaaaaaaaaaaaaaaaaaaaa".into(),
                     twitch_user_id: "2".into(),
@@ -1612,6 +1633,7 @@ mod tests {
         let events: Vec<NewUsageEvent> = [10, 20, 20, 20, 30]
             .into_iter()
             .map(|at| NewUsageEvent {
+                message_id: None,
                 at,
                 emote_id: "aaaaaaaaaaaaaaaaaaaaaaaa".into(),
                 twitch_user_id: "1".into(),

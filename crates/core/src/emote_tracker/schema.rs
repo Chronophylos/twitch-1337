@@ -1,7 +1,7 @@
 use eyre::Result;
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
 
 /// Frozen v1 DDL for upgrade tests and documenting the pre-attribution schema.
 #[cfg(test)]
@@ -155,7 +155,8 @@ CREATE INDEX idx_emotes_active_name ON emotes(active, name);
 PRAGMA user_version = 3;
 ";
 
-/// Fresh-install DDL. `emote_meanings` carries per-field curation and
+/// Fresh-install DDL up to v4; a new file then runs the later steps too.
+/// `emote_meanings` carries per-field curation and
 /// generation metadata (ADR-0014): `curated` is a bitmask (1 appearance,
 /// 2 meaning, 4 usage, 8 avoid) of fields automation never overwrites;
 /// `name` is the emote name the row was last generated under (rename
@@ -224,6 +225,12 @@ CREATE INDEX idx_emotes_active_name ON emotes(active, name);
 PRAGMA user_version = 4;
 ";
 
+/// Rows from before v5 keep NULL and stay grouped by time and user alone.
+const MIGRATE_4_TO_5: &str = r"
+ALTER TABLE usage_events ADD COLUMN message_id TEXT;
+PRAGMA user_version = 5;
+";
+
 /// Existing rows (the historical seed) stay uncurated, never generated and
 /// without chat context, so the Emotes agent may regenerate them. Their name
 /// comes from the catalog where one exists; seeded globals keep NULL.
@@ -278,6 +285,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
             1 => MIGRATE_1_TO_2,
             2 => MIGRATE_2_TO_3,
             3 => MIGRATE_3_TO_4,
+            4 => MIGRATE_4_TO_5,
             other => eyre::bail!("unsupported emote_tracker schema version {other}"),
         };
         // One transaction per step: DDL and the `user_version` bump commit
@@ -371,7 +379,7 @@ mod tests {
         let v: i32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 4);
+        assert_eq!(v, SCHEMA_VERSION);
         let mut stmt = conn
             .prepare(
                 "SELECT emote_id, appearance, meaning, name, curated, generated_at, context_lines,

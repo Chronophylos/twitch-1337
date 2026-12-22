@@ -430,6 +430,8 @@ pub struct PostWindowFilter {
 /// traffic so default queries can exclude it. Timestamps are UTC unix ms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewUsageEvent {
+    /// IRC message id; tells two messages in the same millisecond apart.
+    pub message_id: Option<String>,
     /// Observation time (UTC unix ms).
     pub at: i64,
     /// 7TV emote id that matched the chat token.

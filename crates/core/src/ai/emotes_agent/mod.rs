@@ -401,6 +401,7 @@ mod tests {
             .unwrap();
         tracker
             .insert_usage_events(vec![crate::emote_tracker::NewUsageEvent {
+                message_id: None,
                 at: now.as_millisecond() - 2 * DAY_MS,
                 emote_id: "ctx".into(),
                 twitch_user_id: "42".into(),
