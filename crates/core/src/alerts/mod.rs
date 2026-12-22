@@ -323,7 +323,7 @@ where
                 else {
                     return false;
                 };
-                save_then_announce(&seen, &data_dir, polled, &lifecycle, |line| {
+                save_then_announce(&mut seen, &data_dir, polled, &lifecycle, |line| {
                     tracing::info!(alert = %line, "Alert announced");
                     let channel = channel.to_owned();
                     async move { sender.say(channel, line).await }
@@ -352,7 +352,7 @@ fn http_client() -> reqwest::Result<reqwest::Client> {
 /// cannot replay an alert. At-most-once: a shutdown between save and say
 /// drops the rest of this tick's lines. Returns `false` when cancelled.
 async fn save_then_announce<F, Fut>(
-    seen: &SeenState,
+    seen: &mut SeenState,
     data_dir: &std::path::Path,
     polled: Polled,
     lifecycle: &Lifecycle,
@@ -362,7 +362,7 @@ where
     F: FnMut(String) -> Fut,
     Fut: Future<Output = ()>,
 {
-    if polled.dirty {
+    if polled.dirty || seen.unsaved {
         seen.save(data_dir).await;
     }
     for line in polled.lines {
@@ -563,7 +563,7 @@ mod tests {
             dirty: false,
         };
         let completed = save_then_announce(
-            &SeenState::default(),
+            &mut SeenState::default(),
             std::path::Path::new("unused-when-clean"),
             polled,
             &lifecycle,
@@ -599,20 +599,44 @@ mod tests {
         let on_disk_at_say = std::sync::Arc::new(std::sync::Mutex::new(None));
 
         let polled = Polled { lines, dirty };
-        let completed = save_then_announce(&seen, dir.path(), polled, &Lifecycle::new(), |_| {
-            let on_disk_at_say = on_disk_at_say.clone();
-            let path = dir.path().to_owned();
-            async move {
-                *on_disk_at_say.lock().unwrap() = Some(state::SeenState::load(&path));
-            }
-        })
-        .await;
+        let completed =
+            save_then_announce(&mut seen, dir.path(), polled, &Lifecycle::new(), |_| {
+                let on_disk_at_say = on_disk_at_say.clone();
+                let path = dir.path().to_owned();
+                async move {
+                    *on_disk_at_say.lock().unwrap() = Some(state::SeenState::load(&path));
+                }
+            })
+            .await;
 
         assert!(completed);
         let loaded = on_disk_at_say.lock().unwrap().take().expect("announced");
         assert!(
             loaded.quake.contains(&"a".to_string()),
             "a restart right after the say must not replay the alert"
+        );
+    }
+
+    /// Without the retry, a restart after one failed write announces again.
+    #[tokio::test]
+    async fn failed_save_is_retried_by_the_next_quiet_poll() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut seen = state::SeenState::default();
+        state::mark(&mut seen.quake, "a".into());
+        let polled = |dirty| Polled {
+            lines: Vec::new(),
+            dirty,
+        };
+        let say = |_| std::future::ready(());
+        let missing = dir.path().join("missing");
+        save_then_announce(&mut seen, &missing, polled(true), &Lifecycle::new(), say).await;
+
+        save_then_announce(&mut seen, dir.path(), polled(false), &Lifecycle::new(), say).await;
+
+        assert!(
+            state::SeenState::load(dir.path())
+                .quake
+                .contains(&"a".to_string())
         );
     }
 
