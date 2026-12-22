@@ -189,7 +189,7 @@ async fn add_profile_persists() {
 }
 
 #[tokio::test]
-async fn edit_renaming_profile_rewrites_all_six_agent_pointers() {
+async fn edit_renaming_profile_rewrites_every_pointer() {
     install_crypto();
     let (state, _td_p, _td_m, td_s) = build_state_with_all_dirs(empty_helix()).await;
     Box::pin(seed_profiles(&state, vec![profile("old")], "old")).await;
@@ -213,6 +213,19 @@ async fn edit_renaming_profile_rewrites_all_six_agent_pointers() {
         )
         .await
         .expect("seed recap pointer");
+    let mut rat = SettingsOverrides::default();
+    rat.council.rat.guard_profile = Some("old".into());
+    state
+        .settings_store
+        .apply(
+            rat,
+            Actor {
+                user_id: "test".into(),
+                user_login: "test".into(),
+            },
+        )
+        .await
+        .expect("seed Rat guard pointer");
     let settings_path = td_s.path().join("settings.ron");
     let (sid, csrf_cookie, bare_csrf) =
         insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
@@ -242,6 +255,7 @@ async fn edit_renaming_profile_rewrites_all_six_agent_pointers() {
     assert_eq!(settings.ai.emotes_agent.profile, "renamed");
     assert_eq!(settings.ai.media.profile, "renamed");
     assert_eq!(settings.ai.recap.profile.as_deref(), Some("renamed"));
+    assert_eq!(settings.council.rat.guard_profile, "renamed");
 
     let persisted: SettingsOverrides =
         ron::from_str(&fs::read_to_string(settings_path).unwrap()).unwrap();

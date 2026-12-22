@@ -134,6 +134,7 @@ fn reference_label(field: &str) -> Option<&'static str> {
         "ai.recap.profile" => "Recap",
         "spoiler.profile" => "Spoiler check",
         "feedback.profile" => "Feedback classifier",
+        "council.rat.guard_profile" => "Rat guard",
         _ => return None,
     })
 }
@@ -563,6 +564,11 @@ fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
             "sec-feedback",
             settings.feedback.profile.as_str(),
         ),
+        (
+            "Rat guard",
+            "sec-council_rat",
+            settings.council.rat.guard_profile.as_str(),
+        ),
     ] {
         if selected == name {
             assignments.push(AssignmentView {
@@ -912,6 +918,7 @@ async fn update(
             let rewrite_recap = current.ai.recap.profile.as_deref() == Some(target.as_str());
             let rewrite_spoiler = current.spoiler.profile == target;
             let rewrite_feedback = current.feedback.profile == target;
+            let rewrite_rat = current.council.rat.guard_profile == target;
             let mut next = current.ai.profiles;
             if let Some(slot) = next.iter_mut().find(|p| p.name == target) {
                 *slot = edited_for_mutate.clone();
@@ -939,7 +946,10 @@ async fn update(
                 o.spoiler.profile = Some(renamed.clone());
             }
             if rewrite_feedback {
-                o.feedback.profile = Some(renamed);
+                o.feedback.profile = Some(renamed.clone());
+            }
+            if rewrite_rat {
+                o.council.rat.guard_profile = Some(renamed);
             }
             o.ai.profiles = Some(next);
         }),
