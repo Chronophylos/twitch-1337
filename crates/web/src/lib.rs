@@ -137,6 +137,10 @@ async fn persist_sessions(
     sessions.persist().await;
 }
 
+/// How long open requests may finish once shutdown starts. A profile test or
+/// a GitHub call can wait far longer; the supervisor's drain window is 5 s.
+const REQUEST_DRAIN: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Serve a pre-built router with graceful shutdown.
 pub async fn serve_app(listener: TcpListener, app: Router, lifecycle: Lifecycle) -> Result<()> {
     let url = listener
@@ -150,12 +154,20 @@ pub async fn serve_app(listener: TcpListener, app: Router, lifecycle: Lifecycle)
         "Build info",
     );
     info!(target: "twitch_1337_web", %url, "Web dashboard listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            lifecycle.wait_for_cancellation().await;
-        })
-        .await
-        .wrap_err("web serve")?;
+    let stopping = lifecycle.clone();
+    let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stopping.wait_for_cancellation().await;
+    });
+    let drained = async {
+        lifecycle.wait_for_cancellation().await;
+        tokio::time::sleep(REQUEST_DRAIN).await;
+    };
+    tokio::select! {
+        served = serving.into_future() => served.wrap_err("web serve")?,
+        () = drained => {
+            warn!(target: "twitch_1337_web", "Dropping requests still open at shutdown");
+        }
+    }
     warn!(target: "twitch_1337_web", "Web dashboard stopped");
     Ok(())
 }
@@ -255,6 +267,39 @@ mod tests {
     use crate::auth::role::Role;
     use crate::auth::session::{NewSession, SessionTable};
     use crate::clock::SystemClock;
+
+    /// The handler never answers, like a provider that hangs.
+    #[tokio::test]
+    async fn shutdown_does_not_wait_for_a_stalled_request() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let signal = entered.clone();
+        let app = axum::Router::new().route(
+            "/",
+            axum::routing::get(move || async move {
+                signal.notify_one();
+                std::future::pending::<()>().await;
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let lifecycle = Lifecycle::new();
+        let server = tokio::spawn(super::serve_app(listener, app, lifecycle.clone()));
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            .await
+            .unwrap();
+        entered.notified().await;
+
+        lifecycle.request_graceful_stop();
+        tokio::time::timeout(std::time::Duration::from_millis(4500), server)
+            .await
+            .expect("web server outlived the drain window")
+            .unwrap()
+            .unwrap();
+    }
 
     /// A session created after the last periodic write must still be on disk
     /// after a graceful stop, or every restart logs that user out.
