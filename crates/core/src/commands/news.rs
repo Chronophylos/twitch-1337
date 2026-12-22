@@ -330,8 +330,8 @@ where
                 Message::system(self.mode.system_prompt()),
                 Message::user(user_message),
             ],
-            reasoning_effort: None,
-            service_tier: None,
+            reasoning_effort: profile.reasoning_effort.clone(),
+            service_tier: profile.service_tier.clone(),
             trace: TraceIds {
                 user: Some(user.clone()),
                 session_id: Some(session_id.clone()),

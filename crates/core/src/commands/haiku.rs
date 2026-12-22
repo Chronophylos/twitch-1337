@@ -205,8 +205,8 @@ where
                 Message::system(HAIKU_SYSTEM_PROMPT),
                 Message::user(user_message),
             ],
-            reasoning_effort: None,
-            service_tier: None,
+            reasoning_effort: profile.reasoning_effort.clone(),
+            service_tier: profile.service_tier.clone(),
             trace: TraceIds {
                 user: Some(user.clone()),
                 session_id: Some(session_id.clone()),
