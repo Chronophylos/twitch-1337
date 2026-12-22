@@ -34,7 +34,7 @@ use tracing::instrument;
 
 use crate::APP_USER_AGENT;
 use crate::config::GithubBootstrap;
-use crate::util::http::{BodyError, SendTraced as _, read_capped};
+use twitch_1337_outbound::{BodyError, SendTraced as _, read_capped};
 
 pub const DEFAULT_API_BASE: &str = "https://api.github.com";
 const API_VERSION: &str = "2022-11-28";
@@ -43,8 +43,6 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// Body cap for a success. A page of 100 issues with long bodies is the
 /// largest reply (issue bodies cap at 65 536 chars).
 const MAX_BODY_BYTES: u64 = 16 * 1024 * 1024;
-/// Body cap for an error reply; only its `message` is used.
-const MAX_ERROR_BODY_BYTES: u64 = 64 * 1024;
 const PER_PAGE: &str = "100";
 /// `closed_since` stops after this many pages (5 000 issues). Results are
 /// sorted by `updated` ascending, so a caller advancing its cursor to the
@@ -562,7 +560,7 @@ async fn execute(request: RequestBuilder) -> Result<Reply, GithubError> {
         .map_err(|error| GithubError::Ambiguous(GithubCause::Request(error)))?;
     let status = response.status();
     if !status.is_success() {
-        let body = match read_capped(response, MAX_ERROR_BODY_BYTES).await {
+        let body = match response.bytes().await {
             Ok(body) => body,
             Err(error) => {
                 tracing::debug!(?error, %status, "github error body unreadable");

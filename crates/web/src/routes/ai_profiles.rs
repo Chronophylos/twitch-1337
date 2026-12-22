@@ -858,6 +858,9 @@ fn connection_failure(error: ProfileTestError) -> String {
         ProfileTestError::Llm(LlmError::Decode { stage, .. }) => {
             format!("Provider returned an unreadable response during {stage}.")
         }
+        ProfileTestError::Llm(LlmError::TooLarge(_)) => {
+            "The provider's response was too large. Check Base URL.".to_owned()
+        }
         ProfileTestError::Llm(LlmError::EmptyResponse) => {
             "Provider returned an empty response. Check that the model supports chat completions."
                 .to_owned()

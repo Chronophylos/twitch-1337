@@ -3,6 +3,7 @@ use reqwest::header::{self, HeaderValue};
 use serde::{Deserialize, Serialize};
 use tracing::field::Empty;
 use tracing::{debug, error, instrument, trace, warn};
+use twitch_1337_outbound::{JsonError, SendTraced as _, TracedResponse};
 
 use crate::client::LlmClient;
 use crate::error::{LlmError, Result};
@@ -275,10 +276,17 @@ fn extract_api_error(body: &serde_json::Value) -> Option<String> {
 
 /// Build the `LlmError::Provider` error for a non-success HTTP response,
 /// consuming the body for diagnostics. Shared by both request paths.
-async fn provider_error(response: reqwest::Response) -> LlmError {
+async fn provider_error(response: TracedResponse) -> LlmError {
     let status = response.status().as_u16();
     let body = response.text().await.unwrap_or_default();
     LlmError::Provider { status, body }
+}
+
+async fn read_json(response: TracedResponse, stage: &'static str) -> Result<serde_json::Value> {
+    response.json().await.map_err(|error| match error {
+        JsonError::Body(error) => error.into(),
+        JsonError::Decode(source) => LlmError::Decode { stage, source },
+    })
 }
 
 /// If `TWITCH_1337_DUMP_LLM_REQUEST` is a writable path, persist the outbound
@@ -409,7 +417,12 @@ impl OpenAiClient {
         debug!(model = %api_request.model, "Sending request to OpenAI-compatible API");
 
         let req_json = serde_json::to_string(&api_request).unwrap_or_default();
-        let response = self.http.post(&url).json(&api_request).send().await?;
+        let response = self
+            .http
+            .post(&url)
+            .json(&api_request)
+            .send_traced()
+            .await?;
 
         if !response.status().is_success() {
             log_failed_request(
@@ -422,7 +435,7 @@ impl OpenAiClient {
             return Err(provider_error(response).await);
         }
 
-        let body: serde_json::Value = response.json().await?;
+        let body = read_json(response, "openai chat response").await?;
         if let Some(msg) = extract_api_error(&body) {
             return Err(LlmError::Provider {
                 status: 200,
@@ -501,7 +514,12 @@ impl OpenAiClient {
             trace!(request_body = %req_json, "Sending tool request to OpenAI-compatible API");
         }
 
-        let response = self.http.post(&url).json(&api_request).send().await?;
+        let response = self
+            .http
+            .post(&url)
+            .json(&api_request)
+            .send_traced()
+            .await?;
 
         if !response.status().is_success() {
             log_failed_request(
@@ -514,7 +532,7 @@ impl OpenAiClient {
             return Err(provider_error(response).await);
         }
 
-        let body: serde_json::Value = response.json().await?;
+        let body = read_json(response, "openai tool response").await?;
         trace!(response_body = %body, "OpenAI-compatible API raw tool response");
         if let Some(msg) = extract_api_error(&body) {
             return Err(LlmError::Provider {

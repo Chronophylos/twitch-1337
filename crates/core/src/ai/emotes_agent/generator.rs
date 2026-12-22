@@ -18,7 +18,7 @@ use crate::emote_tracker::{
 use crate::llm_factory::LlmRegistry;
 use crate::settings::SettingsHandle;
 use crate::util::clock::Clock;
-use crate::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 const CONTEXT_LIMIT: u32 = 20;
 const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
@@ -233,7 +233,7 @@ impl Generator {
             bail!("7TV CDN returned non-image content type {content_type:?}");
         }
         let max_bytes = u64::try_from(MAX_IMAGE_BYTES).unwrap_or(u64::MAX);
-        let bytes = crate::util::http::read_capped(response, max_bytes)
+        let bytes = twitch_1337_outbound::read_capped(response, max_bytes)
             .await
             .wrap_err("read 7TV static frame")?;
         Ok(Some((content_type, bytes)))

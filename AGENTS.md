@@ -42,6 +42,7 @@ The command catalog is the single source for `!help`, `/commands`, `/commands.js
 | `crates/random-flight` | Geo, route selection, flight-plan math |
 | `crates/settings-derive` | `#[derive(Knobs)]` proc macro for the settings knob table |
 | `crates/llm` | LLM backends, agent loop, tool calling |
+| `crates/outbound` (`twitch-1337-outbound`) | Rules for every outbound HTTP request: client span, body limit |
 | `crates/web` | Axum dashboard, routes, templates, auth |
 | `crates/twitch-1337` | Binary entrypoint, builds `Services`, calls `run_bot`; holds `config.toml.example` |
 
@@ -126,6 +127,7 @@ All runtime files live under `$DATA_DIR` (default `/var/lib/twitch-1337`, Docker
 - Our own AI accounts' messages come back over the broadcast. Handlers call `inbound.origin().await` at the point of use (never earlier) and ask the returned `ChatOrigin`; they never query `EchoGuard` directly (`twitch/echo.rs`).
 - Fail-fast (ADR-0012): any unexpected task exit or panic ends the runtime and the bot restarts. Operational failures are handled inside their task and never panic; `bail!` only at startup. A failed optional upstream client disables its feature, never aborts.
 - Task ownership (ADR-0015, `lifecycle.rs`): every long-running task is spawned or adopted by `TaskSupervisor` or a `TaskGroup`, never a detached `tokio::spawn`. Any await on external I/O must race `wait_for_cancellation`, or shutdown becomes a `DrainTimeout` fault.
+- Outbound HTTP goes through `crates/outbound` (ADR-0025): `send_traced`, then `json`/`text`/`bytes`, which stop at 4 MiB. An upstream that answers with more names its limit with `read_capped`.
 - Chat output: reject control characters in user-supplied templates (CR/LF would split PRIVMSG).
 - The Rat is fully anonymous (ADR-0018): no store, span, log field or metric label may hold a sender or recipient id/login or the message text.
 - Viewer text reaches GitHub only via a Mod's Promote/Attach, fenced, never as title or body (ADR-0016).

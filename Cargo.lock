@@ -1744,6 +1744,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "twitch-1337-outbound",
  "wiremock",
 ]
 
@@ -3835,6 +3836,7 @@ dependencies = [
  "tracing-subscriber",
  "twitch-1337-core",
  "twitch-1337-data",
+ "twitch-1337-outbound",
  "twitch-1337-settings-derive",
  "twitch-1337-web",
  "twitch-irc",
@@ -3849,6 +3851,23 @@ dependencies = [
  "csv",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "twitch-1337-outbound"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "parking_lot 0.13.0",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]
@@ -3898,6 +3917,7 @@ dependencies = [
  "tower-livereload",
  "tracing",
  "twitch-1337-core",
+ "twitch-1337-outbound",
  "twitch-1337-web",
  "url",
  "urlencoding",

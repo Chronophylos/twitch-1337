@@ -10,12 +10,10 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::APP_USER_AGENT;
-use crate::util::http::{BodyError, SendTraced as _, read_capped};
+use twitch_1337_outbound::{BodyError, SendTraced as _};
 
 pub const DEFAULT_BASE_URL: &str = "https://finnhub.io/api/v1";
 const TIMEOUT: Duration = Duration::from_secs(10);
-/// Body cap. A quote is ~150 bytes of JSON, a search answer a few KiB.
-const MAX_BODY_BYTES: u64 = 64 * 1024;
 
 /// Why a quote request failed. Every variant is an upstream failure; the
 /// command answers all of them with the same chat line, so the cause is for
@@ -177,9 +175,7 @@ impl FinnhubClient {
             return Err(FinnhubError::Status(status));
         }
 
-        let body = read_capped(resp, MAX_BODY_BYTES)
-            .await
-            .map_err(FinnhubError::Body)?;
+        let body = resp.bytes().await.map_err(FinnhubError::Body)?;
         serde_json::from_slice(&body)
             .map(Some)
             .map_err(FinnhubError::Parse)

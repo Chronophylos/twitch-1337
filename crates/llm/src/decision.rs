@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use tracing::{field::Empty, instrument};
+use twitch_1337_outbound::{BodyError, SendTraced as _};
 
 use crate::error::{LlmError, Result};
 use crate::usage::TokenUsage;
@@ -169,9 +170,12 @@ async fn decide_untraced(
     if let Some(key) = api_key {
         builder = builder.bearer_auth(key);
     }
-    let resp = builder.send().await.map_err(map_transport)?;
+    let resp = builder.send_traced().await.map_err(map_transport)?;
     let status = resp.status();
-    let body = resp.text().await.map_err(map_transport)?;
+    let body = resp.text().await.map_err(|error| match error {
+        BodyError::Read(error) => map_transport(error),
+        too_large @ BodyError::TooLarge { .. } => too_large.into(),
+    })?;
     if !status.is_success() {
         return Err(LlmError::Provider {
             status: status.as_u16(),

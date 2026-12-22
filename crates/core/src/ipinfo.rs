@@ -9,12 +9,10 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 
 use crate::APP_USER_AGENT;
-use crate::util::http::{SendTraced as _, read_capped};
+use twitch_1337_outbound::SendTraced as _;
 
 pub const DEFAULT_BASE_URL: &str = "https://ipinfo.io";
 const TIMEOUT: Duration = Duration::from_secs(10);
-/// One IP record is well under 1 KiB.
-const MAX_BODY_BYTES: u64 = 64 * 1024;
 
 /// Trimmed ipinfo record. City-level geo is the finest grain forwarded;
 /// `loc`, `postal` and `timezone` are dropped.
@@ -90,9 +88,7 @@ impl IpinfoClient {
         if !status.is_success() {
             return Err(eyre!("ipinfo returned {status}"));
         }
-        let body = read_capped(resp, MAX_BODY_BYTES)
-            .await
-            .wrap_err("read ipinfo response body")?;
+        let body = resp.bytes().await.wrap_err("read ipinfo response body")?;
         let wire: WireRecord = serde_json::from_slice(&body).wrap_err("decode ipinfo response")?;
         Ok(project(wire))
     }

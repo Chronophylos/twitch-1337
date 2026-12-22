@@ -16,8 +16,8 @@ use crate::{
     emote_tracker::{EmoteMeaningRow, EmoteTrackerHandle},
     settings::SettingsHandle,
     settings::ai::AiEmotes,
-    util::http::SendTraced as _,
 };
+use twitch_1337_outbound::SendTraced as _;
 
 /// User-facing wording for this module (`search_emotes` tool results).
 pub mod msg {

@@ -21,7 +21,7 @@ use serde::Deserialize;
 use crate::ai::content::client::{FetchError, RawFetch, fetch_raw};
 use crate::settings::ReuploadSettings;
 use crate::util::html::read_html;
-use crate::util::http::{SendTraced as _, read_capped};
+use twitch_1337_outbound::SendTraced as _;
 
 pub const IMGDRIP_UPLOAD_URL: &str = "https://imgdrip.com/api/upload";
 pub const LITTERBOX_UPLOAD_URL: &str = "https://litterbox.catbox.moe/resources/internals/api.php";
@@ -36,9 +36,6 @@ const LITTERBOX_TIME: &str = "72h";
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// Cap on a host's answer: a JSON object or one URL line.
-const HOST_RESPONSE_MAX_BYTES: u64 = 64 * 1024;
 
 /// Image types imgdrip accepts.
 const IMGDRIP_MIMES: &[&str] = &["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -130,14 +127,12 @@ impl Hosts {
             .await
             .map_err(UploadError::Http)?;
         let status = response.status();
-        let bytes = read_capped(response, HOST_RESPONSE_MAX_BYTES)
-            .await
-            .map_err(|error| match error {
-                crate::util::http::BodyError::Read(error) => UploadError::Http(error),
-                crate::util::http::BodyError::TooLarge { .. } => {
-                    UploadError::BadResponse("oversized response".into())
-                }
-            })?;
+        let bytes = response.bytes().await.map_err(|error| match error {
+            twitch_1337_outbound::BodyError::Read(error) => UploadError::Http(error),
+            twitch_1337_outbound::BodyError::TooLarge { .. } => {
+                UploadError::BadResponse("oversized response".into())
+            }
+        })?;
         Ok((status, String::from_utf8_lossy_owned(bytes)))
     }
 

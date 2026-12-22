@@ -97,4 +97,5 @@ We use option 1, because <reasons>.
 | [ADR-0022](0022-autonomous-aurora.md) | accepted | Proactive Turns act as Autonomous Aurora, never as the observed viewer |
 | [ADR-0023](0023-immutable-container-releases.md) | accepted | Verify one image digest, promote it without rebuilding, and confirm production separately |
 | [ADR-0024](0024-damaged-state-files.md) | accepted | A damaged state file stops startup if people would have to recreate its data; any other is set aside |
+| [ADR-0025](0025-outbound-http-defaults.md) | accepted | Outbound HTTP is safe by default: body limit, timeout and refused redirects come from one crate; callers name exceptions |
 <!-- adr-index:end -->

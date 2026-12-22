@@ -14,7 +14,8 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use twitch_irc::login::LoginCredentials;
 
-use crate::util::{APP_USER_AGENT, http::SendTraced as _};
+use crate::util::APP_USER_AGENT;
+use twitch_1337_outbound::{JsonError, SendTraced as _};
 
 const HELIX_BASE: &str = "https://api.twitch.tv/helix";
 
@@ -26,10 +27,12 @@ pub enum UserLookupError {
     Credentials(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("Helix users returned {status}")]
     Api { status: StatusCode },
-    /// Transport or decode failure. The URL is stripped: its query is the
-    /// login.
+    /// Transport failure. The URL is stripped: its query is the login.
     #[error("Helix users request failed")]
     Http(#[source] reqwest::Error),
+    /// The URL is stripped, as in [`Self::Http`].
+    #[error("Helix users response could not be read")]
+    Body(#[source] JsonError),
 }
 
 /// Helix accepts at most 100 `id` parameters per `/users` request.
@@ -127,7 +130,7 @@ where
         let users: UsersResponse = response
             .json()
             .await
-            .map_err(|error| UserLookupError::Http(error.without_url()))?;
+            .map_err(|error| UserLookupError::Body(error.without_url()))?;
         Ok(users.data)
     }
 }

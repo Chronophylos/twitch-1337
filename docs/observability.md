@@ -69,10 +69,10 @@ run keeps `Inbound::msg`, never the `Inbound`. The dreamer, recap, `!news` /
 `!tldr` and `!haiku` LLM runs are Turns too; dreamer and recap have no
 speaker.
 
-Outbound HTTP goes through `util::http::SendTraced` (`send_traced`, or
-`send_traced_dynamic` for a URL a viewer or the model supplied), never
+Outbound HTTP goes through `twitch_1337_outbound::SendTraced` (`send_traced`,
+or `send_traced_dynamic` for a URL a viewer or the model supplied), never
 `RequestBuilder::send`. The `http.client` span stays open until the body is
-read (`TracedResponse::json`/`text`, `read_capped`) or the response is
+read (`TracedResponse::json`/`text`/`bytes`, `read_capped`) or the response is
 dropped, so a failed body read lands on it. An HTTP client span is failed on
 a transport error, a 5xx, a failed body read, or a status the caller rejects
 through `error_for_status`. A 4xx alone is not a failure: several upstreams

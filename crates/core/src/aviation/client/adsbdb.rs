@@ -9,7 +9,7 @@ use tracing::{debug, warn};
 use crate::aviation::FlightIdentifier;
 use crate::aviation::location::{airline_table, is_iata_flight_number};
 use crate::aviation::types::{AdsbDbAirlineResponse, AdsbDbResponse, FlightRoute};
-use crate::util::http::SendTraced as _;
+use twitch_1337_outbound::SendTraced as _;
 
 use super::AviationClient;
 

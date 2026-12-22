@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::settings::ai::AiProfile;
-use crate::util::http::SendTraced as _;
 use eyre::{Result, WrapErr as _};
 use parking_lot::Mutex;
 use reqwest::Client;
+use twitch_1337_outbound::SendTraced as _;
 
 const OPENROUTER_MODELS_URL: &str = "https://openrouter.ai/api/v1/models";
 const CACHE_TTL: Duration = Duration::from_secs(300);

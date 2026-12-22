@@ -10,16 +10,14 @@ use eyre::{Result, WrapErr, eyre};
 use serde::{Deserialize, Serialize};
 
 use crate::APP_USER_AGENT;
-use crate::util::http::{SendTraced as _, read_capped};
 use crate::util::net::is_blocked_host_literal;
+use twitch_1337_outbound::SendTraced as _;
 
 pub const DEFAULT_BASE_URL: &str = "https://rdap.org";
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// rdap.org answers with one redirect to the authoritative server; an RIR
 /// may hand transferred space on once more. Five hops is generous.
 const MAX_REDIRECTS: usize = 5;
-/// Body cap. A network with a long entity tree is tens of KiB.
-const MAX_BODY_BYTES: u64 = 1024 * 1024;
 /// Nameservers forwarded to the model.
 const MAX_NAMESERVERS: usize = 8;
 /// Entity nesting the role search descends into (registrant → abuse is 2).
@@ -249,7 +247,8 @@ impl RdapClient {
             return Err(RdapError::Upstream(eyre!("RDAP returned {status}")));
         }
 
-        let body = read_capped(resp, MAX_BODY_BYTES)
+        let body = resp
+            .bytes()
             .await
             .wrap_err("read RDAP response body")
             .map_err(RdapError::Upstream)?;

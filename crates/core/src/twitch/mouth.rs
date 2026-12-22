@@ -23,7 +23,7 @@ use serde::Serialize;
 use twitch_irc::login::LoginCredentials;
 
 use crate::util::APP_USER_AGENT;
-use crate::util::http::{SendTraced as _, TracedResponse};
+use twitch_1337_outbound::{SendTraced as _, TracedResponse};
 
 /// Ceiling on any single Helix call made by a mouth. Without it a hung
 /// connection blocks the caller forever.
@@ -83,6 +83,8 @@ pub enum SpeakError {
     },
     #[error("Twitch chat-send request failed")]
     Http(#[from] reqwest::Error),
+    #[error("Twitch chat-send response could not be read")]
+    Body(#[from] twitch_1337_outbound::JsonError),
 }
 
 #[async_trait]

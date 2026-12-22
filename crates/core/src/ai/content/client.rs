@@ -16,9 +16,9 @@ use crate::APP_USER_AGENT;
 use crate::ai::content::detect::{Bucket, detect};
 use crate::settings::ai::AiMedia;
 use crate::util::html::{HtmlError, read_html};
-use crate::util::http::{BodyError, SendTraced as _, read_capped};
 use crate::util::net::{is_blocked_host_literal, is_non_public_ip};
 use crate::util::truncate_response;
+use twitch_1337_outbound::{BodyError, SendTraced as _, read_capped};
 
 static SSRF_BYPASS: AtomicBool = AtomicBool::new(false);
 
@@ -111,18 +111,13 @@ pub enum SearchError {
     Decode(#[from] serde_json::Error),
 }
 
-/// Far above a page of search results.
-const SEARCH_BODY_CAP: u64 = 4 * 1024 * 1024;
-
 async fn search_json<T: serde::de::DeserializeOwned>(
-    response: crate::util::http::TracedResponse,
+    response: twitch_1337_outbound::TracedResponse,
 ) -> Result<T, SearchError> {
-    let body = read_capped(response, SEARCH_BODY_CAP)
-        .await
-        .map_err(|error| match error {
-            BodyError::Read(error) => error.into(),
-            error @ BodyError::TooLarge { .. } => SearchError::Body(error),
-        })?;
+    let body = response.bytes().await.map_err(|error| match error {
+        BodyError::Read(error) => error.into(),
+        error @ BodyError::TooLarge { .. } => SearchError::Body(error),
+    })?;
     Ok(serde_json::from_slice(&body)?)
 }
 

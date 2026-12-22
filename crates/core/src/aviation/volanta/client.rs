@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
 
-use crate::util::http::{BodyError, SendTraced as _, read_capped};
+use twitch_1337_outbound::{BodyError, DEFAULT_MAX_BYTES, SendTraced as _, read_capped};
 
 pub const DEFAULT_BASE_URL: &str = "https://api.volanta.app";
 
@@ -23,7 +23,6 @@ const USER_AGENT: &str = concat!(
 
 /// The feed is ~1.7 MB decompressed with ~1800 flights; leave headroom.
 const FEED_MAX_BYTES: u64 = 16 * 1024 * 1024;
-const SMALL_MAX_BYTES: u64 = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Back-off when a 429 carries no usable `Retry-After`.
 pub const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(15 * 60);
@@ -227,7 +226,7 @@ impl VolantaClient {
     /// Volanta user id for `username`, `None` when no such user exists.
     pub async fn user_id(&self, username: &str) -> Result<Option<String>, VolantaError> {
         let Some(body) = self
-            .get(self.url(&["Profiles", username]), SMALL_MAX_BYTES)
+            .get(self.url(&["Profiles", username]), DEFAULT_MAX_BYTES)
             .await?
         else {
             return Ok(None);
@@ -243,7 +242,7 @@ impl VolantaClient {
         let mut url = self.url(&["Flights", flight_id]);
         url.query_pairs_mut()
             .append_pair("includePositions", "false");
-        let Some(body) = self.get(url, SMALL_MAX_BYTES).await? else {
+        let Some(body) = self.get(url, DEFAULT_MAX_BYTES).await? else {
             return Ok(None);
         };
         serde_json::from_slice(&body)
