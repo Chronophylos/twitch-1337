@@ -131,28 +131,39 @@ impl EmotesAgent {
             if self.lifecycle.is_cancelled() {
                 return;
             }
-            match wake {
-                Wake::Added(notice) => {
-                    self.generate_logged(EmoteWork {
-                        emote_id: notice.emote_id,
-                        name: notice.name,
-                    })
-                    .await;
-                }
-                Wake::Request(queue::EmoteAgentRequest::Emote { emote_id, name }) => {
-                    self.generate_logged(EmoteWork { emote_id, name }).await;
-                }
-                Wake::Request(queue::EmoteAgentRequest::RunNow) | Wake::Nightly => {
-                    async {
-                        if let Err(error) = self.run_nightly_batch().await {
-                            crate::log_handled!(warn, error, "Emotes nightly batch failed");
-                        }
+            if matches!(wake, Wake::Closed) {
+                return;
+            }
+            let work = async {
+                match wake {
+                    Wake::Added(notice) => {
+                        self.generate_logged(EmoteWork {
+                            emote_id: notice.emote_id,
+                            name: notice.name,
+                        })
+                        .await;
                     }
-                    .instrument(info_span!(parent: None, "emotes.batch", ai.agent = "emotes"))
-                    .await;
+                    Wake::Request(queue::EmoteAgentRequest::Emote { emote_id, name }) => {
+                        self.generate_logged(EmoteWork { emote_id, name }).await;
+                    }
+                    Wake::Request(queue::EmoteAgentRequest::RunNow) | Wake::Nightly => {
+                        async {
+                            if let Err(error) = self.run_nightly_batch().await {
+                                crate::log_handled!(warn, error, "Emotes nightly batch failed");
+                            }
+                        }
+                        .instrument(info_span!(parent: None, "emotes.batch", ai.agent = "emotes"))
+                        .await;
+                    }
+                    Wake::Settings | Wake::Closed => {}
                 }
-                Wake::Settings => {}
-                Wake::Closed => return,
+            };
+            // One image or model request can outlast the drain window. An
+            // emote dropped here is queued again by the next nightly batch.
+            tokio::select! {
+                biased;
+                _ = self.lifecycle.wait_for_cancellation() => return,
+                () = work => {}
             }
         }
     }
@@ -346,6 +357,24 @@ mod tests {
                 .appearance,
             "neu"
         );
+    }
+
+    #[tokio::test]
+    async fn shutdown_drops_a_stalled_batch() {
+        let server = MockServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let stalled = ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(600));
+        let (agent, _tracker, _) = agent(&server, &dir, "new", 10, stalled).await;
+        let lifecycle = agent.lifecycle.clone();
+        let run = tokio::spawn(agent.run());
+        while server.received_requests().await.unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        lifecycle.request_graceful_stop();
+        tokio::time::timeout(std::time::Duration::from_secs(5), run)
+            .await
+            .expect("Emotes agent outlived shutdown")
+            .unwrap();
     }
 
     /// Chat usage from the last 30 days counts toward the regeneration floor:
