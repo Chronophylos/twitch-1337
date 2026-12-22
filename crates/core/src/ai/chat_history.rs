@@ -211,6 +211,7 @@ impl ChatHistoryBuffer {
     ) {
         let cap = self.current_capacity();
         if cap == 0 {
+            self.entries.clear();
             return;
         }
         while self.entries.len() >= cap {
@@ -512,5 +513,12 @@ mod tests {
 
         let snap = buffer.snapshot();
         assert_eq!(snap.last().unwrap().text, "trigger trim");
+
+        // Length 0 turns history off: old lines must not stay readable.
+        let mut off = Settings::compiled_defaults();
+        off.ai.history.length = 0;
+        handle.store(Arc::new(off));
+        buffer.push_user("alice", "after the switch");
+        assert!(buffer.snapshot().is_empty());
     }
 }
