@@ -197,9 +197,19 @@ struct EntryView {
 }
 
 impl EntryView {
-    /// New and unknown-result entries take promote/attach/dismiss.
+    /// New and unknown-result entries take an action.
     fn actionable(&self) -> bool {
-        matches!(self.state, "new" | "promote_unknown" | "attach_unknown")
+        self.can_promote() || self.can_attach()
+    }
+
+    /// An unknown result only retries the action that caused it: core rejects
+    /// the other one, which could post the same feedback twice.
+    fn can_promote(&self) -> bool {
+        matches!(self.state, "new" | "promote_unknown")
+    }
+
+    fn can_attach(&self) -> bool {
+        matches!(self.state, "new" | "attach_unknown")
     }
 
     fn unknown(&self) -> bool {

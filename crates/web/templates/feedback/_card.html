@@ -54,6 +54,7 @@
   {% if card.actionable() %}
     {% if !card.github_configured %}<p class="muted feedback-hint">GitHub is not configured.</p>{% endif %}
 
+    {% if card.can_promote() %}
     <details class="profile-advanced"{% if card.form.open == "promote" %} open{% endif %}>
       <summary>Promote to issue</summary>
       <form method="post" action="/feedback/{{ card.id }}/promote" class="schedule-form feedback-form"
@@ -104,7 +105,9 @@
         </fieldset>
       </form>
     </details>
+    {% endif %}
 
+    {% if card.can_attach() %}
     <details class="profile-advanced"{% if card.form.open == "attach" %} open{% endif %}>
       <summary>Attach to an existing issue</summary>
       <form method="post" action="/feedback/{{ card.id }}/attach" class="schedule-form feedback-form"
@@ -124,6 +127,7 @@
         </fieldset>
       </form>
     </details>
+    {% endif %}
 
     {% if card.unknown() %}
     <form method="post" action="/feedback/{{ card.id }}/link" class="schedule-form feedback-form"
