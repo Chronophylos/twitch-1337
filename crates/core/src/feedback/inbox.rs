@@ -191,7 +191,12 @@ impl Inbox {
         now: Timestamp,
     ) -> Vec<CloseAnnouncement> {
         let mut announce: BTreeMap<u64, CloseAnnouncement> = BTreeMap::new();
-        for c in closed {
+        // Duplicates relink first, so a canonical issue completed earlier in
+        // the same poll still reaches the relinked reporter.
+        let is_duplicate = |c: &&ClosedIssue| matches!(c.reason, CloseReason::Duplicate);
+        let relinks = closed.iter().filter(is_duplicate);
+        let rest = closed.iter().filter(|c| !is_duplicate(c));
+        for c in relinks.chain(rest) {
             for e in &mut self.entries {
                 let EntryState::Linked { issue, close, .. } = &mut e.state else {
                     continue;
@@ -277,6 +282,23 @@ mod tests {
             close: None,
         };
         id
+    }
+
+    #[test]
+    fn canonical_completed_before_the_duplicate_close_is_announced() {
+        let mut inbox = Inbox::default();
+        linked(&mut inbox, "1", "alice", 7);
+        let announced = inbox.apply_closes(
+            &[
+                closed(3, "2026-11-02T10:00:00Z", CloseReason::Completed),
+                closed(7, "2026-11-02T10:05:00Z", CloseReason::Duplicate),
+            ],
+            &HashMap::from([(7, 3)]),
+            ts("2026-11-02T10:10:00Z"),
+        );
+        assert_eq!(announced.len(), 1);
+        assert_eq!(announced[0].issue, 3);
+        assert_eq!(announced[0].logins, ["alice"]);
     }
 
     fn closed(number: u64, at: &str, reason: CloseReason) -> ClosedIssue {
