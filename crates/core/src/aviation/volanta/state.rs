@@ -388,6 +388,9 @@ impl VolantaState {
             return (None, false);
         };
         let pilot = who(&track.pilot, progress);
+        // Chat already heard about the touchdown; "no landing" would deny it.
+        let without_landing =
+            |pilot| (!progress.landed).then_some(Event::EndedWithoutLanding { pilot });
         let event = match detail {
             Detail::Found(d) if d.state == FlightState::Completed => {
                 let airport = d
@@ -396,7 +399,7 @@ impl VolantaState {
                     .or_else(|| d.destination_icao.clone())
                     .or_else(|| progress.arrival_airport());
                 let arrival = Arrival::from_detail(d);
-                if progress.landed {
+                Some(if progress.landed {
                     Event::Arrived {
                         pilot,
                         airport,
@@ -409,14 +412,14 @@ impl VolantaState {
                         rating: rating::rate_latest(&d.events, progress.rating_after),
                         arrival: Some(arrival),
                     }
-                }
+                })
             }
             Detail::Found(d)
                 if matches!(d.state, FlightState::TimedOut | FlightState::Cancelled) =>
             {
-                Event::EndedWithoutLanding { pilot }
+                without_landing(pilot)
             }
-            Detail::Gone => Event::EndedWithoutLanding { pilot },
+            Detail::Gone => without_landing(pilot),
             // Still active, or the detail could not be fetched: wait out the
             // grace period, then give up.
             Detail::Found(_) | Detail::Unavailable => {
@@ -424,11 +427,11 @@ impl VolantaState {
                 if now - since < LOST_AFTER {
                     return (None, false);
                 }
-                Event::Lost { pilot }
+                Some(Event::Lost { pilot })
             }
         };
         self.tracks.remove(user_id);
-        (Some(event), true)
+        (event, true)
     }
 }
 
@@ -892,6 +895,22 @@ mod tests {
         step(&mut state, None, at(2));
         let (event, _) = state.apply_detail(PILOT, "f1", Detail::Gone, at(2));
         assert!(matches!(event, Some(Event::EndedWithoutLanding { .. })));
+    }
+
+    #[test]
+    fn a_flight_that_vanishes_after_its_landing_ends_silently() {
+        let mut state = airborne_track();
+        state
+            .tracks
+            .get_mut(PILOT)
+            .and_then(|t| t.flight.as_mut())
+            .unwrap()
+            .landed = true;
+        assert_eq!(
+            state.apply_detail(PILOT, "f1", Detail::Gone, at(2)),
+            (None, true)
+        );
+        assert!(state.tracks.is_empty());
     }
 
     #[test]
