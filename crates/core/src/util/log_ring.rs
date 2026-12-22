@@ -64,15 +64,17 @@ struct Inner {
 }
 
 impl Default for LogRing {
-    /// The process's ring. Its sequence starts at the current time, so a
-    /// `/logs` cursor from before a restart is always older than every new
-    /// entry and none is skipped.
+    /// The process's ring. Its sequence starts after the current timestamp,
+    /// so a `/logs` cursor from before a restart is older than new entries.
     fn default() -> Self {
         let ring = Self::new(LOG_RING_CAPACITY);
-        let now = Timestamp::now().as_millisecond();
-        ring.lock().next_seq = u64::try_from(now).unwrap_or(1).max(1);
+        ring.lock().next_seq = initial_seq(Timestamp::now().as_nanosecond());
         ring
     }
+}
+
+fn initial_seq(now: i128) -> u64 {
+    u64::try_from(now).unwrap_or(1).saturating_add(1).max(1)
 }
 
 impl LogRing {
@@ -230,6 +232,12 @@ mod tests {
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
+
+    #[test]
+    fn initial_sequence_is_after_timestamp() {
+        let now = 1_700_000_000_000_000_000_i128;
+        assert!(initial_seq(now) > u64::try_from(now).unwrap());
+    }
 
     #[test]
     fn cursor_from_before_a_restart_sees_every_new_entry() {
