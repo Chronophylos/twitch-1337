@@ -75,5 +75,3 @@ answers differ for good reasons.
 - Accepted cost: after a rollback across a breaking format change, the bot
   refuses to start until it goes forward again or the migration's backup
   (ADR-0009) is restored.
-- Follow-up: the stores move over in three releases. The set-aside files come
-  first, then the refusing files, then `settings.ron`.

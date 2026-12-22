@@ -156,7 +156,7 @@ fn load<T: DeserializeOwned>(path: &Path) -> eyre::Result<Option<T>> {
 pub fn load_or_refuse<T: DeserializeOwned>(path: &Path) -> eyre::Result<Option<T>> {
     load(path).wrap_err_with(|| {
         format!(
-            "refusing to start: {} is damaged or was written by a newer release",
+            "{} is damaged or was written by a newer release",
             path.display()
         )
     })
@@ -193,17 +193,6 @@ pub(crate) fn set_aside(path: &Path, error: eyre::Report) -> eyre::Result<()> {
         target = %target.display(),
         "State file is damaged; set it aside and starting without it"
     );
-    Ok(())
-}
-
-/// Rename a file that failed to load to `<name>.quarantine-<unix_ts>`, so
-/// the next save cannot overwrite it. A missing file is fine.
-pub(crate) fn quarantine(path: &Path) -> std::io::Result<()> {
-    if !path.exists() {
-        return Ok(());
-    }
-    let target = rename_aside(path)?;
-    tracing::warn!(path = %path.display(), target = %target.display(), "file quarantined");
     Ok(())
 }
 

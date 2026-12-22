@@ -412,7 +412,7 @@ impl ProfileForm {
     /// Parses the raw form fields into an `AiProfile`. Provider caps
     /// (effort/tier) are left to `settings::validation` via the store;
     /// the key-name requirement lives here so a missing name cannot
-    /// quarantine `settings.ron` on bot start.
+    /// keep the bot from starting.
     fn to_profile(&self) -> Result<AiProfile, FieldError> {
         self.to_profile_inner(true)
     }
