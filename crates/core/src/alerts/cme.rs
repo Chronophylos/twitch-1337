@@ -1,6 +1,10 @@
 //! CCMC DONKI WSA-ENLIL+Cone. Earth-directed means a parseable
 //! `estimatedShockArrivalTime`. Glancing/minor only change the verb.
 //! `impactList` is spacecraft — do not filter on it.
+//!
+//! DONKI runs most CMEs twice, out to 2.0 AU and then 5.5 AU, as separate
+//! simulations minutes to hours apart. Dedupe is therefore on the modelled
+//! CMEs, not the simulation.
 
 use jiff::{Timestamp, civil, tz::Offset};
 use serde::Deserialize;
@@ -30,6 +34,8 @@ struct Sim {
 
 #[derive(Debug, Deserialize)]
 struct CmeInput {
+    #[serde(rename = "CMEID", default)]
+    cme_id: Option<String>,
     #[serde(default)]
     speed: Option<f64>,
     #[serde(rename = "isMostAccurate", default)]
@@ -46,10 +52,20 @@ fn candidate_from_sim(sim: Sim) -> Option<Candidate> {
     let at = parse_arrival(sim.estimated_shock_arrival_time.as_deref()?)?;
     let speed = pick_speed(&sim.cme_inputs);
     Some(Candidate {
-        id: strip_sim_version(&raw_id).to_owned(),
+        id: cme_set_id(&sim.cme_inputs).unwrap_or_else(|| strip_sim_version(&raw_id).to_owned()),
         at,
         line: format_line(sim.is_earth_gb, sim.is_earth_minor_impact, at, speed),
     })
+}
+
+/// The modelled CMEs' ids, sorted and joined. `None` when any is missing.
+fn cme_set_id(inputs: &[CmeInput]) -> Option<String> {
+    let mut ids = inputs
+        .iter()
+        .map(|i| i.cme_id.as_deref().filter(|id| !id.is_empty()))
+        .collect::<Option<Vec<_>>>()?;
+    ids.sort_unstable();
+    (!ids.is_empty()).then(|| ids.join("+"))
 }
 
 /// Strip `/<digits>` only when the remainder still contains `/`.
@@ -187,5 +203,37 @@ mod tests {
             format_line(false, false, at, None),
             "☄️ Koronaler Massenauswurf trifft die Erde ca. Freitag, 28.08. um 01:30 Uhr"
         );
+    }
+
+    #[test]
+    fn second_run_of_the_same_cmes_is_not_announced_again() {
+        let run = |sim: u32, cmes: &[&str]| {
+            let inputs: Vec<_> = cmes
+                .iter()
+                .map(|id| serde_json::json!({"CMEID": id, "speed": 385.0}))
+                .collect();
+            let body = serde_json::json!([{
+                "simulationID": format!("WSA-ENLIL/{sim}/1"),
+                "estimatedShockArrivalTime": "2026-12-25T12:00Z",
+                "cmeInputs": inputs,
+            }]);
+            parse(&body.to_string()).unwrap()
+        };
+        let (a, b) = ("2026-12-21T16:24:00-CME-001", "2026-12-21T18:00:00-CME-001");
+        let mut seen = std::collections::VecDeque::new();
+        let mut announced = |candidates| {
+            crate::alerts::select_announcements(
+                candidates,
+                &mut seen,
+                "2026-12-21T20:00:00Z".parse().unwrap(),
+                jiff::SignedDuration::from_hours(2),
+            )
+            .0
+            .len()
+        };
+        assert_eq!(announced(run(50102, &[a])), 1);
+        assert_eq!(announced(run(50103, &[a])), 0, "5.5 AU rerun");
+        assert_eq!(announced(run(50104, &[a, b])), 1, "another CME joined");
+        assert_eq!(announced(run(50105, &[b, a])), 0, "input order is noise");
     }
 }
