@@ -205,6 +205,35 @@ async fn create_state_round_trip_and_audited() {
 }
 
 #[tokio::test]
+async fn creating_an_existing_scratch_keeps_the_old_note_and_the_form() {
+    let (state, sid, csrf, bare_csrf, _tdp, _td_memory) = authed_setup().await;
+    let kind = FileKind::Scratch {
+        slug: "notes".into(),
+    };
+    state
+        .memory_store
+        .write_scratch(&kind, "valuable", Some("9001"))
+        .await
+        .unwrap();
+    let body = format!(
+        "_csrf={}&slug=notes&body=other",
+        urlencoding::encode(&bare_csrf)
+    );
+    let res = build_router(state.clone())
+        .oneshot(post_form("/memory/scratch", &sid, &csrf, body))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let html = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(html.contains(r#"value="notes""#), "slug must survive");
+    let kept = state.memory_store.read_kind(&kind).await.unwrap();
+    assert_eq!(kept.body.trim(), "valuable");
+}
+
+#[tokio::test]
 async fn delete_scratch_round_trip_and_audited() {
     let (state, sid, csrf, bare_csrf, _tdp, td_memory) = authed_setup().await;
     state
