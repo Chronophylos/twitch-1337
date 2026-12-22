@@ -64,6 +64,24 @@ async fn ai_system_message_is_byte_stable_across_turns() {
     bot.shutdown().await;
 }
 
+/// The reply-delay floor can be a minute; shutdown must not sit it out.
+#[tokio::test]
+async fn shutdown_cuts_the_response_delay_short() {
+    let bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|o| o.ai.aurora.min_response_delay_ms = Some(60_000))
+        .spawn()
+        .await;
+    bot.llm.push_tool_message("antwort");
+    bot.send("alice", "!ai frage").await;
+    while bot.llm.tool_calls().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn ai_command_empty_shows_usage() {
     let mut bot = TestBotBuilder::new().with_ai().spawn().await;

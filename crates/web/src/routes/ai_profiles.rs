@@ -859,6 +859,7 @@ fn connection_failure(error: ProfileTestError) -> String {
         ProfileTestError::Llm(LlmError::Timeout) => {
             "Request timed out. Increase Timeout or check provider load.".to_owned()
         }
+        ProfileTestError::Llm(LlmError::Cancelled) => "The test was cancelled.".to_owned(),
     }
 }
 

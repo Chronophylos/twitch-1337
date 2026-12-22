@@ -27,6 +27,9 @@ pub enum LlmError {
 
     #[error("request timed out")]
     Timeout,
+
+    #[error("request cancelled")]
+    Cancelled,
 }
 
 impl LlmError {
@@ -39,6 +42,7 @@ impl LlmError {
             Self::Decode { .. } => "Decode",
             Self::EmptyResponse => "EmptyResponse",
             Self::Timeout => "Timeout",
+            Self::Cancelled => "Cancelled",
         }
     }
 }
