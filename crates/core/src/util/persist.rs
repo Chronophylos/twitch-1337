@@ -136,6 +136,19 @@ async fn cleanup_tmp(tmp: &Path) {
     }
 }
 
+/// Rename a file that failed to load to `<name>.quarantine-<unix_ts>`, so
+/// the next save cannot overwrite it. A missing file is fine.
+pub(crate) fn quarantine(path: &Path) -> std::io::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let ts = jiff::Timestamp::now().as_second();
+    let target = path.with_extension(format!("ron.quarantine-{ts}"));
+    std::fs::rename(path, &target)?;
+    tracing::warn!(path = %path.display(), target = %target.display(), "file quarantined");
+    Ok(())
+}
+
 /// Remove orphaned tmp files from `dir` (non-recursive, best-effort).
 ///
 /// Call once at startup, before any writer runs. Removes new-scheme tmp files

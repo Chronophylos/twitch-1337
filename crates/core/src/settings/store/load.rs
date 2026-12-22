@@ -4,10 +4,9 @@
 
 use std::path::Path;
 
-use tracing::warn;
-
 use crate::settings::SettingsOverrides;
 use crate::settings::{SCHEMA_VERSION, SettingsError};
+use crate::util::persist::quarantine;
 
 pub(super) fn load_or_quarantine(path: &Path) -> Result<SettingsOverrides, SettingsError> {
     match load_overrides(path) {
@@ -63,15 +62,4 @@ pub(super) fn is_future_version(path: &Path) -> bool {
         .ok()
         .and_then(|body| ron::from_str::<Peek>(&body).ok())
         .is_some_and(|p| p.schema_version > SCHEMA_VERSION)
-}
-
-pub(super) fn quarantine(path: &Path) -> Result<(), SettingsError> {
-    if !path.exists() {
-        return Ok(());
-    }
-    let ts = jiff::Timestamp::now().as_second();
-    let target = path.with_extension(format!("ron.quarantine-{ts}"));
-    std::fs::rename(path, &target)?;
-    warn!(target = ?target, "settings.ron quarantined");
-    Ok(())
 }

@@ -434,8 +434,9 @@ pub async fn load_leaderboard(data_dir: &std::path::Path) -> HashMap<String, Per
     load_records(&data_dir.join(LEADERBOARD_FILENAME), "leaderboard").await
 }
 
-/// Loads a user-id-keyed record store. A missing, unreadable or corrupt file
-/// starts empty.
+/// Loads a user-id-keyed record store. A missing file starts empty. An
+/// unreadable or corrupt one does too, but is renamed aside first: the next
+/// session saves unconditionally and would overwrite it.
 async fn load_records<R: DeserializeOwned>(
     path: &std::path::Path,
     store: &'static str,
@@ -448,6 +449,7 @@ async fn load_records<R: DeserializeOwned>(
         }
         Err(e) => {
             crate::log_handled!(warn, e, store, "Failed to read file, starting fresh");
+            quarantine_records(path, store);
             return HashMap::new();
         }
     };
@@ -463,8 +465,15 @@ async fn load_records<R: DeserializeOwned>(
         }
         Err(error) => {
             crate::log_handled!(warn, error, store, "Failed to parse file, starting fresh");
+            quarantine_records(path, store);
             HashMap::new()
         }
+    }
+}
+
+fn quarantine_records(path: &std::path::Path, store: &'static str) {
+    if let Err(error) = crate::util::persist::quarantine(path) {
+        crate::log_handled!(error, error, store, "Failed to set the damaged file aside");
     }
 }
 
@@ -941,6 +950,30 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// The daily save must not destroy records that failed to load.
+    #[tokio::test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test fixture seeds a damaged file directly"
+    )]
+    async fn damaged_records_survive_the_next_save() {
+        // Broken RON, and bytes that are not UTF-8 (a read error).
+        for damaged in [&b"{\"1\": (ms: 5, da"[..], &b"\xff\xfe"[..]] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(LEADERBOARD_FILENAME), damaged).unwrap();
+
+            assert!(load_leaderboard(dir.path()).await.is_empty());
+            save_leaderboard(&lb(&[("alice", 300)]), dir.path()).await;
+
+            assert_eq!(load_leaderboard(dir.path()).await.len(), 1);
+            let kept = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+                .any(|bytes| bytes == damaged);
+            assert!(kept, "damaged file was overwritten");
+        }
     }
 
     #[test]
