@@ -359,22 +359,18 @@ async fn view_kind(
     title: String,
     save_url: String,
     delete_url: Option<String>,
-    preloaded: Option<MemoryFile>,
+    preloaded: Option<(MemoryFile, u64)>,
 ) -> Result<Response, WebError> {
     let cancel_url = list_url_for(&kind);
     let current_page = nav_slug_for(&kind);
     let store = &state.memory_store;
-    let mf = match preloaded {
-        Some(mf) => mf,
+    let (mf, mtime) = match preloaded {
+        Some(snapshot) => snapshot,
         None => store
-            .read_kind(&kind)
+            .read_with_mtime(&kind)
             .await
-            .map_err(|e| WebError::Internal(eyre::eyre!("read_kind: {e}")))?,
+            .map_err(|e| WebError::Internal(eyre::eyre!("read_with_mtime: {e}")))?,
     };
-    let mtime = store
-        .current_mtime(&kind)
-        .await
-        .map_err(|e| WebError::Internal(eyre::eyre!("current_mtime: {e}")))?;
     let byte_cap = state.memory_store.caps().limit_for(&kind);
     let csrf_hex = csrf::encode(&session.csrf_value);
     let pct = pct_of(mf.body.len(), byte_cap);
@@ -526,11 +522,11 @@ async fn view_user(
     let kind = FileKind::User {
         user_id: user_id.clone(),
     };
-    let mf = state
+    let (mf, mtime) = state
         .memory_store
-        .read_kind(&kind)
+        .read_with_mtime(&kind)
         .await
-        .map_err(|e| WebError::Internal(eyre::eyre!("read_kind: {e}")))?;
+        .map_err(|e| WebError::Internal(eyre::eyre!("read_with_mtime: {e}")))?;
     let title = mf
         .frontmatter
         .display_name
@@ -540,7 +536,16 @@ async fn view_user(
         .unwrap_or(&user_id)
         .to_owned();
     let save_url = format!("/memory/users/{user_id}");
-    view_kind(&state, &session, kind, title, save_url, None, Some(mf)).await
+    view_kind(
+        &state,
+        &session,
+        kind,
+        title,
+        save_url,
+        None,
+        Some((mf, mtime)),
+    )
+    .await
 }
 
 #[derive(Deserialize)]

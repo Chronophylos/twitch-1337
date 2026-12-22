@@ -301,6 +301,16 @@ impl MemoryStore {
         .map_err(WriteError::Io)
     }
 
+    /// Read a file together with its concurrency token. Under the write lock,
+    /// so an old body never carries the token of a newer write.
+    pub async fn read_with_mtime(&self, kind: &FileKind) -> Result<(MemoryFile, Mtime)> {
+        let lock = self.lock_for(&kind.relative_path()).await;
+        let _guard = lock.lock().await;
+        let file = self.read_kind(kind).await?;
+        let mtime = self.current_mtime(kind).await?;
+        Ok((file, mtime))
+    }
+
     /// Read a single file by `FileKind`. Missing → empty body, default frontmatter.
     /// Scratch slugs are validated before any filesystem access.
     pub async fn read_kind(&self, kind: &FileKind) -> Result<MemoryFile> {
@@ -1224,6 +1234,26 @@ mod tests {
         assert!(new_mt >= mt1);
         let mf = store.read_kind(&FileKind::Soul).await.unwrap();
         assert!(mf.body.contains("winner"));
+    }
+
+    /// A write landing between the two reads would hand the editor the old
+    /// body with the new token, and its save would silently undo that write.
+    #[tokio::test]
+    async fn read_with_mtime_waits_for_a_write_in_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+        let lock = store.lock_for(&FileKind::Soul.relative_path()).await;
+        let writing = lock.lock().await;
+        let read = store.read_with_mtime(&FileKind::Soul);
+        tokio::pin!(read);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), &mut read)
+                .await
+                .is_err()
+        );
+        drop(writing);
+        let (_, mtime) = read.await.unwrap();
+        assert_eq!(mtime, store.current_mtime(&FileKind::Soul).await.unwrap());
     }
 
     #[tokio::test]
