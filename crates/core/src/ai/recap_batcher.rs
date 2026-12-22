@@ -63,29 +63,24 @@ pub(crate) enum CoarsenAction {
     Fold(Vec<usize>),
 }
 
-/// Oldest `merge_width` notes at the minimum generation (not necessarily a vec prefix).
+/// Folds the oldest `merge_width` notes of the lowest generation that has two or
+/// more. A lone note at the minimum is the one just written, so it is never the
+/// one to drop; with no pair anywhere the oldest note goes.
 pub(crate) fn plan_coarsen_step(notes: &[RecapNote], merge_width: usize) -> Option<CoarsenAction> {
-    if notes.is_empty() {
-        return None;
+    let max_gen = notes.iter().map(|n| n.generation).max()?;
+    for generation in 0..=max_gen.min(RECAP_MAX_GENERATION.saturating_sub(1)) {
+        let indices: Vec<usize> = notes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.generation == generation)
+            .take(merge_width)
+            .map(|(i, _)| i)
+            .collect();
+        if indices.len() >= 2 {
+            return Some(CoarsenAction::Fold(indices));
+        }
     }
-    let min_gen = notes.iter().map(|n| n.generation).min()?;
-    let indices: Vec<usize> = notes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.generation == min_gen)
-        .take(merge_width)
-        .map(|(i, _)| i)
-        .collect();
-    if indices.is_empty() {
-        return None;
-    }
-    if min_gen >= RECAP_MAX_GENERATION {
-        return Some(CoarsenAction::Drop(indices[0]));
-    }
-    if indices.len() < 2 {
-        return Some(CoarsenAction::Drop(indices[0]));
-    }
-    Some(CoarsenAction::Fold(indices))
+    Some(CoarsenAction::Drop(0))
 }
 
 fn union_identities(notes: &[RecapNote]) -> Vec<RecapIdentity> {
@@ -811,6 +806,24 @@ mod tests {
             .unwrap();
         assert_eq!(log.notes.len(), 1);
         assert_eq!(log.notes[0].body, "c");
+    }
+
+    /// A lone fresh note among coarser ones used to be the one dropped, which
+    /// froze the recap: every later note met the same fate.
+    #[test]
+    fn coarsening_never_drops_the_newest_note() {
+        let notes = [
+            note("a", 1, 2),
+            note("b", 2, 1),
+            note("c", 3, 1),
+            note("new", 4, 0),
+        ];
+        assert_eq!(
+            plan_coarsen_step(&notes, 2),
+            Some(CoarsenAction::Fold(vec![1, 2]))
+        );
+        let no_pair = [note("a", 1, 2), note("b", 2, 1), note("new", 3, 0)];
+        assert_eq!(plan_coarsen_step(&no_pair, 2), Some(CoarsenAction::Drop(0)));
     }
 
     #[test]
