@@ -264,18 +264,18 @@ impl SevenTvEmoteProvider {
         caps: &EmotesLiveCaps,
     ) -> Result<Option<Vec<PromptEmote>>> {
         let mut had_error = false;
-        let mut emotes = match self.fetch_channel_prompt_emotes().await {
+        let (mut emotes, channel_names) = match self.fetch_channel_prompt_emotes().await {
             Ok(channel) => channel,
             Err(e) => {
                 crate::log_handled!(warn, e, "Failed to read channel emote catalog from tracker");
                 had_error = true;
-                Vec::new()
+                Default::default()
             }
         };
 
         if caps.include_global {
             match self.fetch_global_prompt_emotes().await {
-                Ok(global) => merge_prompt_emotes(&mut emotes, global),
+                Ok(global) => merge_prompt_emotes(&mut emotes, channel_names, global),
                 Err(e) => {
                     crate::log_handled!(warn, e, "Failed to fetch global 7TV emotes");
                     had_error = true;
@@ -294,10 +294,12 @@ impl SevenTvEmoteProvider {
         Ok(Some(emotes))
     }
 
-    async fn fetch_channel_prompt_emotes(&self) -> Result<Vec<PromptEmote>> {
+    /// Active channel emotes with a usable meaning, plus every active channel
+    /// name: one without a meaning still hides a global of the same name.
+    async fn fetch_channel_prompt_emotes(&self) -> Result<(Vec<PromptEmote>, HashSet<String>)> {
         let active = self.emote_tracker.list_active_emotes().await?;
         if active.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Default::default());
         }
 
         let ids: Vec<String> = active.iter().map(|row| row.emote_id.clone()).collect();
@@ -308,11 +310,13 @@ impl SevenTvEmoteProvider {
             .collect();
 
         let mut emotes = Vec::new();
+        let mut names = HashSet::new();
         for row in active {
             let name = row.name.trim();
             if name.is_empty() {
                 continue;
             }
+            names.insert(name.to_string());
             let Some(meaning) = meaning_by_id.get(row.emote_id.as_str()) else {
                 continue;
             };
@@ -321,7 +325,7 @@ impl SevenTvEmoteProvider {
             }
         }
 
-        Ok(emotes)
+        Ok((emotes, names))
     }
 
     async fn fetch_global_prompt_emotes(&self) -> Result<Vec<PromptEmote>> {
@@ -427,10 +431,14 @@ fn prompt_emote_from_meaning(name: &str, row: &EmoteMeaningRow) -> Option<Prompt
     })
 }
 
-fn merge_prompt_emotes(channel: &mut Vec<PromptEmote>, global: Vec<PromptEmote>) {
-    let mut seen: HashSet<String> = channel.iter().map(|emote| emote.name.clone()).collect();
+/// Append globals whose name is not in `taken`, the active channel names.
+fn merge_prompt_emotes(
+    channel: &mut Vec<PromptEmote>,
+    mut taken: HashSet<String>,
+    global: Vec<PromptEmote>,
+) {
     for emote in global {
-        if seen.insert(emote.name.clone()) {
+        if taken.insert(emote.name.clone()) {
             channel.push(emote);
         }
     }
@@ -757,6 +765,7 @@ mod tests {
         let mut channel = vec![prompt_emote("KEKW", "laughing")];
         merge_prompt_emotes(
             &mut channel,
+            HashSet::from(["KEKW".to_string()]),
             vec![
                 prompt_emote("KEKW", "duplicate"),
                 prompt_emote("Local", "insider"),
@@ -1134,7 +1143,8 @@ mod tests {
                     "id": "global",
                     "emotes": [
                         {"id": "global-kekw", "name": "KEKW"},
-                        {"id": "global-peepo", "name": "peepoHappy"}
+                        {"id": "global-peepo", "name": "peepoHappy"},
+                        {"id": "global-silent", "name": "SilentEmote"}
                     ]
                 })),
             )
@@ -1165,6 +1175,20 @@ mod tests {
             .upsert_emote_meaning("global-kekw", "global emote", None, None, None, 1)
             .await
             .unwrap();
+        // Chat renders the channel's SilentEmote, which has no meaning yet, so
+        // the global one's meaning would describe the wrong emote.
+        handle
+            .upsert_emote("channel-silent", "SilentEmote", true, 1)
+            .await
+            .unwrap();
+        handle
+            .upsert_emote("global-silent", "SilentEmote", false, 1)
+            .await
+            .unwrap();
+        handle
+            .upsert_emote_meaning("global-silent", "another emote", None, None, None, 1)
+            .await
+            .unwrap();
 
         let provider = tracker_test_provider(&mock.uri(), handle, true).await;
         let prompt = provider
@@ -1183,6 +1207,10 @@ mod tests {
         assert!(
             !prompt.contains("peepoHappy"),
             "global without meaning row must be omitted:\n{prompt}"
+        );
+        assert!(
+            !prompt.contains("SilentEmote"),
+            "global must not describe a channel emote of the same name:\n{prompt}"
         );
 
         mock.verify().await;
