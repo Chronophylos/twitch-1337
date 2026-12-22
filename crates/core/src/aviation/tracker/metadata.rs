@@ -26,39 +26,6 @@ pub(crate) fn set_route(flight: &mut TrackedFlight, origin: &str, dest: &str) {
     flight.route = Some((origin, dest));
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::aviation::tracker::test_support;
-
-    #[test]
-    fn an_unlisted_destination_clears_the_old_coordinates() {
-        let mut flight = test_support::tracked_flight();
-        set_route(&mut flight, "EDDF", "EDDM");
-        assert!(flight.dest_lat.is_some() && flight.dest_lon.is_some());
-        set_route(&mut flight, "EDDF", "QQQQ");
-        assert_eq!((flight.dest_lat, flight.dest_lon), (None, None));
-    }
-
-    #[test]
-    fn an_earlier_flight_does_not_lend_its_times() {
-        let mut flight = test_support::pending_flight();
-        flight.takeoff_at = None;
-        flight.scheduled_departure_at = None;
-        let ago = |hours| Some(flight.tracked_at - jiff::SignedDuration::from_hours(hours));
-        let metadata = AviationstackFlightMetadata {
-            flight_status: Some("landed".into()),
-            departure_scheduled: ago(24),
-            departure_actual: ago(23),
-            arrival_actual: ago(20),
-            ..AviationstackFlightMetadata::default()
-        };
-        apply_aviationstack_metadata(&mut flight, metadata);
-        assert_eq!(flight.takeoff_at, None);
-        assert_eq!(flight.scheduled_departure_at, None);
-    }
-}
-
 pub(crate) fn normalize_flight_code(value: &str) -> Option<String> {
     let value = value.trim();
     if value.is_empty() {
@@ -243,5 +210,37 @@ pub(crate) fn apply_aviationstack_metadata(
 
     if let Some(takeoff_at) = takeoff_at {
         flight.takeoff_at = Some(takeoff_at);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aviation::tracker::test_support;
+
+    #[test]
+    fn an_unlisted_destination_clears_the_old_coordinates() {
+        let mut flight = test_support::tracked_flight();
+        set_route(&mut flight, "EDDF", "EDDM");
+        assert!(flight.dest_lat.is_some() && flight.dest_lon.is_some());
+        set_route(&mut flight, "EDDF", "QQQQ");
+        assert_eq!((flight.dest_lat, flight.dest_lon), (None, None));
+    }
+
+    #[test]
+    fn an_earlier_flight_does_not_lend_its_times() {
+        let mut flight = test_support::pending_flight();
+        flight.takeoff_at = None;
+        flight.scheduled_departure_at = None;
+        let ago = |hours| Some(flight.tracked_at - jiff::SignedDuration::from_hours(hours));
+        let metadata = AviationstackFlightMetadata {
+            flight_status: Some("landed".into()),
+            departure_scheduled: ago(24),
+            departure_actual: ago(23),
+            arrival_actual: ago(20),
+            ..AviationstackFlightMetadata::default()
+        };
+        apply_aviationstack_metadata(&mut flight, metadata);
+        assert_eq!(flight.takeoff_at, None);
+        assert_eq!(flight.scheduled_departure_at, None);
     }
 }
