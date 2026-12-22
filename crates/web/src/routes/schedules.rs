@@ -606,16 +606,21 @@ async fn update(
         return Err(WebError::CsrfMismatch);
     }
     let submitted = form_state_from_form(&form);
+    let rows = state.settings.load().schedules.clone();
+    if !rows.iter().any(|s| s.name == name) {
+        // Nothing left to overwrite. Keep the input in the "new schedule" form.
+        let gone = twitch_1337_core::settings::FieldError {
+            field: "name".into(),
+            message: format!(
+                "\"{name}\" was deleted or renamed in the meantime. Submit again to add this as a new schedule."
+            ),
+        };
+        return render_validation(&session, rows, vec![gone], None, Some(submitted));
+    }
     let new_row = match form.try_into_schedule() {
         Ok(r) => r,
         Err(errs) => {
-            return render_validation(
-                &session,
-                state.settings.load().schedules.clone(),
-                errs,
-                Some(name),
-                Some(submitted),
-            );
+            return render_validation(&session, rows, errs, Some(name), Some(submitted));
         }
     };
     let new_name = new_row.name.clone();
@@ -662,22 +667,26 @@ async fn delete(
     if !is_htmx(&headers) {
         return apply_or_rerender(&state, &session, cookies, mutate, None, None).await;
     }
-    match state
+    state
         .settings_store
         .apply_with(mutate, actor_of(&session))
         .await
-    {
-        Ok(_) => render(&swap_tpl(&state, &session, None).await),
-        // No form to re-open from a card button; the toast carries the reason.
-        Err(SettingsError::Validation(errs)) => Err(WebError::Validation {
+        .map_err(card_action_error)?;
+    render(&swap_tpl(&state, &session, None).await)
+}
+
+/// A card button has no form to re-open; the toast carries the reason.
+fn card_action_error(error: SettingsError) -> WebError {
+    match error {
+        SettingsError::Validation(errs) => WebError::Validation {
             field: "schedules".into(),
             msg: errs
                 .iter()
                 .map(|e| format!("{}: {}", e.field, e.message))
                 .collect::<Vec<_>>()
                 .join("; "),
-        }),
-        Err(e) => Err(WebError::Internal(eyre::eyre!("settings apply: {e}"))),
+        },
+        e => WebError::Internal(eyre::eyre!("settings apply: {e}")),
     }
 }
 
@@ -720,7 +729,7 @@ async fn toggle(
             actor_of(&session),
         )
         .await
-        .map_err(|e| WebError::Internal(eyre::eyre!("settings apply: {e}")))?;
+        .map_err(card_action_error)?;
     if !is_htmx(&headers) {
         flash::set(&cookies, &format!("Toggled {name}."));
         return Ok(Redirect::to("/schedules").into_response());
