@@ -38,10 +38,7 @@ use tracing::{debug, info, warn};
 use twitch_irc::login::LoginCredentials;
 
 use self::messages::{Event, Frame, WHISPER_SUBSCRIPTION};
-use crate::{
-    lifecycle::Lifecycle,
-    util::{APP_USER_AGENT, truncate_response},
-};
+use crate::{lifecycle::Lifecycle, util::truncate_response};
 use twitch_1337_outbound::SendTraced as _;
 
 pub const EVENTSUB_WS_URL: &str = "wss://eventsub.wss.twitch.tv/ws";
@@ -122,8 +119,7 @@ pub struct EventSubClient<L: LoginCredentials> {
 
 impl<L: LoginCredentials> EventSubClient<L> {
     pub fn new(credentials: L, client_id: String, bot_user_id: String) -> eyre::Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .timeout(Duration::from_secs(15))
             .build()
             .wrap_err("failed to build EventSub HTTP client")?;

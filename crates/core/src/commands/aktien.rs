@@ -460,7 +460,7 @@ mod tests {
     fn command(server: &MockServer, pool: &'static [Ticker]) -> AktienCommand {
         crate::install_crypto_provider();
         let finnhub = FinnhubClient::with_base_url(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("key".into()),
         );

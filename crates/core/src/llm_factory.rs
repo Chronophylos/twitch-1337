@@ -21,7 +21,6 @@ use serde::Deserialize;
 use thiserror::Error;
 use tracing::{error, info, warn};
 
-use crate::APP_USER_AGENT;
 use crate::config::AiBootstrap;
 use crate::settings::SettingsHandle;
 use crate::settings::ai::{AiProfile, ProfileKind};
@@ -286,8 +285,7 @@ impl LlmRegistry {
                 .or(prof.provider.caps().default_base_url)
                 .unwrap_or_default(),
         )?;
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .build()
             .map_err(LlmError::Http)?;
         let request = DecisionRequest {
@@ -371,8 +369,8 @@ impl LlmRegistry {
             return Err(ModelListingError::MissingKey);
         }
 
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
+            .timeout(Duration::from_secs(prof.timeout))
             .build()
             .map_err(model_request_failure)?;
         let mut request = http.get(url);
@@ -529,7 +527,6 @@ impl LlmRegistry {
             prof.base_url
                 .as_deref()
                 .or(prof.provider.caps().default_base_url),
-            APP_USER_AGENT,
             prof.provider.is_openrouter(),
             prof.provider.as_str(),
         )?))

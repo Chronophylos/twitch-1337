@@ -121,8 +121,7 @@ pub(super) fn exporter(
         "x-langfuse-ingestion-version",
         HeaderValue::from_static("4"),
     );
-    let client = reqwest::Client::builder()
-        .user_agent(crate::APP_USER_AGENT)
+    let client = twitch_1337_outbound::client()
         .default_headers(headers)
         .timeout(EXPORT_TIMEOUT)
         .build()

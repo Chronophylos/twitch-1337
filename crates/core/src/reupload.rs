@@ -98,8 +98,7 @@ pub struct Hosts {
 impl Hosts {
     pub fn new() -> eyre::Result<Self> {
         use eyre::WrapErr as _;
-        let http = reqwest::Client::builder()
-            .user_agent(crate::APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .build()
             .wrap_err("build reupload host HTTP client")?;
         let imgdrip = Url::parse(IMGDRIP_UPLOAD_URL).wrap_err("parse imgdrip URL")?;
@@ -414,7 +413,7 @@ mod tests {
 
         fn hosts(&self) -> Hosts {
             Hosts::with_endpoints(
-                reqwest::Client::new(),
+                twitch_1337_outbound::client().build().unwrap(),
                 Url::parse(&format!("{}/imgdrip", self.hosts.uri())).unwrap(),
                 Url::parse(&format!("{}/litterbox", self.hosts.uri())).unwrap(),
             )
@@ -644,7 +643,7 @@ mod tests {
         crate::install_crypto_provider();
         ssrf_bypass_for_tests(false);
         let hosts = Hosts::with_endpoints(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             Url::parse("http://127.0.0.1:9/imgdrip").unwrap(),
             Url::parse("http://127.0.0.1:9/litterbox").unwrap(),
         );

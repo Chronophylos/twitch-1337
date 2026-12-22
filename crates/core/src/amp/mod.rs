@@ -16,10 +16,8 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use crate::APP_USER_AGENT;
 use twitch_1337_outbound::SendTraced as _;
 
-const TIMEOUT: Duration = Duration::from_secs(10);
 /// Session-map key for the controller itself; instances use their id.
 const CONTROLLER: &str = "";
 
@@ -141,9 +139,7 @@ impl AmpClient {
         username: String,
         password: SecretString,
     ) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(TIMEOUT)
+        let http = twitch_1337_outbound::client()
             .build()
             .wrap_err("build amp HTTP client")?;
         Ok(Self::with_http(http, base_url, username, password))
@@ -416,7 +412,7 @@ mod tests {
     fn client(server: &MockServer) -> AmpClient {
         crate::install_crypto_provider();
         AmpClient::with_http(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             "bot".to_owned(),
             SecretString::new("pw".into()),
@@ -649,7 +645,7 @@ mod tests {
     async fn unreachable_is_unavailable() {
         crate::install_crypto_provider();
         let c = AmpClient::with_http(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             "http://127.0.0.1:1",
             "bot".to_owned(),
             SecretString::new("pw".into()),

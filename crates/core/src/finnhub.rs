@@ -3,17 +3,13 @@
 //! The free tier has no top-movers endpoint, so the command quotes a baked
 //! pool and ranks it itself. Free tier: US listings only, 60 calls/min.
 
-use std::time::Duration;
-
 use eyre::{Result, WrapErr};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, de::DeserializeOwned};
 
-use crate::APP_USER_AGENT;
 use twitch_1337_outbound::{BodyError, SendTraced as _};
 
 pub const DEFAULT_BASE_URL: &str = "https://finnhub.io/api/v1";
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why a quote request failed. Every variant is an upstream failure; the
 /// command answers all of them with the same chat line, so the cause is for
@@ -105,7 +101,9 @@ pub struct FinnhubClient {
 impl FinnhubClient {
     pub fn new(api_key: SecretString) -> Result<Self> {
         Ok(Self {
-            http: http_client()?,
+            http: twitch_1337_outbound::client()
+                .build()
+                .wrap_err("failed to build finnhub HTTP client")?,
             base_url: DEFAULT_BASE_URL.to_owned(),
             api_key,
         })
@@ -182,18 +180,6 @@ impl FinnhubClient {
     }
 }
 
-/// The key rides in the custom `X-Finnhub-Token` header, which reqwest does
-/// not strip on a cross-host redirect. Finnhub answers `/quote` and `/search`
-/// directly, so redirects are refused.
-fn http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(APP_USER_AGENT)
-        .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .wrap_err("failed to build finnhub HTTP client")
-}
-
 #[cfg(test)]
 mod tests {
     use wiremock::{
@@ -206,7 +192,7 @@ mod tests {
     fn client(server: &MockServer) -> FinnhubClient {
         crate::install_crypto_provider();
         FinnhubClient::with_base_url(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("key".into()),
         )

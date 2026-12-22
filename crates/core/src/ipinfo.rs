@@ -2,17 +2,14 @@
 //! ASN and reverse hostname. Present only when `[ipinfo]` is configured.
 
 use std::net::IpAddr;
-use std::time::Duration;
 
 use eyre::{Result, WrapErr, eyre};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 
-use crate::APP_USER_AGENT;
 use twitch_1337_outbound::SendTraced as _;
 
 pub const DEFAULT_BASE_URL: &str = "https://ipinfo.io";
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Trimmed ipinfo record. City-level geo is the finest grain forwarded;
 /// `loc`, `postal` and `timezone` are dropped.
@@ -56,7 +53,9 @@ pub struct IpinfoClient {
 impl IpinfoClient {
     pub fn new(token: SecretString) -> Result<Self> {
         Ok(Self {
-            http: http_client()?,
+            http: twitch_1337_outbound::client()
+                .build()
+                .wrap_err("build ipinfo HTTP client")?,
             base_url: DEFAULT_BASE_URL.to_string(),
             token,
         })
@@ -92,17 +91,6 @@ impl IpinfoClient {
         let wire: WireRecord = serde_json::from_slice(&body).wrap_err("decode ipinfo response")?;
         Ok(project(wire))
     }
-}
-
-/// ipinfo answers the lookup URL directly; redirects are refused so the
-/// token never follows one.
-fn http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(APP_USER_AGENT)
-        .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .wrap_err("build ipinfo HTTP client")
 }
 
 fn project(w: WireRecord) -> IpinfoRecord {
@@ -157,7 +145,7 @@ mod tests {
             .await;
 
         let client = IpinfoClient::with_base_url(
-            http_client().expect("client"),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("test-token".into()),
         );
@@ -190,7 +178,7 @@ mod tests {
             .await;
 
         let client = IpinfoClient::with_base_url(
-            http_client().expect("client"),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("test-token".into()),
         );

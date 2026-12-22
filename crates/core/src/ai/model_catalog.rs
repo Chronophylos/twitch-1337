@@ -219,7 +219,7 @@ mod tests {
 
     fn test_catalog(models_url: String) -> ModelCatalog {
         crate::install_crypto_provider();
-        ModelCatalog::with_models_url(reqwest::Client::new(), models_url)
+        ModelCatalog::with_models_url(twitch_1337_outbound::client().build().unwrap(), models_url)
     }
 
     #[test]

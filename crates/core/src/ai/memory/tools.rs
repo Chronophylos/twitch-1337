@@ -712,7 +712,7 @@ mod exec_tests {
                 inject_nonce: "n0".into(),
                 known_identities: HashMap::new(),
                 pronouns: Some(Arc::new(PronounsClient::with_base_url(
-                    reqwest::Client::new(),
+                    twitch_1337_outbound::client().build().unwrap(),
                     base,
                 ))),
                 writable_user_ids: BTreeSet::new(),

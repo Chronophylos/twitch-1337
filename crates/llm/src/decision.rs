@@ -213,7 +213,7 @@ mod tests {
             )]
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         });
-        reqwest::Client::new()
+        twitch_1337_outbound::client().build().unwrap()
     }
 
     fn request() -> DecisionRequest {

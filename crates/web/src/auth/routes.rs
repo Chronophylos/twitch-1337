@@ -111,11 +111,9 @@ impl OAuthCtx {
         url::Url::parse(token_url).wrap_err("oauth token url")?;
         let redirect_uri = format!("{}/auth/callback", public_url.trim_end_matches('/'));
         url::Url::parse(&redirect_uri).wrap_err("oauth redirect url")?;
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            // The role recheck awaits these calls inside a request; a hung
-            // Twitch endpoint must not stall the dashboard indefinitely.
-            .timeout(std::time::Duration::from_secs(10))
+        // The client's timeout matters here: the role recheck awaits these
+        // calls inside a request.
+        let http = twitch_1337_outbound::client()
             .build()
             .wrap_err("oauth http client")?;
         Ok(Self {

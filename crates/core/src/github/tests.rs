@@ -525,3 +525,23 @@ fn error_message_is_sanitized_and_truncated() {
     assert!(message.starts_with("bad [31m thing"));
     assert!(message.ends_with('…'));
 }
+
+/// GitHub answers 301 for a transferred issue; other clients refuse redirects.
+#[tokio::test]
+async fn transferred_issue_is_followed() {
+    let (server, client) = setup().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/o/r/issues/5"))
+        .respond_with(ResponseTemplate::new(301).insert_header(
+            "Location",
+            format!("{}/repositories/7/issues/3", server.uri()),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/repositories/7/issues/3"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(issue_json(3, "open")))
+        .mount(&server)
+        .await;
+    assert_eq!(client.get_issue(5).await.expect("issue").number, 3);
+}

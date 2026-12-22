@@ -83,7 +83,7 @@ pub use twitch::{
     token_storage::FileBasedTokenStorage,
 };
 pub use util::{
-    APP_USER_AGENT, ensure_data_dir, get_config_path, get_data_dir, install_crypto_provider,
+    ensure_data_dir, get_config_path, get_data_dir, install_crypto_provider,
     observability::install_tracing, parse_flight_duration, resolve_berlin_time, truncate_response,
 };
 
@@ -447,15 +447,12 @@ where
         if services.ai_enabled
             && let Some(tracker) = services.emote_tracker.clone()
         {
-            let http = reqwest::Client::builder()
-                .user_agent(crate::APP_USER_AGENT)
+            let http = twitch_1337_outbound::client()
                 .timeout(std::time::Duration::from_secs(30))
                 .build()
                 .wrap_err("build Emotes agent HTTP client")?;
-            let cdn_http = reqwest::Client::builder()
-                .user_agent(crate::APP_USER_AGENT)
+            let cdn_http = twitch_1337_outbound::client()
                 .timeout(std::time::Duration::from_secs(30))
-                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .wrap_err("build Emotes CDN HTTP client")?;
             let agent = crate::ai::emotes_agent::EmotesAgent::new(

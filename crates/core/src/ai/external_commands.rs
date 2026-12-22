@@ -69,9 +69,8 @@ impl Catalogs {
 
     pub(super) fn new() -> Option<Self> {
         crate::util::install_crypto_provider();
-        let client = reqwest::Client::builder()
+        let client = twitch_1337_outbound::client()
             .timeout(Duration::from_secs(3))
-            .redirect(reqwest::redirect::Policy::none())
             .build()
             .inspect_err(|error| tracing::warn!(?error, "external command lookup disabled"))
             .ok()?;
@@ -459,7 +458,7 @@ mod tests {
         ] {
             let server = MockServer::start().await;
             let mut c = Catalogs::new().unwrap();
-            c.client = reqwest::Client::builder()
+            c.client = twitch_1337_outbound::client()
                 .timeout(Duration::from_millis(250))
                 .build()
                 .unwrap();

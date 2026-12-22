@@ -858,7 +858,7 @@ async fn tracker_answers_dashboard_commands_while_polling() {
         adsb_mock.uri(),
         adsb_mock.uri(),
         nominatim_mock.uri(),
-        reqwest::Client::new(),
+        twitch_1337_outbound::client().build().unwrap(),
     );
     let clock = FakeClock::new(now);
     let (tx, rx) = tokio::sync::mpsc::channel(8);

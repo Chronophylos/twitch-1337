@@ -14,7 +14,6 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use twitch_irc::login::LoginCredentials;
 
-use crate::util::APP_USER_AGENT;
 use twitch_1337_outbound::{JsonError, SendTraced as _};
 
 const HELIX_BASE: &str = "https://api.twitch.tv/helix";
@@ -63,8 +62,7 @@ where
     L: LoginCredentials,
 {
     pub fn new(credentials: L, client_id: String) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .connect_timeout(std::time::Duration::from_secs(3))
             .timeout(std::time::Duration::from_secs(5))
             .build()

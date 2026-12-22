@@ -440,11 +440,11 @@ mod tests {
         let client = SearchClient::new_with_client(
             "http://127.0.0.1:65535/search".to_string(),
             Duration::from_secs(1),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
         );
         ContentToolExecutor::new(
             client,
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             registry(settings.clone()),
             settings,
             Duration::from_secs(300),

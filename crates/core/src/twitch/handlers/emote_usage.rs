@@ -236,8 +236,7 @@ pub async fn run_emote_usage_handler(
     refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut global_refresh = interval(GLOBAL_CATALOG_REFRESH_INTERVAL);
     global_refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let global_http = reqwest::Client::builder()
-        .user_agent(crate::APP_USER_AGENT)
+    let global_http = twitch_1337_outbound::client()
         .timeout(crate::emote_tracker::INGEST_HTTP_TIMEOUT)
         .build()
         .wrap_err("build global emote usage HTTP client")?;

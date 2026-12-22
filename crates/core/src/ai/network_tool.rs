@@ -298,13 +298,16 @@ mod tests {
 
     fn rdap(server: &MockServer) -> RdapClient {
         crate::install_crypto_provider();
-        RdapClient::with_base_url(reqwest::Client::new(), server.uri())
+        RdapClient::with_base_url(
+            twitch_1337_outbound::client().build().unwrap(),
+            server.uri(),
+        )
     }
 
     fn ipinfo(server: &MockServer) -> IpinfoClient {
         crate::install_crypto_provider();
         IpinfoClient::with_base_url(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("test-token".into()),
         )

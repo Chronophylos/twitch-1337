@@ -24,8 +24,6 @@ use eyre::{Result, WrapErr as _};
 use parking_lot::Mutex;
 use secrecy::SecretString;
 
-use crate::util::APP_USER_AGENT;
-
 use adsb::{AdsbAggregator, BackendHealth};
 use aviationstack::AviationstackConfig;
 
@@ -55,8 +53,7 @@ pub struct AviationClient {
 
 impl AviationClient {
     pub fn new() -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
             .build()

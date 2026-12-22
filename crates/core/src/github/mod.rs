@@ -32,7 +32,6 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use tracing::instrument;
 
-use crate::APP_USER_AGENT;
 use crate::config::GithubBootstrap;
 use twitch_1337_outbound::{BodyError, SendTraced as _, read_capped};
 
@@ -250,9 +249,10 @@ impl GithubClient {
         }
         let key = parse_private_key(cfg.private_key.expose_secret())
             .wrap_err("github.private_key is not a usable RSA private key")?;
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .timeout(TIMEOUT)
+            // GitHub answers 301 for a transferred issue or a renamed repo.
+            .redirect(reqwest::redirect::Policy::default())
             .build()
             .wrap_err("build github HTTP client")?;
         Ok(Self {

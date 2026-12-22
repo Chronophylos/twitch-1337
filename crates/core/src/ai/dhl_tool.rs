@@ -149,7 +149,7 @@ mod tests {
     fn test_client(server: &MockServer) -> DhlClient {
         crate::install_crypto_provider();
         DhlClient::with_base_url(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("test-key".into()),
         )

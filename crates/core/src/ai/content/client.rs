@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use url::Host;
 
-use crate::APP_USER_AGENT;
 use crate::ai::content::detect::{Bucket, detect};
 use crate::settings::ai::AiMedia;
 use crate::util::html::{HtmlError, read_html};
@@ -239,8 +238,7 @@ fn build_ssrf_safe_client(trusted: TrustedHost) -> Result<reqwest::Client> {
 
 fn ssrf_safe_builder(trusted: TrustedHost) -> reqwest::ClientBuilder {
     let trusted = Arc::new(trusted);
-    reqwest::Client::builder()
-        .user_agent(APP_USER_AGENT)
+    twitch_1337_outbound::client()
         // An env proxy (HTTP_PROXY etc.) would resolve target hosts itself
         // and bypass SsrfSafeResolver.
         .no_proxy()
@@ -914,7 +912,7 @@ mod tests {
         let client = SearchClient::new_with_client(
             server.uri(),
             Duration::from_secs(10),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
         );
         let result = client.web_search("q", &[], None, 5).await;
         assert!(matches!(result, Err(SearchError::Body(_))));

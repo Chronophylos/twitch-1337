@@ -74,10 +74,7 @@ pub async fn run_feedback_handler<T, L>(
         tracing::error!("Feedback handler queue was already taken; handler exiting");
         return;
     };
-    let api = match reqwest::Client::builder()
-        .user_agent(crate::APP_USER_AGENT)
-        .build()
-    {
+    let api = match twitch_1337_outbound::client().build() {
         Ok(api) => api,
         Err(error) => {
             tracing::error!(

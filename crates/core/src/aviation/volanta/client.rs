@@ -169,7 +169,7 @@ pub struct VolantaClient {
 impl VolantaClient {
     pub fn new(base: &str) -> eyre::Result<Self> {
         use eyre::WrapErr as _;
-        let http = reqwest::Client::builder()
+        let http = twitch_1337_outbound::client()
             .user_agent(USER_AGENT)
             .timeout(TIMEOUT)
             .build()

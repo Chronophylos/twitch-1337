@@ -474,7 +474,7 @@ mod tests {
         fn command(server: &MockServer, details_timeout: Duration) -> ServersCommand {
             crate::install_crypto_provider();
             let amp = AmpClient::with_http(
-                reqwest::Client::new(),
+                twitch_1337_outbound::client().build().unwrap(),
                 server.uri(),
                 "bot".to_owned(),
                 SecretString::new("pw".into()),
