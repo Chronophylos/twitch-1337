@@ -110,7 +110,7 @@ impl FinnhubClient {
     }
 
     /// Test hook: custom base URL (e.g. wiremock). Caller supplies the HTTP
-    /// client; production [`Self::new`] uses [`http_client`].
+    /// client.
     pub fn with_base_url(
         http: reqwest::Client,
         base_url: impl Into<String>,
