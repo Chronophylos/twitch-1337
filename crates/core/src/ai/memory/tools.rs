@@ -479,6 +479,9 @@ pub struct DreamerExecutorOpts {
     /// Every user sheet that exists on disk. The dreamer has no speaker and no
     /// chat history, so this is the whole set of sheets it may rewrite.
     pub known_user_ids: BTreeSet<String>,
+    /// User id to login for the speakers in the transcript. A new sheet needs
+    /// it: chat turns find a sheet by its login.
+    pub logins: HashMap<String, String>,
     /// Existing sheets whose body did not fit the prompt. `write_file`
     /// replaces the whole body, so these are refused for the run.
     pub unseen_user_ids: BTreeSet<String>,
@@ -501,7 +504,11 @@ impl DreamerExecutor {
                 max_writes_per_turn: opts.max_writes_per_turn,
                 readable_paths: BTreeSet::new(),
                 inject_nonce: String::new(),
-                known_identities: HashMap::new(),
+                known_identities: opts
+                    .logins
+                    .into_iter()
+                    .map(|(id, login)| (id, (login, String::new())))
+                    .collect(),
                 pronouns: None,
                 writable_user_ids: opts.known_user_ids,
             }),
@@ -1059,6 +1066,30 @@ mod exec_tests {
         assert_eq!(mine.frontmatter.created_by.as_deref(), Some("12345"));
     }
 
+    /// A sheet without a login is invisible to chat turns, which scope sheets
+    /// by login, so the dreamer's first write must record it.
+    #[tokio::test]
+    async fn dreamer_records_the_login_on_a_new_sheet() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+        let exec = DreamerExecutor::new(DreamerExecutorOpts {
+            store: store.clone(),
+            max_writes_per_turn: 32,
+            known_user_ids: BTreeSet::from(["77".to_string()]),
+            logins: HashMap::from([("77".to_string(), "bob".to_string())]),
+            unseen_user_ids: BTreeSet::new(),
+        });
+        exec.execute(&call(
+            "write_file",
+            serde_json::json!({"path": "users/77.md", "body": "mag Züge"}),
+        ))
+        .await;
+
+        let sheets = store.list_users().await.unwrap();
+        assert_eq!(sheets.len(), 1);
+        assert_eq!(sheets[0].frontmatter.username.as_deref(), Some("bob"));
+    }
+
     #[tokio::test]
     async fn dreamer_refuses_a_user_id_with_no_sheet_on_disk() {
         let dir = tempfile::tempdir().unwrap();
@@ -1077,6 +1108,7 @@ mod exec_tests {
             store: store.clone(),
             max_writes_per_turn: 32,
             known_user_ids: store.list_user_ids().await.unwrap(),
+            logins: HashMap::new(),
             unseen_user_ids: BTreeSet::new(),
         });
 
@@ -1111,6 +1143,7 @@ mod exec_tests {
             store: store.clone(),
             max_writes_per_turn: 32,
             known_user_ids: BTreeSet::from(["77".to_string()]),
+            logins: HashMap::new(),
             unseen_user_ids: BTreeSet::new(),
         });
         for path in ["SOUL.md", "LORE.md", "users/77.md"] {
@@ -1139,6 +1172,7 @@ mod exec_tests {
             store: store.clone(),
             max_writes_per_turn: 32,
             known_user_ids: BTreeSet::from(["77".to_string(), "78".to_string()]),
+            logins: HashMap::new(),
             unseen_user_ids: BTreeSet::from(["77".to_string()]),
         });
 

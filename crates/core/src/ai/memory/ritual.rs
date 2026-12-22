@@ -475,6 +475,9 @@ async fn run_ritual_until(
         store: store.clone(),
         max_writes_per_turn,
         known_user_ids: writable_ids,
+        logins: transcript_speakers(&transcript_text)
+            .map(|(login, id)| (id.to_string(), login.to_string()))
+            .collect(),
         unseen_user_ids,
     });
 
