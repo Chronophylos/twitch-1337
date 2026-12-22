@@ -371,7 +371,11 @@ fn parse_uptime(s: &str) -> Option<Duration> {
         [h, m, s] => (0, h, m, s),
         _ => return None,
     };
-    Some(Duration::from_secs(((d * 24 + h) * 60 + m) * 60 + sec))
+    let hours = d.checked_mul(24)?.checked_add(h)?;
+    let minutes = hours.checked_mul(60)?.checked_add(m)?;
+    Some(Duration::from_secs(
+        minutes.checked_mul(60)?.checked_add(sec)?,
+    ))
 }
 
 #[cfg(test)]
@@ -506,6 +510,7 @@ mod tests {
         assert_eq!(parse_uptime("5:23:48:43"), Some(d(5, 23, 48, 43)));
         assert_eq!(parse_uptime("23:48:43"), Some(d(0, 23, 48, 43)));
         assert_eq!(parse_uptime("garbage"), None);
+        assert_eq!(parse_uptime("18446744073709551615:0:0:0"), None);
         assert_eq!(parse_uptime(""), None);
     }
 
