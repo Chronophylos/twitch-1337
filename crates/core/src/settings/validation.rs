@@ -315,7 +315,8 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             ),
         );
     }
-    if ai.memory.inject_byte_budget < ai.memory.soul_bytes + ai.memory.lore_bytes {
+    let fixed = ai.memory.soul_bytes.checked_add(ai.memory.lore_bytes);
+    if fixed.is_none_or(|fixed| ai.memory.inject_byte_budget < fixed) {
         err(
             errs,
             "ai.memory.inject_byte_budget",
@@ -806,6 +807,10 @@ mod tests {
         let cases: &[(&str, Edit)] = &[
             // Knob ranges, one inside an optional section.
             ("cooldowns.spoiler", |s| s.cooldowns.spoiler = 0),
+            ("ai.memory.inject_byte_budget", |s| {
+                s.ai.memory.soul_bytes = usize::MAX;
+                s.ai.memory.inject_byte_budget = usize::MAX;
+            }),
             ("cooldowns.servers", |s| s.cooldowns.servers = 0),
             ("suspend.default_duration_secs", |s| {
                 s.suspend.default_duration_secs = 0;
