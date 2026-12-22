@@ -237,6 +237,12 @@ fn redirect_target_trusted(url: &reqwest::Url, trusted: &TrustedHost) -> bool {
 }
 
 fn build_ssrf_safe_client(trusted: TrustedHost) -> Result<reqwest::Client> {
+    ssrf_safe_builder(trusted)
+        .build()
+        .wrap_err("Failed to build web-search HTTP client")
+}
+
+fn ssrf_safe_builder(trusted: TrustedHost) -> reqwest::ClientBuilder {
     let trusted = Arc::new(trusted);
     reqwest::Client::builder()
         .user_agent(APP_USER_AGENT)
@@ -247,8 +253,6 @@ fn build_ssrf_safe_client(trusted: TrustedHost) -> Result<reqwest::Client> {
             trusted: Arc::clone(&trusted),
         }))
         .redirect(ssrf_safe_redirect_policy(trusted))
-        .build()
-        .wrap_err("Failed to build web-search HTTP client")
 }
 
 /// Enable the SSRF bypass for integration tests pointing at loopback
@@ -382,8 +386,16 @@ impl SearchClient {
         })
     }
 
+    /// The key rides in the custom `x-api-key` header, which reqwest does not
+    /// strip on a cross-host redirect. Parallel answers directly, so redirects
+    /// are refused.
     pub fn parallel(api_key: SecretString, timeout: Duration) -> Result<Self> {
+        let search_http = ssrf_safe_builder(TrustedHost::default())
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .wrap_err("Failed to build Parallel search HTTP client")?;
         Ok(Self {
+            search_http,
             parallel_key: Some(api_key),
             ..Self::new(PARALLEL_SEARCH_URL, timeout)?
         })
@@ -958,6 +970,34 @@ mod tests {
         assert_eq!(urls, ["https://a", "https://b"]);
         assert_eq!(results[0].snippet, "one … two");
         assert_eq!(results[0].published_at.as_deref(), Some("2025-01-01"));
+    }
+
+    #[tokio::test]
+    async fn parallel_key_does_not_follow_a_redirect() {
+        crate::install_crypto_provider();
+        ssrf_bypass_for_tests(true);
+        let elsewhere = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "results": [] })),
+            )
+            .expect(0)
+            .mount(&elsewhere)
+            .await;
+        let server = MockServer::start().await;
+        Mock::given(wm_method("POST"))
+            .respond_with(ResponseTemplate::new(307).insert_header("Location", elsewhere.uri()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = SearchClient {
+            base_url: server.uri(),
+            ..SearchClient::parallel(SecretString::new("k".into()), Duration::from_secs(2))
+                .expect("client")
+        };
+        assert!(client.web_search("q", &[], None, 1).await.is_err());
+        // `expect(0)` on `elsewhere` is verified when it drops.
     }
 
     #[tokio::test]
