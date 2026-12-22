@@ -242,6 +242,29 @@ async fn edit_duplicate_name_returns_error_without_persisting() {
     assert!(html.contains("/schedules/a/edit"), "got {html}");
 }
 
+/// Someone else deleted the schedule while its edit form was open.
+#[tokio::test]
+async fn edit_of_a_deleted_schedule_keeps_the_input_and_says_so() {
+    install_crypto();
+    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    Box::pin(seed_schedules(&state, vec![interval_schedule("a", "hi")])).await;
+    let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/schedules/gone/edit")
+        .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(interval_form(&bare_csrf, "gone", "keepme")))
+        .unwrap();
+    let res = build_router(state.clone()).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK, "re-renders, no redirect");
+    let html = body_string(res).await;
+    assert!(html.contains("action=\"/schedules/add\""), "got {html}");
+    assert!(html.contains("keepme"), "submitted input must be preserved");
+    assert_eq!(state.settings.load().schedules.len(), 1);
+}
+
 /// A create that fails store-level validation (duplicate name) must restore
 /// the editable form with the user's input — NOT render an interactive card
 /// for the rejected, never-persisted row (clicking such a card targeted a
@@ -405,6 +428,42 @@ async fn toggle_without_htmx_redirects() {
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert_eq!(res.headers().get(header::LOCATION).unwrap(), "/schedules");
     assert!(!state.settings.load().schedules[0].enabled);
+}
+
+/// A file saved before the 24 h limit still loads, but no save accepts it.
+/// The toggle must name the offending schedule, not answer with a 500.
+#[tokio::test]
+async fn toggle_reports_a_schedule_that_no_longer_validates() {
+    install_crypto();
+    let (state, _td_p, _td_m, td_s) = build_state_with_all_dirs(empty_helix()).await;
+    let mut legacy = interval_schedule("legacy", "x");
+    legacy.trigger = Trigger::Interval {
+        every: Duration::from_secs(48 * 3600),
+        days: WeekdaySet::default(),
+        active_from: None,
+        active_to: None,
+    };
+    twitch_1337_core::util::persist::atomic_save_ron_async(
+        &SettingsOverrides {
+            schedules: Some(vec![legacy]),
+            ..Default::default()
+        },
+        &td_s.path().join("settings.ron"),
+    )
+    .await
+    .unwrap();
+    let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
+    let res = build_router(state.clone())
+        .oneshot(card_post(
+            "/schedules/legacy/toggle",
+            &sid,
+            &csrf_cookie,
+            &bare_csrf,
+            true,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
 /// htmx delete answers with no card (the `outerHTML` swap removes it) and
