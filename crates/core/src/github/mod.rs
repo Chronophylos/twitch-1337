@@ -595,12 +595,27 @@ fn status_error(status: StatusCode, body: &[u8]) -> GithubError {
     match status.as_u16() {
         401 | 403 | 429 => GithubError::Auth(GithubCause::Status { status, message }),
         404 | 410 => GithubError::NotFound,
+        // A timed-out write may still have gone through.
+        408 => GithubError::Ambiguous(GithubCause::Status { status, message }),
         400..=499 => GithubError::Rejected {
             status: status.as_u16(),
             message,
         },
         _ => GithubError::Ambiguous(GithubCause::Status { status, message }),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn request_timeout_leaves_a_write_ambiguous() {
+    assert!(matches!(
+        status_error(StatusCode::REQUEST_TIMEOUT, b""),
+        GithubError::Ambiguous(_)
+    ));
+    assert!(matches!(
+        status_error(StatusCode::UNPROCESSABLE_ENTITY, b""),
+        GithubError::Rejected { .. }
+    ));
 }
 
 #[derive(Deserialize)]
