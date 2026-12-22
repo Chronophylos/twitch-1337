@@ -19,11 +19,21 @@ pub(crate) fn set_route(flight: &mut TrackedFlight, origin: &str, dest: &str) {
         return;
     }
 
-    if let Some((lat, lon, _)) = airport_coords(&dest) {
-        flight.dest_lat = Some(lat);
-        flight.dest_lon = Some(lon);
-    }
+    // An unlisted destination has no coordinates; the old ones would steer
+    // descent and divert checks to the wrong airport.
+    (flight.dest_lat, flight.dest_lon) =
+        airport_coords(&dest).map_or((None, None), |(lat, lon, _)| (Some(lat), Some(lon)));
     flight.route = Some((origin, dest));
+}
+
+#[cfg(test)]
+#[test]
+fn an_unlisted_destination_clears_the_old_coordinates() {
+    let mut flight = super::test_support::tracked_flight();
+    set_route(&mut flight, "EDDF", "EDDM");
+    assert!(flight.dest_lat.is_some() && flight.dest_lon.is_some());
+    set_route(&mut flight, "EDDF", "QQQQ");
+    assert_eq!((flight.dest_lat, flight.dest_lon), (None, None));
 }
 
 pub(crate) fn normalize_flight_code(value: &str) -> Option<String> {
