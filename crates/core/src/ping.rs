@@ -618,12 +618,28 @@ fn render_lines(template: &str, sender: &str, mentions: &[String]) -> Vec<String
         crate::twitch::chat_sender::fits_outbound(&fill(chunk))
     });
     let mut lines = vec![fill(&first)];
+    // The template alone fills the line: the cut would hit the mention, so
+    // every member goes on the lines after it.
+    if !crate::twitch::chat_sender::fits_outbound(&lines[0]) {
+        lines = vec![fill("")];
+        rest = mentions;
+    }
     while !rest.is_empty() {
         let (chunk, tail) = take_fitting(rest, crate::twitch::chat_sender::fits_outbound);
         lines.push(chunk);
         rest = tail;
     }
     lines
+}
+
+#[cfg(test)]
+#[test]
+fn a_template_that_fills_the_line_still_mentions_everyone() {
+    let mentions = ["@alice".to_owned(), "@bob".to_owned()];
+    let template = format!("{} {{mentions}}", "x".repeat(600));
+    let lines = render_lines(&template, "mod", &mentions);
+    assert_eq!(lines.get(1).map(String::as_str), Some("@alice @bob"));
+    assert_eq!(lines.len(), 2);
 }
 
 /// The longest prefix of `mentions`, joined by spaces, that `fits`, and the
