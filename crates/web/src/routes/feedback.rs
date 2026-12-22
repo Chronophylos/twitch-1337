@@ -489,6 +489,10 @@ fn describe(err: &ActionError, issue: Option<u64>) -> (StatusCode, String) {
             StatusCode::SERVICE_UNAVAILABLE,
             "GitHub is not configured.".to_owned(),
         ),
+        ActionError::NotSaved => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The entry could not be saved, so nothing was sent to GitHub. Check the bot's disk and try again.".to_owned(),
+        ),
         ActionError::Invalid { field, reason } => {
             let msg = match (*field, reason) {
                 ("title", InvalidReason::Empty) => "Title must not be empty.".to_owned(),
