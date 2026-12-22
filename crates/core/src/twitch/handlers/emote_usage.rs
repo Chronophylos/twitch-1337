@@ -272,7 +272,14 @@ pub async fn run_emote_usage_handler(
                     .unwrap_or_else(|| DEFAULT_API_BASE.into());
                 drop(snapshot);
                 if enabled {
-                    match fetch_global_set(&global_http, &base_url).await {
+                    // The request timeout is longer than the drain window; the
+                    // loop's first arm then stops the writer.
+                    let fetched = tokio::select! {
+                        biased;
+                        _ = lifecycle.wait_for_cancellation() => continue,
+                        fetched = fetch_global_set(&global_http, &base_url) => fetched,
+                    };
+                    match fetched {
                         Ok(rows) => {
                             let names = global_name_index(&rows);
                             if let Err(error) = emote_tracker
@@ -353,6 +360,11 @@ pub async fn run_emote_usage_handler(
                     usage_tx.send(events).is_ok()
                 });
                 if !sent {
+                    // Shutdown during the origin lookup stops the writer first;
+                    // the loop's first arm joins it.
+                    if lifecycle.is_cancelled() {
+                        continue;
+                    }
                     let error = fail_on_usage_writer_completion(&mut usage_tasks, None).await;
                     return Err(eyre::Report::new(error).wrap_err(USAGE_WRITER_FAILED));
                 }
@@ -407,6 +419,45 @@ mod tests {
             },
         ];
         assert_eq!(global_name_index(&rows).get("Same").unwrap(), "a");
+    }
+
+    #[tokio::test]
+    async fn shutdown_drops_a_stalled_global_set_request() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+        crate::install_crypto_provider();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(600)))
+            .mount(&server)
+            .await;
+        let mut settings = crate::settings::Settings::compiled_defaults();
+        settings.ai.emotes_agent.enabled = true;
+        settings.ai.emotes = Some(crate::settings::AiEmotes {
+            base_url: Some(server.uri()),
+            ..Default::default()
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let tracker = Arc::new(EmoteTrackerHandle::open(&dir.path().join("emotes.db")).unwrap());
+        let (_tx, rx) = broadcast::channel(1);
+        let lifecycle = Lifecycle::new();
+        let handler = tokio::spawn(run_emote_usage_handler(
+            rx,
+            tracker,
+            SettingsHandle::from_settings(settings),
+            "chan".into(),
+            "bot".into(),
+            lifecycle.clone(),
+        ));
+        while server.received_requests().await.unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        lifecycle.request_graceful_stop();
+        tokio::time::timeout(std::time::Duration::from_secs(5), handler)
+            .await
+            .expect("emote usage handler outlived shutdown")
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
