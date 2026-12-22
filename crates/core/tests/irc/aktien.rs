@@ -18,6 +18,25 @@ fn quote(c: f64, dp: Option<f64>) -> ResponseTemplate {
     ))
 }
 
+/// The provider timeout is longer than the shutdown drain window.
+#[tokio::test]
+async fn shutdown_drops_a_stalled_quote_lookup() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(quote(1.0, None).set_delay(Duration::from_secs(600)))
+        .mount(&server)
+        .await;
+    let bot = TestBotBuilder::new()
+        .with_finnhub_base_url(server.uri())
+        .spawn()
+        .await;
+    bot.send("alice", "!aktien NVDA").await;
+    while server.received_requests().await.unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn stocks_alias_replies_with_the_picks() {
     let server = MockServer::start().await;

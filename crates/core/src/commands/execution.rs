@@ -84,6 +84,20 @@ impl CommandCancellation {
         self.0.cancelled().await;
     }
 
+    /// Wait on a remote service, or stop as soon as shutdown starts: such a
+    /// wait can outlast the supervisor's drain window. Only for work that is
+    /// safe to drop halfway, never around a file write.
+    pub async fn race<F: Future>(
+        &self,
+        work: F,
+    ) -> std::result::Result<F::Output, CommandCancelled> {
+        tokio::select! {
+            biased;
+            () = self.cancelled() => Err(CommandCancelled),
+            output = work => Ok(output),
+        }
+    }
+
     /// Stop an invocation before its next externally visible operation.
     pub fn check(&self) -> std::result::Result<(), CommandCancelled> {
         if self.is_cancelled() {

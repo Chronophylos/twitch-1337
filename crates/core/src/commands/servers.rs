@@ -173,7 +173,11 @@ where
                 return Ok(());
             }
         };
-        let (reply, charged, category) = self.categorized_reply(ctx.args.join(" ").trim()).await;
+        let query = ctx.args.join(" ");
+        let (reply, charged, category) = ctx
+            .cancellation
+            .race(self.categorized_reply(query.trim()))
+            .await?;
         if !charged {
             self.cooldown.refund(user, stamp).await;
         }

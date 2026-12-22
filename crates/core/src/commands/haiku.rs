@@ -213,19 +213,20 @@ where
             },
         };
 
-        ctx.cancellation.check()?;
-        let result = observability::with_turn(
-            "haiku",
-            &profile.name,
-            &session_id,
-            Some(user.as_str()),
-            metrics::with_llm_scope(
+        let result = ctx
+            .cancellation
+            .race(observability::with_turn(
                 "haiku",
                 &profile.name,
-                tokio::time::timeout(timeout, llm_client.chat_completion(request)),
-            ),
-        )
-        .await;
+                &session_id,
+                Some(user.as_str()),
+                metrics::with_llm_scope(
+                    "haiku",
+                    &profile.name,
+                    tokio::time::timeout(timeout, llm_client.chat_completion(request)),
+                ),
+            ))
+            .await?;
 
         let response = match result {
             Ok(Ok(text)) => match format_haiku_for_chat(text.trim()) {
