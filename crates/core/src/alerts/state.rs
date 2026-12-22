@@ -33,6 +33,9 @@ pub struct SeenState {
     pub bfs: VecDeque<String>,
     #[serde(default)]
     pub paa: VecDeque<String>,
+    /// The last write failed, so the file lacks ids chat already saw.
+    #[serde(skip)]
+    pub unsaved: bool,
 }
 
 impl SeenState {
@@ -73,9 +76,11 @@ impl SeenState {
     /// Persist atomically, before the tick's alerts go to chat. A failed write
     /// is logged, never propagated: the in-memory set still dedupes while
     /// running, and the next poll rewrites the file.
-    pub async fn save(&self, data_dir: &Path) {
+    pub async fn save(&mut self, data_dir: &Path) {
         let path = data_dir.join(FILENAME);
-        if let Err(error) = crate::util::persist::atomic_save_ron_async(self, &path).await {
+        let saved = crate::util::persist::atomic_save_ron_async(self, &path).await;
+        self.unsaved = saved.is_err();
+        if let Err(error) = saved {
             crate::log_handled!(warn, error, "Failed to save alerts.ron");
         }
     }
