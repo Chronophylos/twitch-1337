@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-11-23
-summary: TaskSupervisor owns every task; one latched lifecycle state; bounded drain, then abort
+summary: TaskSupervisor owns every task; one latched lifecycle state; bounded drain, then a normal abort
 ---
 
 # ADR-0015: Lifecycle supervision — one owner for every task
@@ -41,8 +41,10 @@ This ADR records the design implemented from [`2026-09-23-candidate-08-lifecycle
    restarts it.
 5. **Bounded drain, then abort.** On stop, the supervisor first asks for
    cooperative cancellation and joins everything within `DRAIN_TIMEOUT`
-   (5 s). Work that is still running is then aborted and joined, and the run
-   ends as a Fault (`DrainTimeout`). Blocking closures cannot be aborted, so
+   (5 s). Work that is still running is then aborted and joined. That is a
+   normal end of a stop, not a Fault: a `warn` names the aborted tasks, and
+   the goodbye and exit code stay those of a graceful stop. A panic or error
+   during the drain still Faults. Blocking closures cannot be aborted, so
    their own bounds must keep them short (see `GENERATION_DEADLINE` for
    random flights).
 6. **Finalizers run last.** Ordered cleanup registered with
@@ -57,15 +59,21 @@ This ADR records the design implemented from [`2026-09-23-candidate-08-lifecycle
 ## Consequences
 
 - A new long-running task must be registered with the supervisor, or in a
-  `TaskGroup` under a registered parent, and must observe the lifecycle at its
-  await points. Otherwise it either holds shutdown up to the drain timeout or
-  outlives the runtime.
-- An await on external I/O that ignores cancellation can turn every shutdown
-  into a `DrainTimeout` fault: the alerts feed did this before PR #731. Race
-  such awaits against `wait_for_cancellation`.
-- Integration tests see the same path. `TestBot::shutdown` panics on
-  `DrainTimeout`, which is how the alerts regression surfaced.
+  `TaskGroup` under a registered parent. Otherwise it outlives the runtime.
+- A wait that ignores the stop makes it take 5 s longer. Race waits that can be
+  long (a remote service, a sleep) against `wait_for_cancellation`. A task with
+  work to do at the end, such as a final save, must race all of them: an
+  aborted task never gets there.
+- Short local steps need no check for a stop. They have the drain window to
+  finish, and an early return loses their result: the 1337 handler used to
+  drop the day's records that way.
+- Integration tests stay strict: `TestBot::shutdown` panics when a stop uses
+  up the drain window.
 - `crates/core/src/commands/execution.rs` tests prove the graceful drain
   waits for an in-flight command and for a blocking child that outlives its
   command, and `schedule_runner.rs` tests prove shutdown cancels and then
   joins every schedule child.
+
+## Amendments
+
+- 2026-12-22 (#1000): decision 5, aborting leftover work no longer Faults the run, because every forgotten wait had made a normal deploy end in a crash message. Dropping all waits at once unless marked was rejected: a forgotten mark would lose data silently, a forgotten wait only costs time.

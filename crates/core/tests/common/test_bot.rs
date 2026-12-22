@@ -106,6 +106,7 @@ pub struct TestBot {
     /// The Feedback Inbox `!fb` files into (`Services::feedback`).
     pub feedback: Arc<twitch_1337::feedback::FeedbackHub>,
     pub reminders: twitch_1337::reminders::ReminderHandle,
+    pub leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>>,
     /// Address the dashboard listener actually bound (`with_web`), so a test
     /// can bind port 0 and still reach it.
     web_addr: Option<std::net::SocketAddr>,
@@ -482,7 +483,9 @@ impl TestBotBuilder {
                     users: std::mem::take(&mut self.users),
                 })
             });
-            let leaderboard = load_leaderboard(data_dir.path()).unwrap();
+            let leaderboard = Arc::new(tokio::sync::RwLock::new(
+                load_leaderboard(data_dir.path()).unwrap(),
+            ));
             let hall_of_shame = load_hall_of_shame(data_dir.path()).unwrap();
             let (rat_inbox, whisper_inbox) = if self.rat {
                 let (tx, rx) = tokio::sync::mpsc::channel(16);
@@ -747,7 +750,7 @@ impl TestBotBuilder {
                 ai_memory,
                 chat_ctx,
                 emote_provider,
-                leaderboard: Arc::new(tokio::sync::RwLock::new(leaderboard)),
+                leaderboard: leaderboard.clone(),
                 hall_of_shame: Arc::new(tokio::sync::RwLock::new(hall_of_shame)),
                 aviation_tracker_tx,
                 primary_history_tap: Some(primary_history_tap.clone()),
@@ -885,6 +888,7 @@ impl TestBotBuilder {
                 bash_permits,
                 feedback: feedback_hub,
                 reminders,
+                leaderboard,
                 web_addr,
                 shutdown: Some(shutdown_tx),
                 bot_task: Some(bot_task),
@@ -1106,16 +1110,26 @@ impl TestBot {
         self.primary_history_snapshot().await.len()
     }
 
-    pub async fn shutdown(mut self) {
+    /// Send the stop signal without waiting; [`Self::shutdown`] still has to
+    /// be awaited.
+    pub fn request_stop(&mut self) {
         if let Some(tx) = self.shutdown.take() {
             tx.send(()).ok();
         }
+    }
+
+    /// Stop the bot and wait for it. Panics when the stop uses up the
+    /// supervisor's drain window: production then aborts the leftover tasks
+    /// with a warning, but here it means that some wait ignores the stop.
+    pub async fn shutdown(mut self) {
+        const DRAIN_WINDOW: Duration = Duration::from_secs(5);
+        self.request_stop();
         if let Some(handle) = self.bot_task.take() {
-            match tokio::time::timeout(super::GENEROUS_WAIT, handle).await {
+            match tokio::time::timeout(DRAIN_WINDOW, handle).await {
                 Ok(Ok(Ok(()))) => {}
                 Ok(Ok(Err(e))) => panic!("bot exited with error: {e:?}"),
                 Ok(Err(e)) => panic!("bot task panicked: {e:?}"),
-                Err(_) => panic!("bot shutdown timed out"),
+                Err(_) => panic!("bot shutdown used up its drain window"),
             }
         }
     }
