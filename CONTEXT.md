@@ -46,9 +46,9 @@ _Avoid_: init, hydrate, enrich.
 **Route Resolution**:
 Looking up a Tracked Flight's origin/destination via the route provider and
 applying it to the flight (also setting destination coordinates). Queued as a
-follow-up when a callsign is known and no route is set yet. Its outcome is
-Found, Miss, Error, or Timeout; only Found mutates the flight, every outcome is
-journalled.
+follow-up when a callsign is known and no route is set yet, and again some time
+after a failed lookup. Its outcome is Found, Miss, Error, or Timeout; only Found
+sets a route, every outcome is journalled.
 _Avoid_: route fetch, enrichment.
 
 **Target Confirmation**:

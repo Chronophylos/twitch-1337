@@ -51,5 +51,6 @@ fn pending_flight(tracked_at: Timestamp) -> TrackedFlight {
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
+        route_failed_at: None,
     }
 }

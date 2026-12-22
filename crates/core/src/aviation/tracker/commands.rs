@@ -679,6 +679,7 @@ async fn handle_track<T, L>(
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
+        route_failed_at: None,
     };
     seed_flight_aliases(&mut flight);
 
@@ -794,7 +795,7 @@ async fn handle_track<T, L>(
         return;
     }
 
-    resolve_route_if_needed(&mut flight, aviation_client).await;
+    resolve_route_if_needed(&mut flight, aviation_client, now).await;
 
     let mut response = track_started_response(
         &flight,
@@ -988,12 +989,16 @@ async fn handle_status<T, L>(
 /// On the `!track` initial poll: if the flight has a callsign and no route yet,
 /// resolve it. Keyed on `flight.callsign` so it covers both a callsign the Seed
 /// just resolved (hex track) and one known from the request.
-async fn resolve_route_if_needed(flight: &mut TrackedFlight, aviation_client: &AviationClient) {
+async fn resolve_route_if_needed(
+    flight: &mut TrackedFlight,
+    aviation_client: &AviationClient,
+    now: Timestamp,
+) {
     if flight.route.is_none()
         && let Some(callsign) = flight.callsign.clone()
     {
         let outcome = fetch_route(aviation_client, &callsign).await;
-        for event in apply_route_outcome(flight, &callsign, outcome) {
+        for event in apply_route_outcome(flight, &callsign, outcome, now) {
             event.emit();
         }
     }

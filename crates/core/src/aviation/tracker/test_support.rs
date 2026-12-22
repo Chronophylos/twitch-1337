@@ -46,6 +46,7 @@ pub(crate) fn tracked_flight() -> TrackedFlight {
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
+        route_failed_at: None,
     }
 }
 
@@ -84,5 +85,6 @@ pub(crate) fn pending_flight() -> TrackedFlight {
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
+        route_failed_at: None,
     }
 }
