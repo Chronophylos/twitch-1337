@@ -7,10 +7,12 @@
 //! from the dashboard never touches config.toml. Agents never override a
 //! profile's model / effort / tier; pick another profile instead.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+use indexmap::IndexMap;
+use llm::decision::{DecisionRequest, Question, StatePart, decide, decisions_endpoint};
 use llm::{ChatCompletionRequest, LlmClient, LlmError, Message, OpenAiClient, TraceIds};
 use parking_lot::Mutex;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
@@ -246,6 +248,9 @@ impl LlmRegistry {
         reason = "tokio Elapsed carries no information beyond the profile timeout"
     )]
     pub async fn test_profile(&self, prof: &AiProfile) -> Result<Duration, ProfileTestError> {
+        if prof.kind == ProfileKind::Decision {
+            return self.test_decision_profile(prof).await;
+        }
         let client = self.build_client(prof)?;
         let request = ChatCompletionRequest {
             model: prof.model.clone(),
@@ -265,6 +270,53 @@ impl LlmRegistry {
         )
         .await
         .map_err(|_| ProfileTestError::Llm(LlmError::Timeout))??;
+        Ok(started.elapsed())
+    }
+
+    /// Decision profiles do not speak chat completions (ADR-0010), so they are
+    /// tested with one minimal decision.
+    async fn test_decision_profile(&self, prof: &AiProfile) -> Result<Duration, ProfileTestError> {
+        let secret = self
+            .key_for(prof)
+            .map_err(|()| ProfileTestError::UnknownKey(prof.key.clone().unwrap_or_default()))?
+            .ok_or(ProfileTestError::MissingKey)?;
+        let endpoint = decisions_endpoint(
+            prof.base_url
+                .as_deref()
+                .or(prof.provider.caps().default_base_url)
+                .unwrap_or_default(),
+        )?;
+        let http = reqwest::Client::builder()
+            .user_agent(APP_USER_AGENT)
+            .build()
+            .map_err(LlmError::Http)?;
+        let request = DecisionRequest {
+            model: prof.model.clone(),
+            state: vec![StatePart::Text("OK".into())],
+            questions: BTreeMap::from([(
+                "test".to_owned(),
+                Question::Choice {
+                    instructions: "Pick yes.".into(),
+                    criteria: IndexMap::from([
+                        ("yes".to_owned(), "always".to_owned()),
+                        ("no".to_owned(), "never".to_owned()),
+                    ]),
+                },
+            )]),
+        };
+        let started = tokio::time::Instant::now();
+        crate::util::observability::metrics::with_llm_scope(
+            "profile_test",
+            &prof.name,
+            decide(
+                &http,
+                &endpoint,
+                Some(secret.expose_secret()),
+                &request,
+                Duration::from_secs(prof.timeout),
+            ),
+        )
+        .await?;
         Ok(started.elapsed())
     }
 
