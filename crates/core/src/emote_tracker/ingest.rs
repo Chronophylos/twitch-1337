@@ -1,5 +1,6 @@
 //! 7TV channel-set REST bootstrap/reconcile + EventAPI websocket ingest loop.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use super::rest::fetch_channel_set;
 use super::types::{NewSetEvent, SetChangeBatch, SetEventKind};
 use crate::lifecycle::Lifecycle;
 use crate::settings::{PotatAttributionSettings, SettingsHandle};
+use crate::twitch::helix_users::UserLookup;
 
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
@@ -56,7 +58,7 @@ enum SessionEnd {
 }
 
 /// Runtime configuration for the emote-set ingest task.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct IngestConfig {
     pub twitch_channel_id: String,
     /// Twitch login for Potat history URLs (`config.twitch.channel`).
@@ -65,6 +67,9 @@ pub struct IngestConfig {
     pub eventapi_url: String,
     /// Override for tests (`wiremock`); production uses [`POTAT_HISTORY_BASE_URL`].
     pub potat_history_base_url: String,
+    /// Resolves a requester's login to the user id stored with the event
+    /// (ADR-0021). `None` leaves the id empty.
+    pub user_lookup: Option<Arc<dyn UserLookup>>,
 }
 
 impl IngestConfig {
@@ -78,6 +83,7 @@ impl IngestConfig {
             rest_base_url: "https://7tv.io/v3".into(),
             eventapi_url: super::eventapi::EVENTAPI_URL.into(),
             potat_history_base_url: POTAT_HISTORY_BASE_URL.into(),
+            user_lookup: None,
         }
     }
 }
@@ -595,7 +601,33 @@ async fn maybe_attribute_batch_until(
     for event in &mut batch.events {
         attribute_one(event, &history, potat, soft_cap);
     }
+    if let Some(users) = &cfg.user_lookup {
+        tokio::select! {
+            biased;
+            _ = lifecycle.wait_for_cancellation() => return false,
+            () = resolve_requester_ids(users.as_ref(), batch) => {}
+        }
+    }
     !lifecycle.is_cancelled()
+}
+
+/// Logins change hands, so the event also keeps the user id. A failed lookup
+/// leaves it empty; the attribution by login still stands.
+async fn resolve_requester_ids(users: &dyn UserLookup, batch: &mut SetChangeBatch) {
+    let mut ids: HashMap<String, Option<String>> = HashMap::new();
+    for event in &mut batch.events {
+        let Some(login) = &event.requester_login else {
+            continue;
+        };
+        if !ids.contains_key(login) {
+            let id = users.user_id_by_login(login).await.unwrap_or_else(|error| {
+                warn!(?error, "requester id lookup failed; storing the login only");
+                None
+            });
+            ids.insert(login.clone(), id);
+        }
+        event.requester_twitch_id = ids.get(login).cloned().flatten();
+    }
 }
 
 /// How to treat a set-id mismatch against the REST active set.
@@ -750,6 +782,7 @@ mod tests {
         types::{SetEventKind, SetEventListFilter},
     };
     use crate::settings::{PotatAttributionSettings, Settings};
+    use crate::twitch::helix_users::UserLookupError;
     use rusqlite::Connection;
 
     use wiremock::matchers::{method, path};
@@ -785,6 +818,7 @@ mod tests {
             rest_base_url: format!("{}/v3", mock.uri()),
             eventapi_url: super::super::eventapi::EVENTAPI_URL.into(),
             potat_history_base_url: POTAT_HISTORY_BASE_URL.into(),
+            user_lookup: None,
         }
     }
 
@@ -796,6 +830,7 @@ mod tests {
             rest_base_url: "https://7tv.io/v3".into(),
             eventapi_url: super::super::eventapi::EVENTAPI_URL.into(),
             potat_history_base_url: format!("{}/emotes/history", mock.uri()),
+            user_lookup: None,
         }
     }
 
@@ -1082,6 +1117,43 @@ mod tests {
             via: None,
             attribution_method: None,
         }
+    }
+
+    struct OneUser;
+
+    #[async_trait::async_trait]
+    impl UserLookup for OneUser {
+        async fn user_id_by_login(&self, login: &str) -> Result<Option<String>, UserLookupError> {
+            Ok((login == "ringomar").then(|| "4711".to_owned()))
+        }
+
+        async fn logins_by_ids(
+            &self,
+            _: &[&str],
+        ) -> Result<HashMap<String, String>, UserLookupError> {
+            unreachable!("attribution only resolves logins")
+        }
+    }
+
+    #[tokio::test]
+    async fn attribution_stores_the_requesters_user_id() {
+        crate::install_crypto_provider();
+        let mock = MockServer::start().await;
+        let body = include_str!("fixtures/potat_history_standard.json");
+        history_mock()
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(&mock)
+            .await;
+        let cfg = IngestConfig {
+            user_lookup: Some(Arc::new(OneUser)),
+            ..potat_cfg(&mock)
+        };
+        let mut batch = batch_of(vec![add_event("e1", Some(POTAT_7TV_ID))]);
+
+        attribute(&potat_settings_handle(true), &cfg, &mut batch).await;
+
+        assert_eq!(batch.events[0].requester_login.as_deref(), Some("ringomar"));
+        assert_eq!(batch.events[0].requester_twitch_id.as_deref(), Some("4711"));
     }
 
     #[tokio::test]

@@ -471,7 +471,8 @@ pub(crate) fn spawn_handlers<T, L>(
         services.emote_tracker.clone(),
         services.twitch_channel_id.clone(),
     ) {
-        let cfg = crate::emote_tracker::IngestConfig::new(channel_id, services.channel.clone());
+        let mut cfg = crate::emote_tracker::IngestConfig::new(channel_id, services.channel.clone());
+        cfg.user_lookup = Some(services.user_lookup.clone());
         let settings = services.settings.clone();
         let task_lifecycle = lifecycle.clone();
         register_lifecycle_loop(
