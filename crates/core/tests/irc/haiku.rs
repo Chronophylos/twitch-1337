@@ -59,6 +59,41 @@ async fn haiku_command_includes_history_and_excludes_trigger() {
     bot.shutdown().await;
 }
 
+/// Both run on Aurora's Profile, so its effort and tier apply to them too.
+#[tokio::test]
+async fn haiku_and_news_use_the_profile_effort_and_tier() {
+    for command in ["!haiku", "!news"] {
+        let bot = TestBotBuilder::new()
+            .with_ai()
+            .with_settings(|o| {
+                o.ai.history.length = Some(10);
+                for profile in o.ai.profiles.iter_mut().flatten() {
+                    profile.reasoning_effort = Some("high".into());
+                    profile.service_tier = Some("flex".into());
+                }
+            })
+            .spawn()
+            .await;
+        bot.send("bob", "topic one").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        bot.llm.push_chat("Zeile eins / Zeile zwei / Zeile drei");
+        bot.send("alice", command).await;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while bot.llm.chat_calls().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("command calls the LLM");
+
+        let call = &bot.llm.chat_calls()[0];
+        assert_eq!(call.reasoning_effort.as_deref(), Some("high"), "{command}");
+        assert_eq!(call.service_tier.as_deref(), Some("flex"), "{command}");
+        bot.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn haiku_command_uses_only_last_80_messages() {
     let mut bot = TestBotBuilder::new()
