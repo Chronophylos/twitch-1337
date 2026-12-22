@@ -195,8 +195,7 @@ where
             // The media client is built once at composition. It is independent
             // of SearchClient construction, so a bad search URL only disables
             // web tools rather than hiding the rest of the AI command.
-            let media_http = reqwest::Client::builder()
-                .user_agent(crate::APP_USER_AGENT)
+            let media_http = twitch_1337_outbound::client()
                 .build()
                 .wrap_err("build media HTTP client for command composition")?;
             search.map(|client| ai::turn::AiWeb {
@@ -219,8 +218,7 @@ where
             commands::news_cooldown_duration,
         ));
 
-        let catalog_http = reqwest::Client::builder()
-            .user_agent(crate::APP_USER_AGENT)
+        let catalog_http = twitch_1337_outbound::client()
             .build()
             .wrap_err("build model catalog HTTP client for command composition")?;
         let model_catalog = Arc::new(ai::model_catalog::ModelCatalog::new(catalog_http));
@@ -482,8 +480,7 @@ pub(crate) fn spawn_handlers<T, L>(
             async move {
                 // 7TV REST and Potat history share this client; the timeout
                 // bounds each call so a stalled upstream cannot wedge ingest.
-                let http = reqwest::Client::builder()
-                    .user_agent(crate::APP_USER_AGENT)
+                let http = twitch_1337_outbound::client()
                     .timeout(crate::emote_tracker::INGEST_HTTP_TIMEOUT)
                     .build()
                     .wrap_err("build emote ingest HTTP client")?;

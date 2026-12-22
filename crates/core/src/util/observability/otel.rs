@@ -615,7 +615,7 @@ impl Exporters {
             value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, value);
         }
-        let client = reqwest::Client::builder()
+        let client = twitch_1337_outbound::client()
             .default_headers(headers)
             .timeout(EXPORT_TIMEOUT)
             .build()

@@ -205,7 +205,7 @@ async fn reminders_production_public_catalog_lists_command_and_friendly_tool_onl
         .with_web("127.0.0.1:0")
         .spawn()
         .await;
-    let client = reqwest::Client::new();
+    let client = twitch_1337_outbound::client().build().unwrap();
     let catalog: Value = client
         .get(bot.web_url("/commands.json"))
         .send()

@@ -589,7 +589,7 @@ mod tests {
             adsb_aggregators,
             "http://adsbdb.test".to_string(),
             "http://nominatim.test".to_string(),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
         )
     }
 

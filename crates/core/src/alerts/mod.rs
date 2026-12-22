@@ -6,7 +6,7 @@
 //!
 //! All feeds are free and keyless, so there is no config.toml section
 //! and everything lives in `settings.ron` and applies live; every request
-//! carries `APP_USER_AGENT`. Each feed has its own wall-clock due-gate, so a
+//! carries the bot's user agent. Each feed has its own wall-clock due-gate, so a
 //! `poll_secs` edit applies within a tick. Feed failures skip the tick with
 //! no retry: the next poll is the retry.
 //!
@@ -331,8 +331,7 @@ where
 /// Shared client for every alert feed: the bot's identifying User-Agent
 /// (Jolpica asks for one) and no credentials — all feeds are keyless.
 fn http_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(crate::APP_USER_AGENT)
+    twitch_1337_outbound::client()
         .timeout(std::time::Duration::from_secs(15))
         .build()
 }
@@ -661,7 +660,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(F1_PATH))
             .and(query_param("limit", "100"))
-            .and(header("user-agent", crate::APP_USER_AGENT))
+            .and(header("user-agent", twitch_1337_outbound::USER_AGENT))
             .respond_with(ResponseTemplate::new(200).set_body_string(F1_FIXTURE))
             .expect(1)
             .mount(&server)

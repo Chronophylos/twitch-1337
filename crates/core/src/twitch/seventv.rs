@@ -12,7 +12,6 @@ use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
 use crate::{
-    APP_USER_AGENT,
     emote_tracker::{EmoteMeaningRow, EmoteTrackerHandle},
     settings::SettingsHandle,
     settings::ai::AiEmotes,
@@ -159,8 +158,7 @@ impl SevenTvEmoteProvider {
             .ok_or_else(|| eyre!("emotes not configured"))?;
         let initial_caps = EmotesLiveCaps::from(cfg);
 
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
+        let http = twitch_1337_outbound::client()
             .timeout(REQUEST_TIMEOUT)
             .build()
             .wrap_err("Failed to build 7TV HTTP client")?;

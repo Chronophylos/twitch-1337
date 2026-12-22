@@ -12,17 +12,13 @@
 //! never registered with the model. AI tools have no per-tool settings
 //! toggle. Adding or removing the key needs a bot restart.
 
-use std::time::Duration;
-
 use eyre::{Result, WrapErr};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::APP_USER_AGENT;
 use twitch_1337_outbound::SendTraced as _;
 
 pub const DEFAULT_BASE_URL: &str = "https://api-eu.dhl.com";
-const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Events forwarded to the model. A const, not architecture — move it if
 /// transcripts show people asking about older stages.
@@ -114,14 +110,16 @@ pub struct DhlClient {
 impl DhlClient {
     pub fn new(api_key: SecretString) -> Result<Self> {
         Ok(Self {
-            http: http_client()?,
+            http: twitch_1337_outbound::client()
+                .build()
+                .wrap_err("build dhl HTTP client")?,
             base_url: DEFAULT_BASE_URL.to_string(),
             api_key,
         })
     }
 
     /// Test hook: custom base URL (e.g. wiremock). Caller supplies the HTTP
-    /// client; production [`Self::new`] uses [`http_client`].
+    /// client.
     pub fn with_base_url(
         http: reqwest::Client,
         base_url: impl Into<String>,
@@ -196,18 +194,6 @@ impl DhlClient {
     }
 }
 
-/// The key rides in the custom `DHL-API-Key` header, which reqwest does not
-/// strip on a cross-host redirect (it only strips `Authorization` and the
-/// like). DHL answers the tracking URL directly, so redirects are refused.
-fn http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(APP_USER_AGENT)
-        .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .wrap_err("build dhl HTTP client")
-}
-
 fn project(s: WireShipment) -> TrackedShipment {
     let (status_code, status_description, status_timestamp) = match s.status {
         Some(st) => (st.status_code, st.description, st.timestamp),
@@ -253,7 +239,7 @@ mod tests {
     fn test_client(server: &MockServer) -> DhlClient {
         crate::install_crypto_provider();
         DhlClient::with_base_url(
-            http_client().expect("dhl client"),
+            twitch_1337_outbound::client().build().unwrap(),
             server.uri(),
             SecretString::new("test-key".into()),
         )

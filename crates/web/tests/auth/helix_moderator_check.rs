@@ -17,7 +17,7 @@ async fn run_user_moderates_channel(body: Value) -> bool {
         .mount(&server)
         .await;
     twitch_1337_web::helix::user_moderates_channel(
-        &reqwest::Client::new(),
+        &twitch_1337_outbound::client().build().unwrap(),
         &server.uri(),
         "client-id",
         "user-token",

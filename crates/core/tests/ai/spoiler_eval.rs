@@ -74,7 +74,7 @@ async fn spoiler_eval_live() {
     };
     let model = std::env::var("SPOILER_EVAL_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_owned());
     twitch_1337::util::install_crypto_provider();
-    let http = reqwest::Client::new();
+    let http = twitch_1337_outbound::client().build().unwrap();
     let mut question = build_question();
     if std::env::var_os("SPOILER_EVAL_REVERSE").is_some() {
         let Question::Choice { criteria, .. } = &mut question;

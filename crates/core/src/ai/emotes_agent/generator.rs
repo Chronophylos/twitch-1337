@@ -211,9 +211,6 @@ impl Generator {
             .send_traced()
             .await
             .wrap_err_with(|| format!("fetch 7TV static frame {url}"))?;
-        if response.status().is_redirection() {
-            bail!("7TV CDN redirect refused");
-        }
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -333,11 +330,8 @@ mod tests {
             tracker.clone(),
             clock,
             dir.path().join("transcripts"),
-            reqwest::Client::new(),
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .expect("redirect-free CDN client"),
+            twitch_1337_outbound::client().build().unwrap(),
+            twitch_1337_outbound::client().build().unwrap(),
         );
         generator.cdn_base = format!("{}/emote", server.uri());
         (generator, tracker)

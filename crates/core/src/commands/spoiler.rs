@@ -41,8 +41,7 @@ pub struct SpoilerCommand {
 
 impl SpoilerCommand {
     pub fn new(registry: Arc<LlmRegistry>, settings: SettingsHandle) -> Result<Self> {
-        let api = reqwest::Client::builder()
-            .user_agent(crate::APP_USER_AGENT)
+        let api = twitch_1337_outbound::client()
             .build()
             .wrap_err("build spoiler decision HTTP client")?;
         Ok(Self {

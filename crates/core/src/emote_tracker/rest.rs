@@ -165,9 +165,12 @@ mod tests {
             .mount(&mock)
             .await;
 
-        let globals = fetch_global_set(&reqwest::Client::new(), &format!("{}/v3/", mock.uri()))
-            .await
-            .unwrap();
+        let globals = fetch_global_set(
+            &twitch_1337_outbound::client().build().unwrap(),
+            &format!("{}/v3/", mock.uri()),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             globals,
             [("g1", "EZ"), ("g2", "Clap")].map(|(id, name)| GlobalCatalogEmote {

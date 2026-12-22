@@ -531,7 +531,7 @@ impl TestBotBuilder {
                 .await
                 .expect("apply test overrides");
 
-            let http = reqwest::Client::new();
+            let http = twitch_1337_outbound::client().build().unwrap();
             let av_settings = settings_handle.load().aviationstack.clone();
             let aviation = AviationClient::new_with_base_url(
                 adsb_mock.uri(),
@@ -697,7 +697,7 @@ impl TestBotBuilder {
                 aviation: Some(aviation),
                 dhl: self.dhl_base_url.as_ref().map(|base| {
                     std::sync::Arc::new(twitch_1337::dhl::DhlClient::with_base_url(
-                        reqwest::Client::new(),
+                        twitch_1337_outbound::client().build().unwrap(),
                         base.clone(),
                         secrecy::SecretString::new("test".into()),
                     ))
@@ -705,7 +705,7 @@ impl TestBotBuilder {
                 ipinfo: None,
                 amp: self.amp_base_url.as_ref().map(|base| {
                     std::sync::Arc::new(twitch_1337::amp::AmpClient::with_http(
-                        reqwest::Client::new(),
+                        twitch_1337_outbound::client().build().unwrap(),
                         base.clone(),
                         "bot".to_owned(),
                         secrecy::SecretString::new("pw".into()),
@@ -713,7 +713,7 @@ impl TestBotBuilder {
                 }),
                 finnhub: self.finnhub_base_url.as_ref().map(|base| {
                     std::sync::Arc::new(twitch_1337::finnhub::FinnhubClient::with_base_url(
-                        reqwest::Client::new(),
+                        twitch_1337_outbound::client().build().unwrap(),
                         base.clone(),
                         secrecy::SecretString::new("test".into()),
                     ))

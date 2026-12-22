@@ -70,7 +70,7 @@ fn helix_http_client() -> Result<reqwest::Client> {
 }
 
 fn helix_http_client_with_timeout(request_timeout: std::time::Duration) -> Result<reqwest::Client> {
-    reqwest::Client::builder()
+    twitch_1337_outbound::client()
         .connect_timeout(HELIX_CONNECT_TIMEOUT)
         .timeout(request_timeout)
         .build()
@@ -823,7 +823,7 @@ async fn run_healthcheck() -> Result<()> {
         return Ok(());
     }
     let url = healthcheck_url(&config.web.bind_addr)?;
-    let res = reqwest::Client::builder()
+    let res = twitch_1337_outbound::client()
         .timeout(std::time::Duration::from_secs(2))
         .build()?
         .get(&url)

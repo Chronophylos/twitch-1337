@@ -72,7 +72,6 @@ const ARCHIVE_DEFAULT_LIMIT: usize = 50;
 const ARCHIVE_MAX_LIMIT: usize = 100;
 /// `user` without `date` reads this far back.
 const ARCHIVE_USER_WINDOW_DAYS: i64 = 365;
-const ARCHIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct SearchChatArgs {
@@ -222,10 +221,7 @@ impl ChatArchive {
         use eyre::WrapErr as _;
         // Third-party service: never follow its redirects, so it cannot point
         // the bot at an internal host.
-        let http = reqwest::Client::builder()
-            .user_agent(crate::APP_USER_AGENT)
-            .timeout(ARCHIVE_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
+        let http = twitch_1337_outbound::client()
             .build()
             .wrap_err("build chat archive HTTP client")?;
         let base_url = reqwest::Url::parse(base_url).wrap_err("parse ai.chat_logs.base_url")?;

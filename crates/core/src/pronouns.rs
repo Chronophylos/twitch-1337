@@ -12,7 +12,6 @@ use std::time::Duration;
 use serde::Deserialize;
 use tokio::sync::OnceCell;
 
-use crate::APP_USER_AGENT;
 use twitch_1337_outbound::SendTraced as _;
 
 const DEFAULT_BASE_URL: &str = "https://api.pronouns.alejo.io/v1";
@@ -44,10 +43,7 @@ pub struct PronounsClient {
 
 impl PronounsClient {
     pub fn new() -> reqwest::Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(TIMEOUT)
-            .build()?;
+        let http = twitch_1337_outbound::client().timeout(TIMEOUT).build()?;
         Ok(Self::with_base_url(http, DEFAULT_BASE_URL))
     }
 
@@ -130,7 +126,10 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(table_json()))
             .mount(server)
             .await;
-        PronounsClient::with_base_url(reqwest::Client::new(), server.uri())
+        PronounsClient::with_base_url(
+            twitch_1337_outbound::client().build().unwrap(),
+            server.uri(),
+        )
     }
 
     #[tokio::test]

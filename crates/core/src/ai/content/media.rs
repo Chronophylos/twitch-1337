@@ -295,7 +295,7 @@ mod tests {
     fn client() -> MediaClient {
         crate::install_crypto_provider();
         MediaClient::new(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             "open_ai_compatible",
             "media".to_string(),
             "https://example.invalid/v1".to_string(),
@@ -357,7 +357,7 @@ mod tests {
             .await;
 
         let c = MediaClient::new(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             "open_ai_compatible",
             "media".to_string(),
             format!("{}/v1", server.uri()),
@@ -390,7 +390,7 @@ mod tests {
             .mount(&server)
             .await;
         let c = MediaClient::new(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             "open_ai_compatible",
             "media".to_string(),
             server.uri(),
@@ -420,7 +420,7 @@ mod tests {
             .await;
 
         let c = MediaClient::new(
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             "open_ai_compatible",
             "media".to_string(),
             format!("{}/v1", server.uri()),

@@ -14,14 +14,6 @@ use jiff::{
     tz::{AmbiguousOffset, Offset, TimeZone},
 };
 
-/// Application user-agent string used in HTTP requests.
-pub static APP_USER_AGENT: &str = concat!(
-    env!("CARGO_PKG_NAME"),
-    "/",
-    env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/Chronophylos/twitch-1337)",
-);
-
 /// Returns the data directory path, resolved from `$DATA_DIR` env var.
 ///
 /// Defaults to `/var/lib/twitch-1337` when the env var is not set.

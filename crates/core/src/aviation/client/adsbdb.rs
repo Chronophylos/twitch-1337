@@ -175,7 +175,7 @@ mod tests {
             Vec::new(),
             server.uri(),
             "http://nominatim.test".to_string(),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
         );
 
         // ZZ is not in airlines.csv, so only the API can resolve it.
@@ -196,7 +196,7 @@ mod tests {
             Vec::new(),
             server.uri(),
             "http://nominatim.test".to_string(),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
         );
 
         let route = client
@@ -221,7 +221,7 @@ mod tests {
             Vec::new(),
             server.uri(),
             "http://nominatim.test".to_string(),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
         );
 
         for callsign in ["../admin", "DLH1?x=1", "DLH12345X", "DLH 12"] {

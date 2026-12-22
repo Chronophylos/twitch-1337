@@ -1459,9 +1459,9 @@ mod turn_tests {
                 content::SearchClient::new_with_client(
                     base_url,
                     Duration::from_secs(5),
-                    reqwest::Client::new(),
+                    twitch_1337_outbound::client().build().unwrap(),
                 ),
-                reqwest::Client::new(),
+                twitch_1337_outbound::client().build().unwrap(),
                 registry.clone(),
                 settings.clone(),
                 Duration::from_secs(300),
@@ -1488,7 +1488,9 @@ mod turn_tests {
             bot_username: "utilitybot".into(),
             repology: Arc::new(crate::repology::RepologyClient::new().unwrap()),
             pronouns: Arc::new(crate::pronouns::PronounsClient::new().unwrap()),
-            model_catalog: Arc::new(ModelCatalog::new(reqwest::Client::new())),
+            model_catalog: Arc::new(ModelCatalog::new(
+                twitch_1337_outbound::client().build().unwrap(),
+            )),
             mouths: Arc::new(MouthRouter {
                 aurora: None,
                 grok: None,
@@ -1498,12 +1500,12 @@ mod turn_tests {
             )),
             dhl: None,
             rdap: Arc::new(crate::rdap::RdapClient::with_base_url(
-                reqwest::Client::new(),
+                twitch_1337_outbound::client().build().unwrap(),
                 backend_base,
             )),
             ipinfo: None,
             finnhub: Some(Arc::new(crate::finnhub::FinnhubClient::with_base_url(
-                reqwest::Client::new(),
+                twitch_1337_outbound::client().build().unwrap(),
                 backend_base,
                 secrecy::SecretString::new("key".into()),
             ))),

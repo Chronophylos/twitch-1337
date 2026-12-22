@@ -34,7 +34,7 @@ not a wrapper client. Each upstream keeps its own error type (ADR-0012).
 |---|---|---|
 | Body limit, decompressed | 4 MiB | 8 or 16 MiB where an upstream answers with more, e.g. Repology; limits on content a viewer chose |
 | Timeout | 10 s | whatever a client needs; LLM calls use their Profile's |
-| Redirects | refused, as an error | RDAP, link correction, and the guarded client for viewer and model links |
+| Redirects | refused, as an error | RDAP, link correction, GitHub (it answers 301 for a transferred issue), and the guarded client for viewer and model links |
 | Retry | none | one, for pronouns, adsbdb, RDAP and Helix user lookups |
 
 **A retry** is a single one, for a GET that failed to connect or got a 502, 503

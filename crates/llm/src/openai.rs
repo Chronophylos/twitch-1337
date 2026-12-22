@@ -340,6 +340,10 @@ impl OpenAiClient {
         }
     }
 
+    /// Callers bound each call with their profile's timeout, which settings
+    /// cap at this. The client only has to allow it.
+    const MAX_CALL: std::time::Duration = std::time::Duration::from_secs(600);
+
     /// `is_openrouter` selects the reasoning dialect. It is an explicit
     /// argument rather than a URL sniff because a self-hosted proxy can
     /// speak OpenRouter's dialect from any hostname, and because the
@@ -349,7 +353,6 @@ impl OpenAiClient {
     pub fn new(
         api_key: &str,
         base_url: Option<&str>,
-        user_agent: &str,
         is_openrouter: bool,
         provider_name: &'static str,
     ) -> Result<Self> {
@@ -372,8 +375,8 @@ impl OpenAiClient {
         );
         headers.insert("X-Title", HeaderValue::from_static("twitch-1337"));
 
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent)
+        let http = twitch_1337_outbound::client()
+            .timeout(Self::MAX_CALL)
             .default_headers(headers)
             .build()?;
 
@@ -699,7 +702,7 @@ mod tests {
             )
             .mount(&server)
             .await;
-        let client = OpenAiClient::new("k", Some(&server.uri()), "ua", false, "open_ai").unwrap();
+        let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
         let err = client
             .chat_completion_with_tools_untraced(req_with_rounds(vec![]))
             .await
@@ -723,7 +726,7 @@ mod tests {
             )
             .mount(&server)
             .await;
-        let client = OpenAiClient::new("k", Some(&server.uri()), "ua", false, "open_ai").unwrap();
+        let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
         let exporter = InMemorySpanExporter::default();
         let provider = SdkTracerProvider::builder()
             .with_simple_exporter(exporter.clone())
@@ -895,14 +898,9 @@ mod tests {
             )
             .mount(&server)
             .await;
-        let client = OpenAiClient::new(
-            "k",
-            Some(&format!("{}/v1", server.uri())),
-            "ua",
-            false,
-            "open_ai",
-        )
-        .unwrap();
+        let client =
+            OpenAiClient::new("k", Some(&format!("{}/v1", server.uri())), false, "open_ai")
+                .unwrap();
         let mut req = req_with_rounds(vec![]);
         req.tail_messages = vec![Message::assistant("draft"), Message::user("shorter")];
         crate::client::LlmClient::chat_completion_with_tools(&client, req)
@@ -978,14 +976,8 @@ mod tests {
         ensure_crypto_provider();
         // A self-hosted OpenRouter-compatible proxy has no "openrouter.ai" in
         // its URL but still speaks the reasoning-object dialect.
-        let c = OpenAiClient::new(
-            "k",
-            Some("https://proxy.internal/v1"),
-            "ua",
-            true,
-            "open_router",
-        )
-        .unwrap();
+        let c =
+            OpenAiClient::new("k", Some("https://proxy.internal/v1"), true, "open_router").unwrap();
         let (flat, obj) = c.map_reasoning(Some("high".into()));
         assert!(flat.is_none());
         assert_eq!(obj.map(|r| r.effort), Some("high".to_string()));
@@ -994,14 +986,8 @@ mod tests {
     #[test]
     fn plain_openai_dialect_even_on_an_openrouter_url() {
         ensure_crypto_provider();
-        let c = OpenAiClient::new(
-            "k",
-            Some("https://openrouter.ai/api/v1"),
-            "ua",
-            false,
-            "open_ai",
-        )
-        .unwrap();
+        let c =
+            OpenAiClient::new("k", Some("https://openrouter.ai/api/v1"), false, "open_ai").unwrap();
         let (flat, obj) = c.map_reasoning(Some("high".into()));
         assert_eq!(flat, Some("high".to_string()));
         assert!(obj.is_none());
@@ -1023,14 +1009,9 @@ mod tests {
             )
             .mount(&server)
             .await;
-        let client = OpenAiClient::new(
-            "k",
-            Some(&format!("{}/v1", server.uri())),
-            "ua",
-            false,
-            "open_ai",
-        )
-        .unwrap();
+        let client =
+            OpenAiClient::new("k", Some(&format!("{}/v1", server.uri())), false, "open_ai")
+                .unwrap();
         let req = ChatCompletionRequest {
             model: "m".to_string(),
             messages: vec![crate::types::Message::user("hi")],
@@ -1060,14 +1041,9 @@ mod tests {
             )
             .mount(&server)
             .await;
-        let client = OpenAiClient::new(
-            "k",
-            Some(&format!("{}/v1", server.uri())),
-            "ua",
-            false,
-            "open_ai",
-        )
-        .unwrap();
+        let client =
+            OpenAiClient::new("k", Some(&format!("{}/v1", server.uri())), false, "open_ai")
+                .unwrap();
         let mut req = req_with_rounds(vec![]);
         req.required_tool = Some("web_search".into());
         crate::client::LlmClient::chat_completion_with_tools(&client, req)

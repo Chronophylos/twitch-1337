@@ -15,19 +15,14 @@
 //! build is skipped like an absent one. Mouths never join IRC; their
 //! messages come back on the broadcast and `echo.rs` filters them.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use eyre::{Result, WrapErr as _};
 use serde::Serialize;
 use twitch_irc::login::LoginCredentials;
 
-use crate::util::APP_USER_AGENT;
 use twitch_1337_outbound::{SendTraced as _, TracedResponse};
-
-/// Ceiling on any single Helix call made by a mouth. Without it a hung
-/// connection blocks the caller forever.
-pub(crate) const HELIX_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -154,11 +149,9 @@ impl<L: LoginCredentials> HelixMouth<L> {
         login: String,
         base_url: String,
     ) -> Result<Self> {
-        // Commands run inline in the dispatcher loop: an untimed POST here
-        // would wedge every command, not just this one.
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(HELIX_TIMEOUT)
+        // The client's timeout matters here: commands run inline in the
+        // dispatcher loop, so a hung POST would wedge every command.
+        let http = twitch_1337_outbound::client()
             .build()
             .wrap_err("failed to build Twitch chat-send HTTP client")?;
 

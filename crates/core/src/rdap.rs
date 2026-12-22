@@ -4,17 +4,14 @@
 //! a handful of fields; vCards are never forwarded raw.
 
 use std::net::IpAddr;
-use std::time::Duration;
 
 use eyre::{Result, WrapErr, eyre};
 use serde::{Deserialize, Serialize};
 
-use crate::APP_USER_AGENT;
 use crate::util::net::is_blocked_host_literal;
 use twitch_1337_outbound::SendTraced as _;
 
 pub const DEFAULT_BASE_URL: &str = "https://rdap.org";
-const TIMEOUT: Duration = Duration::from_secs(10);
 /// rdap.org answers with one redirect to the authoritative server; an RIR
 /// may hand transferred space on once more. Five hops is generous.
 const MAX_REDIRECTS: usize = 5;
@@ -204,7 +201,7 @@ impl RdapClient {
     }
 
     /// Test hook: custom base URL (e.g. wiremock). Caller supplies the HTTP
-    /// client; production [`Self::new`] uses [`http_client`].
+    /// client.
     pub fn with_base_url(http: reqwest::Client, base_url: impl Into<String>) -> Self {
         Self {
             http,
@@ -279,9 +276,7 @@ fn http_client() -> Result<reqwest::Client> {
             attempt.follow()
         }
     });
-    reqwest::Client::builder()
-        .user_agent(APP_USER_AGENT)
-        .timeout(TIMEOUT)
+    twitch_1337_outbound::client()
         .redirect(policy)
         .build()
         .wrap_err("build RDAP HTTP client")

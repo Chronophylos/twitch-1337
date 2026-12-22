@@ -12,7 +12,7 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use twitch_irc::login::LoginCredentials;
 
-use crate::util::{APP_USER_AGENT, clock::Clock, to_berlin, truncate_response};
+use crate::util::{clock::Clock, to_berlin, truncate_response};
 use twitch_1337_outbound::SendTraced as _;
 
 pub const FIRST_WHISPER_MAX_CHARS: usize = 500;
@@ -274,8 +274,7 @@ where
 /// Whispers are sent one after another, so a stalled request holds up every
 /// later one.
 fn http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .user_agent(APP_USER_AGENT)
+    twitch_1337_outbound::client()
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .wrap_err("failed to build Twitch whisper HTTP client")

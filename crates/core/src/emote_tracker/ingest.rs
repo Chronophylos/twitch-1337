@@ -790,7 +790,7 @@ mod tests {
 
     async fn attribute(settings: &SettingsHandle, cfg: &IngestConfig, batch: &mut SetChangeBatch) {
         maybe_attribute_batch_until(
-            &reqwest::Client::new(),
+            &twitch_1337_outbound::client().build().unwrap(),
             settings,
             cfg,
             batch,
@@ -886,9 +886,14 @@ mod tests {
         let handle = EmoteTrackerHandle::open(&db_path).unwrap();
         let cfg = rest_cfg(&mock, channel_id);
 
-        let result = startup_reconcile_once(&handle, &reqwest::Client::new(), &cfg, None)
-            .await
-            .unwrap();
+        let result = startup_reconcile_once(
+            &handle,
+            &twitch_1337_outbound::client().build().unwrap(),
+            &cfg,
+            None,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(result.user_id, "01USER");
         assert_eq!(result.set_id, "set123");
@@ -926,9 +931,14 @@ mod tests {
             .unwrap();
         let cfg = rest_cfg(&mock, channel_id);
 
-        startup_reconcile_once(&handle, &reqwest::Client::new(), &cfg, None)
-            .await
-            .unwrap();
+        startup_reconcile_once(
+            &handle,
+            &twitch_1337_outbound::client().build().unwrap(),
+            &cfg,
+            None,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(count_events(&db_path, SetEventKind::Bootstrap), 1);
         assert_eq!(count_events(&db_path, SetEventKind::Add), 0);
@@ -949,7 +959,7 @@ mod tests {
         let ingest = tokio::spawn(run_set_ingest(
             Arc::new(handle),
             rest_cfg(&mock, channel_id),
-            reqwest::Client::new(),
+            twitch_1337_outbound::client().build().unwrap(),
             SettingsHandle::from_settings(crate::settings::Settings::compiled_defaults()),
             lifecycle.clone(),
         ));
@@ -981,10 +991,15 @@ mod tests {
         let lifecycle = Lifecycle::new();
         lifecycle.request_graceful_stop();
 
-        let result =
-            startup_reconcile_once_until(&handle, &reqwest::Client::new(), &cfg, None, &lifecycle)
-                .await
-                .unwrap();
+        let result = startup_reconcile_once_until(
+            &handle,
+            &twitch_1337_outbound::client().build().unwrap(),
+            &cfg,
+            None,
+            &lifecycle,
+        )
+        .await
+        .unwrap();
 
         assert!(result.is_none());
         assert_eq!(count_events(&db_path, SetEventKind::Bootstrap), 0);
@@ -1007,16 +1022,21 @@ mod tests {
         let handle = EmoteTrackerHandle::open(&db_path).unwrap();
         let cfg = rest_cfg(&mock, channel_id);
 
-        startup_reconcile_once(&handle, &reqwest::Client::new(), &cfg, None)
-            .await
-            .unwrap();
+        startup_reconcile_once(
+            &handle,
+            &twitch_1337_outbound::client().build().unwrap(),
+            &cfg,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(count_events(&db_path, SetEventKind::Gap), 0);
 
         let mut remembered = active_set.to_string();
         let mut gap_started_at = None;
         handle_possible_set_switch(
             &handle,
-            &reqwest::Client::new(),
+            &twitch_1337_outbound::client().build().unwrap(),
             &cfg,
             &mut gap_started_at,
             &mut remembered,
@@ -1064,15 +1084,20 @@ mod tests {
         let handle = EmoteTrackerHandle::open(&db_path).unwrap();
         let cfg = rest_cfg(&mock, channel_id);
 
-        startup_reconcile_once(&handle, &reqwest::Client::new(), &cfg, None)
-            .await
-            .unwrap();
+        startup_reconcile_once(
+            &handle,
+            &twitch_1337_outbound::client().build().unwrap(),
+            &cfg,
+            None,
+        )
+        .await
+        .unwrap();
 
         let mut remembered = old_set.to_string();
         let mut gap_started_at = None;
         handle_possible_set_switch(
             &handle,
-            &reqwest::Client::new(),
+            &twitch_1337_outbound::client().build().unwrap(),
             &cfg,
             &mut gap_started_at,
             &mut remembered,
@@ -1418,7 +1443,7 @@ mod tests {
             Duration::from_secs(5),
             run_eventapi_session(
                 &handle,
-                &reqwest::Client::new(),
+                &twitch_1337_outbound::client().build().unwrap(),
                 &cfg,
                 &potat_settings_handle(false),
                 user_id,

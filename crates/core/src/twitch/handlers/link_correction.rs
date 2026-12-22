@@ -7,7 +7,7 @@
 //! locally to `xnotme.com`. Everything is live-tunable via
 //! `link_correction` settings; disabled kinds never occupy a candidate slot.
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc};
 
 use reqwest::Client;
 use tokio::sync::broadcast;
@@ -18,7 +18,6 @@ use twitch_irc::{
 use url::Url;
 
 use crate::{
-    APP_USER_AGENT,
     lifecycle::Lifecycle,
     settings::{LinkCorrectionSettings, SettingsHandle},
     spoiler::url::{REDDIT_HOSTS, reddit_post},
@@ -38,10 +37,6 @@ pub mod msg {
         format!("{prefix} {url}")
     }
 }
-
-/// An unanswered request would block the whole handler loop, so this is not
-/// optional.
-const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Mydealz hosts that carry real deal pages. All paths are eligible.
 const MYDEALZ_HOSTS: &[&str] = &["mydealz.de", "www.mydealz.de"];
@@ -324,6 +319,13 @@ fn candidates(text: &str, settings: &LinkCorrectionSettings) -> Vec<Candidate> {
     out
 }
 
+/// Following redirects is how a share link resolves.
+fn http_client() -> reqwest::Result<Client> {
+    twitch_1337_outbound::client()
+        .redirect(reqwest::redirect::Policy::default())
+        .build()
+}
+
 /// Resolve redirects. `None` when the request failed or the response was not
 /// a success; the final URL is returned otherwise. Never faults the task.
 /// `None` also when shutdown starts first: the request timeout is longer than
@@ -381,12 +383,7 @@ pub async fn run_link_correction_handler<T, L>(
     T: Transport,
     L: LoginCredentials,
 {
-    // mydealz answers 403 without a User-Agent.
-    let http = match Client::builder()
-        .user_agent(APP_USER_AGENT)
-        .timeout(HTTP_TIMEOUT)
-        .build()
-    {
+    let http = match http_client() {
         Ok(c) => c,
         // Optional client construction is an owned task failure, not a reason
         // to park forever under a live supervisor.
@@ -738,11 +735,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let http = Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(HTTP_TIMEOUT)
-            .build()
-            .unwrap();
+        let http = http_client().unwrap();
         let target = Url::parse(&format!("{}/redirect", server.uri())).unwrap();
         let resolved = head(&http, &target, &Lifecycle::new())
             .await
@@ -752,6 +745,8 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_drops_a_stalled_head_request() {
+        use std::time::Duration;
+
         use wiremock::matchers::method;
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -761,7 +756,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
             .mount(&server)
             .await;
-        let http = Client::new();
+        let http = http_client().unwrap();
         let target = Url::parse(&server.uri()).unwrap();
         let lifecycle = Lifecycle::new();
         let stop = async {
@@ -789,11 +784,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let http = Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(HTTP_TIMEOUT)
-            .build()
-            .unwrap();
+        let http = http_client().unwrap();
         let target = Url::parse(&server.uri()).unwrap();
         assert!(head(&http, &target, &Lifecycle::new()).await.is_none());
     }
@@ -805,11 +796,7 @@ mod tests {
     async fn unshortens_live_share_link() {
         crate::util::install_crypto_provider();
         let url = Url::parse("https://www.mydealz.de/share-deal-from-app/2834021").unwrap();
-        let http = Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(HTTP_TIMEOUT)
-            .build()
-            .unwrap();
+        let http = http_client().unwrap();
         let resolved = head(&http, &url, &Lifecycle::new())
             .await
             .expect("resolved");

@@ -307,9 +307,8 @@ mod tests {
             tracker.clone(),
             clock,
             dir.path().join("transcripts"),
-            reqwest::Client::new(),
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
+            twitch_1337_outbound::client().build().unwrap(),
+            twitch_1337_outbound::client()
                 .build()
                 .expect("redirect-free CDN client"),
             Lifecycle::new(),

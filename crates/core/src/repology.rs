@@ -5,7 +5,6 @@ use eyre::{Result, WrapErr};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Map;
 
-use crate::APP_USER_AGENT;
 use twitch_1337_outbound::{SendTraced as _, TracedResponse, read_capped};
 
 pub const FILTERED_SUITE_CAP: usize = 3;
@@ -170,7 +169,6 @@ pub fn collapse_hits(
 }
 
 const DEFAULT_BASE_URL: &str = "https://repology.org";
-const TIMEOUT: Duration = Duration::from_secs(10);
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
 /// A project lists every repository that packages it: `linux` is 8.4 MB.
 const MAX_BODY_BYTES: u64 = 16 * 1024 * 1024;
@@ -231,9 +229,7 @@ pub enum RepologyError {
 
 impl RepologyClient {
     pub fn new() -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(APP_USER_AGENT)
-            .timeout(TIMEOUT)
+        let http = twitch_1337_outbound::client()
             .build()
             .wrap_err("build repology HTTP client")?;
         Ok(Self {
@@ -243,8 +239,7 @@ impl RepologyClient {
         })
     }
 
-    /// Test hook: custom base URL (e.g. wiremock). Caller supplies the HTTP client
-    /// (production [`Self::new`] sets [`APP_USER_AGENT`] and a 10s timeout).
+    /// Test hook: custom base URL (e.g. wiremock).
     pub fn with_base_url(http: reqwest::Client, base_url: impl Into<String>) -> Self {
         Self {
             http,
@@ -447,7 +442,10 @@ mod tests {
 
     fn test_client(server: &MockServer) -> RepologyClient {
         crate::install_crypto_provider();
-        RepologyClient::with_base_url(reqwest::Client::new(), server.uri())
+        RepologyClient::with_base_url(
+            twitch_1337_outbound::client().build().unwrap(),
+            server.uri(),
+        )
     }
 
     #[tokio::test]

@@ -1,15 +1,57 @@
-//! Rules for every outbound HTTP request (ADR-0025): one traced send, and
-//! response bodies that are size-limited unless a caller names another limit.
+//! Rules for every outbound HTTP request (ADR-0025): clients with a timeout
+//! and no redirects, one traced send, and response bodies that are
+//! size-limited. A caller that needs something else overrides it by name.
 //!
 //! The crate name starts with `twitch-1337` on purpose: log and trace filters
 //! match targets by prefix, so `http.client` spans pass the same filters as
 //! our other crates.
 
+use std::time::Duration;
+
 use futures_util::StreamExt as _;
 use reqwest::header::HeaderMap;
-use reqwest::{RequestBuilder, Response, StatusCode, Url};
+use reqwest::redirect::Policy;
+use reqwest::{ClientBuilder, RequestBuilder, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use tracing::{Instrument as _, Span, field::Empty, info_span};
+
+/// `User-Agent` of every request, unless a client overrides it.
+pub const USER_AGENT: &str = concat!(
+    "twitch-1337-core/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/Chronophylos/twitch-1337)",
+);
+
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Start of every HTTP client; clippy refuses `reqwest::Client::builder` and
+/// `new` elsewhere. Sets [`USER_AGENT`], a 10 s timeout for the whole request,
+/// and refuses redirects: the bot calls fixed addresses, so a redirect means
+/// the address is outdated, and a key in a custom header would follow it to
+/// another host.
+///
+/// Override with [`ClientBuilder::timeout`] or [`ClientBuilder::redirect`].
+/// Install a crypto provider before `build`.
+pub fn client() -> ClientBuilder {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place clients start from"
+    )]
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(DEFAULT_TIMEOUT)
+        .redirect(Policy::custom(|attempt| {
+            let host = attempt.url().host_str().unwrap_or_default().to_owned();
+            attempt.error(RedirectRefused { host })
+        }))
+}
+
+/// Names the host only: a path or query can hold keys or user input.
+#[derive(Debug, thiserror::Error)]
+#[error("refused a redirect to {host}")]
+struct RedirectRefused {
+    host: String,
+}
 
 /// `server.address` for requests whose target a viewer or the model chose.
 const DYNAMIC_SERVER_ADDRESS: &str = "dynamic";
@@ -281,7 +323,7 @@ mod tests {
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{BodyError, DEFAULT_MAX_BYTES, JsonError, SendTraced as _, read_capped};
+    use super::{BodyError, DEFAULT_MAX_BYTES, JsonError, SendTraced as _, client, read_capped};
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);
@@ -336,7 +378,9 @@ mod tests {
         let server = server(503, "down").await;
         let (buf, _guard) = capture();
 
-        let body = reqwest::Client::new()
+        let body = client()
+            .build()
+            .unwrap()
             .get(format!("{}/secret/path", server.uri()))
             .query(&[("api_key", "SECRET")])
             .send_traced()
@@ -367,7 +411,9 @@ mod tests {
         let server = server(404, "").await;
         let (buf, _guard) = capture();
 
-        let response = reqwest::Client::new()
+        let response = client()
+            .build()
+            .unwrap()
             .get(server.uri())
             .send_traced_dynamic()
             .await
@@ -388,7 +434,9 @@ mod tests {
         let server = server(200, "0123456789").await;
         let (buf, _guard) = capture();
 
-        let response = reqwest::Client::new()
+        let response = client()
+            .build()
+            .unwrap()
             .get(server.uri())
             .send_traced()
             .await
@@ -410,7 +458,9 @@ mod tests {
         for (len, fits) in [(limit, true), (limit + 1, false)] {
             let server = server(200, &format!("\"{}\"", "x".repeat(len - 2))).await;
             let get = || async {
-                reqwest::Client::new()
+                client()
+                    .build()
+                    .unwrap()
                     .get(server.uri())
                     .send_traced()
                     .await
@@ -427,7 +477,9 @@ mod tests {
         let server = server(200, "<html>").await;
         let (buf, _guard) = capture();
 
-        let response = reqwest::Client::new()
+        let response = client()
+            .build()
+            .unwrap()
             .get(server.uri())
             .send_traced()
             .await
@@ -438,5 +490,41 @@ mod tests {
         let out = buf.output();
         assert!(out.contains("error.type=\"decode\""), "{out}");
         assert!(out.contains("otel.status_code=\"ERROR\""), "{out}");
+    }
+
+    /// The default must not answer with the 3xx either: callers that only
+    /// check for client and server errors would read it as a success.
+    #[tokio::test]
+    async fn a_redirect_is_an_error_that_names_only_the_host() {
+        let elsewhere = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&elsewhere)
+            .await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("Location", format!("{}/p?key=SECRET", elsewhere.uri())),
+            )
+            .mount(&server)
+            .await;
+        let (buf, _guard) = capture();
+
+        let result = client()
+            .build()
+            .unwrap()
+            .get(server.uri())
+            .send_traced()
+            .await;
+
+        let Err(error) = result else {
+            panic!("redirect must be refused");
+        };
+        let error = format!("{:?}", error.without_url());
+        assert!(error.contains("RedirectRefused"), "{error}");
+        assert!(!error.contains("SECRET"), "{error}");
+        assert!(buf.output().contains("error.type=\"redirect\""));
     }
 }

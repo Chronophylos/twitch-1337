@@ -160,7 +160,10 @@ mod tests {
 
     fn test_client(server: &MockServer) -> RepologyClient {
         crate::install_crypto_provider();
-        RepologyClient::with_base_url(reqwest::Client::new(), server.uri())
+        RepologyClient::with_base_url(
+            twitch_1337_outbound::client().build().unwrap(),
+            server.uri(),
+        )
     }
 
     fn content(msg: &ToolResultMessage) -> String {

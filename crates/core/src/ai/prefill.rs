@@ -109,8 +109,6 @@ async fn fetch_messages_for_date(
         .collect()
 }
 
-const PREFILL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// Prefill the chat history buffer by fetching recent messages from a rustlog-compatible API.
 ///
 /// Fetches today's messages. If the count is below `config.threshold * history_length`,
@@ -126,11 +124,7 @@ pub async fn prefill_chat_history(
     // The log service is third-party: never follow its redirects (rustlog
     // answers the day URL directly), so it cannot point the bot at an
     // internal host.
-    let http = match reqwest::Client::builder()
-        .timeout(PREFILL_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    {
+    let http = match twitch_1337_outbound::client().build() {
         Ok(client) => client,
         Err(e) => {
             crate::log_handled!(warn, e, "Failed to create HTTP client for history prefill");
