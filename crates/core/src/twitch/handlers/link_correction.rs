@@ -326,8 +326,15 @@ fn candidates(text: &str, settings: &LinkCorrectionSettings) -> Vec<Candidate> {
 
 /// Resolve redirects. `None` when the request failed or the response was not
 /// a success; the final URL is returned otherwise. Never faults the task.
-async fn head(http: &Client, url: &Url) -> Option<Url> {
-    match http.head(url.clone()).send_traced_dynamic().await {
+/// `None` also when shutdown starts first: the request timeout is longer than
+/// the supervisor's drain window.
+async fn head(http: &Client, url: &Url, lifecycle: &Lifecycle) -> Option<Url> {
+    let response = tokio::select! {
+        biased;
+        _ = lifecycle.wait_for_cancellation() => return None,
+        response = http.head(url.clone()).send_traced_dynamic() => response,
+    };
+    match response {
         Ok(response) => {
             if response.status().is_success() {
                 Some(response.url().clone())
@@ -461,15 +468,12 @@ async fn handle_message<T, L>(
         if lifecycle.is_cancelled() {
             return;
         }
-        // The HEAD request is one atomic network operation. If cancellation
-        // lands while it is in flight, let it finish and then stop before the
-        // externally visible reply or the next link request.
         let result = match candidate.kind {
             CorrectionKind::XTwitter => Some(candidate.url.clone()),
-            CorrectionKind::Mydealz => head(http, &candidate.url)
+            CorrectionKind::Mydealz => head(http, &candidate.url, lifecycle)
                 .await
                 .and_then(|resolved| clean_mydealz(&candidate.url, &resolved)),
-            CorrectionKind::Reddit => head(http, &candidate.url)
+            CorrectionKind::Reddit => head(http, &candidate.url, lifecycle)
                 .await
                 .and_then(|resolved| canonical_reddit(&resolved)),
         };
@@ -740,8 +744,37 @@ mod tests {
             .build()
             .unwrap();
         let target = Url::parse(&format!("{}/redirect", server.uri())).unwrap();
-        let resolved = head(&http, &target).await.expect("final url");
+        let resolved = head(&http, &target, &Lifecycle::new())
+            .await
+            .expect("final url");
         assert_eq!(resolved.path(), "/final");
+    }
+
+    #[tokio::test]
+    async fn shutdown_drops_a_stalled_head_request() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        crate::util::install_crypto_provider();
+        let server = MockServer::start().await;
+        Mock::given(method("HEAD"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+            .mount(&server)
+            .await;
+        let http = Client::new();
+        let target = Url::parse(&server.uri()).unwrap();
+        let lifecycle = Lifecycle::new();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            lifecycle.request_graceful_stop();
+        };
+
+        let (resolved, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(head(&http, &target, &lifecycle), stop)
+        })
+        .await
+        .expect("HEAD request outlived shutdown");
+        assert!(resolved.is_none());
     }
 
     #[tokio::test]
@@ -762,7 +795,7 @@ mod tests {
             .build()
             .unwrap();
         let target = Url::parse(&server.uri()).unwrap();
-        assert!(head(&http, &target).await.is_none());
+        assert!(head(&http, &target, &Lifecycle::new()).await.is_none());
     }
 
     /// Hits the live site; `#[ignore]`d so CI stays offline.
@@ -777,7 +810,9 @@ mod tests {
             .timeout(HTTP_TIMEOUT)
             .build()
             .unwrap();
-        let resolved = head(&http, &url).await.expect("resolved");
+        let resolved = head(&http, &url, &Lifecycle::new())
+            .await
+            .expect("resolved");
         let cleaned = clean_mydealz(&url, &resolved).expect("cleaned");
         assert_eq!(cleaned.host_str(), Some("www.mydealz.de"));
         assert!(cleaned.path().starts_with("/deals/"));
