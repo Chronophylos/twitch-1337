@@ -21,8 +21,8 @@ use super::phase::{
 };
 use super::schedule::is_pending_adsb;
 use super::{
-    FlightIdentifier, FlightPhase, HexSource, TRACKING_LOST_REMOVAL, TRACKING_LOST_THRESHOLD,
-    TargetConfirmation, TrackedFlight,
+    FlightIdentifier, FlightPhase, HexSource, ROUTE_RETRY_INTERVAL, TRACKING_LOST_REMOVAL,
+    TRACKING_LOST_THRESHOLD, TargetConfirmation, TrackedFlight,
 };
 use crate::aviation::types::NearbyAircraft;
 
@@ -76,7 +76,7 @@ pub(crate) enum Followup {
     FetchRoute { callsign: String },
 }
 
-/// The outcome of a Route Resolution lookup. Only `Found` mutates the flight;
+/// The outcome of a Route Resolution lookup. Only `Found` sets a route;
 /// every variant is logged. See CONTEXT.md "Route Resolution".
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RouteOutcome {
@@ -133,12 +133,16 @@ pub(crate) fn format_emit(flight: &TrackedFlight, emit: &Emit, now: Timestamp) -
 /// Apply a Route Resolution outcome to a flight, returning the decision events
 /// to emit. Pure: no I/O. The one owner of the route-apply + per-outcome
 /// logging that the poll loop and the `!track` initial poll used to
-/// hand-roll.
+/// hand-roll. A failed lookup is remembered so Seed queues it again after
+/// [`ROUTE_RETRY_INTERVAL`]; a Miss is an answer and is not retried.
 pub(crate) fn apply_route_outcome(
     flight: &mut TrackedFlight,
     callsign: &str,
     outcome: RouteOutcome,
+    now: Timestamp,
 ) -> Vec<FlightTrackerDebugEvent> {
+    flight.route_failed_at =
+        matches!(outcome, RouteOutcome::Error | RouteOutcome::Timeout).then_some(now);
     let http = match &outcome {
         RouteOutcome::Found { origin, dest } => {
             set_route(flight, origin, dest);
@@ -393,10 +397,16 @@ pub(super) fn seed_from_observation(
     }
 
     let mut followups = Vec::new();
-    if let Some(cs) = apply_observed_aircraft(flight, ac, confirmation, direct_target_confirmed)
+    let newly_resolved =
+        apply_observed_aircraft(flight, ac, confirmation, direct_target_confirmed).is_some();
+    let retry_due = flight
+        .route_failed_at
+        .is_some_and(|at| now.duration_since(at) >= ROUTE_RETRY_INTERVAL);
+    if (newly_resolved || retry_due)
         && flight.route.is_none()
+        && let Some(callsign) = flight.callsign.clone()
     {
-        followups.push(Followup::FetchRoute { callsign: cs });
+        followups.push(Followup::FetchRoute { callsign });
     }
 
     if confirmation == TargetConfirmation::InferredByAssignedHex
@@ -726,10 +736,35 @@ mod tests {
                 origin: "FRA".to_string(),
                 dest: "JFK".to_string(),
             },
+            dt("2026-04-18T12:00:00Z"),
         );
         assert!(f.route.is_some());
         assert!(f.dest_lat.is_some() && f.dest_lon.is_some());
         assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn failed_route_lookup_is_retried_but_a_miss_is_not() {
+        let failed_at = dt("2026-04-18T12:00:00Z");
+        for (outcome, now, retried) in [
+            (RouteOutcome::Timeout, "2026-04-18T12:09:59Z", false),
+            (RouteOutcome::Timeout, "2026-04-18T12:10:00Z", true),
+            (RouteOutcome::Error, "2026-04-18T12:10:00Z", true),
+            (RouteOutcome::Miss, "2026-04-18T13:00:00Z", false),
+        ] {
+            let case = format!("{outcome:?} at {now}");
+            let mut f = pending_flight(); // callsign DLH1234, no route
+            apply_route_outcome(&mut f, "DLH1234", outcome, failed_at);
+            let seed = seed_from_observation(&mut f, &aircraft_on_ground(), false, dt(now))
+                .expect("confirmed");
+            let expected: Vec<_> = retried
+                .then(|| Followup::FetchRoute {
+                    callsign: "DLH1234".to_string(),
+                })
+                .into_iter()
+                .collect();
+            assert_eq!(seed.followups, expected, "{case}");
+        }
     }
 
     #[test]

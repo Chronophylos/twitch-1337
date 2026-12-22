@@ -152,7 +152,7 @@ pub(crate) async fn complete_poll_cycle<P: AdsbProvider>(
         let outcome = fetch_route(provider, &callsign).await;
         update
             .debug
-            .extend(apply_route_outcome(flight, &callsign, outcome));
+            .extend(apply_route_outcome(flight, &callsign, outcome, now));
     }
     Some(update)
 }

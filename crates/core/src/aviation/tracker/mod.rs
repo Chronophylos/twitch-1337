@@ -17,7 +17,7 @@ pub(crate) mod state;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::time::Duration;
 use twitch_irc::message::PrivmsgMessage;
@@ -59,6 +59,10 @@ pub const POLL_SLOW: Duration = Duration::from_secs(120);
 pub const POLL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Timeout for adsbdb route fetch.
 pub(crate) const ROUTE_FETCH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Wait before a Route Resolution that failed is tried again. The sweep waits
+/// for each lookup in turn, so retrying on every poll would stall it for as
+/// long as adsbdb is down.
+pub(crate) const ROUTE_RETRY_INTERVAL: SignedDuration = SignedDuration::from_mins(10);
 
 /// Identifies a flight either by callsign or ICAO24 hex code.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -273,6 +277,10 @@ pub struct TrackedFlight {
     pub dest_lat: Option<f64>,
     #[serde(default)]
     pub dest_lon: Option<f64>,
+    /// Last Route Resolution that ended in an error or timeout; cleared by any
+    /// other outcome.
+    #[serde(default)]
+    pub route_failed_at: Option<Timestamp>,
 }
 
 /// Bump when [`AviationstackFlightMetadata`] shape/semantics change so persisted
