@@ -25,6 +25,7 @@ use twitch_1337_core::ai::memory::store::{
     FrontmatterOverride, Mtime, WriteOutcome, validate_scratch_slug,
 };
 use twitch_1337_core::ai::memory::types::{FileKind, Frontmatter, MemoryFile};
+use twitch_1337_core::util::to_berlin;
 
 use crate::auth::csrf;
 use crate::auth::session::Session;
@@ -223,7 +224,7 @@ async fn fetch_avatars(state: &WebState, ids: &[&str]) -> HashMap<String, String
 }
 
 fn fmt_ts(t: Timestamp) -> String {
-    t.strftime("%Y-%m-%d %H:%M UTC").to_string()
+    to_berlin(t).strftime("%Y-%m-%d %H:%M %Z").to_string()
 }
 
 /// Render a `MemoryStore::current_mtime` value (millis since epoch) as a
@@ -236,8 +237,20 @@ fn fmt_mtime_ms(ms: u64) -> String {
     }
     let signed = i64::try_from(ms).unwrap_or(i64::MAX);
     Timestamp::from_millisecond(signed)
-        .map(|t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
+        .map(|t| to_berlin(t).strftime("%Y-%m-%d %H:%M:%S %Z").to_string())
         .unwrap_or_else(|_| "—".to_owned())
+}
+
+#[cfg(test)]
+#[test]
+fn timestamps_show_berlin_time() {
+    let ts = |s: &str| s.parse::<Timestamp>().unwrap();
+    assert_eq!(fmt_ts(ts("2026-07-01T22:30:00Z")), "2026-07-02 00:30 CEST");
+    let winter = ts("2026-12-24T23:30:00Z").as_millisecond();
+    assert_eq!(
+        fmt_mtime_ms(u64::try_from(winter).unwrap()),
+        "2026-12-25 00:30:00 CET"
+    );
 }
 
 /// Frontmatter links rendered for the editor textarea: one `platform url`
