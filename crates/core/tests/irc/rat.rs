@@ -118,6 +118,38 @@ async fn chat_delivery_posts_d1_and_confirms_c2() {
 }
 
 #[tokio::test]
+async fn failed_chat_delivery_is_refused_and_not_charged() {
+    let mut bot = rat_bot().spawn().await;
+    bot.llm.push_chat(GUARD_OK);
+    bot.llm.push_chat(GUARD_OK);
+
+    // Twitch drops the connection while the line is still unsent.
+    let gate = bot.transport.send_gate.clone();
+    gate.block();
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob eins")
+        .await;
+    tokio::time::timeout(common::GENEROUS_WAIT, gate.wait_until_blocked())
+        .await
+        .expect("chat line never reached the transport");
+    let reconnected = common::fake_transport::install().await;
+    bot.transport
+        .inject
+        .send(":tmi.twitch.tv RECONNECT".to_owned())
+        .await
+        .expect("inject");
+    bot.transport = reconnected;
+    expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::TwitchError)).await;
+
+    // The clock stands still, so a charge would hit the sender interval.
+    bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob zwei")
+        .await;
+    expect_whisper(&bot, ALICE_ID, &rat().chat_confirmed()).await;
+    let line = bot.expect_say(Duration::from_secs(2)).await;
+    assert!(line.ends_with("zwei"), "{line}");
+    bot.shutdown().await;
+}
+
+#[tokio::test]
 async fn disabled_rat_answers_r1() {
     let bot = rat_bot()
         .with_settings(|o| o.council.rat.enabled = Some(false))
