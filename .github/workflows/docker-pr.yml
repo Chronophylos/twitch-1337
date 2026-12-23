@@ -16,6 +16,7 @@ jobs:
   image:
     name: container checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       BUILD_NUM: pr${{ github.event.number }}.${{ github.run_id }}.${{ github.run_attempt }}
     steps:

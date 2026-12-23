@@ -1,6 +1,8 @@
 [profile.ci]
 # Report every failure, not just the first.
 fail-fast = false
+# Kill a hung test after 2 minutes; the slowest e2e test takes about 20 s.
+slow-timeout = { period = "30s", terminate-after = 4 }
 
 [profile.ci.junit]
 path = "junit.xml"

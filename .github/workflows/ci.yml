@@ -18,6 +18,7 @@ jobs:
   changes:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       code: ${{ steps.filter.outputs.code }}
     permissions:
@@ -39,8 +40,10 @@ jobs:
   fmt:
     name: fmt
     needs: changes
-    if: always() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true')
+    # Not `always()`: GitHub cannot cancel a superseded run whose jobs use it.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -58,8 +61,9 @@ jobs:
   clippy:
     name: clippy
     needs: changes
-    if: always() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true')
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -129,8 +133,9 @@ jobs:
   test:
     name: test
     needs: changes
-    if: always() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true')
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       checks: write
       contents: read
@@ -198,8 +203,9 @@ jobs:
   e2e:
     name: e2e
     needs: changes
-    if: always() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true')
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       checks: write
       contents: read
@@ -267,8 +273,9 @@ jobs:
     # Advisories (RustSec), bans (ring, ADR-0020), licenses and sources; see deny.toml.
     name: cargo deny
     needs: changes
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || needs.changes.outputs.code == 'true')
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'schedule' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
