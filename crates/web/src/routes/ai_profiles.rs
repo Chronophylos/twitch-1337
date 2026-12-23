@@ -544,7 +544,7 @@ fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
             settings.ai.dreamer.profile.as_str(),
         ),
         (
-            "Emotes",
+            "Emotes agent",
             "sec-ai_emotes_agent",
             settings.ai.emotes_agent.profile.as_str(),
         ),
