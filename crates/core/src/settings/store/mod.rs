@@ -104,8 +104,14 @@ impl SettingsStore {
         patch: SettingsOverrides,
         actor: Actor,
     ) -> Result<Settings, SettingsError> {
-        self.apply_with(move |current| Settings::merge_knobs(current, &patch), actor)
-            .await
+        self.apply_with(
+            move |current| {
+                Settings::merge_knobs(current, &patch);
+                Ok(())
+            },
+            actor,
+        )
+        .await
     }
 
     /// Shared tail of every mutating path: persist the overrides atomically,
@@ -155,20 +161,22 @@ impl SettingsStore {
     /// exactly as `apply` does — but the snapshot the closure sees cannot be
     /// stale (PR #227 review F4: prevents lost-update races on concurrent
     /// /schedules CRUD POSTs).
+    /// An `Err` from the closure is returned before anything is validated or
+    /// written.
     ///
     /// The body is boxed here, once: `Settings` is large and lives across
     /// several awaits, so an unboxed future would trip `large_futures` at
     /// every caller.
     pub async fn apply_with<F>(&self, mutate: F, actor: Actor) -> Result<Settings, SettingsError>
     where
-        F: FnOnce(&mut SettingsOverrides),
+        F: FnOnce(&mut SettingsOverrides) -> Result<(), SettingsError>,
     {
         Box::pin(self.apply_with_inner(mutate, actor)).await
     }
 
     async fn apply_with_inner<F>(&self, mutate: F, actor: Actor) -> Result<Settings, SettingsError>
     where
-        F: FnOnce(&mut SettingsOverrides),
+        F: FnOnce(&mut SettingsOverrides) -> Result<(), SettingsError>,
     {
         let _g = self.write_lock.lock().await;
         let mut current = load_overrides_async(&self.path).await?.unwrap_or_default();
@@ -176,7 +184,7 @@ impl SettingsStore {
         // every later save; this save then writes the file without it.
         drop_out_of_range_knobs(&mut current);
         let prior_resolved = Settings::resolve(&self.defaults, &current);
-        mutate(&mut current);
+        mutate(&mut current)?;
         let unresolved = Settings::resolve_knobs(&self.defaults, &current);
         let ctx = super::ValidationContext {
             channel: self.boot_channel.clone(),
@@ -528,6 +536,7 @@ mod tests {
                             let mut next = o.schedules.clone().unwrap_or_default();
                             next.push(schedule(name));
                             o.schedules = Some(next);
+                            Ok(())
                         },
                         actor(),
                     )

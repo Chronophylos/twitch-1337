@@ -588,6 +588,7 @@ async fn create(
             let mut next = o.schedules.clone().unwrap_or_default();
             next.push(new_row_for_mutate);
             o.schedules = Some(next);
+            Ok(())
         }),
         None,
         Some(submitted),
@@ -606,21 +607,16 @@ async fn update(
         return Err(WebError::CsrfMismatch);
     }
     let submitted = form_state_from_form(&form);
-    let rows = state.settings.load().schedules.clone();
-    if !rows.iter().any(|s| s.name == name) {
-        // Nothing left to overwrite. Keep the input in the "new schedule" form.
-        let gone = twitch_1337_core::settings::FieldError {
-            field: "name".into(),
-            message: format!(
-                "\"{name}\" was deleted or renamed in the meantime. Submit again to add this as a new schedule."
-            ),
-        };
-        return render_validation(&session, rows, vec![gone], None, Some(submitted));
-    }
     let new_row = match form.try_into_schedule() {
         Ok(r) => r,
         Err(errs) => {
-            return render_validation(&session, rows, errs, Some(name), Some(submitted));
+            return render_validation(
+                &session,
+                state.settings.load().schedules.clone(),
+                errs,
+                Some(name),
+                Some(submitted),
+            );
         }
     };
     let new_name = new_row.name.clone();
@@ -632,10 +628,12 @@ async fn update(
         cookies,
         Box::new(move |o| {
             let mut next = o.schedules.clone().unwrap_or_default();
-            if let Some(idx) = next.iter().position(|s| s.name == name_for_mutate) {
-                next[idx] = new_row_for_mutate;
-            }
+            let Some(idx) = next.iter().position(|s| s.name == name_for_mutate) else {
+                return Err(SettingsError::RowGone(name_for_mutate));
+            };
+            next[idx] = new_row_for_mutate;
             o.schedules = Some(next);
+            Ok(())
         }),
         Some(new_name),
         Some(submitted),
@@ -663,6 +661,7 @@ async fn delete(
             .filter(|s| s.name != name)
             .collect();
         o.schedules = Some(next);
+        Ok(())
     });
     if !is_htmx(&headers) {
         return apply_or_rerender(&state, &session, cookies, mutate, None, None).await;
@@ -714,31 +713,36 @@ async fn toggle(
         return Err(WebError::CsrfMismatch);
     }
     let name_for = name.clone();
-    state
+    let mutate: Mutator = Box::new(move |o| {
+        let mut next = o.schedules.clone().unwrap_or_default();
+        let Some(s) = next.iter_mut().find(|s| s.name == name_for) else {
+            return Err(SettingsError::RowGone(name_for));
+        };
+        s.enabled.toggle();
+        o.schedules = Some(next);
+        Ok(())
+    });
+    let flash_msg = match state
         .settings_store
-        .apply_with(
-            Box::new(
-                move |o: &mut twitch_1337_core::settings::SettingsOverrides| {
-                    let mut next = o.schedules.clone().unwrap_or_default();
-                    if let Some(s) = next.iter_mut().find(|s| s.name == name_for) {
-                        s.enabled.toggle();
-                    }
-                    o.schedules = Some(next);
-                },
-            ),
-            actor_of(&session),
-        )
+        .apply_with(mutate, actor_of(&session))
         .await
-        .map_err(card_action_error)?;
+    {
+        Ok(_) => format!("Toggled {name}."),
+        Err(gone @ SettingsError::RowGone(_)) => format!("{gone}."),
+        Err(e) => return Err(card_action_error(e)),
+    };
     if !is_htmx(&headers) {
-        flash::set(&cookies, &format!("Toggled {name}."));
+        flash::set(&cookies, &flash_msg);
         return Ok(Redirect::to("/schedules").into_response());
     }
     // A schedule deleted in the meantime renders no card, so the swap drops it.
     render(&swap_tpl(&state, &session, Some(&name)).await)
 }
 
-type Mutator = Box<dyn FnOnce(&mut twitch_1337_core::settings::SettingsOverrides) + Send>;
+type Mutator = Box<
+    dyn FnOnce(&mut twitch_1337_core::settings::SettingsOverrides) -> Result<(), SettingsError>
+        + Send,
+>;
 
 async fn apply_or_rerender(
     state: &WebState,
@@ -766,6 +770,20 @@ async fn apply_or_rerender(
                 state.settings.load().schedules.clone(),
                 errs,
                 edit_on_error,
+                submitted,
+            )
+        }
+        Err(gone @ SettingsError::RowGone(_)) => {
+            // Nothing left to overwrite. Keep the input in the "new schedule" form.
+            let gone = twitch_1337_core::settings::FieldError {
+                field: "name".into(),
+                message: format!("{gone}. Submit again to add this as a new schedule."),
+            };
+            render_validation(
+                session,
+                state.settings.load().schedules.clone(),
+                vec![gone],
+                None,
                 submitted,
             )
         }

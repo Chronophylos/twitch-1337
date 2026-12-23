@@ -430,6 +430,56 @@ async fn toggle_without_htmx_redirects() {
     assert!(!state.settings.load().schedules[0].enabled);
 }
 
+/// Someone else deleted the schedule while its card was still on screen: a
+/// plain post must not claim the toggle worked, htmx drops the card.
+#[tokio::test]
+async fn toggle_of_a_deleted_schedule_does_not_claim_success() {
+    install_crypto();
+    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    Box::pin(seed_schedules(&state, vec![interval_schedule("flip", "x")])).await;
+    let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
+    let app = build_router(state.clone());
+    let toggle = |name: &str, htmx: bool| {
+        app.clone().oneshot(card_post(
+            &format!("/schedules/{name}/toggle"),
+            &sid,
+            &csrf_cookie,
+            &bare_csrf,
+            htmx,
+        ))
+    };
+    let flash = |res: &axum::http::Response<Body>| {
+        res.headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .find_map(|c| {
+                let cookie = c.to_str().ok()?.strip_prefix("tw1337_flash=")?;
+                cookie.split(';').next().map(str::to_owned)
+            })
+            .expect("flash cookie")
+    };
+
+    let toggled = toggle("flip", false).await.unwrap();
+    let gone = toggle("gone", false).await.unwrap();
+    assert_eq!(gone.status(), StatusCode::SEE_OTHER);
+    let gone_flash = flash(&gone);
+    assert!(gone_flash.contains("gone"), "got {gone_flash}");
+    assert_ne!(
+        gone_flash,
+        flash(&toggled).replace("flip", "gone"),
+        "a deleted schedule must not flash the success message"
+    );
+
+    let res = toggle("gone", true).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let html = body_string(res).await;
+    assert!(!html.contains("<article"), "the card drops; got {html}");
+    assert!(
+        html.contains(r#"id="schedule-stats" hx-swap-oob="true""#),
+        "got {html}"
+    );
+}
+
 /// A file saved before the 24 h limit still loads, but no save accepts it.
 /// The toggle must name the offending schedule, not answer with a 500.
 #[tokio::test]
