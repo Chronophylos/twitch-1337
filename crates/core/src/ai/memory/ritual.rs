@@ -2,7 +2,7 @@
 //! rotates the transcript, and runs the dreamer LLM against every memory file
 //! plus yesterday's transcript inside nonce-fenced blocks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -425,8 +425,10 @@ async fn dream(
     };
     // Today's chatters pack first: their sheets are the ones the dreamer
     // rewrites, and it may only rewrite a sheet whose body it was shown.
-    let transcript_logins: BTreeSet<String> = transcript_speakers(&transcript_text)
-        .map(|(login, _)| login.to_ascii_lowercase())
+    // Keyed by id, since a sheet's stored login can be from before a rename.
+    // Lines are oldest first, so the latest login of an id wins.
+    let current_logins: BTreeMap<String, String> = transcript_speakers(&transcript_text)
+        .map(|(login, id)| (id.to_string(), login.to_ascii_lowercase()))
         .collect();
     let nonce = fresh_nonce();
 
@@ -449,7 +451,8 @@ async fn dream(
             // system prompt.
             speaker_login: String::new(),
             speaker_user_id: String::new(),
-            recap_sheet_logins: transcript_logins,
+            recap_sheet_logins: current_logins.values().cloned().collect(),
+            current_logins: current_logins.clone(),
             n: 200,
             batch_size: 40,
             recap_through_seq: 0,
@@ -510,7 +513,11 @@ async fn dream(
         if !loaded {
             unseen_sheets.insert(user_id.clone());
         }
-        let login = f.frontmatter.username.as_deref().filter(|l| !l.is_empty());
+        let login = current_logins
+            .get(user_id)
+            .or(f.frontmatter.username.as_ref())
+            .map(String::as_str)
+            .filter(|l| !l.is_empty());
         let changed = crate::util::to_berlin(f.frontmatter.updated_at).date();
         roster_lines.push(msg::roster_line(user_id, login, changed, loaded));
     }
@@ -982,7 +989,8 @@ not a transcript line
     /// A sheet dropped from the prompt for space must still be listed in the
     /// roster (else the dreamer invents an id for that login) and must refuse
     /// a blind `write_file` (it would erase the body the dreamer never saw).
-    /// Scratch notes reach the dreamer in the user message.
+    /// Scratch notes reach the dreamer in the user message. The space goes to
+    /// the sheet of someone who chatted that day, also after a rename.
     #[tokio::test]
     async fn dreamer_sees_scratch_and_roster_but_cannot_blind_write_a_dropped_sheet() {
         use std::sync::Mutex;
@@ -1031,8 +1039,8 @@ not a transcript line
         let dir = tempfile::tempdir().unwrap();
         let mut s = Settings::compiled_defaults();
         s.ai.profiles[0].model = "model-v1".into();
-        // SOUL + LORE + the scratch note fit; the 1200-byte sheet does not.
-        s.ai.memory.inject_byte_budget = 1000;
+        // SOUL + LORE + the scratch note fit with one 1200-byte sheet, not two.
+        s.ai.memory.inject_byte_budget = 2400;
         let settings = SettingsHandle::from_settings(s);
         let store = MemoryStore::open(dir.path(), settings.clone())
             .await
@@ -1041,6 +1049,19 @@ not a transcript line
             .write(&FileKind::Soul, "soul", UserIdentity::default())
             .await
             .unwrap();
+        // Written first: on age alone the other sheet would win the space.
+        let renamed_history = "y".repeat(1200);
+        store
+            .write(
+                &FileKind::User {
+                    user_id: "78".into(),
+                },
+                &renamed_history,
+                UserIdentity::of("oldname", "Oldname"),
+            )
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(15)).await;
         let sheet = FileKind::User {
             user_id: "77".into(),
         };
@@ -1060,6 +1081,12 @@ not a transcript line
             .await
             .unwrap();
         let transcript = TranscriptWriter::open(store.memories_dir()).await.unwrap();
+        for login in ["zwischenname", "newname"] {
+            transcript
+                .append_line(Timestamp::now(), login, Some("78"), "hi")
+                .await
+                .unwrap();
+        }
         let client = Arc::new(BlindWriter(Mutex::new(None)));
         let registry = LlmRegistry::fixed(client.clone() as Arc<dyn LlmClient>, settings.clone());
 
@@ -1078,6 +1105,14 @@ not a transcript line
             !prompt.contains(&history),
             "sheet must be dropped for space"
         );
+        assert!(
+            prompt.contains(&renamed_history),
+            "the renamed speaker's sheet must be packed:\n{prompt}"
+        );
+        assert!(
+            prompt.contains("kind=user id=78 login=newname "),
+            "FILE header must carry the latest login:\n{prompt}"
+        );
         // Rules about old files need the day each one was last written.
         let changed = crate::util::to_berlin(
             store
@@ -1090,6 +1125,11 @@ not a transcript line
         .date();
         let row = msg::roster_line("77", Some("bob"), changed, false);
         assert!(prompt.contains(&row), "roster missing:\n{prompt}");
+        let renamed_row = msg::roster_line("78", Some("newname"), changed, true);
+        assert!(
+            prompt.contains(&renamed_row),
+            "roster must carry the same login:\n{prompt}"
+        );
         assert!(
             prompt.contains("SCRATCH_MARK"),
             "scratch missing:\n{prompt}"

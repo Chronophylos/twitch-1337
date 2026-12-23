@@ -43,6 +43,10 @@ pub struct BuildOpts {
     /// Lowercased logins stamped on injected Recap Notes (caller-capped).
     /// Third packing tier after speaker and chat-window logins.
     pub recap_sheet_logins: BTreeSet<String>,
+    /// Id to current lowercased login, for chatters known from outside the
+    /// history buffer: the Ritual reads them from the transcript. Empty in a
+    /// chat turn.
+    pub current_logins: BTreeMap<String, String>,
     /// Verbatim tail: newest N lines that are not this agent's own.
     pub n: usize,
     /// When Recap is on, eligible lag lines may stretch the tail up to
@@ -123,25 +127,31 @@ pub async fn build_chat_turn_context(
     // dreamer's pre-existing "every memory file in one shot" contract intact.
     let speaker_lc = opts.speaker_login.to_ascii_lowercase();
     let is_chat_turn = opts.primary_history.is_some() || !speaker_lc.is_empty();
-    if is_chat_turn {
-        // The id is the identity. The login on disk can be blank (a sheet the
-        // dreamer created) or from before a rename, so the one seen this turn
-        // wins: scoping, packing and the FILE header below all go by login.
-        let mut logins: BTreeMap<&str, &str> = recent
+    // The id is the identity. The login on disk can be blank (a sheet the
+    // dreamer created) or from before a rename, so the one seen in chat wins:
+    // scoping, packing and the FILE header below all go by login.
+    let mut logins: BTreeMap<&str, &str> = opts
+        .current_logins
+        .iter()
+        .map(|(id, login)| (id.as_str(), login.as_str()))
+        .collect();
+    logins.extend(
+        recent
             .users
             .iter()
-            .map(|(login, id)| (id.as_str(), login.as_str()))
-            .collect();
-        if !speaker_lc.is_empty() {
-            logins.insert(&opts.speaker_user_id, &speaker_lc);
+            .map(|(login, id)| (id.as_str(), login.as_str())),
+    );
+    if !speaker_lc.is_empty() {
+        logins.insert(&opts.speaker_user_id, &speaker_lc);
+    }
+    for f in &mut users {
+        if let FileKind::User { user_id } = &f.kind
+            && let Some(login) = logins.get(user_id.as_str())
+        {
+            f.frontmatter.username = Some((*login).to_string());
         }
-        for f in &mut users {
-            if let FileKind::User { user_id } = &f.kind
-                && let Some(login) = logins.get(user_id.as_str())
-            {
-                f.frontmatter.username = Some((*login).to_string());
-            }
-        }
+    }
+    if is_chat_turn {
         let mut scope: std::collections::BTreeSet<String> = mentioned.clone();
         if !speaker_lc.is_empty() {
             scope.insert(speaker_lc.clone());

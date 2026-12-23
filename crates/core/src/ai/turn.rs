@@ -516,6 +516,7 @@ impl TurnRunner {
             speaker_login: input.speaker.login.clone(),
             speaker_user_id: input.speaker.user_id.clone(),
             recap_sheet_logins,
+            current_logins: BTreeMap::new(),
             n: history.n as usize,
             batch_size: recap.batch_size as usize,
             recap_through_seq,
