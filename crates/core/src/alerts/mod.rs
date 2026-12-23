@@ -312,7 +312,9 @@ where
                 save_then_announce(&mut seen, &data_dir, polled, |line| {
                     tracing::info!(alert = %line, "Alert announced");
                     let channel = channel.to_owned();
-                    async move { sender.say(channel, line).await }
+                    async move {
+                        sender.say(channel, line).await;
+                    }
                 })
                 .await;
                 true

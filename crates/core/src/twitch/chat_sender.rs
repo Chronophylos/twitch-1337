@@ -6,8 +6,9 @@
 //! byte-clamped below Twitch's 500-byte limit with a `…` suffix when
 //! truncated. Agent replies skip that byte clamp (see
 //! [`ChatSender::reply_no_byte_clamp`]).
-//! Send errors are logged and swallowed: a chat hiccup must not abort the
-//! caller's task.
+//! Send errors are logged, not propagated: a chat hiccup must not abort the
+//! caller's task. [`ChatSender::say`] and [`ChatSender::reply_no_byte_clamp`]
+//! return whether the line was handed to IRC.
 
 use std::sync::Arc;
 
@@ -115,15 +116,20 @@ where
 
     /// Send `message` as a PRIVMSG to `channel`. Sanitizes the payload,
     /// drops empty results, and logs (does not propagate) IRC send errors.
-    pub async fn say(&self, channel: String, message: impl Into<String>) {
+    ///
+    /// Returns whether the line was handed to IRC, so the Rat only confirms
+    /// and charges a delivery that chat could have seen.
+    pub async fn say(&self, channel: String, message: impl Into<String>) -> bool {
         let cleaned = sanitize_outbound(&message.into());
         if cleaned.is_empty() {
             warn!(%channel, "outbound message empty after sanitize, dropping");
-            return;
+            return false;
         }
         if let Err(error) = self.client.say(channel, cleaned).await {
             error!(?error, "chat send failed");
+            return false;
         }
+        true
     }
 
     /// Reply to `privmsg` with `message`. Sanitizes the payload, drops empty

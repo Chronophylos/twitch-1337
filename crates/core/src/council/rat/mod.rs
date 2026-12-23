@@ -345,7 +345,10 @@ where
                 catalog.whisper_confirmed()
             }
             Delivery::Chat => {
-                self.deps.chat.say(self.deps.channel.clone(), line).await;
+                // `say` logged the failure.
+                if !self.deps.chat.say(self.deps.channel.clone(), line).await {
+                    return Err(Refusal::Reply(Outcome::TwitchError, Reject::TwitchError));
+                }
                 catalog.chat_confirmed()
             }
         };

@@ -46,7 +46,7 @@ impl<T: Transport, L: LoginCredentials> Outbox<T, L> {
         tokio::select! {
             biased;
             _ = lifecycle.wait_for_cancellation() => return false,
-            () = self.sender.say(self.channel.clone(), line) => {}
+            _ = self.sender.say(self.channel.clone(), line) => {}
         }
         self.last = Some(Instant::now());
         debug!("Feedback notice sent");
