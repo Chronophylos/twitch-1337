@@ -16,7 +16,7 @@ use tracing::{trace, warn};
 use twitch_1337_data::location::{LookupAirport, lookup_airports, plz_entries};
 use twitch_1337_data::raw::AIRLINES_CSV;
 
-use super::AviationClient;
+use super::{AviationClient, FlightIdentifier};
 
 const UP_NOMINATIM_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -145,15 +145,26 @@ pub(super) fn airline_table() -> &'static HashMap<&'static str, &'static str> {
     })
 }
 
-/// Check if input looks like an IATA flight number (2 letters + 1-4 digits).
+/// Check if input looks like an IATA flight number: a 2-character airline code
+/// plus 1-4 digits. Any two letters count as a code; a code with a digit (`U2`,
+/// `3U`) counts only when it is in [`airline_table`].
+///
+/// Two ambiguous digit-code shapes are not flight numbers: a string that is
+/// also a valid ICAO24 hex (`B61234`), and `N` + digit (`N4123`), which may be
+/// a US registration.
 pub(super) fn is_iata_flight_number(s: &str) -> bool {
     let bytes = s.as_bytes();
-    if bytes.len() < 3 || bytes.len() > 6 {
+    if bytes.len() < 3 || bytes.len() > 6 || !bytes[2..].iter().all(u8::is_ascii_digit) {
         return false;
     }
-    bytes[0].is_ascii_uppercase()
-        && bytes[1].is_ascii_uppercase()
-        && bytes[2..].iter().all(u8::is_ascii_digit)
+    match (bytes[0], bytes[1]) {
+        (b'A'..=b'Z', b'A'..=b'Z') => true,
+        (b'N', b'0'..=b'9') => false,
+        (b'A'..=b'Z', b'0'..=b'9') | (b'0'..=b'9', b'A'..=b'Z') => {
+            airline_table().contains_key(&s[..2]) && !FlightIdentifier::is_valid_icao24_hex(s)
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn is_icao_flight_number(s: &str) -> bool {
@@ -253,10 +264,14 @@ mod tests {
 
     #[test]
     fn flight_number_patterns() {
-        for s in ["TP247", "LH5765", "BA12", "AA1", "EI1234"] {
+        for s in ["TP247", "LH5765", "BA12", "AA1", "EI1234", "B6123"] {
             assert!(is_iata_flight_number(s), "{s}");
         }
         for s in ["TAP247", "DLH5765", "", "TP", "12345", "ABCDEF", "TP12345"] {
+            assert!(!is_iata_flight_number(s), "{s}");
+        }
+        // Q1 is no airline code, B61234 is also hex, N4123 may be a registration.
+        for s in ["Q1234", "B61234", "N4123"] {
             assert!(!is_iata_flight_number(s), "{s}");
         }
         for s in ["DLH1", "TAP247", "DLH5765", "BAW1234"] {

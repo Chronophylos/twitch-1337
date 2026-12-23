@@ -74,13 +74,15 @@ pub enum FlightIdentifier {
 impl FlightIdentifier {
     /// Parse user input into a FlightIdentifier.
     ///
-    /// IATA flight numbers (`LL####`, e.g. `DE1513`, `AF1234`) take precedence
-    /// over the six-character ICAO24 hex rule when both apply — the user means
-    /// a flight, and `!track` resolves it to the operating ICAO callsign. Such
-    /// inputs are stored as callsigns; ADS-B may fall back to hex lookup when a
-    /// callsign poll misses and the string is also valid hex.
+    /// IATA flight numbers (`DE1513`, `AF1234`, `U21234`) take precedence over
+    /// the six-character ICAO24 hex rule when an all-letter airline code makes
+    /// both apply — the user means a flight, and `!track` resolves it to the
+    /// operating ICAO callsign. Such inputs are stored as callsigns; ADS-B may
+    /// fall back to hex lookup when a callsign poll misses and the string is
+    /// also valid hex.
     ///
-    /// Remaining 6-character all-hex-digit strings are ICAO24 hex codes.
+    /// Remaining 6-character all-hex-digit strings are ICAO24 hex codes, also
+    /// when they start with an airline code that contains a digit (`B61234`).
     /// Everything else is treated as a callsign and must be ASCII alphanumeric
     /// with length 1..=8 (ICAO callsigns are at most 8 chars). Rejects path
     /// separators and other characters that would let user input forge URL
@@ -648,6 +650,13 @@ mod tests {
             ("AF1234", FlightIdentifier::Callsign("AF1234".to_string())),
             ("BA1234", FlightIdentifier::Callsign("BA1234".to_string())),
             ("AB1234", FlightIdentifier::Callsign("AB1234".to_string())),
+            // Airline codes with a digit are flights too, but hex wins when both apply.
+            ("U21234", FlightIdentifier::Callsign("U21234".to_string())),
+            ("W61234", FlightIdentifier::Callsign("W61234".to_string())),
+            ("3U8888", FlightIdentifier::Callsign("3U8888".to_string())),
+            ("B6123", FlightIdentifier::Callsign("B6123".to_string())),
+            ("B61234", FlightIdentifier::Hex("B61234".to_string())),
+            ("A31234", FlightIdentifier::Hex("A31234".to_string())),
         ] {
             assert_eq!(FlightIdentifier::parse(input).unwrap(), expected, "{input}");
         }
