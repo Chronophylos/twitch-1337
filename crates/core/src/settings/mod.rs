@@ -309,6 +309,9 @@ pub enum SettingsError {
          read-only until the newer build is running again"
     )]
     FutureVersion { found: u32, supported: u32 },
+    /// An `apply_with` closure found no row with this name to change.
+    #[error("settings row {0:?} is gone")]
+    RowGone(String),
 }
 
 impl From<Vec<FieldError>> for SettingsError {

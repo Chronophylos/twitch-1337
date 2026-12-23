@@ -365,8 +365,8 @@ struct ListTpl {
     /// user's submission (so a rejected rename isn't lost from the input),
     /// but the form `action` must keep pointing at the row that actually
     /// exists; deriving it from the submitted name instead sends the fix-up
-    /// POST to a profile that was never created, and the mutate closure
-    /// silently no-ops (see `update`'s regression test).
+    /// POST to a profile that was never created, which `update` reports as
+    /// deleted (see its regression test).
     edit_target: Option<String>,
     new_form: Option<FormState>,
     /// Errors shown beside the open form's controls.
@@ -664,6 +664,7 @@ async fn create(
                     .unwrap_or_else(|| current_profiles.clone());
             next.push(new_row.clone());
             o.ai.profiles = Some(next);
+            Ok(())
         }),
         None,
         Some(submitted),
@@ -923,9 +924,10 @@ async fn update(
             let rewrite_feedback = current.feedback.profile == target;
             let rewrite_rat = current.council.rat.guard_profile == target;
             let mut next = current.ai.profiles;
-            if let Some(slot) = next.iter_mut().find(|p| p.name == target) {
-                *slot = edited_for_mutate.clone();
-            }
+            let Some(slot) = next.iter_mut().find(|p| p.name == target) else {
+                return Err(SettingsError::RowGone(target));
+            };
+            *slot = edited_for_mutate.clone();
             let renamed = edited_for_mutate.name.clone();
             if rewrite_aurora {
                 o.ai.aurora.profile = Some(Some(renamed.clone()));
@@ -955,6 +957,7 @@ async fn update(
                 o.council.rat.guard_profile = Some(renamed);
             }
             o.ai.profiles = Some(next);
+            Ok(())
         }),
         Some(edit_on_error),
         Some(submitted),
@@ -1011,6 +1014,7 @@ async fn delete(
             let mut next = o.ai.profiles.clone().unwrap_or_else(|| profiles.clone());
             next.retain(|p| p.name != target);
             o.ai.profiles = Some(next);
+            Ok(())
         }),
         None,
         None,
@@ -1018,7 +1022,10 @@ async fn delete(
     .await
 }
 
-type Mutator = Box<dyn FnOnce(&mut twitch_1337_core::settings::SettingsOverrides) + Send>;
+type Mutator = Box<
+    dyn FnOnce(&mut twitch_1337_core::settings::SettingsOverrides) -> Result<(), SettingsError>
+        + Send,
+>;
 
 async fn apply_or_rerender(
     state: &WebState,
@@ -1041,6 +1048,16 @@ async fn apply_or_rerender(
             // Render the *persisted* rows as cards — never the rejected
             // attempt (see the identical note in `routes/schedules.rs`).
             render_validation(state, session, errs, edit_on_error, submitted)
+        }
+        Err(SettingsError::RowGone(name)) => {
+            // Nothing left to overwrite. Keep the input in the "new profile" form.
+            let gone = FieldError {
+                field: "ai.profiles".into(),
+                message: format!(
+                    "\"{name}\" was deleted or renamed in the meantime. Submit again to add this as a new profile."
+                ),
+            };
+            render_validation(state, session, vec![gone], None, submitted)
         }
         Err(e) => Err(WebError::Internal(eyre::eyre!("settings apply: {e}"))),
     }

@@ -361,9 +361,8 @@ async fn delete_allows_unreferenced_profile_when_recap_is_off() {
 /// A rename that also trips store-level validation (an unsupported
 /// `reasoning_effort` here) must re-render the edit form pointed at the
 /// ORIGINAL name, not the rejected rename — otherwise the user's fix-up
-/// resubmit POSTs to a profile that was never created and the store's
-/// `find(|p| p.name == target)` silently matches nothing, "succeeding"
-/// without ever renaming anything.
+/// resubmit POSTs to a profile that was never created and is told it was
+/// deleted.
 #[tokio::test]
 async fn edit_rename_with_rejected_field_reopens_under_the_original_name_then_succeeds() {
     install_crypto();
@@ -430,6 +429,47 @@ async fn edit_rename_with_rejected_field_reopens_under_the_original_name_then_su
         "rename must actually land"
     );
     assert_eq!(settings.ai.aurora.profile, "renamed");
+}
+
+/// Someone else deleted the profile while its edit form was open.
+#[tokio::test]
+async fn edit_of_a_deleted_profile_keeps_the_input_and_says_so() {
+    install_crypto();
+    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
+    let (sid, csrf_cookie, bare_csrf) =
+        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+
+    let body = format!(
+        "_csrf={csrf}&name=typed-name&provider=open_router&model=kept-model&timeout=42&key=k",
+        csrf = urlencoding::encode(&bare_csrf),
+    );
+    let res = post_form(
+        build_router(state.clone()),
+        &sid,
+        &csrf_cookie,
+        "/ai-profiles/gone/edit",
+        body,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK, "re-renders, no redirect");
+    let html = body_string(res).await;
+    let summary = error_summary(&html);
+    assert!(summary.contains("gone"), "names the profile: {summary}");
+    assert_summary_has_no_storage_paths(summary);
+    assert!(
+        html.contains("action=\"/ai-profiles/add\""),
+        "input moves to the new-profile form; got {html}"
+    );
+    for kept in ["typed-name", "kept-model", "42"] {
+        assert!(
+            html.contains(&format!("value=\"{kept}\"")),
+            "{kept} must be preserved; got {html}"
+        );
+    }
+    let settings = state.settings.load();
+    assert_eq!(settings.ai.profiles.len(), 1);
+    assert_eq!(settings.ai.profiles[0].name, "a");
 }
 
 /// Profile names are only checked for being non-blank. The rendered edit
