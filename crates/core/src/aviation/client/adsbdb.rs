@@ -152,6 +152,10 @@ mod tests {
         for (input, expected) in [
             ("TP247", "TAP247"),
             ("LH5765", "DLH5765"),
+            ("U21234", "EZY1234"),
+            ("3U8888", "CSC8888"),
+            // May be a US registration, although N4 is an airline code.
+            ("N4123", "N4123"),
             ("TAP247", "TAP247"),
             ("DLH5765", "DLH5765"),
             ("4CA87D", "4CA87D"),
