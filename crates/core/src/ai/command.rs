@@ -46,6 +46,9 @@ pub struct AiCommand {
     cooldown: PerUserCooldown,
     settings: SettingsHandle,
     turn: TurnRunner,
+    /// Held from context building until the reply is in chat history, so
+    /// Aurora's next turn sees this one's answer. Waiters go in order.
+    aurora_turn: tokio::sync::Mutex<()>,
 }
 
 fn ai_cooldown_duration(s: &Settings) -> Duration {
@@ -59,6 +62,7 @@ impl AiCommand {
             cooldown,
             settings: deps.settings.clone(),
             turn: TurnRunner::new(deps),
+            aurora_turn: tokio::sync::Mutex::new(()),
         }
     }
 }
@@ -173,7 +177,17 @@ where
         }
 
         debug!(user = %user, instruction = %instruction, "Processing AI command");
+        let _turn_slot = match agent {
+            Agent::Grok => None,
+            Agent::Aurora | Agent::Utility => {
+                Some(ctx.cancellation.race(self.aurora_turn.lock()).await?)
+            }
+        };
 
+        let trigger_seq = self
+            .turn
+            .trigger_seq(&ctx.privmsg.sender.id, ctx.privmsg.server_timestamp)
+            .await;
         let input = TurnInput {
             agent,
             instruction,
@@ -190,6 +204,7 @@ where
                 login: p.reply_parent_user.login.clone(),
                 text: p.message_text.clone(),
             }),
+            trigger_seq,
             cancellation: ctx.cancellation.clone(),
         };
 
@@ -251,7 +266,14 @@ where
             }
         };
         self.turn
-            .record_reply(agent, &recorded_login, &display_name, &line, ts)
+            .record_reply(
+                agent,
+                &recorded_login,
+                &display_name,
+                &line,
+                trigger_seq,
+                ts,
+            )
             .await
             .ok();
 

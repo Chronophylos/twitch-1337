@@ -22,6 +22,7 @@ fn grok_line_on_aurora_turn_is_not_self() {
         text: "nuh uh".into(),
         source: ChatHistorySource::Bot,
         agent: Some(Agent::Grok),
+        answers: None,
         timestamp: ts,
     };
     let line = format_entry_line(&grok_entry, Agent::Aurora, &[]);
@@ -49,6 +50,7 @@ fn format_entry_line_untagged_bot_login_is_self() {
         text: "nuh uh".into(),
         source: ChatHistorySource::User,
         agent: None,
+        answers: None,
         timestamp: ts,
     };
     let self_logins = vec!["chronophylosbot".to_string(), "grokbot".to_string()];
@@ -93,6 +95,8 @@ fn build_opts() -> BuildOpts {
         primary_login: "chan".into(),
         current_agent: Agent::Aurora,
         self_logins: Vec::new(),
+        agent_login: String::new(),
+        trigger_seq: None,
         speaker_login: String::new(),
         speaker_user_id: String::new(),
         recap_sheet_logins: BTreeSet::new(),
@@ -103,7 +107,7 @@ fn build_opts() -> BuildOpts {
     }
 }
 
-/// Shared scenario: five-line history where aurora's older self-line is
+/// Shared scenario: five-line history where grok's older self-line is
 /// superseded; returns the built context for the speaker "carol".
 async fn ctx_with_history(recap_enabled: bool) -> ChatTurnContext {
     let (store, _tmp) = test_store().await;
@@ -111,16 +115,17 @@ async fn ctx_with_history(recap_enabled: bool) -> ChatTurnContext {
     {
         let mut h = buf.lock().await;
         h.push_user("alice", "hi");
-        h.push_bot_with_identity("aurora", Some("Aurora"), Agent::Aurora, "old joke");
+        h.push_bot_with_identity("grok", Some("Grok"), Agent::Grok, "old joke");
         h.push_user("bob", "yo");
-        h.push_bot_with_identity("aurora", Some("Aurora"), Agent::Aurora, "new joke");
+        h.push_bot_with_identity("grok", Some("Grok"), Agent::Grok, "new joke");
         h.push_user("carol", "ok");
     }
     build_chat_turn_context(
         &store,
         BuildOpts {
             primary_history: Some(buf),
-            self_logins: vec!["aurora".into()],
+            current_agent: Agent::Grok,
+            self_logins: vec!["grok".into()],
             speaker_login: "carol".into(),
             n: 2,
             recap_enabled,
@@ -133,7 +138,7 @@ async fn ctx_with_history(recap_enabled: bool) -> ChatTurnContext {
 
 /// Holds with Recap off (plain tail) and on (stretch must skip own lines too).
 #[tokio::test]
-async fn tail_keeps_only_latest_own_line() {
+async fn grok_tail_keeps_only_latest_own_line() {
     for recap_enabled in [false, true] {
         let ctx = ctx_with_history(recap_enabled).await;
         assert!(ctx.recent_chat.contains("new joke"));
@@ -141,6 +146,65 @@ async fn tail_keeps_only_latest_own_line() {
         let self_hits = ctx.recent_chat.matches("(self)").count();
         assert_eq!(self_hits, 1, "recap_enabled={recap_enabled}");
     }
+}
+
+/// A streak: two viewers ask before the first answer is out. Aurora must see
+/// each question right before her answer to it, and only her own mouth's lines
+/// as hers: recovered command output of the utility bot is not her talking.
+#[tokio::test]
+async fn aurora_sees_her_answers_as_a_conversation() {
+    let (store, _tmp) = test_store().await;
+    let now = jiff::Timestamp::now();
+    let buf = history_buffer();
+    let trigger_seq = {
+        let mut h = buf.lock().await;
+        h.push_user_at("alice", "morgen", now);
+        h.push_user_at("mouth", "recovered answer", now);
+        h.push_user_at("utility", "command output", now);
+        h.push_user_with_identity_at("lesh", None, Some("1"), "!ai year in review?", now);
+        h.push_user_with_identity_at("jan", None, Some("2"), "!ai der track?", now);
+        for (id, text) in [("1", "alex adams"), ("2", "guter drop")] {
+            let answers = h.seq_of(id, now);
+            h.push_bot_with_identity_at("mouth", None, Agent::Aurora, text, answers, now);
+        }
+        h.push_user_at("lesh", "UM", now);
+        h.push_user_with_identity_at("lesh", None, Some("3"), "!ai mehr dazu", now);
+        h.seq_of("3", now)
+    };
+    let ctx = build_chat_turn_context(
+        &store,
+        BuildOpts {
+            primary_history: Some(buf),
+            self_logins: vec!["utility".into(), "mouth".into()],
+            agent_login: "mouth".into(),
+            speaker_login: "lesh".into(),
+            trigger_seq,
+            ..build_opts()
+        },
+    )
+    .await
+    .unwrap();
+
+    let ts = crate::util::to_berlin(now).strftime("%H:%M").to_string();
+    assert_eq!(
+        ctx.recent_chat,
+        format!("## Recent chat (#chan)\n[{ts}] alice: morgen")
+    );
+    let got: Vec<_> = ctx
+        .exchanges
+        .iter()
+        .map(|m| (m.role, m.content.replace(&format!("[{ts}] "), "")))
+        .collect();
+    use llm::Role::{Assistant, User};
+    let want = [
+        (Assistant, "recovered answer"),
+        (User, "lesh: !ai year in review?"),
+        (Assistant, "alex adams"),
+        (User, "jan: !ai der track?"),
+        (Assistant, "guter drop"),
+        (User, "lesh: UM"),
+    ];
+    assert_eq!(got, want.map(|(role, text)| (role, text.to_owned())));
 }
 
 #[tokio::test]
@@ -241,7 +305,8 @@ async fn recap_off_keeps_only_tail_and_latest_own_line() {
     assert!(!ctx.recent_chat.contains("old line"));
     assert!(ctx.recent_chat.contains("tail one"));
     assert!(ctx.recent_chat.contains("tail two"));
-    assert!(ctx.recent_chat.contains("own line"));
+    assert_eq!(ctx.exchanges.len(), 1);
+    assert_eq!(ctx.exchanges[0].content, "own line");
 }
 
 /// Aurora must not answer with the topic from before a long silence. Grok
@@ -272,7 +337,10 @@ async fn aurora_sees_only_chat_after_the_last_long_pause() {
         )
         .await
         .unwrap();
-        let chat = ctx.recent_chat;
+        let mut chat = ctx.recent_chat;
+        for m in &ctx.exchanges {
+            chat.push_str(&m.content);
+        }
         for old in ["older topic", "own old line", "shopping list"] {
             assert_eq!(chat.contains(old), sees_old, "{agent:?} {old}: {chat}");
         }
@@ -627,7 +695,7 @@ async fn build_chat_turn_context_scopes_users_to_chat_window_plus_speaker() {
     let ctx = build_chat_turn_context(
         &store,
         BuildOpts {
-            primary_history: Some(history),
+            primary_history: Some(history.clone()),
             speaker_login: "carol".into(),
             ..build_opts()
         },
@@ -656,16 +724,18 @@ async fn build_chat_turn_context_scopes_users_to_chat_window_plus_speaker() {
         ctx.memory
     );
 
-    // Speaker (carol) must appear before the chat-window users so the
-    // byte-budget packing loop can never drop the speaker's own file.
-    let carol_idx = ctx.memory.find("login=carol").unwrap();
-    let alice_idx = ctx.memory.find("login=alice").unwrap();
-    let bob_idx = ctx.memory.find("login=bob").unwrap();
-    assert!(
-        carol_idx < alice_idx && carol_idx < bob_idx,
-        "speaker must come first:\n{}",
-        ctx.memory
-    );
+    // Same people, other speaker: the system message must not change, or a
+    // local model rereads the whole prompt whenever someone else talks.
+    history.lock().await.push_user("carol", "me too");
+    let for_speaker = async |speaker: &str| {
+        let opts = BuildOpts {
+            primary_history: Some(history.clone()),
+            speaker_login: speaker.into(),
+            ..build_opts()
+        };
+        build_chat_turn_context(&store, opts).await.unwrap().memory
+    };
+    assert_eq!(for_speaker("carol").await, for_speaker("alice").await);
 }
 
 /// The dreamer creates sheets with a blank login, and a rename leaves the old

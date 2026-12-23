@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::SignedDuration;
+use llm::{Message, Role};
 
 use crate::ai::chat_history::{ChatHistoryEntry, ChatHistorySource, eligible, is_own, n_not_own};
 use crate::twitch::mouth::Agent;
@@ -17,20 +18,17 @@ const CONVERSATION_PAUSE: SignedDuration = SignedDuration::from_mins(15);
 
 /// Rendered rolling chat for one turn, plus the lowercased logins that survived.
 /// Shared by the Aurora and grok context builders.
+#[derive(Default)]
 pub(super) struct RecentChat {
     pub(super) body: String,
+    /// Aurora only: what follows `body` from her first answer on.
+    pub(super) exchanges: Vec<Message>,
     pub(super) mentioned: std::collections::BTreeSet<String>,
     pub(super) users: BTreeMap<String, String>,
 }
 
 pub(super) async fn render_recent_chat(opts: &BuildOpts) -> RecentChat {
-    render_recent_section(opts)
-        .await
-        .unwrap_or_else(|| RecentChat {
-            body: String::new(),
-            mentioned: BTreeSet::new(),
-            users: BTreeMap::new(),
-        })
+    render_recent_section(opts).await.unwrap_or_default()
 }
 
 /// Packing tier for character sheets: speaker (0), chat-window (1), recap-only (2).
@@ -51,11 +49,12 @@ pub(super) fn user_pack_tier(
     }
 }
 
-/// Render the `## Recent chat (#login)` section from the N-not-own window plus
-/// the latest own line, with optional Recap stretch, cut at the last
-/// [`CONVERSATION_PAUSE`] unless Grok is speaking. `mentioned` holds the
-/// lowercased usernames of every line that survived. Returns `None` for a
-/// missing or empty buffer.
+/// Render the `## Recent chat (#login)` section from the N-not-own window, with
+/// optional Recap stretch, plus own lines: Grok's latest one, or every line
+/// Aurora wrote since the window starts (at least her latest). Aurora's is cut
+/// at the last [`CONVERSATION_PAUSE`]. `mentioned` holds the lowercased
+/// usernames of every line that survived. Returns `None` for a missing or
+/// empty buffer.
 async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     let buf = opts.primary_history.as_ref()?;
     let snapshot: Vec<ChatHistoryEntry> = buf.lock().await.snapshot();
@@ -91,17 +90,12 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     }
 
     let mut chosen: Vec<&ChatHistoryEntry> = others;
-    let chosen_seqs: std::collections::BTreeSet<u64> = chosen.iter().map(|e| e.seq).collect();
-
-    if let Some(latest_own) = snapshot
-        .iter()
-        .rev()
-        .find(|e| is_own(e, current_agent, self_logins))
-        && !chosen_seqs.contains(&latest_own.seq)
-    {
-        chosen.push(latest_own);
-    }
-
+    let own: Vec<&ChatHistoryEntry> = snapshot.iter().filter(|e| opts.is_own_line(e)).collect();
+    let in_window = match chosen.first() {
+        Some(oldest) if current_agent != Agent::Grok => own.partition_point(|e| e.seq < oldest.seq),
+        _ => own.len(),
+    };
+    chosen.extend(&own[in_window.min(own.len().saturating_sub(1))..]);
     chosen.sort_by_key(|e| e.seq);
 
     if current_agent != Agent::Grok
@@ -118,9 +112,7 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
 
     let mut mentioned: BTreeSet<String> = BTreeSet::new();
     let mut users: BTreeMap<String, String> = BTreeMap::new();
-    let mut lines: Vec<String> = Vec::with_capacity(chosen.len());
-    for entry in chosen {
-        lines.push(format_entry_line(entry, current_agent, self_logins));
+    for entry in &chosen {
         mentioned.insert(entry.username.to_ascii_lowercase());
         let login = entry.username.to_ascii_lowercase();
         if entry.source == ChatHistorySource::User
@@ -137,13 +129,70 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
         }
     }
 
-    let mut body = format!("## Recent chat (#{})\n", opts.primary_login);
-    body.push_str(&lines.join("\n"));
+    let heading = format!("## Recent chat (#{})\n", opts.primary_login);
+    let (body, exchanges) = if current_agent == Agent::Grok {
+        let lines: Vec<String> = chosen
+            .iter()
+            .map(|e| format_entry_line(e, current_agent, self_logins))
+            .collect();
+        (heading + &lines.join("\n"), Vec::new())
+    } else {
+        split_at_own_lines(&heading, &chosen, &snapshot, opts)
+    };
     Some(RecentChat {
         body,
+        exchanges,
         mentioned,
         users,
     })
+}
+
+/// Turn Aurora's window into a conversation: her lines become assistant
+/// messages, and the line each one answers moves right before it, also when
+/// that line itself is older than the window. As one flat log she lost track
+/// of which question she had answered, and repeated herself. The trigger is
+/// left out, the prompt ends with it anyway.
+///
+/// Returns the text up to her first line, then the messages from there on.
+fn split_at_own_lines(
+    heading: &str,
+    chosen: &[&ChatHistoryEntry],
+    snapshot: &[ChatHistoryEntry],
+    opts: &BuildOpts,
+) -> (String, Vec<Message>) {
+    let answered: BTreeSet<u64> = chosen.iter().filter_map(|e| e.answers).collect();
+    let mut messages = vec![Message::user(heading)];
+    let mut push = |role: Role, line: &str| match messages.last_mut() {
+        Some(last) if last.role == role => {
+            if !last.content.ends_with('\n') {
+                last.content.push('\n');
+            }
+            last.content.push_str(line);
+        }
+        _ => messages.push(Message {
+            role,
+            content: line.to_owned(),
+        }),
+    };
+    let viewer_line =
+        |e: &ChatHistoryEntry| format_entry_line(e, opts.current_agent, &opts.self_logins);
+    for entry in chosen {
+        if opts.is_own_line(entry) {
+            if let Some(seq) = entry.answers
+                && let Some(question) = snapshot.iter().find(|e| e.seq == seq)
+            {
+                push(Role::User, &viewer_line(question));
+            }
+            push(Role::Assistant, &entry.text);
+        } else if Some(entry.seq) != opts.trigger_seq && !answered.contains(&entry.seq) {
+            push(Role::User, &viewer_line(entry));
+        }
+    }
+    let body = messages.remove(0).content;
+    if body == heading && messages.is_empty() {
+        return (String::new(), messages);
+    }
+    (body, messages)
 }
 
 pub(crate) fn format_entry_line(
@@ -201,6 +250,8 @@ mod reminder_tests {
             primary_login: "chan".into(),
             current_agent: Agent::Aurora,
             self_logins: vec!["utility".into()],
+            agent_login: String::new(),
+            trigger_seq: None,
             speaker_login: "speaker".into(),
             speaker_user_id: String::new(),
             recap_sheet_logins: BTreeSet::from(["recaponly".into()]),

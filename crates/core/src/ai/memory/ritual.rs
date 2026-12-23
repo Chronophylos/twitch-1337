@@ -438,6 +438,8 @@ async fn dream(
             primary_history: None,
             primary_login: String::new(),
             self_logins: Vec::new(),
+            agent_login: String::new(),
+            trigger_seq: None,
             // Dreamer never renders recent_chat (no history buffer supplied),
             // so this is never read; the value is arbitrary.
             current_agent: Agent::Aurora,
