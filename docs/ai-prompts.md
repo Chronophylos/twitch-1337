@@ -13,7 +13,7 @@ The chat turn is assembled from `preset.ron`: an ordered list of named blocks, e
 | `aurora/instructions.md` | Aurora turns | User-message preamble after emotes, scratch and recent chat. German. |
 | `grok/core.md` | `@grok` turns | Grok's system head. |
 | `grok/instructions.md` | `@grok` turns | Same slot as Aurora's, English, and read-only about memory. |
-| `dreamer.md` | nightly ritual | System prompt for the dreamer LLM. Not a preset — one message, its own context. |
+| `dreamer.md` | nightly ritual | System prompt for the dreamer LLM, followed by SOUL, LORE and the user sheets. Scratch and the Transcript go in the user message. Not a preset. |
 | `emotes_agent.md` | Emotes agent | German JSON annotation from a static 7TV frame, emote name, post-window usage count and real Transcript lines. Not a preset. |
 | `recap.md` | recap batcher | System prompt for the tiny-model paraphrase/coarsen loop. Keep names/logins verbatim (no translating or Germanizing). |
 

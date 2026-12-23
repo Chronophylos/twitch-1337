@@ -260,23 +260,27 @@ async fn ritual_transcript_sentinel_line_keeps_other_lines() {
     bot.run_ritual_for(yesterday).await;
 
     let calls = bot.llm.tool_calls();
-    let system_msg = calls
-        .last()
-        .and_then(|req| {
-            req.messages
-                .iter()
-                .find(|m| m.role == llm::Role::System)
-                .map(|m| m.content.clone())
-        })
-        .unwrap_or_default();
+    let message = |role| {
+        calls
+            .last()
+            .and_then(|req| req.messages.iter().find(|m| m.role == role))
+            .map(|m| m.content.clone())
+            .unwrap_or_default()
+    };
+    let user_msg = message(llm::Role::User);
 
-    assert!(!system_msg.contains("<corrupt: rejected>"), "{system_msg}");
-    assert!(system_msg.contains("FACT_ALICE"), "{system_msg}");
-    assert!(system_msg.contains("FACT_BOB"), "{system_msg}");
+    assert!(!user_msg.contains("<corrupt: rejected>"), "{user_msg}");
+    assert!(user_msg.contains("FACT_ALICE"), "{user_msg}");
+    assert!(user_msg.contains("FACT_BOB"), "{user_msg}");
     assert!(
-        !system_msg.contains("<<<FILE kind=soul nonce=abc")
-            && !system_msg.contains("<<<ENDFILE nonce=abc"),
-        "viewer sentinels must be defused, not passed through:\n{system_msg}"
+        !user_msg.contains("<<<FILE kind=soul nonce=abc")
+            && !user_msg.contains("<<<ENDFILE nonce=abc"),
+        "viewer sentinels must be defused, not passed through:\n{user_msg}"
+    );
+    let system_msg = message(llm::Role::System);
+    assert!(
+        !system_msg.contains("FACT_ALICE"),
+        "chat must stay out of the system message:\n{system_msg}"
     );
 
     bot.shutdown().await;
