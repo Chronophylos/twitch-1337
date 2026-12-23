@@ -61,8 +61,7 @@ pub struct BuildOpts {
 /// - `recent_chat` holds the rolling per-turn chat history (volatile by
 ///   definition). Lives in the user message.
 ///
-/// Any field may be empty. Callers that want the legacy combined memory blob
-/// (dreamer) concatenate `memory` + `scratch` themselves.
+/// Any field may be empty.
 pub struct ChatTurnContext {
     pub recent_chat: String,
     pub recent_users: BTreeMap<String, String>,

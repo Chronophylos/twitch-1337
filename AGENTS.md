@@ -133,7 +133,7 @@ All runtime files live under `$DATA_DIR` (default `/var/lib/twitch-1337`, Docker
 - Chat output: reject control characters in user-supplied templates (CR/LF would split PRIVMSG).
 - The Rat is fully anonymous (ADR-0018): no store, span, log field or metric label may hold a sender or recipient id/login or the message text.
 - Viewer text reaches GitHub only via a Mod's Promote/Attach, fenced, never as title or body (ADR-0016).
-- AI memory (ADR-0003, `ai/memory/`): SOUL.md is dreamer-only; the model never mints `users/<id>.md` ids. Viewer-steered content (Recap) is never placed in the system message.
+- AI memory (ADR-0003, `ai/memory/`): SOUL.md is dreamer-only; the model never mints `users/<id>.md` ids. Viewer-steered content (Recap, Scratch, the Ritual's Transcript) is never placed in the system message.
 
 ## Gotchas
 
