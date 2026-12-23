@@ -639,6 +639,7 @@ mod tests {
             text: "hello".into(),
             source: ChatHistorySource::Bot,
             agent: Some(Agent::Grok),
+            answers: None,
             timestamp: Timestamp::now() - RECAP_FLUSH_AGE - SignedDuration::from_secs(1),
         }
     }
@@ -657,6 +658,7 @@ mod tests {
                 g.display_name.as_deref(),
                 Agent::Grok,
                 g.text,
+                None,
                 g.timestamp,
             );
         }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use eyre::Result;
 use tokio::sync::Mutex;
 
-use crate::ai::chat_history::ChatHistoryBuffer;
+use crate::ai::chat_history::{ChatHistoryBuffer, ChatHistoryEntry};
 use crate::ai::memory::store::MemoryStore;
 use crate::ai::memory::types::FileKind;
 use crate::twitch::mouth::Agent;
@@ -28,6 +28,11 @@ pub struct BuildOpts {
     /// carries no agent tag, so without this the bot reads its own past lines
     /// back as a stranger's for the whole prefill window after a restart.
     pub self_logins: Vec<String>,
+    /// Login of the speaking agent's own mouth, empty without one. Tells its
+    /// untagged (prefilled) lines from the utility bot's command output.
+    pub agent_login: String,
+    /// `seq` of the message being answered. Aurora's rendered chat omits it.
+    pub trigger_seq: Option<u64>,
     /// Lowercased Twitch login of the user that triggered this turn (i.e.
     /// `!ai` invoker). Empty string for the dreamer ritual (no speaker).
     /// Used by [`build_chat_turn_context`] to scope the injected user-file
@@ -49,6 +54,19 @@ pub struct BuildOpts {
     pub recap_enabled: bool,
 }
 
+impl BuildOpts {
+    /// Whether the speaking agent wrote this line itself.
+    pub(super) fn is_own_line(&self, entry: &ChatHistoryEntry) -> bool {
+        match entry.agent {
+            Some(agent) => agent == self.current_agent,
+            None => {
+                !self.agent_login.is_empty()
+                    && self.agent_login.eq_ignore_ascii_case(&entry.username)
+            }
+        }
+    }
+}
+
 /// Result of [`build_chat_turn_context`].
 ///
 /// The three fields exist so callers can route blocks to whichever message
@@ -60,10 +78,13 @@ pub struct BuildOpts {
 ///   freely without invalidating the system-message cache.
 /// - `recent_chat` holds the rolling per-turn chat history (volatile by
 ///   definition). Lives in the user message.
+/// - `exchanges` continues it from Aurora's first answer on, as user and
+///   assistant messages.
 ///
 /// Any field may be empty.
 pub struct ChatTurnContext {
     pub recent_chat: String,
+    pub exchanges: Vec<llm::Message>,
     pub recent_users: BTreeMap<String, String>,
     pub memory: String,
     pub scratch: String,
@@ -165,8 +186,12 @@ pub async fn build_chat_turn_context(
     // Pack user blocks until the memory budget is hit. Scratch blocks get
     // whatever budget is left over so heavy LORE/user nights don't crowd them
     // out entirely; remaining scratch still pops as oldest-first drops.
+    //
+    // Priority only decides what fits. The blocks render in id order: with the
+    // speaker first, every change of speaker rewrote the system message and
+    // cost a local model a full prompt read (~20 s) in the middle of a streak.
     let mut total: usize = memory_blocks.iter().map(String::len).sum();
-    let mut packed_user_ids = BTreeSet::new();
+    let mut user_blocks: BTreeMap<String, String> = BTreeMap::new();
     for f in users.drain(..) {
         let FileKind::User { user_id } = &f.kind else {
             tracing::error!(?f.kind, "non-user file in user list, skipping");
@@ -187,9 +212,10 @@ pub async fn build_chat_turn_context(
             break;
         }
         total += block.len() + 1;
-        memory_blocks.push(block);
-        packed_user_ids.insert(user_id.clone());
+        user_blocks.insert(user_id.clone(), block);
     }
+    let packed_user_ids = user_blocks.keys().cloned().collect();
+    memory_blocks.extend(user_blocks.into_values());
 
     let mut scratch_blocks: Vec<String> = Vec::new();
     for f in states.drain(..) {
@@ -214,6 +240,7 @@ pub async fn build_chat_turn_context(
     let recent_chat = recent.body;
     Ok(ChatTurnContext {
         recent_chat,
+        exchanges: recent.exchanges,
         recent_users: recent.users,
         memory,
         scratch,

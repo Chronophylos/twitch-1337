@@ -148,6 +148,8 @@ pub struct TurnInput {
     pub channel_login: String,
     pub channel_id: String,
     pub reply_parent: Option<TurnReplyParent>,
+    /// The trigger's own line in chat history ([`TurnRunner::trigger_seq`]).
+    pub trigger_seq: Option<u64>,
     pub cancellation: CommandCancellation,
 }
 
@@ -332,15 +334,23 @@ impl TurnRunner {
         }
     }
 
+    /// Find the triggering message in chat history, where the dispatcher put
+    /// it before the command started.
+    pub async fn trigger_seq(&self, user_id: &str, sent_at: jiff::Timestamp) -> Option<u64> {
+        let chat = self.chat_ctx.as_ref()?;
+        chat.primary_history.lock().await.seq_of(user_id, sent_at)
+    }
+
     /// Record a reply chat actually saw: chat history (when enabled), then
     /// the Transcript. Once chat saw the reply, shutdown cannot omit its
-    /// transcript entry.
+    /// transcript entry. `answers` is the turn's `trigger_seq`.
     pub async fn record_reply(
         &self,
         agent: Agent,
         login: &str,
         display_name: &str,
         line: &str,
+        answers: Option<u64>,
         ts: jiff::Timestamp,
     ) -> Result<(), crate::commands::CommandCancelled> {
         if let Some(chat) = &self.chat_ctx {
@@ -349,6 +359,7 @@ impl TurnRunner {
                 Some(display_name),
                 agent,
                 line.to_owned(),
+                answers,
                 ts,
             );
         }
@@ -499,6 +510,8 @@ impl TurnRunner {
             // Every login the bot speaks under. Only used to rescue `(self)` on
             // prefilled rows, which carry no agent tag.
             self_logins: self_logins.clone(),
+            agent_login: self.mouths.login_for(agent).unwrap_or_default().to_owned(),
+            trigger_seq: input.trigger_seq,
             speaker_login: input.speaker.login.clone(),
             speaker_user_id: input.speaker.user_id.clone(),
             recap_sheet_logins,
@@ -528,7 +541,8 @@ impl TurnRunner {
         input.cancellation.check()?;
         // Before the bodies are read, so a Forget from here on is noticed.
         let existing_sheets = mem.store.list_user_ids().await.unwrap_or_default();
-        let (recent_chat, recent_users, memory, scratch, readable_paths) = if grok_alias {
+        let (recent_chat, exchanges, recent_users, memory, scratch, readable_paths) = if grok_alias
+        {
             let g = inject::build_grok_turn_context(
                 &mem.store,
                 inject::ManifestOpts {
@@ -540,6 +554,7 @@ impl TurnRunner {
             .await?;
             (
                 g.recent_chat,
+                Vec::new(),
                 BTreeMap::new(),
                 g.manifest,
                 String::new(),
@@ -549,6 +564,7 @@ impl TurnRunner {
             let c = inject::build_chat_turn_context(&mem.store, build_opts).await?;
             (
                 c.recent_chat,
+                c.exchanges,
                 c.recent_users,
                 c.memory,
                 c.scratch,
@@ -611,6 +627,7 @@ impl TurnRunner {
                 recap: &recap_block,
                 scratch: &scratch,
                 recent_chat: &recent_chat,
+                exchanges: &exchanges,
                 emote_block: "",
             },
         };
@@ -1549,6 +1566,7 @@ mod turn_tests {
             channel_login: "testchan".into(),
             channel_id: "222".into(),
             reply_parent: None,
+            trigger_seq: None,
             cancellation: CommandCancellation::new(),
         }
     }

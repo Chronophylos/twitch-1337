@@ -288,6 +288,7 @@ mod tests {
                 ChatHistorySource::User
             },
             agent,
+            answers: None,
             timestamp: Timestamp::now(),
         }
     }
@@ -460,6 +461,7 @@ mod tests {
             text: "sigma".into(),
             source: ChatHistorySource::Bot,
             agent: Some(agent),
+            answers: None,
             timestamp: Timestamp::now(),
         }
     }

@@ -64,6 +64,37 @@ async fn ai_system_message_is_byte_stable_across_turns() {
     bot.shutdown().await;
 }
 
+/// Two people ask at once. The second turn has to wait for the first answer:
+/// started side by side, neither would know what the other was just told.
+#[tokio::test]
+async fn overlapping_aurora_turns_run_one_after_another() {
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|o| o.ai.history.length = Some(10))
+        .spawn()
+        .await;
+    bot.llm
+        .push_delayed_tool_message(Duration::from_millis(300), "erste antwort");
+    bot.llm.push_tool_message("zweite antwort");
+    let now = jiff::Timestamp::now().as_millisecond();
+    bot.send_at("alice", "!ai erste frage", now).await;
+    bot.send_at("bob", "!ai zweite frage", now + 1).await;
+    for want in ["erste antwort", "zweite antwort"] {
+        assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, want);
+    }
+
+    let calls = bot.llm.tool_calls();
+    let [_, asked, answered, last] = calls[1].messages.as_slice() else {
+        panic!("unexpected messages: {:?}", calls[1].messages);
+    };
+    assert!(asked.content.ends_with("alice: !ai erste frage"));
+    assert_eq!(answered.role, Role::Assistant);
+    assert_eq!(answered.content, "erste antwort");
+    assert!(last.content.ends_with("zweite frage"));
+
+    bot.shutdown().await;
+}
+
 /// The reply-delay floor can be a minute; shutdown must not sit it out.
 #[tokio::test]
 async fn shutdown_cuts_the_response_delay_short() {

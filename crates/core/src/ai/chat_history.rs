@@ -32,6 +32,10 @@ pub struct ChatHistoryEntry {
     pub source: ChatHistorySource,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<Agent>,
+    /// On a bot reply: `seq` of the line it answers. Replies can land after
+    /// other people's lines, so position alone does not tell.
+    #[serde(skip)]
+    pub answers: Option<u64>,
     pub timestamp: Timestamp,
 }
 
@@ -118,6 +122,7 @@ impl ChatHistoryBuffer {
             text,
             ChatHistorySource::User,
             None,
+            None,
             timestamp,
         );
     }
@@ -147,6 +152,7 @@ impl ChatHistoryBuffer {
             text,
             ChatHistorySource::User,
             None,
+            None,
             timestamp,
         );
     }
@@ -169,6 +175,7 @@ impl ChatHistoryBuffer {
             text,
             ChatHistorySource::Bot,
             Some(agent),
+            None,
             timestamp,
         );
     }
@@ -180,7 +187,7 @@ impl ChatHistoryBuffer {
         agent: Agent,
         text: impl Into<String>,
     ) {
-        self.push_bot_with_identity_at(username, display_name, agent, text, Timestamp::now());
+        self.push_bot_with_identity_at(username, display_name, agent, text, None, Timestamp::now());
     }
 
     pub fn push_bot_with_identity_at(
@@ -189,6 +196,7 @@ impl ChatHistoryBuffer {
         display_name: Option<&str>,
         agent: Agent,
         text: impl Into<String>,
+        answers: Option<u64>,
         timestamp: Timestamp,
     ) {
         self.push(
@@ -198,6 +206,7 @@ impl ChatHistoryBuffer {
             text,
             ChatHistorySource::Bot,
             Some(agent),
+            answers,
             timestamp,
         );
     }
@@ -214,6 +223,7 @@ impl ChatHistoryBuffer {
         text: impl Into<String>,
         source: ChatHistorySource,
         agent: Option<Agent>,
+        answers: Option<u64>,
         timestamp: Timestamp,
     ) {
         let cap = self.current_capacity();
@@ -234,8 +244,18 @@ impl ChatHistoryBuffer {
             text: text.into(),
             source,
             agent,
+            answers,
             timestamp,
         });
+    }
+
+    /// `seq` of the line `user_id` sent at `timestamp`, if still buffered.
+    pub fn seq_of(&self, user_id: &str, timestamp: Timestamp) -> Option<u64> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| e.timestamp == timestamp && e.user_id.as_deref() == Some(user_id))
+            .map(|e| e.seq)
     }
 
     pub fn snapshot(&self) -> Vec<ChatHistoryEntry> {

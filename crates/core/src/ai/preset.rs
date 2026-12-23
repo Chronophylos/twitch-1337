@@ -36,6 +36,8 @@ enum Body {
     /// Path into `crates/data/assets/prompts/`, resolved against
     /// `twitch_1337_data::prompts::PRESET_FILES`. For long prose.
     File(String),
+    /// [`Inject::exchanges`]: whole messages with their own roles, not text.
+    Exchanges,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -54,6 +56,7 @@ struct PresetFile {
 struct ResolvedBlock {
     name: String,
     slot: Slot,
+    exchanges: bool,
 }
 
 pub struct Preset {
@@ -106,12 +109,14 @@ impl Preset {
                             block.name
                         )
                     })?,
+                Body::Exchanges => String::new(),
             };
             env.add_template_owned(block.name.clone(), source)
                 .wrap_err_with(|| format!("compiling preset block `{}`", block.name))?;
             blocks.push(ResolvedBlock {
                 name: block.name,
                 slot: block.slot,
+                exchanges: matches!(block.body, Body::Exchanges),
             });
         }
 
@@ -149,14 +154,24 @@ impl Preset {
     /// never be hoisted into an earlier one.
     pub fn render(&self, ctx: &PromptContext<'_>) -> Result<Vec<Message>> {
         let mut groups: Vec<(Slot, Vec<String>)> = Vec::new();
+        let mut push = |slot: Slot, text: String| match groups.last_mut() {
+            Some((last, parts)) if *last == slot => parts.push(text),
+            _ => groups.push((slot, vec![text])),
+        };
         for block in &self.blocks {
-            let text = self.render_one(block, ctx)?;
-            if text.is_empty() {
+            if block.exchanges {
+                for m in ctx.inject.exchanges {
+                    let slot = match m.role {
+                        llm::Role::Assistant => Slot::Assistant,
+                        _ => Slot::User,
+                    };
+                    push(slot, m.content.clone());
+                }
                 continue;
             }
-            match groups.last_mut() {
-                Some((slot, parts)) if *slot == block.slot => parts.push(text),
-                _ => groups.push((block.slot, vec![text])),
+            let text = self.render_one(block, ctx)?;
+            if !text.is_empty() {
+                push(block.slot, text);
             }
         }
         Ok(groups
@@ -257,6 +272,9 @@ pub struct Inject<'a> {
     pub recap: &'a str,
     pub scratch: &'a str,
     pub recent_chat: &'a str,
+    /// Aurora's earlier answers and the chat between them, continuing
+    /// `recent_chat`. Empty for Grok and before her first answer.
+    pub exchanges: &'a [Message],
     pub emote_block: &'a str,
 }
 
@@ -373,6 +391,7 @@ mod tests {
                 recap: "",
                 scratch: "",
                 recent_chat: "",
+                exchanges: &[],
                 emote_block: "",
             },
         }
