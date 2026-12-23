@@ -2,10 +2,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use jiff::SignedDuration;
+
 use crate::ai::chat_history::{ChatHistoryEntry, ChatHistorySource, eligible, is_own, n_not_own};
 use crate::twitch::mouth::Agent;
 
 use super::BuildOpts;
+
+/// A silence this long ends the conversation: Aurora is shown only the lines
+/// after it. With older lines in view she answers an unrelated message with
+/// whatever chat was about before the silence, and no prompt rule stopped that.
+/// `search_chat` still reaches them.
+const CONVERSATION_PAUSE: SignedDuration = SignedDuration::from_mins(15);
 
 /// Rendered rolling chat for one turn, plus the lowercased logins that survived.
 /// Shared by the Aurora and grok context builders.
@@ -44,7 +52,8 @@ pub(super) fn user_pack_tier(
 }
 
 /// Render the `## Recent chat (#login)` section from the N-not-own window plus
-/// the latest own line, with optional Recap stretch. `mentioned` holds the
+/// the latest own line, with optional Recap stretch, cut at the last
+/// [`CONVERSATION_PAUSE`] unless Grok is speaking. `mentioned` holds the
 /// lowercased usernames of every line that survived. Returns `None` for a
 /// missing or empty buffer.
 async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
@@ -94,6 +103,14 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     }
 
     chosen.sort_by_key(|e| e.seq);
+
+    if current_agent != Agent::Grok
+        && let Some(before) = chosen.windows(2).rposition(|pair| {
+            pair[1].timestamp.duration_since(pair[0].timestamp) >= CONVERSATION_PAUSE
+        })
+    {
+        chosen.drain(..=before);
+    }
 
     if chosen.is_empty() {
         return None;

@@ -470,7 +470,7 @@ fn build_prompt_block(
     // tool is registered whenever this block is present, so the model is told
     // it may reach for codes beyond the window via the tool — never fabricate.
     Some(format!(
-        "\n\n7TV emotes available in this channel:\nIn normal casual Twitch-chat replies, include exactly one fitting emote by default. Use zero emotes only for extremely serious, administrative, fact-sensitive, or clearly unsuitable topics. Use two emotes only when the chat moment is obviously hype, chaotic, or spammy. Prefer emotes recently used by chat when they fit. Use only the exact emote codes listed below or returned by the search_emotes tool; if you want an emote for a feeling that is not shown, call search_emotes to find one. Never invent or alter emote codes.\n{}",
+        "\n\n7TV emotes available in this channel:\nUse at most one emote in a normal reply, and only when it fits what you just wrote; a reply without one is fine. Do not reuse the emote from your previous line. Use two emotes only when the chat moment is obviously hype, chaotic, or spammy. Prefer emotes recently used by chat when they fit. Use only the exact emote codes listed below or returned by the search_emotes tool; if you want an emote for a feeling that is not shown, call search_emotes to find one. Never invent or alter emote codes.\n{}",
         lines.join("\n")
     ))
 }
