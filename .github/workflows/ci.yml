@@ -116,6 +116,11 @@ jobs:
       - name: cargo clippy (dev-login)
         run: cargo clippy --locked -p twitch-1337-web -p twitch-1337 --features dev-login -- -D warnings
 
+      # Only this step compiles the bot as it ships: every clippy and test build
+      # turns on test-only APIs. `cargo doc` below reuses its output.
+      - name: cargo check (production features)
+        run: cargo check --locked -p twitch-1337
+
       # Broken intra-doc links. Private links are fine: docs are internal-only.
       - name: cargo doc
         env:
