@@ -35,7 +35,8 @@ struct Phases {
 /// Block-time model shared by [`calculate_flight_plan`] (real airports) and
 /// the distance estimate / feasibility bounds (nominal profile). Cruise
 /// altitude is reduced in 1000 ft steps until climb + descent fit within the
-/// distance, mirroring real short-hop profiles.
+/// distance, mirroring real short-hop profiles. It is never below 1000 ft above
+/// the higher airfield, even if that exceeds the aircraft's usual cruise.
 fn phases_for_distance(
     aircraft: &Aircraft,
     distance_nm: f64,
@@ -48,8 +49,8 @@ fn phases_for_distance(
     let climb_speed = f64::from(aircraft.climb_speed_ktas);
     let descent_speed = f64::from(aircraft.descent_speed_ktas);
 
-    let mut cruise_alt = aircraft.cruise_altitude_ft;
     let min_alt = dep_elev.max(arr_elev) + 1000;
+    let mut cruise_alt = aircraft.cruise_altitude_ft.max(min_alt);
 
     loop {
         let climb_ft = f64::from(cruise_alt.saturating_sub(dep_elev));
@@ -433,5 +434,24 @@ mod tests {
             url.contains(&format!("fl={}", fp.cruise_altitude_ft)),
             "missing or wrong fl: {url}"
         );
+    }
+
+    #[test]
+    fn cruise_altitude_clears_high_airfields() {
+        let dep = find_by_icao("KTEX").expect("KTEX");
+        let arr = find_by_icao("KMTJ").expect("KMTJ");
+        let ac = aircraft_by_icao_type("C172").expect("C172");
+        assert!(i64::from(ac.cruise_altitude_ft) < i64::from(dep.elevation_ft));
+
+        for (from, to) in [(dep, arr), (arr, dep)] {
+            let fp = calculate_flight_plan(from, to, ac);
+            assert!(
+                i64::from(fp.cruise_altitude_ft) > i64::from(dep.elevation_ft),
+                "{}-{} cruises at {} ft",
+                from.icao,
+                to.icao,
+                fp.cruise_altitude_ft
+            );
+        }
     }
 }
