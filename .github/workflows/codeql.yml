@@ -1,0 +1,37 @@
+name: CodeQL
+
+# Weekly instead of on PRs: the Rust scan takes about 9 minutes. Needs CodeQL
+# default setup to stay off; GitHub rejects these uploads while it is on.
+on:
+  schedule:
+    - cron: '0 6 * * 0'  # Sundays 06:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python, rust]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      # Same categories as default setup, so dismissed alerts stay dismissed.
+      - uses: github/codeql-action/analyze@v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

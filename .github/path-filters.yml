@@ -18,6 +18,9 @@ image:
   - '.dockerignore'
 compose:
   - 'compose.yaml'
+advisories:
+  - 'Cargo.lock'
+  - 'deny.toml'
 image_check:
   - '.github/path-filters.yml'
   - '.github/workflows/docker-pr.yml'

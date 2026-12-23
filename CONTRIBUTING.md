@@ -173,7 +173,7 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 | `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo check -p twitch-1337` (production features, without test-only APIs), `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
 | `test` | ci.yml | `cargo llvm-cov nextest --workspace` (lcov artifact, no threshold) |
 | `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
-| `cargo deny` | ci.yml | `deny.toml`: RustSec advisories, banned crates (ring), license allow list, allowed sources; also weekly |
+| `cargo deny` | ci.yml | `deny.toml`: banned crates (ring), license allow list, allowed sources, RustSec advisories. PRs check advisories only when `Cargo.lock` or `deny.toml` changes; code pushes to `main` and a weekly run always do |
 | `container checks` | docker-pr.yml | Compose validation and offline AMD64 image smoke tests on relevant PRs |
 | `hadolint (Dockerfile)` | sast.yml | Dockerfile lint, SARIF → Security tab |
 | `trivy config (IaC)` | sast.yml | IaC misconfig scan, HIGH/CRITICAL only |
@@ -192,6 +192,7 @@ The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false`, kill
 
 - `Docker` also runs on the 1st of each month, 02:00 UTC, as a clean build that refreshes the base image, system packages and CA certificates. It deploys like any other release unless a manual deployment is being held.
 - `Docker image scan`, Sundays 05:00 UTC: rescans `:latest` for fixable HIGH/CRITICAL findings and fails if there are any.
+- `CodeQL`, Sundays 06:00 UTC: scans Rust, JavaScript, Python and the workflows; findings go to the Security tab. Keep CodeQL default setup off, or GitHub rejects the uploads.
 - `GHCR retention`, Sundays 04:00 UTC: deletes expired images while the repository variable `GHCR_RETENTION_ENABLED` is `true`. It keeps the newest 30 verified releases **and** all releases from the past 30 days with their child manifests, plus `:latest`, the current and previous working releases, and running or recent candidates. Incomplete registry or deployment data stops it before it deletes anything. A manual run only previews.
 - `Data refresh`, Sundays 03:00 UTC: the `twitch-1337-data-refresh` GitHub App opens a `chore/data-refresh` PR with fresh location/OurAirports CSVs; title and body count rows added, removed and changed per file (`just data-refresh` locally prints the same summary).
 
