@@ -251,14 +251,7 @@ where
             }
         };
         self.turn
-            .record_reply(
-                agent,
-                &recorded_login,
-                &display_name,
-                &line,
-                ts,
-                &ctx.cancellation,
-            )
+            .record_reply(agent, &recorded_login, &display_name, &line, ts)
             .await
             .ok();
 
