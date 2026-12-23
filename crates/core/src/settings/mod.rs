@@ -310,7 +310,7 @@ pub enum SettingsError {
     )]
     FutureVersion { found: u32, supported: u32 },
     /// An `apply_with` closure found no row with this name to change.
-    #[error("\"{0}\" was deleted or renamed in the meantime")]
+    #[error("settings row {0:?} is gone")]
     RowGone(String),
 }
 

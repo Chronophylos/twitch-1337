@@ -1049,11 +1049,13 @@ async fn apply_or_rerender(
             // attempt (see the identical note in `routes/schedules.rs`).
             render_validation(state, session, errs, edit_on_error, submitted)
         }
-        Err(gone @ SettingsError::RowGone(_)) => {
+        Err(SettingsError::RowGone(name)) => {
             // Nothing left to overwrite. Keep the input in the "new profile" form.
             let gone = FieldError {
                 field: "ai.profiles".into(),
-                message: format!("{gone}. Submit again to add this as a new profile."),
+                message: format!(
+                    "\"{name}\" was deleted or renamed in the meantime. Submit again to add this as a new profile."
+                ),
             };
             render_validation(state, session, vec![gone], None, submitted)
         }

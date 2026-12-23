@@ -728,7 +728,9 @@ async fn toggle(
         .await
     {
         Ok(_) => format!("Toggled {name}."),
-        Err(gone @ SettingsError::RowGone(_)) => format!("{gone}."),
+        Err(SettingsError::RowGone(_)) => {
+            format!("\"{name}\" was deleted or renamed in the meantime.")
+        }
         Err(e) => return Err(card_action_error(e)),
     };
     if !is_htmx(&headers) {
@@ -773,11 +775,13 @@ async fn apply_or_rerender(
                 submitted,
             )
         }
-        Err(gone @ SettingsError::RowGone(_)) => {
+        Err(SettingsError::RowGone(name)) => {
             // Nothing left to overwrite. Keep the input in the "new schedule" form.
             let gone = twitch_1337_core::settings::FieldError {
                 field: "name".into(),
-                message: format!("{gone}. Submit again to add this as a new schedule."),
+                message: format!(
+                    "\"{name}\" was deleted or renamed in the meantime. Submit again to add this as a new schedule."
+                ),
             };
             render_validation(
                 session,
