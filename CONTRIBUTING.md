@@ -170,7 +170,7 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 | Check | Workflow | Purpose |
 |---|---|---|
 | `fmt` | ci.yml | `cargo fmt --check` |
-| `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
+| `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo check -p twitch-1337` (production features, without test-only APIs), `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
 | `test` | ci.yml | `cargo llvm-cov nextest --workspace` (lcov artifact, no threshold) |
 | `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
 | `cargo deny` | ci.yml | `deny.toml`: RustSec advisories, banned crates (ring), license allow list, allowed sources; also weekly |
