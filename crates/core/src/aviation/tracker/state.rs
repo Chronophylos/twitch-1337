@@ -85,9 +85,13 @@ pub(crate) fn load_tracker_state(data_dir: &Path) -> eyre::Result<FlightTrackerS
     Ok(state)
 }
 
-pub(crate) async fn save_tracker_state(data_dir: &Path, state: &FlightTrackerState) {
+/// Persist atomically. A failed write is logged and marks the state
+/// `unsaved`, so the next poll cycle rewrites the file.
+pub(crate) async fn save_tracker_state(data_dir: &Path, state: &mut FlightTrackerState) {
     let path = data_dir.join(FLIGHTS_FILENAME);
-    match crate::util::persist::atomic_save_ron_async(state, &path).await {
+    let saved = crate::util::persist::atomic_save_ron_async(state, &path).await;
+    state.unsaved = saved.is_err();
+    match saved {
         Ok(()) => tracing::debug!(
             flights = state.flights.len(),
             "Saved flight tracker state to {}",
@@ -108,6 +112,7 @@ mod tests {
         let mut state = FlightTrackerState {
             flights: vec![tracked_flight()],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         assert_eq!(migrate_target_confirmations(&mut state), 0);
@@ -130,6 +135,7 @@ mod tests {
         let mut state = FlightTrackerState {
             flights: vec![flight],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         assert_eq!(backfill_visible_anchor(&mut state), 1);
@@ -146,6 +152,7 @@ mod tests {
         let mut state = FlightTrackerState {
             flights: vec![flight],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         assert_eq!(backfill_visible_anchor(&mut state), 1);
@@ -160,6 +167,7 @@ mod tests {
         let mut state = FlightTrackerState {
             flights: vec![flight],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         assert_eq!(backfill_visible_anchor(&mut state), 0);

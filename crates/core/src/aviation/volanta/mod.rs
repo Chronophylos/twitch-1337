@@ -112,9 +112,13 @@ impl VolantaHub {
         })
     }
 
-    async fn save(&self, state: &VolantaState) {
+    /// Persist atomically. A failed write is logged and marks the state
+    /// `unsaved`, so the handler's next wake rewrites the file.
+    async fn save(&self, state: &mut VolantaState) {
         let path = self.data_dir.join(FILENAME);
-        if let Err(error) = crate::util::persist::atomic_save_ron_async(state, &path).await {
+        let saved = crate::util::persist::atomic_save_ron_async(state, &path).await;
+        state.unsaved = saved.is_err();
+        if let Err(error) = saved {
             crate::log_handled!(warn, error, "Failed to save volanta.ron");
         }
     }
@@ -197,7 +201,7 @@ impl VolantaHub {
                 flight: live.as_ref().map(|f| Progress::from_sample(f, now)),
             },
         );
-        self.save(&inner.state).await;
+        self.save(&mut inner.state).await;
         live.map_or(TrackOutcome::Armed, |f| TrackOutcome::Tracking(Box::new(f)))
     }
 
@@ -226,7 +230,7 @@ impl VolantaHub {
             };
         }
         inner.state.tracks.remove(&id);
-        self.save(&inner.state).await;
+        self.save(&mut inner.state).await;
         UntrackOutcome::Removed
     }
 
@@ -270,6 +274,14 @@ pub async fn run_volanta_handler<T, L>(
             _ = lifecycle.wait_for_cancellation() => return,
             _ = tokio::time::sleep(TICK) => {}
             _ = changes.next() => {}
+        }
+        // Not left to the poll: that is skipped while Volanta is disabled, rate
+        // limited or down.
+        {
+            let mut inner = hub.inner.lock().await;
+            if inner.state.unsaved {
+                hub.save(&mut inner.state).await;
+            }
         }
         let cfg = settings.load().volanta.clone();
         if !cfg.enabled || cfg.pilots.is_empty() {
@@ -488,8 +500,8 @@ impl Poller {
         // announcement rather than repeating it. Saved under the lock so a
         // concurrent `!vol track` write can't be overtaken by this snapshot.
         if dirty {
-            let inner = hub.inner.lock().await;
-            hub.save(&inner.state).await;
+            let mut inner = hub.inner.lock().await;
+            hub.save(&mut inner.state).await;
         }
         Some(events.iter().map(state::render).collect())
     }
@@ -521,7 +533,7 @@ impl Poller {
             }
         }
         if changed {
-            hub.save(&inner.state).await;
+            hub.save(&mut inner.state).await;
         }
     }
 
@@ -562,7 +574,7 @@ impl Poller {
                     self.unknown_warned.remove(&key);
                     let mut inner = hub.inner.lock().await;
                     inner.state.ids.insert(key, id);
-                    hub.save(&inner.state).await;
+                    hub.save(&mut inner.state).await;
                 }
                 Ok(None) => {
                     self.succeeded(Endpoint::Profile);
@@ -1034,6 +1046,69 @@ mod tests {
         handle.store(Arc::new(settings));
         assert!(until_snapshot(false).await, "disabled: snapshot dropped");
 
+        lifecycle.request_graceful_stop();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    /// Without the retry, a restart brings back a track whose removal was not
+    /// written. Volanta is disabled, so no poll could write it either.
+    #[tokio::test]
+    async fn failed_save_is_retried_on_the_next_wake() {
+        let (_server, client, dir, hub) = setup().await;
+        let file = dir.path().join(FILENAME);
+        hub.inner
+            .lock()
+            .await
+            .state
+            .ids
+            .insert("echris".into(), "id-chris".into());
+        hub.track("EChris", "viewer", "id-viewer", at(0)).await;
+        // A directory in the file's place fails the rename.
+        tokio::fs::remove_file(&file).await.unwrap();
+        tokio::fs::create_dir(&file).await.unwrap();
+        assert_eq!(
+            hub.untrack("EChris", "viewer", "id-viewer", false).await,
+            UntrackOutcome::Removed
+        );
+        tokio::fs::remove_dir(&file).await.unwrap();
+
+        let mut settings = crate::settings::Settings::compiled_defaults();
+        settings.volanta.enabled = false;
+        let changes = Arc::new(tokio::sync::Notify::new());
+        // Never sends: nothing is tracked, so no connection is made.
+        let (_incoming, irc) = twitch_irc::TwitchIRCClient::<
+            twitch_irc::SecureTCPTransport,
+            twitch_irc::login::StaticLoginCredentials,
+        >::new(twitch_irc::ClientConfig::default());
+        let lifecycle = Lifecycle::new();
+        let task = tokio::spawn(run_volanta_handler(
+            crate::twitch::ChatSender::new(Arc::new(irc)),
+            "chan".into(),
+            SettingsHandle::with_changes(settings, changes.clone()),
+            Arc::new(hub),
+            client,
+            fixed(at(0)),
+            lifecycle.clone(),
+        ));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !tokio::fs::try_exists(&file).await.unwrap() {
+                changes.notify_waiters();
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the failed write is retried");
+
+        let restarted = VolantaHub::load(dir.path()).unwrap();
+        assert_eq!(
+            restarted
+                .untrack("EChris", "viewer", "id-viewer", false)
+                .await,
+            UntrackOutcome::NotTracked
+        );
         lifecycle.request_graceful_stop();
         tokio::time::timeout(Duration::from_secs(5), task)
             .await

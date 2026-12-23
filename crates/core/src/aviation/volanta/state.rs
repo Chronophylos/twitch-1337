@@ -75,6 +75,9 @@ pub struct VolantaState {
     /// Tracks by Volanta user id.
     #[serde(default)]
     pub tracks: BTreeMap<String, Track>,
+    /// The last write failed, so the file lacks changes made since.
+    #[serde(skip)]
+    pub unsaved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

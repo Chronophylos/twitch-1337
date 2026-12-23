@@ -822,6 +822,7 @@ async fn tracker_answers_dashboard_commands_while_polling() {
             ..crate::pending_flight(now)
         }],
         flight_info_cache: Vec::new(),
+        unsaved: false,
     };
     tokio::fs::write(
         data_dir.path().join("flights.ron"),

@@ -13,7 +13,7 @@ use crate::twitch::ChatSender;
 use crate::util::clock::Clock;
 
 use super::{
-    FlightPhase, TrackedFlight, TrackerCommand,
+    FlightPhase, POLL_FAST, TrackedFlight, TrackerCommand,
     commands::{process_command, try_poll_all_flights_with_commands},
     schedule::next_poll_at,
     state::load_tracker_state,
@@ -46,7 +46,9 @@ where
         // Startup, and after every command or poll cycle.
         record_flights_tracked(&state.flights);
 
-        if state.flights.is_empty() {
+        // With an unsaved state the poll cycle runs even without flights: it
+        // retries the write.
+        if state.flights.is_empty() && !state.unsaved {
             let cmd = tokio::select! {
                 biased;
                 _ = lifecycle.wait_for_cancellation() => {
@@ -137,7 +139,13 @@ where
                 }
 
                 let now = clock.now_utc();
-                let next_at = next_poll_at(&state.flights, now).unwrap_or(now);
+                let mut next_at = next_poll_at(&state.flights, now);
+                if state.unsaved {
+                    // The next flight may be due in hours, or none is left.
+                    let retry_at = now + POLL_FAST;
+                    next_at = Some(next_at.map_or(retry_at, |at| at.min(retry_at)));
+                }
+                let next_at = next_at.unwrap_or(now);
                 tracing::debug!(
                     next_poll_at = %next_at,
                     flights = state.flights.len(),
