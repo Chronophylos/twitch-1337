@@ -64,7 +64,7 @@ async fn save_soul_written_when_mtime_matches_and_audited() {
         .await
         .unwrap();
     let body = format!(
-        "_csrf={csrf}&mtime={mtime}&body=fresh-soul-body",
+        "_csrf={csrf}&mtime={mtime}&body=fresh%0D%0Asoul%0Dbody",
         csrf = urlencoding::encode(&bare_csrf),
     );
     let app = build_router(state.clone());
@@ -74,7 +74,8 @@ async fn save_soul_written_when_mtime_matches_and_audited() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     let mf = state.memory_store.read_kind(&FileKind::Soul).await.unwrap();
-    assert!(mf.body.contains("fresh-soul-body"));
+    assert!(mf.body.contains("fresh\nsoul\nbody"));
+    assert!(!mf.body.contains('\r'));
 
     let lines = read_audit_lines(&td_memory);
     assert_eq!(lines.len(), 1);
@@ -84,7 +85,7 @@ async fn save_soul_written_when_mtime_matches_and_audited() {
     assert_eq!(e["result"], "ok");
     assert_eq!(e["actor_id"], "9001");
     assert_eq!(e["actor_login"], "admin");
-    assert_eq!(e["body_bytes"], "fresh-soul-body".len());
+    assert_eq!(e["body_bytes"], "fresh\nsoul\nbody".len());
     assert_eq!(
         e["mtime_before"], mtime,
         "mtime_before must echo the submitted token"
@@ -169,7 +170,7 @@ async fn create_state_reserved_slug_rejected() {
 async fn create_state_round_trip_and_audited() {
     let (state, sid, csrf, bare_csrf, _tdp, td_memory) = authed_setup().await;
     let body = format!(
-        "_csrf={csrf}&slug=quiz&body=score%3A%201",
+        "_csrf={csrf}&slug=quiz&body=score%3A%201%0D%0Around%3A%202",
         csrf = urlencoding::encode(&bare_csrf),
     );
     let app = build_router(state.clone());
@@ -192,7 +193,7 @@ async fn create_state_round_trip_and_audited() {
         })
         .await
         .unwrap();
-    assert!(mf.body.contains("score: 1"));
+    assert!(mf.body.contains("score: 1\nround: 2"));
     assert_eq!(mf.frontmatter.created_by.as_deref(), Some("9001"));
 
     let lines = read_audit_lines(&td_memory);

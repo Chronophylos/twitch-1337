@@ -18,7 +18,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tower_cookies::Cookies;
 use twitch_1337_core::ai::memory::sanitize::{is_valid_user_id, parse_links_form};
 use twitch_1337_core::ai::memory::store::{
@@ -706,8 +706,20 @@ async fn view_scratch(
     .await
 }
 
+/// Browsers submit textareas with CRLF; memory files are LF-only, and the
+/// page's byte counter counts LF.
+fn lf_newlines<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let body = String::deserialize(deserializer)?;
+    Ok(if body.contains('\r') {
+        body.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        body
+    })
+}
+
 #[derive(Deserialize)]
 struct SaveForm {
+    #[serde(deserialize_with = "lf_newlines")]
     body: String,
     mtime: u64,
     #[serde(rename = "_csrf")]
@@ -726,6 +738,7 @@ struct SaveForm {
 #[derive(Deserialize)]
 struct CreateStateForm {
     slug: String,
+    #[serde(deserialize_with = "lf_newlines")]
     body: String,
     #[serde(rename = "_csrf")]
     csrf: String,
