@@ -461,7 +461,12 @@ impl OpenAiClient {
             .next()
             .ok_or(LlmError::EmptyResponse)?;
 
-        let content = choice.message.content.ok_or(LlmError::EmptyResponse)?;
+        // Every plain caller needs text; only the tools path may stay silent on purpose.
+        let content = choice
+            .message
+            .content
+            .filter(|c| !c.trim().is_empty())
+            .ok_or(LlmError::EmptyResponse)?;
         Ok((content, usage))
     }
 
@@ -688,26 +693,44 @@ mod tests {
         }
     }
 
-    /// A tool response with neither tool calls nor content must surface
-    /// `EmptyResponse`, never `Message("")`, which would post a blank reply.
+    /// A tool response with neither tool calls nor content, and a plain
+    /// completion with blank content, must surface `EmptyResponse`, never an
+    /// empty answer, which would post a blank reply.
     #[tokio::test]
-    async fn tool_response_without_content_is_empty_response_error() {
+    async fn missing_or_blank_content_is_empty_response_error() {
         ensure_crypto_provider();
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("POST"))
-            .respond_with(
-                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                    "choices": [{ "message": { "role": "assistant", "content": null } }]
-                })),
-            )
-            .mount(&server)
-            .await;
-        let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
-        let err = client
-            .chat_completion_with_tools_untraced(req_with_rounds(vec![]))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, LlmError::EmptyResponse), "{err:?}");
+        for content in [None, Some(""), Some(" \n\t")] {
+            let server = wiremock::MockServer::start().await;
+            wiremock::Mock::given(wiremock::matchers::method("POST"))
+                .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({
+                        "choices": [{ "message": { "role": "assistant", "content": content } }]
+                    }),
+                ))
+                .mount(&server)
+                .await;
+            let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
+            let request = ChatCompletionRequest {
+                model: "m".to_string(),
+                messages: vec![Message::user("hi")],
+                reasoning_effort: None,
+                service_tier: None,
+                trace: TraceIds::default(),
+            };
+            let err = client.chat_completion_untraced(request).await.unwrap_err();
+            assert!(
+                matches!(err, LlmError::EmptyResponse),
+                "{content:?}: {err:?}"
+            );
+
+            if content.is_none() {
+                let err = client
+                    .chat_completion_with_tools_untraced(req_with_rounds(vec![]))
+                    .await
+                    .unwrap_err();
+                assert!(matches!(err, LlmError::EmptyResponse), "{err:?}");
+            }
+        }
     }
 
     /// A completion whose caller times out closes its `chat` span as failed:
