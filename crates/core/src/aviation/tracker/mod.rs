@@ -327,6 +327,9 @@ pub struct FlightTrackerState {
     pub flights: Vec<TrackedFlight>,
     #[serde(default)]
     pub flight_info_cache: Vec<CachedFlightInfo>,
+    /// The last write failed, so the file lacks changes made since.
+    #[serde(skip)]
+    pub unsaved: bool,
 }
 
 /// Read projection of [`TrackedFlight`] for the web dashboard.
@@ -468,6 +471,7 @@ mod tests {
                 pending_hex_identifier,
             ],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         assert_eq!(clear_pending_callsign_hexes(&mut state), 1);
@@ -666,6 +670,7 @@ mod tests {
         let state = FlightTrackerState {
             flights: vec![flight],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         assert_eq!(
@@ -686,6 +691,7 @@ mod tests {
         let state = FlightTrackerState {
             flights: vec![flight],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
 
         let views = build_flight_view(&state, dt("2026-05-12T10:00:00Z"));

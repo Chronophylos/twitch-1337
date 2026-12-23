@@ -1259,7 +1259,7 @@ where
 
     // Save before announcing so a restart after the say cannot re-emit the
     // same phase change.
-    if changed {
+    if changed || state.unsaved {
         save_tracker_state(data_dir, state).await;
     }
 
@@ -1411,6 +1411,7 @@ mod tests {
         let state = FlightTrackerState {
             flights: vec![existing],
             flight_info_cache: Vec::new(),
+            unsaved: false,
         };
         let query = |id: &str| FlightIdentifier::Callsign(id.to_string());
 

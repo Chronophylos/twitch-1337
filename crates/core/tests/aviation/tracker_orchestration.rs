@@ -1,15 +1,19 @@
 use super::common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::{fake_adsb_provider::FakeAdsbProvider, fake_clock::FakeClock, fake_transport};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 use twitch_1337_core::aviation::tracker::{
-    FlightIdentifier, FlightTrackerState, TargetConfirmation, TrackedFlight,
-    poll_all_flights_with_commands,
+    FlightIdentifier, FlightTrackerState, TargetConfirmation, TrackedFlight, TrackerCommand,
+    poll_all_flights_with_commands, run_flight_tracker,
 };
-use twitch_1337_core::aviation::{AltBaro, NearbyAircraft};
+use twitch_1337_core::aviation::{AltBaro, AviationClient, NearbyAircraft};
+use twitch_1337_core::lifecycle::Lifecycle;
+use twitch_1337_core::settings::{Settings, SettingsHandle};
 use twitch_1337_core::twitch::ChatSender;
 use twitch_irc::ClientConfig;
 use twitch_irc::login::StaticLoginCredentials;
@@ -72,6 +76,7 @@ async fn poll_all_flights_applies_position_and_route_from_fake_provider() {
     let mut state = FlightTrackerState {
         flights: vec![hex_tracked_flight(now)],
         flight_info_cache: Vec::new(),
+        unsaved: false,
     };
 
     let provider = FakeAdsbProvider::new()
@@ -111,4 +116,89 @@ async fn poll_all_flights_applies_position_and_route_from_fake_provider() {
             .as_deref()
             .is_some_and(|hex| hex.eq_ignore_ascii_case("3C6589"))
     );
+}
+
+/// Without the retry, a restart brings back the removed flight: with none
+/// left, nothing else wakes the tracker to rewrite the file.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "test fixtures seed files directly"
+)]
+async fn failed_save_is_retried_after_the_last_flight_is_gone() {
+    twitch_1337_core::install_crypto_provider();
+    let now = dt("2026-04-18T12:00:00Z");
+    let clock = FakeClock::new(now);
+    let data_dir = TempDir::new().unwrap();
+    let file = data_dir.path().join("flights.ron");
+    // Departs too far ahead to be polled, so the test makes no request.
+    let state = FlightTrackerState {
+        flights: vec![TrackedFlight {
+            scheduled_departure_at: Some(now + SignedDuration::from_hours(10)),
+            ..crate::pending_flight(now)
+        }],
+        ..FlightTrackerState::default()
+    };
+    tokio::fs::write(&file, ron::ser::to_string(&state).unwrap())
+        .await
+        .unwrap();
+
+    let unused = || "http://127.0.0.1:9".to_string();
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let lifecycle = Lifecycle::new();
+    let tracker_task = tokio::spawn(run_flight_tracker(
+        rx,
+        chat_sender().await,
+        "test_channel".to_string(),
+        AviationClient::new_with_base_url(
+            unused(),
+            unused(),
+            unused(),
+            twitch_1337_outbound::client().build().unwrap(),
+        ),
+        SettingsHandle::from_settings(Settings::compiled_defaults()),
+        data_dir.path().to_path_buf(),
+        clock.clone(),
+        lifecycle.clone(),
+    ));
+    // An answer means the file was loaded.
+    let (reply, snapshot) = oneshot::channel();
+    tx.send(TrackerCommand::Snapshot { reply }).await.unwrap();
+    assert_eq!(snapshot.await.unwrap().len(), 1);
+
+    // A directory in the file's place fails the rename.
+    tokio::fs::remove_file(&file).await.unwrap();
+    tokio::fs::create_dir(&file).await.unwrap();
+    let (reply, removed) = oneshot::channel();
+    tx.send(TrackerCommand::DeleteFromWeb {
+        identifier: "DLH1234".to_string(),
+        reply,
+    })
+    .await
+    .unwrap();
+    assert_eq!(removed.await.unwrap().as_deref(), Some("DLH1234"));
+    // Let the immediate retry fail too, so that the timed one has to write.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::fs::remove_dir(&file).await.unwrap();
+
+    let saved = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            clock.advance(SignedDuration::from_secs(30));
+            if let Ok(saved) = tokio::fs::read_to_string(&file).await {
+                break saved;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the failed write is retried");
+    let saved: FlightTrackerState = ron::from_str(&saved).unwrap();
+    assert!(saved.flights.is_empty());
+
+    lifecycle.request_graceful_stop();
+    tokio::time::timeout(Duration::from_secs(5), tracker_task)
+        .await
+        .expect("tracker should shut down")
+        .unwrap()
+        .unwrap();
 }
