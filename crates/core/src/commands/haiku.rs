@@ -147,13 +147,10 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         let user = &ctx.privmsg.sender.login;
 
-        ctx.cancellation.check()?;
         let Some(history_lines) = self.relevant_history(user, &ctx.privmsg.message_text).await
         else {
-            ctx.cancellation.check()?;
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -168,7 +165,6 @@ where
         };
 
         if let Err(remaining) = self.cooldown.try_acquire(user).await {
-            ctx.cancellation.check()?;
             debug!(user = %user, remaining_secs = remaining.as_secs(), "Haiku command on cooldown");
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&self.settings, remaining))
@@ -181,7 +177,6 @@ where
             .resolve_named(&self.settings.load().ai.aurora.profile)
         else {
             error!("Haiku AI skipped, no usable LLM profile");
-            ctx.cancellation.check()?;
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -250,7 +245,6 @@ where
             }
         };
 
-        ctx.cancellation.check()?;
         ctx.sender.reply(&ctx.privmsg, response).await;
 
         Ok(())

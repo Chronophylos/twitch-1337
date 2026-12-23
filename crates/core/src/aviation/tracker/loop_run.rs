@@ -39,22 +39,10 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    if lifecycle.is_cancelled() {
-        return Ok(());
-    }
-
     let mut state = load_tracker_state(&data_dir)?;
     info!(flights = state.flights.len(), "Flight tracker started");
 
-    if lifecycle.is_cancelled() {
-        return Ok(());
-    }
-
     loop {
-        if lifecycle.is_cancelled() {
-            info!("Flight tracker lifecycle cancelled, shutting down");
-            return Ok(());
-        }
         // Startup, and after every command or poll cycle.
         record_flights_tracked(&state.flights);
 
@@ -71,9 +59,6 @@ where
                 info!("Flight tracker command channel closed, shutting down");
                 return Ok(());
             };
-            if lifecycle.is_cancelled() {
-                return Ok(());
-            }
             let span = command_span(&cmd);
             let lookup = waits_on_lookup(&cmd);
             let work = process_command(
@@ -89,9 +74,6 @@ where
             run_until_shutdown(&lifecycle, lookup, work).await;
         } else {
             loop {
-                if lifecycle.is_cancelled() {
-                    return Ok(());
-                }
                 match cmd_rx.try_recv() {
                     Ok(cmd) => {
                         let span = command_span(&cmd);
@@ -141,9 +123,6 @@ where
                     return Ok(None);
                 };
                 for cmd in deferred_commands {
-                    if lifecycle.is_cancelled() {
-                        return Ok(None);
-                    }
                     let lookup = waits_on_lookup(&cmd);
                     let work = process_command(
                         cmd,
@@ -157,9 +136,6 @@ where
                     run_until_shutdown(&lifecycle, lookup, work).await;
                 }
 
-                if lifecycle.is_cancelled() {
-                    return Ok(None);
-                }
                 let now = clock.now_utc();
                 let next_at = next_poll_at(&state.flights, now).unwrap_or(now);
                 tracing::debug!(
@@ -188,9 +164,6 @@ where
             let Some(cmd) = cmd else {
                 continue;
             };
-            if lifecycle.is_cancelled() {
-                return Ok(());
-            }
             let span = command_span(&cmd);
             let lookup = waits_on_lookup(&cmd);
             let work = process_command(

@@ -398,7 +398,6 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         if let Err(remaining) = self.cooldown.try_acquire(&ctx.privmsg.sender.login).await {
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&ctx.settings, remaining))
@@ -412,7 +411,6 @@ where
         } else {
             ctx.cancellation.race(self.lookup_reply(&query)).await?
         };
-        ctx.cancellation.check()?;
         let reply = match emote {
             Some(category) => error_reply(&ctx.settings, category, reply),
             None => reply,

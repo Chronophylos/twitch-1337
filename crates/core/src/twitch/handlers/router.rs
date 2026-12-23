@@ -143,9 +143,6 @@ pub async fn run_message_router(
                 }
             }
         };
-        if lifecycle.is_cancelled() {
-            return;
-        }
         // Whispers arrive through EventSub (ADR-0019). An IRC whisper is
         // dropped unseen: never traced, never broadcast (ADR-0018).
         if matches!(message, ServerMessage::Whisper(_)) {

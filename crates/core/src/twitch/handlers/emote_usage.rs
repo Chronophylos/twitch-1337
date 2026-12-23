@@ -110,13 +110,6 @@ where
                 events
             }
         };
-
-        // Operation boundary: do not start a new SQLite write after
-        // cancellation. If cancellation races after this check, the started
-        // atomic insertion is allowed to finish before the owner joins it.
-        if cancellation.is_cancelled() {
-            return UsageIngestCompletion::Cancelled;
-        }
         insert(events).await;
     }
 }
@@ -258,9 +251,6 @@ pub async fn run_emote_usage_handler(
                 return Err(eyre::Report::new(error).wrap_err(USAGE_WRITER_FAILED));
             }
             _ = global_refresh.tick() => {
-                if lifecycle.is_cancelled() {
-                    continue;
-                }
                 let snapshot = settings.load();
                 let enabled = snapshot.ai.emotes_agent.enabled;
                 let base_url = snapshot
@@ -301,9 +291,6 @@ pub async fn run_emote_usage_handler(
                 }
             }
             _ = refresh.tick() => {
-                if lifecycle.is_cancelled() {
-                    continue;
-                }
                 refresh_catalog(&emote_tracker, &mut active_names, &global_names).await;
             }
             msg = broadcast_rx.recv() => {
@@ -331,7 +318,7 @@ pub async fn run_emote_usage_handler(
                     continue;
                 }
                 let emote_ids = match_usage_tokens(&p.message_text, &active_names);
-                if emote_ids.is_empty() || lifecycle.is_cancelled() {
+                if emote_ids.is_empty() {
                     continue;
                 }
                 let origin = inbound.origin().await;

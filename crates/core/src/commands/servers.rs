@@ -160,7 +160,6 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         let user = &ctx.privmsg.sender.login;
         // Charge before the AMP request so concurrent invocations can't all
         // slip past; a free answer (ambiguous, not found) refunds it.
@@ -181,7 +180,6 @@ where
         if !charged {
             self.cooldown.refund(user, stamp).await;
         }
-        ctx.cancellation.check()?;
         let reply = match category {
             Some(category) => error_reply(&ctx.settings, category, reply),
             None => reply,

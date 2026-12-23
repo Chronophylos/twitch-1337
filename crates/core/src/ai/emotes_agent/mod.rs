@@ -85,9 +85,6 @@ impl EmotesAgent {
         let mut added = self.tracker.subscribe_added();
         let mut settings_changes = self.settings.subscribe();
         loop {
-            if self.lifecycle.is_cancelled() {
-                return;
-            }
             let snapshot = self.settings.load();
             let enabled = snapshot.ai.emotes_agent.enabled;
             let run_at = snapshot.ai.emotes_agent.run_at.clone();
@@ -128,9 +125,6 @@ impl EmotesAgent {
                 request = self.handle.recv() => request.map_or(Wake::Closed, Wake::Request),
                 _ = self.clock.sleep_until(wake_at) => Wake::Nightly,
             };
-            if self.lifecycle.is_cancelled() {
-                return;
-            }
             if matches!(wake, Wake::Closed) {
                 return;
             }
@@ -191,7 +185,7 @@ impl EmotesAgent {
         let config = snapshot.ai.emotes_agent.clone();
         let deny_user_ids = snapshot.twitch.emote_usage_deny_list.clone();
         drop(snapshot);
-        if !config.enabled || self.lifecycle.is_cancelled() {
+        if !config.enabled {
             return Ok(0);
         }
         let now = self.clock.now_utc().as_millisecond();
@@ -224,7 +218,7 @@ impl EmotesAgent {
         );
         let mut generated = 0;
         for item in work {
-            if self.lifecycle.is_cancelled() || !self.settings.load().ai.emotes_agent.enabled {
+            if !self.settings.load().ai.emotes_agent.enabled {
                 break;
             }
             match self.generator.generate(&item.emote_id, &item.name).await {

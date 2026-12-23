@@ -334,54 +334,14 @@ impl LoopOutput for Result<()> {
     }
 }
 
-/// Register a loop under one stable supervisor name.
-///
-/// This is the lifecycle bridge for handlers whose domain-specific
-/// cancellation changes are owned by other tasks. The selected future is
-/// dropped only when the shared lifecycle is latched; an early clean return is
-/// left visible to the supervisor and therefore faults the runtime.
-fn register_loop<F>(
-    supervisor: &mut TaskSupervisor,
-    lifecycle: Lifecycle,
-    name: &'static str,
-    task: F,
-) where
+/// Register a loop under one stable supervisor name. The loop watches the
+/// lifecycle itself; a return before a stop faults the runtime.
+fn register_loop<F>(supervisor: &mut TaskSupervisor, name: &'static str, task: F)
+where
     F: Future + Send + 'static,
     F::Output: LoopOutput,
 {
-    supervisor.spawn_result(name, async move {
-        tokio::pin!(task);
-        let output = tokio::select! {
-            biased;
-            _ = lifecycle.wait_for_cancellation() => task.await,
-            output = &mut task => output,
-        };
-        output.into_task_result()
-    });
-}
-
-/// Register a loop that owns its operation-boundary cancellation policy.
-/// Once cancellation is latched, the supervisor waits for the domain task to
-/// finish its current atomic operation and observe the stop before the next
-/// effect instead of dropping an in-flight future from an outer `select!`.
-fn register_lifecycle_loop<F>(
-    supervisor: &mut TaskSupervisor,
-    lifecycle: Lifecycle,
-    name: &'static str,
-    task: F,
-) where
-    F: Future + Send + 'static,
-    F::Output: LoopOutput,
-{
-    supervisor.spawn_result(name, async move {
-        tokio::pin!(task);
-        let output = tokio::select! {
-            biased;
-            _ = lifecycle.wait_for_cancellation() => task.await,
-            output = &mut task => output,
-        };
-        output.into_task_result()
-    });
+    supervisor.spawn_result(name, async move { task.await.into_task_result() });
 }
 
 /// Register a loop that still exposes its domain-specific one-shot shutdown
@@ -431,9 +391,8 @@ pub(crate) fn spawn_handlers<T, L>(
     // One sanitizing chat sender shared by every PRIVMSG-emitting handler.
     // Tasks that need raw IRC framing (latency PING/PONG, JOINs) keep `client`.
     let chat_sender = ChatSender::new(client.clone());
-    register_lifecycle_loop(
+    register_loop(
         supervisor,
-        lifecycle.clone(),
         "reminders",
         super::reminders::run_reminders(services.clone(), chat_sender.clone(), lifecycle.clone()),
     );
@@ -445,24 +404,19 @@ pub(crate) fn spawn_handlers<T, L>(
         let services = services.clone();
         let sender = chat_sender.clone();
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "flight tracker",
-            async move {
-                aviation::run_flight_tracker(
-                    rx,
-                    sender,
-                    services.channel.clone(),
-                    aviation,
-                    services.settings.clone(),
-                    services.data_dir.clone(),
-                    services.clock.clone(),
-                    task_lifecycle,
-                )
-                .await
-            },
-        );
+        register_loop(supervisor, "flight tracker", async move {
+            aviation::run_flight_tracker(
+                rx,
+                sender,
+                services.channel.clone(),
+                aviation,
+                services.settings.clone(),
+                services.data_dir.clone(),
+                services.clock.clone(),
+                task_lifecycle,
+            )
+            .await
+        });
     }
 
     if let (Some(handle), Some(channel_id)) = (
@@ -473,22 +427,16 @@ pub(crate) fn spawn_handlers<T, L>(
         cfg.user_lookup = Some(services.user_lookup.clone());
         let settings = services.settings.clone();
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "emote set ingest",
-            async move {
-                // 7TV REST and Potat history share this client; the timeout
-                // bounds each call so a stalled upstream cannot wedge ingest.
-                let http = twitch_1337_outbound::client()
-                    .timeout(crate::emote_tracker::INGEST_HTTP_TIMEOUT)
-                    .build()
-                    .wrap_err("build emote ingest HTTP client")?;
-                crate::emote_tracker::run_set_ingest(handle, cfg, http, settings, task_lifecycle)
-                    .await;
-                Ok::<(), eyre::Report>(())
-            },
-        );
+        register_loop(supervisor, "emote set ingest", async move {
+            // 7TV REST and Potat history share this client; the timeout
+            // bounds each call so a stalled upstream cannot wedge ingest.
+            let http = twitch_1337_outbound::client()
+                .timeout(crate::emote_tracker::INGEST_HTTP_TIMEOUT)
+                .build()
+                .wrap_err("build emote ingest HTTP client")?;
+            crate::emote_tracker::run_set_ingest(handle, cfg, http, settings, task_lifecycle).await;
+            Ok::<(), eyre::Report>(())
+        });
     }
 
     let (broadcast_tx, _) = broadcast::channel::<Inbound>(100);
@@ -502,7 +450,6 @@ pub(crate) fn spawn_handlers<T, L>(
 
     register_loop(
         supervisor,
-        lifecycle.clone(),
         "message router",
         run_message_router(
             incoming,
@@ -516,9 +463,8 @@ pub(crate) fn spawn_handlers<T, L>(
         let services = services.clone();
         let sender = chat_sender.clone();
         let scheduler_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
+        register_loop(
             supervisor,
-            lifecycle.clone(),
             "scheduled messages",
             run_scheduler(
                 sender,
@@ -548,14 +494,9 @@ pub(crate) fn spawn_handlers<T, L>(
         let lat = latency_value.clone();
         let conn = services.irc_connected.clone();
         let task_lifecycle = lifecycle.clone();
-        register_loop(
-            supervisor,
-            lifecycle.clone(),
-            "latency monitor",
-            async move {
-                run_latency_handler(client, btx, settings, lat, conn, task_lifecycle).await;
-            },
-        );
+        register_loop(supervisor, "latency monitor", async move {
+            run_latency_handler(client, btx, settings, lat, conn, task_lifecycle).await;
+        });
     }
 
     // `memory.bytes` export reads a cache; this loop refreshes it. Absent
@@ -565,7 +506,6 @@ pub(crate) fn spawn_handlers<T, L>(
     ) {
         register_loop(
             supervisor,
-            lifecycle.clone(),
             "memory bytes sampler",
             services.memory_store.clone().sample_bytes(cache),
         );
@@ -576,15 +516,10 @@ pub(crate) fn spawn_handlers<T, L>(
         let w = Arc::new(t);
         let ch = services.channel.clone();
         let task_lifecycle = lifecycle.clone();
-        register_loop(
-            supervisor,
-            lifecycle.clone(),
-            "transcript tap",
-            async move {
-                crate::twitch::handlers::transcript::run_transcript_tap(rx, w, ch, task_lifecycle)
-                    .await;
-            },
-        );
+        register_loop(supervisor, "transcript tap", async move {
+            crate::twitch::handlers::transcript::run_transcript_tap(rx, w, ch, task_lifecycle)
+                .await;
+        });
     }
 
     // Emote usage recording; absent when SQLite open/migrate failed.
@@ -594,7 +529,7 @@ pub(crate) fn spawn_handlers<T, L>(
         let channel = services.channel.clone();
         let bot_username = services.bot_username.clone();
         let task_lifecycle = lifecycle.clone();
-        register_loop(supervisor, lifecycle.clone(), "emote usage", async move {
+        register_loop(supervisor, "emote usage", async move {
             run_emote_usage_handler(rx, handle, settings, channel, bot_username, task_lifecycle)
                 .await
         });
@@ -606,14 +541,9 @@ pub(crate) fn spawn_handlers<T, L>(
         let channel = services.channel.clone();
         let settings = services.settings.clone();
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "link correction handler",
-            async move {
-                run_link_correction_handler(rx, sender, channel, settings, task_lifecycle).await;
-            },
-        );
+        register_loop(supervisor, "link correction handler", async move {
+            run_link_correction_handler(rx, sender, channel, settings, task_lifecycle).await;
+        });
     }
 
     {
@@ -626,7 +556,7 @@ pub(crate) fn spawn_handlers<T, L>(
         let clk = services.clock.clone();
         let dd = services.data_dir.clone();
         let task_lifecycle = lifecycle.clone();
-        register_loop(supervisor, lifecycle.clone(), "1337 handler", async move {
+        register_loop(supervisor, "1337 handler", async move {
             run_1337_handler(btx, sender, channel, lat, lb, hos, clk, dd, task_lifecycle).await
         });
     }
@@ -638,22 +568,10 @@ pub(crate) fn spawn_handlers<T, L>(
         let dir = services.data_dir.clone();
         let clk = services.clock.clone();
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "alerts handler",
-            async move {
-                crate::alerts::run_alerts_handler(
-                    sender,
-                    channel,
-                    settings,
-                    dir,
-                    clk,
-                    task_lifecycle,
-                )
+        register_loop(supervisor, "alerts handler", async move {
+            crate::alerts::run_alerts_handler(sender, channel, settings, dir, clk, task_lifecycle)
                 .await
-            },
-        );
+        });
     }
 
     {
@@ -663,22 +581,17 @@ pub(crate) fn spawn_handlers<T, L>(
         let hub = services.feedback.clone();
         let registry = services.llm.clone();
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "feedback handler",
-            async move {
-                crate::twitch::handlers::feedback::run_feedback_handler(
-                    sender,
-                    channel,
-                    settings,
-                    hub,
-                    registry,
-                    task_lifecycle,
-                )
-                .await;
-            },
-        );
+        register_loop(supervisor, "feedback handler", async move {
+            crate::twitch::handlers::feedback::run_feedback_handler(
+                sender,
+                channel,
+                settings,
+                hub,
+                registry,
+                task_lifecycle,
+            )
+            .await;
+        });
     }
 
     {
@@ -690,32 +603,27 @@ pub(crate) fn spawn_handlers<T, L>(
         // the supervisor faults the runtime.
         let clk = services.clock.clone();
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "volanta handler",
-            async move {
-                let client = match aviation::volanta::client::VolantaClient::new(
-                    aviation::volanta::client::DEFAULT_BASE_URL,
-                ) {
-                    Ok(client) => client,
-                    Err(error) => {
-                        tracing::error!(?error, "Failed to build Volanta client; handler exiting");
-                        return;
-                    }
-                };
-                aviation::volanta::run_volanta_handler(
-                    sender,
-                    channel,
-                    settings,
-                    hub,
-                    client,
-                    clk,
-                    task_lifecycle,
-                )
-                .await;
-            },
-        );
+        register_loop(supervisor, "volanta handler", async move {
+            let client = match aviation::volanta::client::VolantaClient::new(
+                aviation::volanta::client::DEFAULT_BASE_URL,
+            ) {
+                Ok(client) => client,
+                Err(error) => {
+                    tracing::error!(?error, "Failed to build Volanta client; handler exiting");
+                    return;
+                }
+            };
+            aviation::volanta::run_volanta_handler(
+                sender,
+                channel,
+                settings,
+                hub,
+                client,
+                clk,
+                task_lifecycle,
+            )
+            .await;
+        });
     }
 
     // The Rat: whispers to the bot from EventSub, handled one at a time.
@@ -725,12 +633,9 @@ pub(crate) fn spawn_handlers<T, L>(
         let users = services.user_lookup.clone();
         let (tx, rx) = mpsc::channel(crate::council::rat::INBOX_CAPACITY);
         let inbox_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
-            supervisor,
-            lifecycle.clone(),
-            "eventsub whisper inbox",
-            async move { inbox.run(tx, inbox_lifecycle).await },
-        );
+        register_loop(supervisor, "eventsub whisper inbox", async move {
+            inbox.run(tx, inbox_lifecycle).await;
+        });
 
         let deps = crate::council::rat::RatDeps {
             chat: chat_sender.clone(),
@@ -745,9 +650,8 @@ pub(crate) fn spawn_handlers<T, L>(
             clock: services.clock.clone(),
         };
         let task_lifecycle = lifecycle.clone();
-        register_lifecycle_loop(
+        register_loop(
             supervisor,
-            lifecycle.clone(),
             "rat handler",
             crate::council::rat::run_rat(deps, rx, task_lifecycle),
         );

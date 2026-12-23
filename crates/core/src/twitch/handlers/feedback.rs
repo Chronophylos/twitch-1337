@@ -112,9 +112,6 @@ pub async fn run_feedback_handler<T, L>(
             () = changes.next() => Wake::Tick,
             () = tokio::time::sleep_until(wake_at) => Wake::Tick,
         };
-        if lifecycle.is_cancelled() {
-            return;
-        }
 
         if let Wake::Command(cmd) = wake {
             let done = match cmd {

@@ -121,12 +121,6 @@ async fn persist_sessions(
             biased;
             _ = lifecycle.wait_for_cancellation() => break,
             _ = tick.tick() => {
-                // Operation boundary: lifecycle wins over a simultaneously
-                // ready tick. An already-started atomic persist is allowed to
-                // finish before this future returns.
-                if lifecycle.is_cancelled() {
-                    break;
-                }
                 let ttl = std::time::Duration::from_secs(settings.load().web.session_ttl_secs);
                 sessions.sweep(ttl);
                 sessions.persist().await;

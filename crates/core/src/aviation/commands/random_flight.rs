@@ -104,9 +104,7 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    cancellation.check()?;
     let (Some(aircraft_code), Some(duration_str)) = (aircraft_code, duration_str) else {
-        cancellation.check()?;
         sender
             .reply(
                 privmsg,
@@ -117,7 +115,6 @@ where
     };
 
     let Some(aircraft) = twitch_1337_data::flight::aircraft_by_icao_type(aircraft_code) else {
-        cancellation.check()?;
         sender
             .reply(
                 privmsg,
@@ -128,7 +125,6 @@ where
     };
 
     let Some(duration) = parse_flight_duration(duration_str) else {
-        cancellation.check()?;
         sender
             .reply(
                 privmsg,
@@ -150,7 +146,8 @@ where
             direction: None,
         })
     })?;
-    let result = match await_generation(receiver, GENERATION_DEADLINE).await {
+    let generation = await_generation(receiver, GENERATION_DEADLINE);
+    let result = match cancellation.race(generation).await? {
         Generation::Done(result) => result,
         Generation::Failed(e) => {
             return Err(eyre::Report::new(e))
@@ -158,7 +155,6 @@ where
         }
         Generation::TimedOut => {
             debug!("Flight plan generation hit its deadline");
-            cancellation.check()?;
             sender
                 .reply(
                     privmsg,
@@ -168,7 +164,6 @@ where
             return Ok(());
         }
     };
-    cancellation.check()?;
 
     let fp = match result {
         Ok(fp) => fp,
@@ -202,7 +197,6 @@ where
 
     let time_str = crate::cooldown::format_duration_hm(fp.block_time);
 
-    cancellation.check()?;
     let response = format!(
         "{} → {} | {:.0} nm | {} | FL{} | {}",
         fp.departure.icao,

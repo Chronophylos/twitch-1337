@@ -115,7 +115,6 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        ctx.cancellation.check()?;
         let user = &ctx.privmsg.sender.login;
         let parent = ctx
             .privmsg
@@ -178,7 +177,6 @@ where
                 error_reply(&self.settings, category, text)
             }
         };
-        ctx.cancellation.check()?;
         ctx.sender.reply(&ctx.privmsg, line).await;
         Ok(())
     }

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 use twitch_1337_data::flight::{Aircraft, Airport};
 
-use crate::commands::{CommandCancellation, CommandTaskGroup};
+use crate::commands::{CommandCancellation, CommandCancelled, CommandTaskGroup};
 use crate::util::parse_flight_duration;
 
 /// User-facing wording for this module.
@@ -204,9 +204,6 @@ pub async fn execute_plan_flight(
 
     // Retries internally, can block for a while. The command task group owns
     // and joins this child; command execution has no detached fallback.
-    if cancellation.is_cancelled() {
-        return err(call, json!({"error": "cancelled"}));
-    }
     let Some(group) = CommandTaskGroup::current() else {
         tracing::error!("plan_flight called without an active command task group");
         return err(call, json!({"error": "task_group_unavailable"}));
@@ -228,13 +225,15 @@ pub async fn execute_plan_flight(
     use crate::aviation::commands::random_flight::{
         GENERATION_DEADLINE, Generation, await_generation,
     };
-    let result = match await_generation(receiver, GENERATION_DEADLINE).await {
-        Generation::TimedOut => {
+    let generation = await_generation(receiver, GENERATION_DEADLINE);
+    let result = match cancellation.race(generation).await {
+        Err(CommandCancelled) => return err(call, json!({"error": "cancelled"})),
+        Ok(Generation::TimedOut) => {
             tracing::debug!("plan_flight: generation hit its deadline");
             return err(call, json!({"error": "timeout"}));
         }
-        Generation::Done(result) => Ok(result),
-        Generation::Failed(e) => Err(e),
+        Ok(Generation::Done(result)) => Ok(result),
+        Ok(Generation::Failed(e)) => Err(e),
     };
 
     let fp = match result {

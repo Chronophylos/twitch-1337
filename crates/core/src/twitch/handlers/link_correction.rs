@@ -408,9 +408,6 @@ pub async fn run_link_correction_handler<T, L>(
                 Err(_) => return,
             },
         };
-        if lifecycle.is_cancelled() {
-            return;
-        }
         let ServerMessage::Privmsg(p) = &inbound.msg else {
             continue;
         };
@@ -462,9 +459,6 @@ async fn handle_message<T, L>(
 {
     let mut emitted: HashSet<Url> = HashSet::new();
     for candidate in candidates {
-        if lifecycle.is_cancelled() {
-            return;
-        }
         let result = match candidate.kind {
             CorrectionKind::XTwitter => Some(candidate.url.clone()),
             CorrectionKind::Mydealz => head(http, &candidate.url, lifecycle)
@@ -474,9 +468,6 @@ async fn handle_message<T, L>(
                 .await
                 .and_then(|resolved| canonical_reddit(&resolved)),
         };
-        if lifecycle.is_cancelled() {
-            return;
-        }
         match result {
             Some(url) => {
                 if let Some((prefix, url)) = new_result(&mut emitted, candidate.kind, url) {

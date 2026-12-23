@@ -287,9 +287,6 @@ where
         let cfg = settings.load().alerts.clone();
 
         for (feed, due) in Feed::ALL.into_iter().zip(&mut due) {
-            if lifecycle.is_cancelled() {
-                return Ok(());
-            }
             let Some(poll_secs) = feed.poll_secs(&cfg) else {
                 continue;
             };
@@ -312,12 +309,13 @@ where
                 else {
                     return false;
                 };
-                save_then_announce(&mut seen, &data_dir, polled, &lifecycle, |line| {
+                save_then_announce(&mut seen, &data_dir, polled, |line| {
                     tracing::info!(alert = %line, "Alert announced");
                     let channel = channel.to_owned();
                     async move { sender.say(channel, line).await }
                 })
-                .await
+                .await;
+                true
             }
             .instrument(info_span!(parent: None, "alerts.poll", alerts.feed = feed.name()))
             .await;
@@ -337,16 +335,14 @@ fn http_client() -> reqwest::Result<reqwest::Client> {
 }
 
 /// Persist the seen-set before announcing, so a crash or restart mid-announce
-/// cannot replay an alert. At-most-once: a shutdown between save and say
-/// drops the rest of this tick's lines. Returns `false` when cancelled.
+/// cannot replay an alert. A shutdown lets the lines go out: they are already
+/// marked as seen and would never be announced.
 async fn save_then_announce<F, Fut>(
     seen: &mut SeenState,
     data_dir: &std::path::Path,
     polled: Polled,
-    lifecycle: &Lifecycle,
     mut say: F,
-) -> bool
-where
+) where
     F: FnMut(String) -> Fut,
     Fut: Future<Output = ()>,
 {
@@ -354,12 +350,8 @@ where
         seen.save(data_dir).await;
     }
     for line in polled.lines {
-        if lifecycle.is_cancelled() {
-            return false;
-        }
         say(line).await;
     }
-    true
 }
 
 /// Fetch, parse, and dedupe one feed. `None` when cancelled. A failed fetch
@@ -386,9 +378,6 @@ async fn poll_feed(
     let Some(body) = fetched else {
         return Some(Polled::default());
     };
-    if lifecycle.is_cancelled() {
-        return None;
-    }
     let candidates = match feed.parse(&body, cfg, now) {
         Ok(candidates) => candidates,
         Err(error) => {
@@ -537,39 +526,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancellation_after_first_announcement_blocks_the_next_effect() {
-        let lifecycle = Lifecycle::new();
-        let sent = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-
-        let polled = Polled {
-            lines: vec!["first".into(), "second".into()],
-            dirty: false,
-        };
-        let completed = save_then_announce(
-            &mut SeenState::default(),
-            std::path::Path::new("unused-when-clean"),
-            polled,
-            &lifecycle,
-            |_line| {
-                let sent = sent.clone();
-                let lifecycle = lifecycle.clone();
-                async move {
-                    sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    lifecycle.request_graceful_stop();
-                }
-            },
-        )
-        .await;
-
-        assert!(!completed);
-        assert_eq!(
-            sent.load(std::sync::atomic::Ordering::SeqCst),
-            1,
-            "the started effect finishes, but no second announcement starts"
-        );
-    }
-
-    #[tokio::test]
     async fn seen_state_is_on_disk_before_the_announcement() {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut seen = state::SeenState::default();
@@ -582,17 +538,15 @@ mod tests {
         let on_disk_at_say = std::sync::Arc::new(std::sync::Mutex::new(None));
 
         let polled = Polled { lines, dirty };
-        let completed =
-            save_then_announce(&mut seen, dir.path(), polled, &Lifecycle::new(), |_| {
-                let on_disk_at_say = on_disk_at_say.clone();
-                let path = dir.path().to_owned();
-                async move {
-                    *on_disk_at_say.lock().unwrap() = Some(state::SeenState::load(&path).unwrap());
-                }
-            })
-            .await;
+        save_then_announce(&mut seen, dir.path(), polled, |_| {
+            let on_disk_at_say = on_disk_at_say.clone();
+            let path = dir.path().to_owned();
+            async move {
+                *on_disk_at_say.lock().unwrap() = Some(state::SeenState::load(&path).unwrap());
+            }
+        })
+        .await;
 
-        assert!(completed);
         let loaded = on_disk_at_say.lock().unwrap().take().expect("announced");
         assert!(
             loaded.quake.contains(&"a".to_string()),
@@ -612,9 +566,9 @@ mod tests {
         };
         let say = |_| std::future::ready(());
         let missing = dir.path().join("missing");
-        save_then_announce(&mut seen, &missing, polled(true), &Lifecycle::new(), say).await;
+        save_then_announce(&mut seen, &missing, polled(true), say).await;
 
-        save_then_announce(&mut seen, dir.path(), polled(false), &Lifecycle::new(), say).await;
+        save_then_announce(&mut seen, dir.path(), polled(false), say).await;
 
         assert!(
             state::SeenState::load(dir.path())
