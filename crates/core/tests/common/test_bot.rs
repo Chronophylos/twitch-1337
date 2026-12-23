@@ -211,8 +211,10 @@ impl TestBotBuilder {
                 o.ai.profiles = Some(vec![twitch_1337::settings::ai::AiProfile {
                     name: "default".into(),
                     key: Some("test".into()),
-                    provider: twitch_1337::settings::provider::AiProvider::OpenRouter,
-                    base_url: None,
+                    // OpenRouter would make every turn fetch its live model
+                    // catalog for the `{model}` display name.
+                    provider: twitch_1337::settings::provider::AiProvider::OpenAiCompatible,
+                    base_url: Some("http://127.0.0.1:1".into()),
                     model: "test-model".into(),
                     timeout: 30,
                     reasoning_effort: None,

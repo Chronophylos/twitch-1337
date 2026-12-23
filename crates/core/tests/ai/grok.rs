@@ -14,8 +14,9 @@ fn profile(name: &str, model: &str) -> AiProfile {
     AiProfile {
         name: name.into(),
         key: Some("test".into()),
-        provider: AiProvider::OpenRouter,
-        base_url: None,
+        // Not OpenRouter: see `TestBotBuilder::with_ai`.
+        provider: AiProvider::OpenAiCompatible,
+        base_url: Some("http://127.0.0.1:1".into()),
         model: model.into(),
         timeout: 30,
         reasoning_effort: None,

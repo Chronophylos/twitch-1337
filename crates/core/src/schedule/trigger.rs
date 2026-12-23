@@ -207,453 +207,287 @@ fn in_window(t: Time, from: Option<Time>, to: Option<Time>) -> bool {
 }
 
 #[cfg(test)]
-mod ser_de_tests {
+mod tests {
     use super::*;
-    use jiff::civil::Weekday;
+    use jiff::civil::Weekday::{self, Friday, Monday, Thursday, Tuesday, Wednesday};
+
+    fn t(h: i8, m: i8) -> Time {
+        jiff::civil::time(h, m, 0, 0)
+    }
+
+    /// `days` empty means every day; `window` is in whole hours.
+    fn interval(every_mins: u64, days: &[Weekday], window: Option<(i8, i8)>) -> Trigger {
+        Trigger::Interval {
+            every: Duration::from_secs(every_mins * 60),
+            days: weekdays(days),
+            active_from: window.map(|w| t(w.0, 0)),
+            active_to: window.map(|w| t(w.1, 0)),
+        }
+    }
+
+    fn calendar(days: &[Weekday], at: Time) -> Trigger {
+        Trigger::Calendar {
+            days: weekdays(days),
+            at,
+        }
+    }
+
+    fn weekdays(days: &[Weekday]) -> WeekdaySet {
+        let mut set = WeekdaySet::default();
+        for day in days {
+            set.insert(*day);
+        }
+        set
+    }
+
+    /// Berlin local time, e.g. `2026-05-28 09:17`.
+    fn berlin(now: &str) -> ZonedDateTime {
+        now.parse::<DateTime>()
+            .expect("datetime")
+            .to_zoned_datetime(BERLIN.clone())
+            .expect("valid")
+    }
+
+    /// (case, trigger, now, consecutive fires as `day HH:MM zone`)
+    type Case = (&'static str, Trigger, &'static str, &'static [&'static str]);
+
+    /// Walks each case like the runner does: every search starts from the
+    /// previous fire.
+    fn assert_fires(cases: &[Case]) {
+        for (case, trig, now, want) in cases {
+            let mut now = berlin(now);
+            let got: Vec<String> = want
+                .iter()
+                .map(|_| {
+                    now = trig.next_fire_after(now.clone()).expect(case);
+                    now.strftime("%d %H:%M %Z").to_string()
+                })
+                .collect();
+            assert_eq!(got, *want, "{case}");
+        }
+    }
 
     #[test]
     fn triggers_round_trip_in_ron() {
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Thursday);
         for t in [
-            Trigger::Interval {
-                every: Duration::from_secs(1800),
-                days: WeekdaySet::default(),
-                active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-                active_to: Some(jiff::civil::time(23, 0, 0, 0)),
-            },
-            Trigger::Calendar {
-                days,
-                at: jiff::civil::time(20, 0, 0, 0),
-            },
+            interval(30, &[], Some((8, 23))),
+            calendar(&[Thursday], t(20, 0)),
         ] {
             let s = ron::to_string(&t).expect("ser");
             let back: Trigger = ron::from_str(&s).expect("de");
             assert_eq!(t, back);
         }
     }
-}
 
-#[cfg(test)]
-mod interval_basic_tests {
-    use super::*;
-
-    fn t(h: i8, m: i8) -> Time {
-        jiff::civil::time(h, m, 0, 0)
-    }
-
-    fn now_berlin(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> ZonedDateTime {
-        jiff::civil::date(y, mo, d)
-            .at(h, mi, 0, 0)
-            .to_zoned_datetime(BERLIN.clone())
-            .expect("valid")
+    // 2026-05-28 is a Thursday.
+    #[test]
+    fn interval_next_fires() {
+        let tue_thu = &[Tuesday, Thursday];
+        assert_fires(&[
+            (
+                "aligned to the wall clock",
+                interval(30, &[], None),
+                "2026-05-28 09:17",
+                &["28 09:30 CEST"],
+            ),
+            (
+                "strictly after now on a slot",
+                interval(30, &[], None),
+                "2026-05-28 09:30",
+                &["28 10:00 CEST"],
+            ),
+            (
+                "before the window",
+                interval(60, &[], Some((8, 18))),
+                "2026-05-28 06:30",
+                &["28 08:00 CEST"],
+            ),
+            (
+                "after the window",
+                interval(60, &[], Some((8, 18))),
+                "2026-05-28 19:30",
+                &["29 08:00 CEST"],
+            ),
+            (
+                "window spanning midnight",
+                interval(60, &[], Some((22, 2))),
+                "2026-05-28 23:30",
+                &["29 00:00 CEST"],
+            ),
+            (
+                "today is an allowed day",
+                interval(60, tue_thu, None),
+                "2026-05-28 17:30",
+                &["28 18:00 CEST"],
+            ),
+            (
+                "rolls to the next allowed day",
+                interval(60, tue_thu, None),
+                "2026-05-29 09:00",
+                &["02 00:00 CEST"],
+            ),
+            (
+                "allowed days and window combined",
+                interval(30, tue_thu, Some((18, 23))),
+                "2026-05-29 10:00",
+                &["02 18:00 CEST"],
+            ),
+            (
+                "not dividing a day restarts at midnight",
+                interval(420, &[], None),
+                "2026-06-10 20:00",
+                &["10 21:00 CEST", "11 00:00 CEST", "11 07:00 CEST"],
+            ),
+            (
+                "not dividing a day keeps its slots inside a window",
+                interval(300, &[], Some((8, 18))),
+                "2026-06-10 16:00",
+                &["11 10:00 CEST", "11 15:00 CEST"],
+            ),
+        ]);
     }
 
     #[test]
-    fn aligned_to_wall_clock() {
-        // every 30m, now 09:17 -> 09:30
-        let now = now_berlin(2026, 5, 28, 9, 17);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(1800),
-            days: WeekdaySet::default(),
-            active_from: None,
-            active_to: None,
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.hour(), 9);
-        assert_eq!(next.minute(), 30);
+    fn calendar_next_fires() {
+        assert_fires(&[
+            (
+                "daily, still ahead today",
+                calendar(&[], t(20, 0)),
+                "2026-05-28 09:00",
+                &["28 20:00 CEST"],
+            ),
+            (
+                "daily, already past today",
+                calendar(&[], t(20, 0)),
+                "2026-05-28 21:00",
+                &["29 20:00 CEST"],
+            ),
+            (
+                "weekly, already past today",
+                calendar(&[Thursday], t(20, 0)),
+                "2026-05-28 21:00",
+                &["04 20:00 CEST"],
+            ),
+            (
+                "several weekdays",
+                calendar(&[Monday, Wednesday, Friday], t(9, 0)),
+                "2026-05-26 10:00",
+                &["27 09:00 CEST"],
+            ),
+        ]);
     }
 
+    // Berlin skips 02:00-03:00 on 2026-03-29 and repeats it on 2026-10-25.
     #[test]
-    fn strictly_after_now_on_boundary() {
-        // every 30m, now 09:30:00 -> next 10:00 (strict >)
-        let now = now_berlin(2026, 5, 28, 9, 30);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(1800),
-            days: WeekdaySet::default(),
-            active_from: None,
-            active_to: None,
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.hour(), 10);
-        assert_eq!(next.minute(), 0);
+    fn dst_changes_keep_wall_clock_slots() {
+        assert_fires(&[
+            (
+                "calendar slot in the spring gap moves an hour later",
+                calendar(&[], t(2, 30)),
+                "2026-03-28 23:00",
+                &["29 03:30 CEST"],
+            ),
+            (
+                "calendar slot in the fold fires on the first occurrence only",
+                calendar(&[], t(2, 30)),
+                "2026-10-24 23:00",
+                &["25 02:30 CEST", "26 02:30 CET"],
+            ),
+            (
+                "daily interval across fall back",
+                interval(1440, &[], None),
+                "2026-10-24 12:00",
+                &["25 00:00 CEST", "26 00:00 CET", "27 00:00 CET"],
+            ),
+            (
+                "daily interval across spring forward",
+                interval(1440, &[], None),
+                "2026-03-28 12:00",
+                &["29 00:00 CET", "30 00:00 CEST", "31 00:00 CEST"],
+            ),
+            (
+                "six-hour interval on the fall-back day",
+                interval(360, &[], None),
+                "2026-10-24 23:00",
+                &[
+                    "25 00:00 CEST",
+                    "25 06:00 CET",
+                    "25 12:00 CET",
+                    "25 18:00 CET",
+                    "26 00:00 CET",
+                ],
+            ),
+            (
+                "six-hour interval on the spring-forward day",
+                interval(360, &[], None),
+                "2026-03-28 23:00",
+                &[
+                    "29 00:00 CET",
+                    "29 06:00 CEST",
+                    "29 12:00 CEST",
+                    "29 18:00 CEST",
+                    "30 00:00 CEST",
+                ],
+            ),
+            (
+                "windowed interval is back on slot the morning after",
+                interval(120, &[], Some((8, 18))),
+                "2026-10-24 17:00",
+                &[
+                    "25 08:00 CET",
+                    "25 10:00 CET",
+                    "25 12:00 CET",
+                    "25 14:00 CET",
+                    "25 16:00 CET",
+                    "26 08:00 CET",
+                    "26 10:00 CET",
+                ],
+            ),
+            (
+                "short interval fires through both repeated hours",
+                interval(30, &[], None),
+                "2026-10-25 01:30",
+                &[
+                    "25 02:00 CEST",
+                    "25 02:30 CEST",
+                    "25 02:00 CET",
+                    "25 02:30 CET",
+                    "25 03:00 CET",
+                ],
+            ),
+            (
+                "long interval fires once in the repeated hour",
+                interval(120, &[], None),
+                "2026-10-25 01:00",
+                &["25 02:00 CEST", "25 04:00 CET"],
+            ),
+            (
+                "hourly interval does not double fire after the gap",
+                interval(60, &[], None),
+                "2026-03-29 01:00",
+                &["29 03:00 CEST", "29 04:00 CEST"],
+            ),
+        ]);
     }
 
     #[test]
     fn in_window_helper() {
-        assert!(super::in_window(t(10, 0), None, None));
-        assert!(super::in_window(t(10, 0), Some(t(9, 0)), Some(t(11, 0))));
-        assert!(!super::in_window(t(8, 0), Some(t(9, 0)), Some(t(11, 0))));
+        assert!(in_window(t(10, 0), None, None));
+        assert!(in_window(t(10, 0), Some(t(9, 0)), Some(t(11, 0))));
+        assert!(!in_window(t(8, 0), Some(t(9, 0)), Some(t(11, 0))));
         // Wraps midnight 22:00–02:00:
-        assert!(super::in_window(t(23, 0), Some(t(22, 0)), Some(t(2, 0))));
-        assert!(super::in_window(t(1, 0), Some(t(22, 0)), Some(t(2, 0))));
-        assert!(!super::in_window(t(10, 0), Some(t(22, 0)), Some(t(2, 0))));
-    }
-}
-
-#[cfg(test)]
-mod interval_filter_tests {
-    use super::*;
-    use jiff::civil::Weekday;
-
-    fn now_berlin(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> ZonedDateTime {
-        jiff::civil::date(y, mo, d)
-            .at(h, mi, 0, 0)
-            .to_zoned_datetime(BERLIN.clone())
-            .expect("valid")
-    }
-
-    #[test]
-    fn advances_past_inactive_window() {
-        // every 60m, window 08:00-18:00, now 06:30 -> first slot 08:00.
-        let now = now_berlin(2026, 5, 28, 6, 30);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(3600),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(18, 0, 0, 0)),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.hour(), 8);
-        assert_eq!(next.minute(), 0);
-    }
-
-    #[test]
-    fn rolls_to_next_day_when_after_window() {
-        // every 60m, window 08:00-18:00, now 19:30 -> next day 08:00.
-        let now = now_berlin(2026, 5, 28, 19, 30);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(3600),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(18, 0, 0, 0)),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.day(), 29);
-        assert_eq!(next.hour(), 8);
-        assert_eq!(next.minute(), 0);
-    }
-
-    #[test]
-    fn midnight_spanning_window_keeps_firing() {
-        // every 60m, window 22:00-02:00, now 23:30 -> 00:00 next day.
-        let now = now_berlin(2026, 5, 28, 23, 30);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(3600),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(22, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(2, 0, 0, 0)),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.day(), 29);
-        assert_eq!(next.hour(), 0);
-        assert_eq!(next.minute(), 0);
-    }
-
-    #[test]
-    fn days_filter_skips_non_eligible_weekdays() {
-        // 2026-05-28 is a Thursday. Restrict to Tue/Thu only;
-        // now 17:30 -> 18:00 should still fire today (Thu).
-        let now = now_berlin(2026, 5, 28, 17, 30);
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Tuesday);
-        days.insert(Weekday::Thursday);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(3600),
-            days,
-            active_from: None,
-            active_to: None,
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.weekday(), Weekday::Thursday);
-        assert_eq!(next.day(), 28);
-        assert_eq!(next.hour(), 18);
-    }
-
-    #[test]
-    fn days_filter_rolls_to_next_eligible_day() {
-        // 2026-05-29 is a Friday; days = {Tue, Thu}; should roll to Tue.
-        let now = now_berlin(2026, 5, 29, 9, 0);
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Tuesday);
-        days.insert(Weekday::Thursday);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(3600),
-            days,
-            active_from: None,
-            active_to: None,
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.weekday(), Weekday::Tuesday);
-    }
-
-    #[test]
-    fn days_plus_window_combined() {
-        // Tue/Thu, 18:00–23:00, every 30m, now Fri 10:00 -> Tue 18:00.
-        let now = now_berlin(2026, 5, 29, 10, 0);
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Tuesday);
-        days.insert(Weekday::Thursday);
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(1800),
-            days,
-            active_from: Some(jiff::civil::time(18, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(23, 0, 0, 0)),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.weekday(), Weekday::Tuesday);
-        assert_eq!(next.hour(), 18);
-        assert_eq!(next.minute(), 0);
+        assert!(in_window(t(23, 0), Some(t(22, 0)), Some(t(2, 0))));
+        assert!(in_window(t(1, 0), Some(t(22, 0)), Some(t(2, 0))));
+        assert!(!in_window(t(10, 0), Some(t(22, 0)), Some(t(2, 0))));
     }
 
     #[test]
     fn interval_with_no_slot_in_window_never_fires() {
         // every 12h has slots 00:00 and 12:00; neither is in 08:00-10:00.
-        let trig = Trigger::Interval {
-            every: Duration::from_secs(12 * 3600),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(10, 0, 0, 0)),
-        };
+        let trig = interval(12 * 60, &[], Some((8, 10)));
         assert!(!trig.has_slot_in_window());
-        assert_eq!(trig.next_fire_after(now_berlin(2026, 5, 28, 6, 0)), None);
+        assert_eq!(trig.next_fire_after(berlin("2026-05-28 06:00")), None);
 
-        let every_2h = Trigger::Interval {
-            every: Duration::from_secs(2 * 3600),
-            days: WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(10, 0, 0, 0)),
-        };
-        assert!(every_2h.has_slot_in_window());
-    }
-}
-
-#[cfg(test)]
-mod calendar_tests {
-    use super::*;
-    use jiff::civil::Weekday;
-
-    fn now_berlin(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> ZonedDateTime {
-        jiff::civil::date(y, mo, d)
-            .at(h, mi, 0, 0)
-            .to_zoned_datetime(BERLIN.clone())
-            .expect("valid")
-    }
-
-    #[test]
-    fn daily_today_at_in_future() {
-        // empty days = every day; at 20:00; now 09:00 -> today 20:00.
-        let now = now_berlin(2026, 5, 28, 9, 0);
-        let trig = Trigger::Calendar {
-            days: WeekdaySet::default(),
-            at: jiff::civil::time(20, 0, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.day(), 28);
-        assert_eq!(next.hour(), 20);
-    }
-
-    #[test]
-    fn daily_today_at_in_past() {
-        // now 21:00, at 20:00 -> tomorrow 20:00.
-        let now = now_berlin(2026, 5, 28, 21, 0);
-        let trig = Trigger::Calendar {
-            days: WeekdaySet::default(),
-            at: jiff::civil::time(20, 0, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.day(), 29);
-        assert_eq!(next.hour(), 20);
-    }
-
-    #[test]
-    fn weekly_skips_to_next_week_if_today_already_past() {
-        // Thu 21:00, days={Thu}, at 20:00 -> next Thu 4 June 2026.
-        let now = now_berlin(2026, 5, 28, 21, 0);
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Thursday);
-        let trig = Trigger::Calendar {
-            days,
-            at: jiff::civil::time(20, 0, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.weekday(), Weekday::Thursday);
-        assert_eq!(next.day(), 4);
-        assert_eq!(next.month(), 6);
-    }
-
-    #[test]
-    fn weekly_multi_day() {
-        // days={Mon, Wed, Fri}, at 09:00, now Tue 10:00 -> Wed 09:00.
-        let now = now_berlin(2026, 5, 26, 10, 0); // Tue 2026-05-26
-        let mut days = WeekdaySet::default();
-        days.insert(Weekday::Monday);
-        days.insert(Weekday::Wednesday);
-        days.insert(Weekday::Friday);
-        let trig = Trigger::Calendar {
-            days,
-            at: jiff::civil::time(9, 0, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert_eq!(next.weekday(), Weekday::Wednesday);
-    }
-}
-
-#[cfg(test)]
-mod dst_tests {
-    use super::*;
-
-    fn now_berlin(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> ZonedDateTime {
-        jiff::civil::date(y, mo, d)
-            .at(h, mi, 0, 0)
-            .to_zoned_datetime(BERLIN.clone())
-            .expect("valid")
-    }
-
-    #[test]
-    fn spring_forward_gap_picks_post_gap() {
-        // 2026-03-29 02:00-03:00 Berlin is the spring forward gap.
-        let now = now_berlin(2026, 3, 28, 23, 0);
-        let trig = Trigger::Calendar {
-            days: WeekdaySet::default(),
-            at: jiff::civil::time(2, 30, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert!(next > now);
-        assert_eq!(next.day(), 29);
-    }
-
-    #[test]
-    fn fall_back_picks_first_occurrence() {
-        // 2026-10-25 02:00-03:00 Berlin is the fall-back fold.
-        let now = now_berlin(2026, 10, 24, 23, 0);
-        let trig = Trigger::Calendar {
-            days: WeekdaySet::default(),
-            at: jiff::civil::time(2, 30, 0, 0),
-        };
-        let next = trig.next_fire_after(now.clone()).expect("in range");
-        assert!(next > now);
-        assert_eq!(next.day(), 25);
-    }
-
-    fn interval(every_mins: u64, window: Option<(i8, i8)>) -> Trigger {
-        let at = |h| jiff::civil::time(h, 0, 0, 0);
-        Trigger::Interval {
-            every: Duration::from_secs(every_mins * 60),
-            days: WeekdaySet::default(),
-            active_from: window.map(|w| at(w.0)),
-            active_to: window.map(|w| at(w.1)),
-        }
-    }
-
-    /// The next `n` fires, walked like the runner does: each search starts
-    /// from the previous fire.
-    fn fires(trig: &Trigger, mut now: ZonedDateTime, n: usize) -> Vec<String> {
-        (0..n)
-            .map(|_| {
-                now = trig.next_fire_after(now.clone()).expect("in range");
-                now.strftime("%d %H:%M %Z").to_string()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn daily_interval_stays_at_midnight_across_fall_back() {
-        let got = fires(&interval(1440, None), now_berlin(2026, 10, 24, 12, 0), 3);
-        assert_eq!(got, ["25 00:00 CEST", "26 00:00 CET", "27 00:00 CET"]);
-    }
-
-    #[test]
-    fn daily_interval_stays_at_midnight_across_spring_forward() {
-        let got = fires(&interval(1440, None), now_berlin(2026, 3, 28, 12, 0), 3);
-        assert_eq!(got, ["29 00:00 CET", "30 00:00 CEST", "31 00:00 CEST"]);
-    }
-
-    #[test]
-    fn six_hour_interval_keeps_wall_clock_slots_on_fall_back_day() {
-        let got = fires(&interval(360, None), now_berlin(2026, 10, 24, 23, 0), 5);
-        assert_eq!(
-            got,
-            [
-                "25 00:00 CEST",
-                "25 06:00 CET",
-                "25 12:00 CET",
-                "25 18:00 CET",
-                "26 00:00 CET"
-            ]
-        );
-    }
-
-    #[test]
-    fn six_hour_interval_keeps_wall_clock_slots_on_spring_forward_day() {
-        let got = fires(&interval(360, None), now_berlin(2026, 3, 28, 23, 0), 5);
-        assert_eq!(
-            got,
-            [
-                "29 00:00 CET",
-                "29 06:00 CEST",
-                "29 12:00 CEST",
-                "29 18:00 CEST",
-                "30 00:00 CEST"
-            ]
-        );
-    }
-
-    #[test]
-    fn windowed_interval_is_back_on_slot_the_morning_after_fall_back() {
-        let trig = interval(120, Some((8, 18)));
-        let got = fires(&trig, now_berlin(2026, 10, 24, 17, 0), 7);
-        assert_eq!(
-            got,
-            [
-                "25 08:00 CET",
-                "25 10:00 CET",
-                "25 12:00 CET",
-                "25 14:00 CET",
-                "25 16:00 CET",
-                "26 08:00 CET",
-                "26 10:00 CET"
-            ]
-        );
-    }
-
-    #[test]
-    fn short_interval_fires_through_both_repeated_hours() {
-        let got = fires(&interval(30, None), now_berlin(2026, 10, 25, 1, 30), 5);
-        assert_eq!(
-            got,
-            [
-                "25 02:00 CEST",
-                "25 02:30 CEST",
-                "25 02:00 CET",
-                "25 02:30 CET",
-                "25 03:00 CET"
-            ]
-        );
-    }
-
-    #[test]
-    fn long_interval_fires_once_in_repeated_hour() {
-        let got = fires(&interval(120, None), now_berlin(2026, 10, 25, 1, 0), 2);
-        assert_eq!(got, ["25 02:00 CEST", "25 04:00 CET"]);
-    }
-
-    #[test]
-    fn hourly_interval_does_not_double_fire_after_spring_gap() {
-        let got = fires(&interval(60, None), now_berlin(2026, 3, 29, 1, 0), 2);
-        assert_eq!(got, ["29 03:00 CEST", "29 04:00 CEST"]);
-    }
-
-    #[test]
-    fn interval_not_dividing_a_day_restarts_at_midnight() {
-        let got = fires(&interval(420, None), now_berlin(2026, 6, 10, 20, 0), 3);
-        assert_eq!(got, ["10 21:00 CEST", "11 00:00 CEST", "11 07:00 CEST"]);
-    }
-
-    #[test]
-    fn interval_not_dividing_a_day_keeps_slots_inside_window() {
-        let trig = interval(300, Some((8, 18)));
-        let got = fires(&trig, now_berlin(2026, 6, 10, 16, 0), 2);
-        assert_eq!(got, ["11 10:00 CEST", "11 15:00 CEST"]);
+        assert!(interval(2 * 60, &[], Some((8, 10))).has_slot_in_window());
     }
 }
