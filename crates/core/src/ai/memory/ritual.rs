@@ -338,6 +338,10 @@ async fn run_ritual_until(
         return Ok(());
     }
 
+    // Before the rotation: if the copy fails, the day stays in today.md for the
+    // next run instead of being filed unread.
+    store.back_up(rotate_to).await.wrap_err("back up memory")?;
+
     // Rotate first, then bail: a misconfigured model must not leave today.md
     // growing forever without a date boundary. Rotation is one atomic file
     // operation: cancellation observed during it is handled immediately after.

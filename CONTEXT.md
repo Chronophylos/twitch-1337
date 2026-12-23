@@ -126,7 +126,7 @@ chat history, or an existing sheet.
 _Avoid_: user file, profile, user memory, user note.
 
 **Forget**:
-A mod deleting one user's Character Sheet outright. It removes only that sheet:
+A mod deleting one user's Character Sheet outright, backups included. It removes only that sheet:
 mentions in the Lore, in other Character Sheets, and in Transcripts stay, so a
 later Ritual may write a new sheet if the user shows up in chat again.
 _Avoid_: reset, clear, wipe.
