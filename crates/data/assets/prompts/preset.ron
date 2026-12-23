@@ -133,6 +133,13 @@ Für diese Fälle direkt read_url statt Suche:
             body: Inline("{{ inject.scratch }}"),
         ),
         (
+            // Grok's counterpart to `memory`: paths only, and per speaker, so
+            // `inject.memory_index` is absent from the System context.
+            name: "memory_index",
+            slot: User,
+            body: Inline("{{ inject.memory_index }}"),
+        ),
+        (
             // Recap Notes are a helper model's paraphrase of viewer chat, so
             // they are untrusted: fenced, framed as data, and User-slot only.
             // `inject.recap` is absent from the System context.

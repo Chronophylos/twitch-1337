@@ -491,9 +491,10 @@ impl TurnRunner {
             String::new()
         };
         // Memory (SOUL/LORE/users) goes in the system message so the
-        // prompt cache survives across turns. Scratch, recap and recent chat
-        // go in the user message: any scratch write or chat line would otherwise
-        // invalidate the system-message cache every turn.
+        // prompt cache survives across turns. Scratch, Grok's memory index,
+        // recap and recent chat go in the user message: any scratch write, chat
+        // line or new speaker would otherwise invalidate the system-message
+        // cache every turn.
         let self_logins: Vec<String> = std::iter::once(self.bot_username.to_ascii_lowercase())
             .chain(self.echo.mouth_logins().iter().cloned())
             .collect();
@@ -541,6 +542,7 @@ impl TurnRunner {
         input.cancellation.check()?;
         // Before the bodies are read, so a Forget from here on is noticed.
         let existing_sheets = mem.store.list_user_ids().await.unwrap_or_default();
+        let mut memory_index = String::new();
         let (recent_chat, exchanges, recent_users, memory, scratch, readable_paths) = if grok_alias
         {
             let g = inject::build_grok_turn_context(
@@ -552,11 +554,12 @@ impl TurnRunner {
                 },
             )
             .await?;
+            memory_index = g.manifest;
             (
                 g.recent_chat,
                 Vec::new(),
                 BTreeMap::new(),
-                g.manifest,
+                String::new(),
                 String::new(),
                 g.readable_paths,
             )
@@ -624,6 +627,7 @@ impl TurnRunner {
             },
             inject: crate::ai::preset::Inject {
                 memory: &memory,
+                memory_index: &memory_index,
                 recap: &recap_block,
                 scratch: &scratch,
                 recent_chat: &recent_chat,
@@ -1700,6 +1704,59 @@ mod turn_tests {
             !system.contains("sag hallo"),
             "instruction must not enter the cached prefix"
         );
+    }
+
+    /// Grok's index names the speaker's sheet and viewer-chosen Scratch slugs,
+    /// so it must stay out of the cached, trusted system prefix.
+    #[tokio::test]
+    async fn grok_memory_index_lands_in_user_and_system_ignores_the_speaker() {
+        let f = fixture(Answer::Text("checked".into()), 30).await;
+        let store = &f.runner.memory.store;
+        for (id, login, display) in [("111", "alice", "Alice"), ("333", "bob", "Bob")] {
+            store
+                .write(
+                    &FileKind::User { user_id: id.into() },
+                    "sheet",
+                    UserIdentity::of(login, display),
+                )
+                .await
+                .unwrap();
+        }
+        store
+            .write_scratch(
+                &FileKind::Scratch {
+                    slug: "quiz".into(),
+                },
+                "note",
+                Some("111"),
+            )
+            .await
+            .unwrap();
+
+        let alice = input(Agent::Grok, "is that true");
+        let mut bob = input(Agent::Grok, "is that true");
+        bob.speaker = TurnSpeaker {
+            login: "bob".into(),
+            display_name: "Bob".into(),
+            user_id: "333".into(),
+            role: Role::Regular,
+        };
+        f.runner.run_turn(alice).await.unwrap();
+        f.runner.run_turn(bob).await.unwrap();
+
+        let calls = f.llm.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            part(&calls[0], llm::Role::System),
+            part(&calls[1], llm::Role::System),
+            "the speaker must not change the cached prefix"
+        );
+        for (call, sheet) in calls.iter().zip(["users/111.md", "users/333.md"]) {
+            let user = part(call, llm::Role::User);
+            for path in ["LORE.md", sheet, "scratch/quiz.md"] {
+                assert!(user.contains(path), "{path} missing from user:\n{user}");
+            }
+        }
     }
 
     #[tokio::test]
