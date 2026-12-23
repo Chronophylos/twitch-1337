@@ -240,10 +240,10 @@ pub struct AiDreamer {
     pub timeout_secs: u64,
     #[knob(min = 1, max = 200)]
     pub max_rounds: usize,
-    /// Per-turn `write_file` quota for the dreamer ritual. Separate from the
-    /// chat-turn cap (`AiAurora::max_writes_per_turn`): the dreamer rewrites
-    /// SOUL + LORE + many user files in one pass, so it defaults higher (32 vs
-    /// the chat cap's 8). Both are bounded to the same `1..=64` range.
+    /// Changes one Ritual may make: file writes, Scratch writes and deletes,
+    /// and most rejected ones. Separate from the chat-turn cap
+    /// (`AiAurora::max_writes_per_turn`): the dreamer may touch every file in
+    /// one pass, so it defaults to the maximum.
     #[knob(min = 1, max = 64)]
     pub max_writes_per_turn: usize,
 }
@@ -429,7 +429,7 @@ impl Default for AiDreamer {
             run_at: "04:00".into(),
             timeout_secs: 600,
             max_rounds: 20,
-            max_writes_per_turn: 32,
+            max_writes_per_turn: 64,
         }
     }
 }
