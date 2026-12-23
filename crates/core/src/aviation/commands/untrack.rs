@@ -5,7 +5,7 @@ use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use crate::aviation::TrackerCommand;
 use crate::commands::{
-    Command, CommandContext, ExecutionClass,
+    Command, CommandContext, ExecutionClass, is_admin,
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 
@@ -62,11 +62,7 @@ where
             return Ok(());
         }
 
-        let is_mod = ctx
-            .privmsg
-            .badges
-            .iter()
-            .any(|b| b.name == "moderator" || b.name == "broadcaster");
+        let is_mod = is_admin(&ctx.privmsg, &ctx.settings.load().twitch.hidden_admins);
 
         let cmd = TrackerCommand::Untrack {
             identifier: input.trim().to_string(),

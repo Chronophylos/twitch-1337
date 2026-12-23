@@ -12,7 +12,7 @@ use crate::aviation::volanta::client::LiveFlight;
 use crate::aviation::volanta::state::flight_number;
 use crate::aviation::volanta::{PilotStatus, TrackOutcome, UntrackOutcome, VolantaHub};
 use crate::commands::{
-    Command, CommandContext, ExecutionClass,
+    Command, CommandContext, ExecutionClass, is_admin,
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},
 };
 use crate::cooldown::PerUserCooldown;
@@ -279,11 +279,7 @@ where
                 }
             }
             Request::Untrack(_) => {
-                let is_mod = ctx
-                    .privmsg
-                    .badges
-                    .iter()
-                    .any(|b| b.name == "moderator" || b.name == "broadcaster");
+                let is_mod = is_admin(&ctx.privmsg, &ctx.settings.load().twitch.hidden_admins);
                 match self
                     .hub
                     .untrack(
