@@ -220,6 +220,8 @@ pub struct MemoryExecutorOpts {
 pub struct MemoryExecutor {
     opts: MemoryExecutorOpts,
     write_count: AtomicUsize,
+    /// Writes that reached the disk. `write_count` also counts rejected ones.
+    applied: AtomicUsize,
 }
 
 impl MemoryExecutor {
@@ -227,7 +229,13 @@ impl MemoryExecutor {
         Self {
             opts,
             write_count: AtomicUsize::new(0),
+            applied: AtomicUsize::new(0),
         }
+    }
+
+    /// Writes and deletes this run has applied.
+    pub fn writes(&self) -> usize {
+        self.applied.load(Ordering::SeqCst)
     }
 
     fn sheet_state(&self, user_id: &str) -> SheetState {
@@ -262,7 +270,10 @@ impl MemoryExecutor {
     /// The tool result for a store call that took a quota slot.
     fn finish_write(&self, result: Result<(), WriteError>) -> String {
         match result {
-            Ok(()) => "ok".into(),
+            Ok(()) => {
+                self.applied.fetch_add(1, Ordering::SeqCst);
+                "ok".into()
+            }
             Err(e) => {
                 if matches!(e, WriteError::NotOwner | WriteError::Gone) {
                     // A denied write is not a write: hand the quota slot back.

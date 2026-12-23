@@ -47,7 +47,7 @@
        current.ai.dreamer.run_at, defaults.ai.dreamer.run_at, "ai.dreamer.enabled") %}{% endcall %}
 
     {% call m::num_row("ai_dreamer", self.knob("ai.dreamer.timeout_secs"),
-       "Per-pass timeout.",
+       "How long one model call may take. A run makes several calls.",
        current.ai.dreamer.timeout_secs, defaults.ai.dreamer.timeout_secs, "s", "ai.dreamer.enabled") %}{% endcall %}
     {% call m::num_row("ai_dreamer", self.knob("ai.dreamer.max_rounds"),
        "Maximum tool rounds the dreamer may take.",

@@ -233,7 +233,10 @@ pub struct AiDreamer {
     #[knob(required_profile)]
     pub profile: String,
     pub run_at: String,
-    #[knob(min = 1)]
+    /// Per model call. A night's rewrite is 9k to 29k output tokens, which a
+    /// 60 tokens/s model cannot finish in the old 120 s. The max is what the
+    /// LLM client allows (`OpenAiClient::MAX_CALL`).
+    #[knob(min = 300, max = 600)]
     pub timeout_secs: u64,
     #[knob(min = 1, max = 200)]
     pub max_rounds: usize,
@@ -424,7 +427,7 @@ impl Default for AiDreamer {
             enabled: true,
             profile: "default".into(),
             run_at: "04:00".into(),
-            timeout_secs: 120,
+            timeout_secs: 600,
             max_rounds: 20,
             max_writes_per_turn: 32,
         }
