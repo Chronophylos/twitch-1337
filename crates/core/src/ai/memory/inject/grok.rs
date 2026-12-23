@@ -17,7 +17,8 @@ use super::recent_chat::render_recent_chat;
 /// `manifest` carries paths only and the bodies stay on disk until a
 /// `read_memory` call pulls one. Two consequences worth knowing:
 /// - the system message has no memory block, making grok's cache prefix
-///   smaller and more stable than Aurora's;
+///   smaller and more stable than Aurora's. `manifest` varies with the speaker
+///   and holds viewer-chosen Scratch slugs, so it goes in the user message;
 /// - `readable_paths` is the authorization list for `read_memory`. A path not
 ///   in it does not exist as far as the model is concerned.
 pub struct GrokTurnContext {

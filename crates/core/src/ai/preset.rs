@@ -270,6 +270,9 @@ pub struct Inject<'a> {
     /// Fenced Recap Notes. Chat-derived and untrusted, so User-slot only:
     /// absent from the System context on purpose.
     pub recap: &'a str,
+    /// Grok's paths-only index. It follows the speaker and carries
+    /// viewer-chosen Scratch slugs, so User-slot only. Empty for Aurora.
+    pub memory_index: &'a str,
     pub scratch: &'a str,
     pub recent_chat: &'a str,
     /// Aurora's earlier answers and the chat between them, continuing
@@ -340,6 +343,7 @@ impl PromptContext<'_> {
                 inject => context! {
                     memory => self.inject.memory,
                     recap => self.inject.recap,
+                    memory_index => self.inject.memory_index,
                     scratch => self.inject.scratch,
                     recent_chat => self.inject.recent_chat,
                     emote_block => self.inject.emote_block,
@@ -389,6 +393,7 @@ mod tests {
             inject: Inject {
                 memory: "MEM",
                 recap: "",
+                memory_index: "",
                 scratch: "",
                 recent_chat: "",
                 exchanges: &[],
@@ -505,6 +510,7 @@ mod tests {
         let mut c = ctx("aurora", no_tools());
         c.inject.recent_chat = "VOLATILE-CHAT";
         c.inject.recap = "VOLATILE-RECAP";
+        c.inject.memory_index = "VOLATILE-INDEX";
         c.inject.scratch = "VOLATILE-SCRATCH";
         c.inject.emote_block = "VOLATILE-EMOTES";
         c.speaker.login = "VOLATILE-SPEAKER";

@@ -308,9 +308,9 @@ async fn grok_and_aurora_tools(builder: TestBotBuilder) -> (Vec<String>, Vec<Str
 }
 
 #[tokio::test]
-async fn grok_system_message_has_a_manifest_not_memory_bodies() {
+async fn grok_user_message_has_a_manifest_not_memory_bodies() {
     // The distinctive string only ever lives in alice's user-file BODY. If it
-    // shows up in the system message, grok injected a body instead of just
+    // shows up in any message, grok injected a body instead of just
     // listing the path — which is the whole thing this design forbids. Testing
     // for the body text (not the "<<<FILE" fence marker) avoids a false collision
     // with grok/core.md, which documents the fence format with its own example.
@@ -374,19 +374,17 @@ async fn grok_system_message_has_a_manifest_not_memory_bodies() {
     let _ = bot.expect_reply(Duration::from_secs(2)).await;
 
     let calls = bot.llm.tool_calls();
-    let system = calls
-        .last()
-        .expect("at least one call")
-        .messages
+    let messages = &calls.last().expect("at least one call").messages;
+    let user = messages
         .iter()
-        .find(|m| m.role == Role::System)
-        .expect("request has a system message");
+        .find(|m| m.role == Role::User)
+        .expect("request has a user message");
 
-    assert!(system.content.contains("## Memory index"));
-    assert!(system.content.contains("users/22222.md"));
+    assert!(user.content.contains("## Memory index"));
+    assert!(user.content.contains("users/22222.md"));
     assert!(
-        !system.content.contains(BODY_MARKER),
-        "grok's system message must list the path but never inject the body"
+        messages.iter().all(|m| !m.content.contains(BODY_MARKER)),
+        "grok's prompt must list the path but never inject the body"
     );
 
     bot.shutdown().await;
