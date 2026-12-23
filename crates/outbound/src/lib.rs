@@ -76,7 +76,7 @@ pub fn retry_reads(host: Option<&'static str>) -> retry::Builder {
                 None => attempt
                     .error()
                     .and_then(|error| error.downcast_ref::<reqwest::Error>())
-                    .is_some_and(reqwest::Error::is_connect),
+                    .is_some_and(|error| !error.is_timeout() && !error.is_redirect()),
             };
             // reqwest checks `for_host` only from the second retry on.
             if transient
