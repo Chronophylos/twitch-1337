@@ -398,6 +398,7 @@ async fn run_ritual_until(
             // filter so the dreamer still sees every user file in its
             // system prompt.
             speaker_login: String::new(),
+            speaker_user_id: String::new(),
             recap_sheet_logins: transcript_logins,
             n: 200,
             batch_size: 40,

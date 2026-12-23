@@ -4,6 +4,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use serde::Serialize;
 
+use crate::ai::prefill::PrefilledMessage;
 use crate::settings::SettingsHandle;
 use crate::twitch::mouth::Agent;
 
@@ -67,16 +68,22 @@ impl ChatHistoryBuffer {
 
     pub fn from_prefill<I>(settings: SettingsHandle, messages: I) -> Self
     where
-        I: IntoIterator<Item = (String, String, Timestamp)>,
+        I: IntoIterator<Item = PrefilledMessage>,
     {
         let mut buf = Self::new(settings);
         let cap = buf.current_capacity();
-        let mut items: Vec<(String, String, Timestamp)> = messages.into_iter().collect();
+        let mut items: Vec<PrefilledMessage> = messages.into_iter().collect();
         if items.len() > cap {
             items.drain(..items.len() - cap);
         }
-        for (username, text, timestamp) in items {
-            buf.push_user_at(username, text, timestamp);
+        for m in items {
+            buf.push_user_with_identity_at(
+                m.login,
+                Some(&m.display_name),
+                m.user_id.as_deref(),
+                m.text,
+                m.timestamp,
+            );
         }
         buf
     }
@@ -469,11 +476,15 @@ mod tests {
         let handle = make_handle(2);
         let buffer = ChatHistoryBuffer::from_prefill(
             handle,
-            vec![
-                ("alice".to_string(), "one".to_string(), Timestamp::now()),
-                ("bob".to_string(), "two".to_string(), Timestamp::now()),
-                ("carol".to_string(), "three".to_string(), Timestamp::now()),
-            ],
+            [("alice", "one"), ("bob", "two"), ("carol", "three")].map(|(login, text)| {
+                PrefilledMessage {
+                    login: login.into(),
+                    display_name: login.into(),
+                    user_id: None,
+                    text: text.into(),
+                    timestamp: Timestamp::now(),
+                }
+            }),
         );
 
         let page = buffer.query(ChatHistoryQuery {

@@ -41,6 +41,42 @@ struct LogResponse {
 struct LogMessage {
     display_name: String,
     text: String,
+    timestamp: Timestamp,
+    #[serde(default)]
+    tags: LogTags,
+}
+
+#[derive(Deserialize, Default)]
+struct LogTags {
+    #[serde(rename = "user-id")]
+    user_id: Option<String>,
+}
+
+/// One chat line recovered from the log service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefilledMessage {
+    pub login: String,
+    pub display_name: String,
+    pub user_id: Option<String>,
+    pub text: String,
+    pub timestamp: Timestamp,
+}
+
+impl From<LogMessage> for PrefilledMessage {
+    fn from(msg: LogMessage) -> Self {
+        // The service sends no login. An ASCII display name is the login in
+        // other casing; a localized one is not, so that line gets no id: an
+        // id would stamp the wrong login on the sender's Character Sheet.
+        let login = msg.display_name.to_ascii_lowercase();
+        let is_login = crate::ping::is_valid_twitch_login(&login);
+        Self {
+            login,
+            display_name: msg.display_name,
+            user_id: msg.tags.user_id.filter(|_| is_login),
+            text: msg.text,
+            timestamp: msg.timestamp,
+        }
+    }
 }
 
 /// Fetch messages for a specific date from the rustlog API.
@@ -53,7 +89,7 @@ async fn fetch_messages_for_date(
     channel: &str,
     date: jiff::civil::Date,
     limit: usize,
-) -> Vec<(String, String, Timestamp)> {
+) -> Vec<PrefilledMessage> {
     let url = format!(
         "{}/channel/{}/{}/{}/{}?jsonBasic=1&limit={}&reverse=1",
         base_url.trim_end_matches('/'),
@@ -99,13 +135,11 @@ async fn fetch_messages_for_date(
     };
 
     // API returns newest-first with reverse=1, so reverse to get chronological order.
-    // Prefilled messages lack exact timestamps; use the fetch time as a proxy.
-    let fetched_at = Timestamp::now();
     log_response
         .messages
         .into_iter()
         .rev()
-        .map(|msg| (msg.display_name, msg.text, fetched_at))
+        .map(PrefilledMessage::from)
         .collect()
 }
 
@@ -120,7 +154,7 @@ pub async fn prefill_chat_history(
     channel: &str,
     history_length: usize,
     config: &HistoryPrefillConfig,
-) -> VecDeque<(String, String, Timestamp)> {
+) -> VecDeque<PrefilledMessage> {
     // The log service is third-party: never follow its redirects (rustlog
     // answers the day URL directly), so it cannot point the bot at an
     // internal host.
@@ -196,7 +230,11 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/internal/status"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "messages": [{ "displayName": "internal_host", "text": "leaked" }]
+                "messages": [{
+                    "displayName": "internal_host",
+                    "text": "leaked",
+                    "timestamp": "2026-12-22T14:54:52.619Z",
+                }]
             })))
             .expect(0)
             .mount(&internal)
@@ -236,7 +274,13 @@ mod tests {
         let page = |names: [&str; 3]| {
             let messages: Vec<_> = names
                 .iter()
-                .map(|n| serde_json::json!({ "displayName": n, "text": "x".repeat(1200) }))
+                .map(|n| {
+                    serde_json::json!({
+                        "displayName": n,
+                        "text": "x".repeat(1200),
+                        "timestamp": "2026-12-22T14:54:52.619Z",
+                    })
+                })
                 .collect();
             ResponseTemplate::new(200).set_body_json(serde_json::json!({ "messages": messages }))
         };
@@ -256,7 +300,55 @@ mod tests {
             threshold: 1.0,
         };
         let rows = prefill_chat_history("somechannel", 4, &cfg).await;
-        let names: Vec<_> = rows.iter().map(|(name, _, _)| name.as_str()).collect();
+        let names: Vec<_> = rows.iter().map(|m| m.login.as_str()).collect();
         assert_eq!(names, ["y3", "t1", "t2", "t3"]);
+    }
+
+    /// After a restart the recap must continue behind its bookmark. Lines
+    /// stamped with the fetch time never matched it, so every restart
+    /// summarized the same chat again.
+    #[tokio::test]
+    async fn recap_bookmark_survives_a_restart() {
+        use crate::ai::chat_history::ChatHistoryBuffer;
+        use crate::ai::recap::{LineFingerprint, RecapChannelLog, rebind_through_seq};
+
+        crate::install_crypto_provider();
+        let logs = MockServer::start().await;
+        let line = |name: &str, text: &str, at: &str| {
+            serde_json::json!({
+                "displayName": name,
+                "text": text,
+                "timestamp": at,
+                "tags": { "user-id": "60587167" },
+            })
+        };
+        Mock::given(method("GET"))
+            .and(path_regex("^/channel/"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "messages": [
+                    line("Moom1500", "new", "2026-12-22T15:21:53.713Z"),
+                    line("Bieberbutzeman", "recapped", "2026-12-22T15:21:31.799Z"),
+                    line("Lesh", "old", "2026-12-22T15:21:16.531Z"),
+                ]
+            })))
+            .mount(&logs)
+            .await;
+
+        let rows = prefill_chat_history("somechannel", 10, &config(logs.uri())).await;
+        let entries =
+            ChatHistoryBuffer::from_prefill(crate::settings::test_handle(), rows).snapshot();
+        // What a live line leaves behind: IRC login and server timestamp.
+        let at: Timestamp = "2026-12-22T15:21:31.799Z".parse().unwrap();
+        let log = RecapChannelLog {
+            notes: Vec::new(),
+            through_ts: Some(at),
+            through_fp: Some(LineFingerprint {
+                timestamp: at,
+                username: "bieberbutzeman".into(),
+                text: "recapped".into(),
+            }),
+        };
+        assert_eq!(rebind_through_seq(&log, &entries), 2);
+        assert_eq!(entries[1].user_id.as_deref(), Some("60587167"));
     }
 }

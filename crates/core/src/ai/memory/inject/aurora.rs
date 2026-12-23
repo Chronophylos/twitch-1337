@@ -33,6 +33,8 @@ pub struct BuildOpts {
     /// Used by [`build_chat_turn_context`] to scope the injected user-file
     /// set down to chat-window users plus the speaker and recap identities.
     pub speaker_login: String,
+    /// Numeric Twitch id of that user. Empty for the dreamer ritual.
+    pub speaker_user_id: String,
     /// Lowercased logins stamped on injected Recap Notes (caller-capped).
     /// Third packing tier after speaker and chat-window logins.
     pub recap_sheet_logins: BTreeSet<String>,
@@ -102,6 +104,24 @@ pub async fn build_chat_turn_context(
     let speaker_lc = opts.speaker_login.to_ascii_lowercase();
     let is_chat_turn = opts.primary_history.is_some() || !speaker_lc.is_empty();
     if is_chat_turn {
+        // The id is the identity. The login on disk can be blank (a sheet the
+        // dreamer created) or from before a rename, so the one seen this turn
+        // wins: scoping, packing and the FILE header below all go by login.
+        let mut logins: BTreeMap<&str, &str> = recent
+            .users
+            .iter()
+            .map(|(login, id)| (id.as_str(), login.as_str()))
+            .collect();
+        if !speaker_lc.is_empty() {
+            logins.insert(&opts.speaker_user_id, &speaker_lc);
+        }
+        for f in &mut users {
+            if let FileKind::User { user_id } = &f.kind
+                && let Some(login) = logins.get(user_id.as_str())
+            {
+                f.frontmatter.username = Some((*login).to_string());
+            }
+        }
         let mut scope: std::collections::BTreeSet<String> = mentioned.clone();
         if !speaker_lc.is_empty() {
             scope.insert(speaker_lc.clone());
