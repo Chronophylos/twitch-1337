@@ -197,7 +197,11 @@ pub async fn build_chat_turn_context(
             tracing::error!(?f.kind, "non-scratch file in scratch list, skipping");
             continue;
         };
-        let block = fence_block(FenceLabel::Scratch { slug }, &opts.nonce, &f.body);
+        let label = FenceLabel::Scratch {
+            slug,
+            updated: crate::util::to_berlin(f.frontmatter.updated_at).date(),
+        };
+        let block = fence_block(label, &opts.nonce, &f.body);
         if total + block.len() + 1 > opts.inject_byte_budget {
             break;
         }

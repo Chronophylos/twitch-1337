@@ -436,7 +436,10 @@ impl MemoryExecutor {
                 display_name: file.frontmatter.display_name.as_deref(),
                 pronouns: file.frontmatter.pronouns.as_deref(),
             },
-            FileKind::Scratch { slug } => FenceLabel::Scratch { slug },
+            FileKind::Scratch { slug } => FenceLabel::Scratch {
+                slug,
+                updated: crate::util::to_berlin(file.frontmatter.updated_at).date(),
+            },
         };
         let body = crate::ai::memory::inject::body_with_links(&file.frontmatter, &file.body);
         fence_block(label, &self.opts.inject_nonce, &body)

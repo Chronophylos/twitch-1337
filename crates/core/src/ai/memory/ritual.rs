@@ -36,14 +36,18 @@ use crate::util::observability::{self, metrics};
 pub mod msg {
     use std::fmt::Display;
 
+    use jiff::civil::Date;
+
     /// One User-Index row; `nicht geladen` matches the rule in [`roster`].
-    pub fn roster_line(user_id: impl Display, login: Option<&str>, loaded: bool) -> String {
-        match (login, loaded) {
-            (Some(login), true) => format!("- users/{user_id}.md ({login})"),
-            (Some(login), false) => format!("- users/{user_id}.md ({login}, nicht geladen)"),
-            (None, true) => format!("- users/{user_id}.md"),
-            (None, false) => format!("- users/{user_id}.md (nicht geladen)"),
-        }
+    pub fn roster_line(
+        user_id: impl Display,
+        login: Option<&str>,
+        changed: Date,
+        loaded: bool,
+    ) -> String {
+        let login = login.map(|l| format!("{l}, ")).unwrap_or_default();
+        let skipped = if loaded { "" } else { ", nicht geladen" };
+        format!("- users/{user_id}.md ({login}geändert {changed}{skipped})")
     }
 
     pub fn roster(lines: impl Display) -> String {
@@ -469,7 +473,13 @@ async fn dream(
     // Prompt template is baked into the binary (#321), not read from disk.
     let head = render_standalone(
         twitch_1337_data::prompts::DREAMER,
-        minijinja::context! { date => &now_str, caps => &caps_line },
+        minijinja::context! {
+            date => &now_str,
+            caps => &caps_line,
+            max_writes => max_writes_per_turn,
+            transcript_date => &date_str,
+            run_at => &settings.load().ai.dreamer.run_at,
+        },
     )?;
     if lifecycle.is_cancelled() {
         return Ok(false);
@@ -499,7 +509,8 @@ async fn dream(
             unseen_sheets.insert(user_id.clone());
         }
         let login = f.frontmatter.username.as_deref().filter(|l| !l.is_empty());
-        roster_lines.push(msg::roster_line(user_id, login, loaded));
+        let changed = crate::util::to_berlin(f.frontmatter.updated_at).date();
+        roster_lines.push(msg::roster_line(user_id, login, changed, loaded));
     }
     let roster = msg::roster(roster_lines.join("\n"));
     let system_prompt = format!("{head}\n\n{roster}\n\n{}", mem_ctx.memory);
@@ -928,6 +939,7 @@ not a transcript line
         s.ai.memory.user_bytes = 12_345;
         s.ai.memory.scratch_bytes = 4321;
         s.ai.memory.inject_byte_budget = 131_072;
+        s.ai.dreamer.max_writes_per_turn = 47;
         let settings: SettingsHandle = SettingsHandle::from_settings(s);
         let store = crate::ai::memory::store::MemoryStore::open(dir.path(), settings.clone())
             .await
@@ -957,10 +969,10 @@ not a transcript line
             !prompt.contains("{caps}"),
             "placeholder left unsubstituted in dreamer prompt"
         );
-        for n in ["9001", "40000", "12345", "4321"] {
+        for n in ["9001", "40000", "12345", "4321", " 47 "] {
             assert!(
                 prompt.contains(n),
-                "live cap {n} missing from dreamer prompt:\n{prompt}"
+                "live limit {n} missing from dreamer prompt:\n{prompt}"
             );
         }
     }
@@ -1064,10 +1076,25 @@ not a transcript line
             !prompt.contains(&history),
             "sheet must be dropped for space"
         );
-        assert!(prompt.contains("users/77.md"), "roster missing:\n{prompt}");
+        // Rules about old files need the day each one was last written.
+        let changed = crate::util::to_berlin(
+            store
+                .read_kind(&sheet)
+                .await
+                .unwrap()
+                .frontmatter
+                .updated_at,
+        )
+        .date();
+        let row = msg::roster_line("77", Some("bob"), changed, false);
+        assert!(prompt.contains(&row), "roster missing:\n{prompt}");
         assert!(
             prompt.contains("SCRATCH_MARK"),
             "scratch missing:\n{prompt}"
+        );
+        assert!(
+            prompt.contains(&format!("slug=quiz updated={changed}")),
+            "scratch date missing:\n{prompt}"
         );
         assert_eq!(store.read_kind(&sheet).await.unwrap().body, history);
     }

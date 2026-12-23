@@ -1,5 +1,6 @@
 //! FILE fence rendering: sentinel-matched blocks the model can quote back.
 
+use jiff::civil::Date;
 use rand::Rng as _;
 
 use crate::ai::memory::types::Frontmatter;
@@ -32,6 +33,8 @@ pub enum FenceLabel<'a> {
     },
     Scratch {
         slug: &'a str,
+        /// Berlin day of the last write, so the Dreamer can tell old notes.
+        updated: Date,
     },
     Transcript {
         date: &'a str,
@@ -74,7 +77,9 @@ pub(super) fn render_label_attrs(label: &FenceLabel<'_>) -> String {
     match label {
         FenceLabel::Soul => "kind=soul".into(),
         FenceLabel::Lore => "kind=lore".into(),
-        FenceLabel::Scratch { slug } => format!("kind=scratch slug={slug}"),
+        FenceLabel::Scratch { slug, updated } => {
+            format!("kind=scratch slug={slug} updated={updated}")
+        }
         FenceLabel::Transcript { date } => format!("kind=transcript date={date}"),
         FenceLabel::Recap { channel } => {
             format!("kind=recap channel={}", sanitize_attr_value(channel))

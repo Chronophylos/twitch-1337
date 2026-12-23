@@ -53,7 +53,7 @@
        "Maximum tool rounds the dreamer may take.",
        current.ai.dreamer.max_rounds, defaults.ai.dreamer.max_rounds, "", "ai.dreamer.enabled") %}{% endcall %}
     {% call m::num_row("ai_dreamer", self.knob("ai.dreamer.max_writes_per_turn"),
-       "Maximum write_file calls the dreamer may make in one nightly pass. Separate from the chat-turn cap.",
+       "Most changes in one nightly run. Memory writes, Scratch writes and Scratch deletes all count. Separate from the chat-turn limit.",
        current.ai.dreamer.max_writes_per_turn, defaults.ai.dreamer.max_writes_per_turn, "", "ai.dreamer.enabled") %}{% endcall %}
   </div>
 </section>
