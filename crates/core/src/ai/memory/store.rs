@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use eyre::{Result, WrapErr as _, eyre};
-use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::{Span, Timestamp};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
@@ -17,6 +18,12 @@ use crate::ai::memory::sanitize::{SlugError, normalize_display_name};
 use crate::ai::memory::types::{Caps, FileKind, Frontmatter, MemoryFile};
 use crate::settings::SettingsHandle;
 use crate::util::persist::atomic_write_bytes_async;
+
+/// Nightly copies under `memories/`, see [`MemoryStore::back_up`].
+const BACKUPS_DIR: &str = "backups";
+
+/// Nights kept. A bad rewrite is rarely noticed the next day.
+const BACKUP_NIGHTS: i64 = 7;
 
 /// `bot.persist.file` label for every memory file write. File names follow
 /// users and scratch slugs, so the label is the kind, not the name.
@@ -145,6 +152,7 @@ impl MemoryStore {
             &memories_dir.join("users"),
             &scratch_dir,
             &memories_dir.join("transcripts"),
+            &memories_dir.join(BACKUPS_DIR),
         ] {
             tokio::fs::create_dir_all(p)
                 .await
@@ -494,8 +502,8 @@ impl MemoryStore {
                 .await
                 .map_err(|e| WriteError::Io(eyre!(e)))?;
         }
-        // ponytail: single-slot backup, so one bad dreamer run is recoverable.
-        // Rotate to N versions only if one night back turns out to be too little.
+        // Single slot, undoes only the last write. `back_up` covers a whole
+        // bad dreamer run.
         // Copy, never rename: the atomic write below must be the only thing
         // that replaces `abs`, or readers see a missing file in between and a
         // failed write leaves it gone.
@@ -743,9 +751,66 @@ impl MemoryStore {
         Ok(())
     }
 
+    /// Copy Memory and Scratch to `backups/<date>/` and drop copies older than
+    /// [`BACKUP_NIGHTS`]. Files are copied byte for byte, so one that no longer
+    /// parses is kept too.
+    pub async fn back_up(&self, date: Date) -> Result<()> {
+        let dir = &self.inner.memories_dir;
+        let backups = dir.join(BACKUPS_DIR);
+        let target = backups.join(date.strftime("%Y-%m-%d").to_string());
+        let mut files = vec![
+            FileKind::Soul.relative_path(),
+            FileKind::Lore.relative_path(),
+        ];
+        for sub in ["users", "scratch"] {
+            tokio::fs::create_dir_all(target.join(sub))
+                .await
+                .wrap_err_with(|| format!("create backup dir {}", target.display()))?;
+            let mut entries = tokio::fs::read_dir(dir.join(sub))
+                .await
+                .wrap_err_with(|| format!("read_dir {sub}"))?;
+            while let Some(entry) = entries.next_entry().await.wrap_err("next_entry")? {
+                let rel = Path::new(sub).join(entry.file_name());
+                if rel.extension().is_some_and(|ext| ext == "md") {
+                    files.push(rel);
+                }
+            }
+        }
+        for rel in files {
+            // Under the lock, so a Forget either finds this copy or has
+            // already removed the sheet.
+            let lock = self.lock_for(&rel).await;
+            let _g = lock.lock().await;
+            match tokio::fs::copy(dir.join(&rel), target.join(&rel)).await {
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(e).wrap_err_with(|| format!("back up {}", rel.display()));
+                }
+            }
+        }
+
+        let cutoff = date.checked_sub(Span::new().days(BACKUP_NIGHTS))?;
+        let mut entries = tokio::fs::read_dir(&backups)
+            .await
+            .wrap_err("read_dir backups")?;
+        while let Some(entry) = entries.next_entry().await.wrap_err("next_entry")? {
+            let night = entry
+                .file_name()
+                .to_str()
+                .and_then(|s| s.parse::<Date>().ok());
+            if night.is_some_and(|night| night <= cutoff) {
+                tokio::fs::remove_dir_all(entry.path())
+                    .await
+                    .wrap_err_with(|| format!("remove {}", entry.path().display()))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Forget: delete one user's Character Sheet (`users/<id>.md`) with its
-    /// `.bak`, and nothing else. Mentions in the Lore, other sheets and
-    /// Transcripts stay.
+    /// `.bak` and nightly backups, and nothing else. Mentions in the Lore,
+    /// other sheets and Transcripts stay.
     /// Returns `Ok(false)` when no sheet existed. A non-numeric id is
     /// rejected before any filesystem access, so it can't escape `users/`.
     pub async fn forget_user(&self, user_id: &str) -> Result<bool, WriteError> {
@@ -759,8 +824,18 @@ impl MemoryStore {
         let abs = self.inner.memories_dir.join(&rel);
         let lock = self.lock_for(&rel).await;
         let _g = lock.lock().await;
-        // Backup first: if that fails, the sheet is still listed and Forget
+        // Backups first: if that fails, the sheet is still listed and Forget
         // can be tried again.
+        let mut nights = tokio::fs::read_dir(self.inner.memories_dir.join(BACKUPS_DIR))
+            .await
+            .map_err(|e| WriteError::Io(eyre!("read_dir backups: {e}")))?;
+        while let Some(night) = nights
+            .next_entry()
+            .await
+            .map_err(|e| WriteError::Io(eyre!("read_dir next: {e}")))?
+        {
+            remove_if_exists(&night.path().join(&rel)).await?;
+        }
         remove_if_exists(&abs.with_extension("md.bak")).await?;
         remove_if_exists(&abs).await
     }
@@ -1245,6 +1320,8 @@ mod tests {
             .write(&FileKind::Lore, "111 did a bit", UserIdentity::default())
             .await
             .unwrap();
+        let night = jiff::civil::date(2026, 4, 17);
+        store.back_up(night).await.unwrap();
 
         assert!(store.forget_user("111").await.unwrap());
         let users = dir.path().join("memories/users");
@@ -1252,12 +1329,50 @@ mod tests {
         assert!(!users.join("111.md.bak").exists());
         assert!(users.join("222.md").exists());
         assert!(users.join("222.md.bak").exists());
+        let backup = dir.path().join("memories/backups/2026-04-17/users");
+        assert!(!backup.join("111.md").exists());
+        assert!(backup.join("222.md").exists());
         let lore = store.read_kind(&FileKind::Lore).await.unwrap();
         assert!(lore.body.contains("111 did a bit"));
 
         assert!(!store.forget_user("111").await.unwrap(), "already gone");
         assert!(store.forget_user("../LORE").await.is_err());
         assert!(dir.path().join("memories/LORE.md").exists());
+    }
+
+    #[tokio::test]
+    async fn back_up_keeps_the_state_of_the_last_seven_nights() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+        let note = FileKind::Scratch {
+            slug: "quiz".into(),
+        };
+        store
+            .write(&FileKind::Lore, "years of bits", UserIdentity::default())
+            .await
+            .unwrap();
+        store.write_scratch(&note, "7:3", Some("1")).await.unwrap();
+        let first = jiff::civil::date(2026, 4, 17);
+        store.back_up(first).await.unwrap();
+        // More than the single `.bak` slot can undo.
+        for body in ["cut", "cut again"] {
+            store
+                .write(&FileKind::Lore, body, UserIdentity::default())
+                .await
+                .unwrap();
+        }
+        store.delete_scratch("quiz").await.unwrap();
+
+        let backups = dir.path().join("memories/backups");
+        store.back_up(first + Span::new().days(6)).await.unwrap();
+        let read = |rel: &str| std::fs::read_to_string(backups.join(rel)).unwrap();
+        assert!(read("2026-04-17/LORE.md").contains("years of bits"));
+        assert!(read("2026-04-17/scratch/quiz.md").contains("7:3"));
+        assert!(read("2026-04-23/LORE.md").contains("cut again"));
+
+        store.back_up(first + Span::new().days(7)).await.unwrap();
+        assert!(!backups.join("2026-04-17").exists());
+        assert!(backups.join("2026-04-23").exists());
     }
 
     #[tokio::test]

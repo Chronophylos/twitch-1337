@@ -341,6 +341,10 @@ async fn dreamer_uses_its_own_write_cap_not_chat_cap() {
         lore.contains("lore-rewritten-202"),
         "second dreamer write should land — dreamer cap=8 must govern, not chat cap=1"
     );
+    let backup = tokio::fs::read_to_string(bot.memories_dir().join("backups/2026-04-29/LORE.md"))
+        .await
+        .expect("the ritual backs memory up first");
+    assert!(!backup.contains("lore-rewritten-202"), "{backup}");
 
     bot.shutdown().await;
 }

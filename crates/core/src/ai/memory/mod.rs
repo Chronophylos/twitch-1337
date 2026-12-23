@@ -15,6 +15,11 @@
 //! dreamer invented ids for logins it read, creating duplicate sheets no
 //! Twitch account owns.
 //!
+//! Backups: each Ritual first copies Memory and Scratch to
+//! `memories/backups/<date>/`, the date of the Transcript it is about to read,
+//! and keeps seven nights. Restore a file by pasting it into the dashboard
+//! editor. Forget deletes the sheet from every copy.
+//!
 //! Dreamer: `enabled`/`run_at` are re-read when the sleep ends; a date already
 //! rotated is never rotated again (a later `run_at` would rename today.md
 //! over it). A file that fails to parse is skipped with a `warn`, never
