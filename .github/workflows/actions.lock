@@ -12,6 +12,9 @@ workflows:
         - 'mikepenz/action-junit-report@v6.7.1'
         - 'swatinem/rust-cache@v2.9.3'
         - 'taiki-e/install-action@v2.91.1'
+    '.github/workflows/codeql.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'github/codeql-action@v4.39.7'
     '.github/workflows/data-refresh.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
