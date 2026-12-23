@@ -28,6 +28,7 @@ use adsb::{AdsbAggregator, BackendHealth};
 use aviationstack::AviationstackConfig;
 
 const ADSBDB_BASE_URL: &str = "https://api.adsbdb.com/v0";
+const ADSBDB_HOST: &str = "api.adsbdb.com";
 const ADSBLOL_BASE_URL: &str = "https://api.adsb.lol/v2";
 const AIRPLANES_LIVE_BASE_URL: &str = "https://api.airplanes.live/v2";
 const ADSBFI_BASE_URL: &str = "https://opendata.adsb.fi/api/v2";
@@ -56,6 +57,9 @@ impl AviationClient {
         let http = twitch_1337_outbound::client()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
+            // adsbdb only: ADS-B falls back to another provider, aviationstack
+            // has a request quota.
+            .retry(twitch_1337_outbound::retry_reads(Some(ADSBDB_HOST)))
             .build()
             .wrap_err("Failed to build aviation HTTP client")?;
         Ok(Self::new_with_adsb_aggregators(
