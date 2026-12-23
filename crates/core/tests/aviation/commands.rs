@@ -70,20 +70,22 @@ async fn flight_commands_reach_the_tracker() {
 /// `!vol` is built on its own settings (enabled, Chris listed) so the bot's
 /// Volanta poller stays off and never reaches the real API.
 #[tokio::test]
-async fn vol_untrack_checks_watchlist_and_owner_or_mod() {
+async fn vol_untrack_checks_watchlist_and_owner_or_admin() {
     let dir = tempfile::tempdir().unwrap();
     let mut state = VolantaState::default();
-    state.ids.insert("chris".into(), "u1".into());
-    state.tracks.insert(
-        "u1".into(),
-        Track {
-            pilot: "Chris".into(),
-            requested_by: "bob".into(),
-            requested_by_id: None,
-            tracked_at: jiff::Timestamp::now(),
-            flight: None,
-        },
-    );
+    for (pilot, id) in [("Chris", "u1"), ("Dora", "u2")] {
+        state.ids.insert(pilot.to_ascii_lowercase(), id.into());
+        state.tracks.insert(
+            id.into(),
+            Track {
+                pilot: pilot.into(),
+                requested_by: "bob".into(),
+                requested_by_id: None,
+                tracked_at: jiff::Timestamp::now(),
+                flight: None,
+            },
+        );
+    }
     #[expect(clippy::disallowed_methods, reason = "test fixture seeds the file")]
     std::fs::write(
         dir.path().join(twitch_1337::aviation::volanta::FILENAME),
@@ -93,7 +95,7 @@ async fn vol_untrack_checks_watchlist_and_owner_or_mod() {
 
     let mut settings = Settings::compiled_defaults();
     settings.volanta.enabled = true;
-    settings.volanta.pilots = vec!["Chris".into()];
+    settings.volanta.pilots = vec!["Chris".into(), "Dora".into()];
     settings.cooldowns.vol = 0;
     let command: Arc<Cmd> = Arc::new(vol::VolCommand::new(
         Arc::new(VolantaHub::load(dir.path()).unwrap()),
@@ -103,6 +105,9 @@ async fn vol_untrack_checks_watchlist_and_owner_or_mod() {
     let registry = Arc::new(CommandRegistry::from_commands([command, Arc::new(CatchAll)]).unwrap());
     let mut bot = TestBotBuilder::new()
         .with_command_registry(registry)
+        .with_settings(|o| {
+            o.twitch.hidden_admins = Some(vec!["67890".into()]);
+        })
         .spawn()
         .await;
 
@@ -110,13 +115,19 @@ async fn vol_untrack_checks_watchlist_and_owner_or_mod() {
     let out = bot.expect_reply(WAIT).await;
     assert!(out.contains(&vol::msg::not_listed("nobody")), "{out}");
 
-    bot.send("alice", "!vol untrack chris").await;
+    bot.send_privmsg_as("alice", "1001", "!vol untrack chris")
+        .await;
     let out = bot.expect_reply(WAIT).await;
     assert!(out.contains(&vol::msg::untrack_denied("bob")), "{out}");
 
     bot.send_as_mod("carol", "!vol untrack chris").await;
     let out = bot.expect_reply(WAIT).await;
     assert!(out.contains(&vol::msg::untracked("Chris")), "{out}");
+
+    // `send` carries user-id 67890, the hidden admin, and no badges.
+    bot.send("sneaky", "!vol untrack dora").await;
+    let out = bot.expect_reply(WAIT).await;
+    assert!(out.contains(&vol::msg::untracked("Dora")), "{out}");
 
     bot.shutdown().await;
 }

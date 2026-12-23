@@ -1032,3 +1032,27 @@ async fn untrack_follows_owner_id_across_rename() {
 
     bot.shutdown().await;
 }
+
+#[tokio::test]
+async fn hidden_admin_can_untrack_another_users_flight() {
+    // `send` carries user-id 67890 and no badges.
+    let mut bot = TestBotBuilder::new()
+        .with_settings(|o| {
+            o.twitch.hidden_admins = Some(vec!["67890".into()]);
+        })
+        .spawn()
+        .await;
+    get("/hex/3C6589", adsb(&[cruising("3C6589", "DLH1234")]))
+        .mount(&bot.adsb_mock)
+        .await;
+
+    bot.send_privmsg_as("alice", "1001", "!track 3C6589").await;
+    bot.expect_say(Duration::from_secs(5)).await;
+
+    bot.send("sneaky", "!untrack DLH1234").await;
+    let ok = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(!ok.contains(tracker_msg::UNTRACK_DENIED), "{ok}");
+    assert!(persisted(&bot).await.flights.is_empty());
+
+    bot.shutdown().await;
+}
