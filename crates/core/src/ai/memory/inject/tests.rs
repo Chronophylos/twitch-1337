@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
@@ -100,6 +100,7 @@ fn build_opts() -> BuildOpts {
         speaker_login: String::new(),
         speaker_user_id: String::new(),
         recap_sheet_logins: BTreeSet::new(),
+        current_logins: BTreeMap::new(),
         n: 200,
         batch_size: 40,
         recap_through_seq: 0,

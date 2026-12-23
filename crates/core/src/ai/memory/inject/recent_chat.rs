@@ -260,6 +260,7 @@ mod reminder_tests {
             speaker_login: "speaker".into(),
             speaker_user_id: String::new(),
             recap_sheet_logins: BTreeSet::from(["recaponly".into()]),
+            current_logins: BTreeMap::new(),
             n: 20,
             batch_size: 1,
             recap_through_seq: 0,
