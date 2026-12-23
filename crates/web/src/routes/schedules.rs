@@ -136,6 +136,9 @@ struct FormState {
 struct ListTpl {
     rows: Vec<CardView>,
     edit_form: Option<FormState>,
+    /// The persisted name the edit form posts to. `edit_form.name` may hold a
+    /// rejected rename, which can be the name of another schedule.
+    edit_target: Option<String>,
     new_form: Option<FormState>,
     row_errors: Vec<RowError>,
     global_errors: Vec<(String, String)>,
@@ -407,6 +410,7 @@ async fn list(
     render(&ListTpl {
         rows: cards,
         edit_form,
+        edit_target: q.edit,
         new_form,
         row_errors: Vec::new(),
         global_errors: Vec::new(),
@@ -619,7 +623,6 @@ async fn update(
             );
         }
     };
-    let new_name = new_row.name.clone();
     let name_for_mutate = name.clone();
     let new_row_for_mutate = new_row.clone();
     apply_or_rerender(
@@ -635,7 +638,7 @@ async fn update(
             o.schedules = Some(next);
             Ok(())
         }),
-        Some(new_name),
+        Some(name),
         Some(submitted),
     )
     .await
@@ -844,6 +847,7 @@ fn render_validation(
     // When re-rendering on validation failure, restore the user's submitted
     // form state (if available) for the edit or new form so they don't lose
     // their input.
+    let edit_target = edit_on_error.clone();
     let (edit_form, new_form) = match (edit_on_error, submitted) {
         (Some(_), Some(fs)) => (Some(fs), None),
         (Some(name), None) => (
@@ -860,6 +864,7 @@ fn render_validation(
     let resp = ListTpl {
         rows: cards,
         edit_form,
+        edit_target,
         new_form,
         row_errors,
         global_errors,

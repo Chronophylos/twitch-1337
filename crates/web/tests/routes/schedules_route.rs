@@ -210,36 +210,69 @@ async fn add_calendar_schedule_with_single_weekday() {
     }
 }
 
+/// A rejected rename must keep the edit form on the schedule it was opened
+/// for. Posting to the typed name would overwrite the schedule that owns it.
 #[tokio::test]
 async fn edit_duplicate_name_returns_error_without_persisting() {
     install_crypto();
     let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_schedules(
-        &state,
-        vec![interval_schedule("a", "hi"), interval_schedule("b", "hi")],
-    ))
-    .await;
+    let seeded = vec![
+        interval_schedule("a", "first"),
+        interval_schedule("b", "second"),
+    ];
+    Box::pin(seed_schedules(&state, seeded.clone())).await;
     let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
     let app = build_router(state.clone());
+    let post = |uri: &str, body: String| {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(body))
+            .unwrap();
+        app.clone().oneshot(req)
+    };
 
-    let body = interval_form(&bare_csrf, "a", "hi");
-    let req = Request::builder()
-        .method("POST")
-        .uri("/schedules/b/edit")
-        .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
+    // Rejected by the form parser (75 minutes), then by the store (duplicate
+    // name). Each round posts to the action the previous page rendered.
+    let mut action = "/schedules/b/edit".to_owned();
+    for minutes in ["75", "0"] {
+        let body = interval_form_every(&bare_csrf, "a", "typed", "1", minutes);
+        let res = post(&action, body).await.unwrap();
+        // Validation error renders the list with errors; status is 200, not 303.
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            state.settings.load().schedules,
+            seeded,
+            "a rejected edit must not persist"
+        );
+        let html = body_string(res).await;
+        assert!(html.contains("value=\"a\""), "typed name stays; got {html}");
+        action = html
+            .split("action=\"")
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .find(|a| a.ends_with("/edit"))
+            .unwrap_or_else(|| panic!("no edit form action rendered; body was: {html}"))
+            .to_owned();
+    }
+
+    let res = post(&action, interval_form(&bare_csrf, "a2", "typed"))
+        .await
         .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    // Validation error renders the list with errors; status is 200, not 303.
-    assert_eq!(res.status().as_u16(), 200);
-    let v = state.settings.load().schedules.clone();
-    assert_eq!(v.len(), 2, "no row may be renamed on validation failure");
-    assert!(v.iter().any(|s| s.name == "a"));
-    assert!(v.iter().any(|s| s.name == "b"));
-    // The inline edit form reopens for the submitted name, not the URL's.
-    let html = body_string(res).await;
-    assert!(html.contains("/schedules/a/edit"), "got {html}");
+    assert_eq!(res.status(), StatusCode::SEE_OTHER, "POST {action}");
+    let settings = state.settings.load();
+    let rows: Vec<_> = settings
+        .schedules
+        .iter()
+        .map(|s| (s.name.as_str(), s.message.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [("a", "first"), ("a2", "typed")],
+        "POST {action} must rename \"b\" and leave \"a\" alone"
+    );
 }
 
 /// Someone else deleted the schedule while its edit form was open.
