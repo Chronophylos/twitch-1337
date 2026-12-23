@@ -182,7 +182,7 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 | `gitleaks (secrets)` | sast.yml | Full-history secret scan; false positives by fingerprint in `.gitleaksignore` |
 | `actions lockfile` | verify-lockfile.yml | Verify action pins, workflow coverage, and source identities |
 
-The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false` and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
+The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false`, kills a test after 2 minutes and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
 
 **Container checks** always reports a result. Compose-only changes validate the stack without building Rust. Image inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Unrelated PRs skip both steps.
 
