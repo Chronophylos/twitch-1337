@@ -645,10 +645,13 @@ impl TurnRunner {
         // Volatile: the relevant-emotes block for THIS turn. It varies per turn,
         // so it lands in the user message, never the cached system prefix.
         let emote_block = if let Some(ref emotes) = self.emotes {
-            emotes
-                .prompt_block_for_turn(&instruction_for_prompt, &scoring_chat)
-                .await
-                .unwrap_or_default()
+            tokio::select! {
+                biased;
+                () = input.cancellation.cancelled() => return Err(crate::commands::CommandCancelled.into()),
+                block = emotes.prompt_block_for_turn(&instruction_for_prompt, &scoring_chat) => {
+                    block.unwrap_or_default()
+                }
+            }
         } else {
             String::new()
         };
@@ -1051,6 +1054,7 @@ fn is_remote_lookup(name: &str) -> bool {
             crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
             crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME,
             crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
+            crate::ai::emote_tool::SEARCH_EMOTES_TOOL_NAME,
         ]
         .contains(&name)
 }
@@ -2051,6 +2055,53 @@ mod turn_tests {
                     .is::<crate::commands::CommandCancelled>()
             );
         }
+    }
+
+    /// The first Turn after a start fetches 7TV's global set for its prompt.
+    #[tokio::test]
+    async fn shutdown_ends_a_turn_waiting_on_7tv() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let seventv = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+            .mount(&seventv)
+            .await;
+        let mut f = Box::pin(fixture(Answer::Pending, 600)).await;
+        let mut settings = Settings::compiled_defaults();
+        settings.ai.emotes = Some(crate::settings::AiEmotes {
+            base_url: Some(seventv.uri()),
+            ..Default::default()
+        });
+        let tracker =
+            crate::emote_tracker::EmoteTrackerHandle::open(&f._dir.path().join("emotes.db"))
+                .unwrap();
+        f.runner.emotes = Some(Arc::new(
+            SevenTvEmoteProvider::new(SettingsHandle::from_settings(settings), Arc::new(tracker))
+                .unwrap(),
+        ));
+        let input = input(Agent::Aurora, "hi");
+        let cancellation = input.cancellation.clone();
+        let stop = async {
+            while seventv.received_requests().await.unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            cancellation.cancel();
+        };
+
+        // Below the 7TV client's own 5 s timeout.
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(f.runner.run_turn(input), stop)
+        })
+        .await
+        .expect("turn kept waiting for 7TV after shutdown");
+
+        assert!(
+            result
+                .unwrap_err()
+                .is::<crate::commands::CommandCancelled>()
+        );
     }
 
     /// Security audit M1: a turn must not be able to loop `lookup_network`.
