@@ -95,7 +95,9 @@ Guard the optional field and skip processing when absent.
 
 Too tame, rewrite: `fix(auth): improve token refresh handling`, anything a changelog bot would write. No `--no-verify`, no secrets, no amend unless explicitly allowed.
 
-**Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with **Summary** and **Test plan**. The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). Never merge: the maintainer merges. If `strict` blocks a PR behind `main`, rebase it. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
+**Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with a body that follows [the PR template](.github/pull_request_template.md) (`--body` and `--body-file` don't load it). The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). Never merge: the maintainer merges. If `strict` blocks a PR behind `main`, rebase it. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
+
+**Signatures.** All agents post through the maintainer's account, so end every PR description, issue, comment, and review you write on GitHub with `— <tool> (<model>), <role>` as the last line, e.g. `— Claude Code (Opus 5.6), reviewer`. The role is a word or two for what you are doing in that post. Bot commands such as `@dependabot rebase` stay unsigned.
 
 **Never commit** (gitignored — never force-add; check `git status`): `.env*`, local `config.toml`, runtime `*.ron`, `emotes.db*`, `./dev-data/`, `./prod-data/`, `/data/`, `.worktrees/`.
 
