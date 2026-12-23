@@ -237,10 +237,11 @@ pub fn format_batch_line(entry: &ChatHistoryEntry, self_logins: &[String]) -> St
     format!("[{ts}] {name}: {}", entry.text)
 }
 
+/// The people in a batch. The bot's own accounts have no Character Sheet.
 pub fn identities_from_batch(entries: &[&ChatHistoryEntry]) -> Vec<RecapIdentity> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for entry in entries {
+    for entry in entries.iter().filter(|e| e.agent.is_none()) {
         let key = entry.username.to_ascii_lowercase();
         if seen.insert(key) {
             out.push(RecapIdentity {

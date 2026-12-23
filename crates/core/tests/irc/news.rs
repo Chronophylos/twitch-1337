@@ -8,6 +8,8 @@ use jiff::{SignedDuration, Timestamp};
 use llm::Role;
 use twitch_1337::commands::news::msg;
 use twitch_1337::twitch::whisper::{FIRST_WHISPER_MAX_CHARS, WHISPER_MAX_CHARS};
+use wiremock::matchers::{method, path_regex};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
 async fn news_command_summarizes_since_previous_user_message() {
@@ -382,6 +384,64 @@ async fn tldr_command_summarizes_available_last_24_hours() {
     );
     assert!(user_msg.content.contains("alice: recent alice context"));
     assert!(user_msg.content.contains("carol: recent carol context"));
+
+    bot.shutdown().await;
+}
+
+/// The log service returns the utility bot's own posts too.
+#[tokio::test]
+async fn tldr_leaves_out_command_output_recovered_after_a_restart() {
+    let logs = MockServer::start().await;
+    let at = (Timestamp::now() - SignedDuration::from_mins(1)).to_string();
+    let line = |name: &str, id: &str, text: &str| {
+        serde_json::json!({
+            "displayName": name,
+            "text": text,
+            "timestamp": at,
+            "tags": { "user-id": id },
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path_regex("^/channel/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "messages": [
+                line("Bot", "99", "command output"),
+                line("Carol", "11", "recovered topic"),
+            ]
+        })))
+        .mount(&logs)
+        .await;
+    let bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|o| {
+            o.ai.history.length = Some(10);
+            o.ai.chat_logs.enabled = Some(true);
+            o.ai.chat_logs.base_url = Some(logs.uri());
+            o.ai.chat_logs.prefill_threshold = Some(0.0);
+        })
+        .spawn()
+        .await;
+
+    bot.llm.push_chat("summary");
+    bot.send("alice", "!tldr").await;
+    bot.expect_whisper(Duration::from_secs(2)).await;
+
+    let calls = bot.llm.chat_calls();
+    let user_msg = calls[0]
+        .messages
+        .iter()
+        .find(|m| m.role == Role::User)
+        .expect("request has a user message");
+    assert!(
+        user_msg.content.contains("carol: recovered topic"),
+        "{}",
+        user_msg.content
+    );
+    assert!(
+        !user_msg.content.contains("command output"),
+        "{}",
+        user_msg.content
+    );
 
     bot.shutdown().await;
 }

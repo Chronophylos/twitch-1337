@@ -925,7 +925,7 @@ async fn remind_missing_sender_id_refuses_at_command_boundary() {
         Arc::new(Lookup::default()),
         "test".into(),
         "bot".into(),
-        Arc::new(EchoGuard::new(Default::default())),
+        Arc::new(EchoGuard::new(Default::default(), "bot")),
     );
     command.execute(context).await.unwrap();
     let line = tokio::time::timeout(WAIT, async {

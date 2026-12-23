@@ -180,7 +180,8 @@ fn should_flush(
     snapshot: &[crate::ai::chat_history::ChatHistoryEntry],
     capacity: usize,
 ) -> bool {
-    if eligible.is_empty() {
+    // Nothing to recap, or nothing but command output and ads.
+    if eligible.iter().all(|e| e.is_utility()) {
         return false;
     }
     if eligible.len() >= batch_size {
@@ -867,6 +868,16 @@ mod tests {
         let mut entries = vec![grok_entry(1)];
         entries[0].timestamp = Timestamp::now() - RECAP_FLUSH_AGE - SignedDuration::from_secs(1);
         assert!(should_flush(&[&entries[0]], 40, &entries, 200));
+    }
+
+    /// A quiet channel must not get a note about nothing but an ad.
+    #[test]
+    fn utility_lines_alone_are_not_recapped() {
+        let mut ad = grok_entry(1);
+        ad.agent = Some(Agent::Utility);
+        let entries = [ad, grok_entry(2)];
+        assert!(!should_flush(&[&entries[0]], 1, &entries, 200));
+        assert!(should_flush(&[&entries[0], &entries[1]], 40, &entries, 200));
     }
 
     struct SlowOkLlm;
