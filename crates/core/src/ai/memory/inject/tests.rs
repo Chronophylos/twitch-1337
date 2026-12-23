@@ -150,7 +150,8 @@ async fn grok_tail_keeps_only_latest_own_line() {
 
 /// A streak: two viewers ask before the first answer is out. Aurora must see
 /// each question right before her answer to it, and only her own mouth's lines
-/// as hers: recovered command output of the utility bot is not her talking.
+/// as hers: recovered command output of the utility bot is not her talking,
+/// and a question to Grok stays where it was asked.
 #[tokio::test]
 async fn aurora_sees_her_answers_as_a_conversation() {
     let (store, _tmp) = test_store().await;
@@ -168,6 +169,9 @@ async fn aurora_sees_her_answers_as_a_conversation() {
             h.push_bot_with_identity_at("mouth", None, Agent::Aurora, text, answers, now);
         }
         h.push_user_at("lesh", "UM", now);
+        h.push_user_with_identity_at("jan", None, Some("4"), "@grok stimmt das?", now);
+        let answers = h.seq_of("4", now);
+        h.push_bot_with_identity_at("grok", Some("Grok"), Agent::Grok, "ja", answers, now);
         h.push_user_with_identity_at("lesh", None, Some("3"), "!ai mehr dazu", now);
         h.seq_of("3", now)
     };
@@ -202,7 +206,7 @@ async fn aurora_sees_her_answers_as_a_conversation() {
         (Assistant, "alex adams"),
         (User, "jan: !ai der track?"),
         (Assistant, "guter drop"),
-        (User, "lesh: UM"),
+        (User, "lesh: UM\njan: @grok stimmt das?\nGrok: ja"),
     ];
     assert_eq!(got, want.map(|(role, text)| (role, text.to_owned())));
 }

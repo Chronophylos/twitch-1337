@@ -160,7 +160,12 @@ fn split_at_own_lines(
     snapshot: &[ChatHistoryEntry],
     opts: &BuildOpts,
 ) -> (String, Vec<Message>) {
-    let answered: BTreeSet<u64> = chosen.iter().filter_map(|e| e.answers).collect();
+    // Only hers: a question Grok answered is not repeated below.
+    let answered: BTreeSet<u64> = chosen
+        .iter()
+        .filter(|e| opts.is_own_line(e))
+        .filter_map(|e| e.answers)
+        .collect();
     let mut messages = vec![Message::user(heading)];
     let mut push = |role: Role, line: &str| match messages.last_mut() {
         Some(last) if last.role == role => {
