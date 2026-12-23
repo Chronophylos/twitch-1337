@@ -147,12 +147,10 @@ impl Generator {
         };
         let media = MediaClient::new(
             self.http.clone(),
-            profile.provider.as_str(),
-            profile.name.clone(),
             base_url,
             self.registry.secret_for(&profile),
-            profile.model,
             Duration::from_secs(profile.timeout),
+            profile.clone(),
         );
         let context_lines = i64::try_from(context.len()).unwrap_or(i64::MAX);
         let input = json!({
