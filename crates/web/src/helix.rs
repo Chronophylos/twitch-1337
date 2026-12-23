@@ -213,7 +213,7 @@ impl ReqwestHelixClient {
             data: Vec<HelixUser>,
         }
         let token = self.access_token_provider.current_access_token().await?;
-        let resp: UserResp = helix_get(
+        let resp: Result<UserResp> = helix_get(
             &self.http,
             &self.helix_base,
             "/helix/users",
@@ -222,8 +222,20 @@ impl ReqwestHelixClient {
             self.client_id.expose_secret(),
             "helix users",
         )
-        .await?;
-        Ok(resp.data.into_iter().next())
+        .await;
+        match resp {
+            Ok(resp) => Ok(resp.data.into_iter().next()),
+            // Helix answers 400 for a login or id it considers malformed: no such user.
+            Err(error)
+                if error
+                    .downcast_ref::<reqwest::Error>()
+                    .and_then(reqwest::Error::status)
+                    == Some(reqwest::StatusCode::BAD_REQUEST) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
