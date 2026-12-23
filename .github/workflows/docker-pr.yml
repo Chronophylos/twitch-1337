@@ -35,7 +35,7 @@ jobs:
       - name: Select checks
         id: plan
         env:
-          BUILD: ${{ steps.filter.outputs.code == 'true' || steps.filter.outputs.image_check == 'true' }}
+          BUILD: ${{ steps.filter.outputs.image == 'true' || steps.filter.outputs.image_check == 'true' }}
           COMPOSE: ${{ steps.filter.outputs.compose }}
         run: |
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"

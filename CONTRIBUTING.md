@@ -184,7 +184,7 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 
 The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false`, kills a test after 2 minutes and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
 
-**Container checks** always reports a result. Compose-only changes validate the stack without building Rust. Image inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Unrelated PRs skip both steps.
+**Container checks** always reports a result. Compose-only changes validate the stack without building Rust. Manifests, build scripts, embedded assets, Docker inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Other PRs skip both steps, including those that only change Rust source: the release build after the merge smoke-tests the image before it deploys.
 
 **Action pins:** every workflow must be listed in `.github/workflows/actions.lock`, or GitHub refuses to run it. Run `gh actions-lock` after adding a workflow or changing an action. Trivy stays locked at v0.36.0 because of the March 2026 supply-chain incident. Tool installers take the tool as an input (`taiki-e/install-action@vX.Y.Z` + `with: tool: nextest`).
 
