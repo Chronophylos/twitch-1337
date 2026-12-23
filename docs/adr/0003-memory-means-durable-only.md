@@ -82,5 +82,5 @@ exists to be the Ritual's input.
 Note 2026-11-23: "Only the Dreamer rewrites it" is not what the code enforces.
 Only SOUL.md is Dreamer-only. In an Aurora Turn, Moderators and the broadcaster
 may also write LORE.md and any `users/<id>.md`, and regulars their own sheet
-(`deny_reason_for_write_path` in `crates/core/src/ai/memory/tools.rs`). Grok has
+(`Writer::may_write` in `crates/core/src/ai/memory/writer.rs`). Grok has
 no write tools. See CONTEXT.md for the current per-file rules.

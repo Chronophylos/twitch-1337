@@ -20,9 +20,10 @@ use crate::ai::memory::inject::{
     BuildOpts, FenceLabel, build_chat_turn_context, fence_block, fresh_nonce, neutralize_sentinels,
 };
 use crate::ai::memory::store::MemoryStore;
-use crate::ai::memory::tools::{DreamerExecutor, DreamerExecutorOpts, dreamer_tools};
+use crate::ai::memory::tools::{MemoryExecutor, MemoryExecutorOpts, dreamer_tools};
 use crate::ai::memory::transcript::TranscriptWriter;
 use crate::ai::memory::types::FileKind;
+use crate::ai::memory::writer::Writer;
 use crate::ai::preset::render_standalone;
 use crate::lifecycle::Lifecycle;
 use crate::llm_factory::LlmRegistry;
@@ -230,7 +231,7 @@ impl LifecycleLlmClient<'_> {
 /// Gates each tool call independently. The wrapped memory operation is atomic:
 /// once it starts it may finish, but no later tool call starts after stop.
 struct LifecycleToolExecutor<'a> {
-    inner: &'a DreamerExecutor,
+    inner: &'a MemoryExecutor,
     lifecycle: &'a Lifecycle,
 }
 
@@ -451,16 +452,16 @@ async fn run_ritual_until(
     let mut roster_lines: Vec<String> = Vec::with_capacity(users.len());
     // Starts with the sheets in the prompt: one forgotten since then is missing
     // from `users`, but must still count as "existed".
-    let mut known_user_ids = mem_ctx.packed_user_ids.clone();
-    let mut unseen_user_ids: BTreeSet<String> = BTreeSet::new();
+    let mut existing_sheets = mem_ctx.packed_user_ids.clone();
+    let mut unseen_sheets: BTreeSet<String> = BTreeSet::new();
     for f in &users {
         let FileKind::User { user_id } = &f.kind else {
             continue;
         };
-        known_user_ids.insert(user_id.clone());
+        existing_sheets.insert(user_id.clone());
         let loaded = mem_ctx.packed_user_ids.contains(user_id);
         if !loaded {
-            unseen_user_ids.insert(user_id.clone());
+            unseen_sheets.insert(user_id.clone());
         }
         let login = f.frontmatter.username.as_deref().filter(|l| !l.is_empty());
         roster_lines.push(msg::roster_line(user_id, login, loaded));
@@ -468,17 +469,21 @@ async fn run_ritual_until(
     let roster = msg::roster(roster_lines.join("\n"));
     let system_prompt = format!("{head}\n\n{roster}\n\n{mem_block}\n{transcript_block}");
 
-    let exec = DreamerExecutor::new(DreamerExecutorOpts {
+    let exec = MemoryExecutor::new(MemoryExecutorOpts {
         store: store.clone(),
+        writer: Writer::Dreamer,
         max_writes_per_turn,
-        known_user_ids,
+        readable_paths: BTreeSet::new(),
+        inject_nonce: String::new(),
         // Ids seen in the transcript are real (IRC tags), so the dreamer may
-        // open a sheet for a newcomer. Everything outside roster ∪ transcript
-        // is invented.
-        logins: transcript_speakers(&transcript_text)
-            .map(|(login, id)| (id.to_string(), login.to_string()))
+        // open a sheet for a newcomer. It records the login, because chat turns
+        // find a sheet by it. Everything outside roster ∪ transcript is invented.
+        known_identities: transcript_speakers(&transcript_text)
+            .map(|(login, id)| (id.to_string(), (login.to_string(), String::new())))
             .collect(),
-        unseen_user_ids,
+        pronouns: None,
+        existing_sheets,
+        unseen_sheets,
     });
 
     let session_id = crate::ai::session::new_session_id();

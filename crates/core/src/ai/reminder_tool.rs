@@ -7,7 +7,6 @@ use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::ai::memory::types::Role;
 use crate::ai::turn::TurnSpeaker;
 use crate::reminders::{
     ReminderError, ReminderHandle, format_due, is_bot_target, msg, parse_local,
@@ -63,10 +62,6 @@ pub(crate) async fn execute_set_reminder(
         |message: &str| ToolResultMessage::for_call(call, json!({"error": message}).to_string());
     if !is_primary_channel {
         return reject(msg::WRONG_CHANNEL);
-    }
-    // A ritual has no viewer mandate and must never impersonate a chat user.
-    if speaker.role == Role::Dreamer {
-        return reject(msg::DENIED);
     }
     let Ok(args) = serde_json::from_value::<SetReminderArgs>(call.arguments.clone()) else {
         return reject(msg::INVALID_ARGUMENTS);
@@ -144,6 +139,7 @@ pub(crate) async fn execute_set_reminder(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::memory::types::Role;
     use crate::twitch::{echo::MouthIdentities, mouth::Agent};
     use crate::util::clock::Clock;
     use jiff::Timestamp;
@@ -198,7 +194,6 @@ mod tests {
                 true,
                 msg::IDENTITY_UNAVAILABLE,
             ),
-            ("alice", "11", Role::Dreamer, true, msg::DENIED),
             ("alice", "11", Role::Regular, false, msg::WRONG_CHANNEL),
             ("sheetonly", "11", Role::Regular, true, msg::RECENT_ONLY),
         ] {

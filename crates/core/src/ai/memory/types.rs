@@ -5,14 +5,13 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 
-/// Speaker / actor role. `Dreamer` is the ritual LLM, never a Twitch user.
+/// Twitch role of the viewer who invoked a Turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Role {
     Regular = 0,
     Moderator = 1,
     Broadcaster = 2,
-    Dreamer = 3,
 }
 
 impl Role {
@@ -21,7 +20,6 @@ impl Role {
             Role::Regular => "regular",
             Role::Moderator => "moderator",
             Role::Broadcaster => "broadcaster",
-            Role::Dreamer => "dreamer",
         }
     }
 }
