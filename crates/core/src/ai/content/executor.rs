@@ -99,12 +99,10 @@ impl ContentToolExecutor {
             .or_else(|| profile.provider.caps().default_base_url.map(str::to_string))?;
         Some(MediaClient::new(
             self.http.clone(),
-            profile.provider.as_str(),
-            profile.name.clone(),
             base_url,
             self.registry.secret_for(&profile),
-            profile.model.clone(),
             Duration::from_secs(media.timeout),
+            profile,
         ))
     }
 

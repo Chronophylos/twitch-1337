@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use tracing::{Span, field::Empty, instrument};
 
 use crate::ai::content::client::Payload;
+use crate::settings::ai::AiProfile;
 use twitch_1337_outbound::{BodyError, SendTraced as _};
 
 /// Why a media analysis call failed. `Display` is for logs only.
@@ -64,39 +65,33 @@ Ohne Anweisung beschreibst du den Inhalt. Antworte auf Deutsch.";
 
 pub struct MediaClient {
     http: reqwest::Client,
-    /// `AiProvider` name of the profile, recorded as `gen_ai.provider.name`.
-    provider_name: &'static str,
-    /// Profile name, the `ai.profile` label of `llm.tokens` / `llm.cost`.
-    profile: String,
     base_url: String,
     api_key: Option<SecretString>,
-    model: String,
     timeout: Duration,
+    profile: AiProfile,
 }
 
 impl MediaClient {
+    /// `timeout` bounds each call instead of `profile.timeout`: the Media
+    /// tool has its own time limit.
     pub fn new(
         http: reqwest::Client,
-        provider_name: &'static str,
-        profile: String,
         base_url: String,
         api_key: Option<SecretString>,
-        model: String,
         timeout: Duration,
+        profile: AiProfile,
     ) -> Self {
         Self {
             http,
-            provider_name,
-            profile,
             base_url,
             api_key,
-            model,
             timeout,
+            profile,
         }
     }
 
     pub fn model(&self) -> &str {
-        &self.model
+        &self.profile.model
     }
 
     pub fn base_url(&self) -> &str {
@@ -134,8 +129,8 @@ impl MediaClient {
         name = "chat",
         fields(
             gen_ai.operation.name = "chat",
-            gen_ai.provider.name = self.provider_name,
-            gen_ai.request.model = %self.model,
+            gen_ai.provider.name = self.profile.provider.as_str(),
+            gen_ai.request.model = %self.profile.model,
             gen_ai.usage.input_tokens = Empty,
             gen_ai.usage.output_tokens = Empty,
             error.type = Empty,
@@ -202,7 +197,7 @@ impl MediaClient {
             }
             let tokens = |n: Option<u64>| n.map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX));
             crate::util::observability::metrics::record_llm_usage_on_profile(
-                &self.profile,
+                &self.profile.name,
                 &llm::TokenUsage {
                     input_tokens: tokens(input),
                     output_tokens: tokens(output),
@@ -266,7 +261,7 @@ impl MediaClient {
         };
 
         let mut body = json!({
-            "model": self.model,
+            "model": self.profile.model,
             "messages": [
                 { "role": "system", "content": system_prompt },
                 {
@@ -278,6 +273,17 @@ impl MediaClient {
                 },
             ],
         });
+        // Same wire format as `llm::OpenAiClient`.
+        if let Some(effort) = &self.profile.reasoning_effort {
+            if self.profile.provider.is_openrouter() {
+                body["reasoning"] = json!({ "effort": effort });
+            } else {
+                body["reasoning_effort"] = Value::String(effort.clone());
+            }
+        }
+        if let Some(tier) = &self.profile.service_tier {
+            body["service_tier"] = Value::String(tier.clone());
+        }
         if let Some(user) = &trace.user {
             body["user"] = Value::String(user.clone());
         }
@@ -291,23 +297,76 @@ impl MediaClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::AiProvider;
 
-    fn client() -> MediaClient {
+    fn profile() -> AiProfile {
+        AiProfile {
+            name: "media".into(),
+            provider: AiProvider::OpenAiCompatible,
+            model: "test-model".into(),
+            ..Default::default()
+        }
+    }
+
+    fn client(profile: AiProfile) -> MediaClient {
         crate::install_crypto_provider();
         MediaClient::new(
             twitch_1337_outbound::client().build().unwrap(),
-            "open_ai_compatible",
-            "media".to_string(),
             "https://example.invalid/v1".to_string(),
             None,
-            "test-model".to_string(),
             Duration::from_secs(1),
+            profile,
         )
     }
 
     #[test]
+    fn build_request_sends_profile_effort_and_tier_in_provider_dialect() {
+        for (provider, effort, tier, expected) in [
+            (
+                AiProvider::OpenRouter,
+                Some("high"),
+                Some("flex"),
+                json!({ "reasoning": { "effort": "high" }, "service_tier": "flex" }),
+            ),
+            (
+                AiProvider::OpenAiCompatible,
+                Some("high"),
+                Some("flex"),
+                json!({ "reasoning_effort": "high", "service_tier": "flex" }),
+            ),
+            (
+                AiProvider::OpenAi,
+                Some("high"),
+                None,
+                json!({ "reasoning_effort": "high" }),
+            ),
+            (AiProvider::OpenRouter, None, None, json!({})),
+            (AiProvider::OpenAiCompatible, None, None, json!({})),
+        ] {
+            let c = client(AiProfile {
+                provider,
+                reasoning_effort: effort.map(str::to_string),
+                service_tier: tier.map(str::to_string),
+                ..profile()
+            });
+            let mut req = c.build_request(
+                "text/plain",
+                &Payload::Text("Hello".into()),
+                None,
+                &TraceIds::default(),
+            );
+            // What is left is exactly the optional fields: unset ones must be
+            // omitted, not sent as null.
+            let fields = req.as_object_mut().expect("object");
+            fields.remove("model");
+            fields.remove("messages");
+            assert_eq!(req, expected, "{provider:?} {effort:?} {tier:?}");
+        }
+    }
+
+    #[test]
     fn build_request_image_uses_data_url() {
-        let c = client();
+        let c = client(profile());
         let req = c.build_request(
             "image/png",
             &Payload::Bytes(vec![1, 2, 3]),
@@ -327,7 +386,7 @@ mod tests {
 
     #[test]
     fn build_request_text_inlines_and_forwards_trace_ids() {
-        let c = client();
+        let c = client(profile());
         let trace = TraceIds {
             user: Some("nikolai".into()),
             session_id: Some("turn-9".into()),
@@ -358,12 +417,10 @@ mod tests {
 
         let c = MediaClient::new(
             twitch_1337_outbound::client().build().unwrap(),
-            "open_ai_compatible",
-            "media".to_string(),
             format!("{}/v1", server.uri()),
             None,
-            "x".into(),
             Duration::from_secs(2),
+            profile(),
         );
         let answer = c
             .analyze(
@@ -391,12 +448,10 @@ mod tests {
             .await;
         let c = MediaClient::new(
             twitch_1337_outbound::client().build().unwrap(),
-            "open_ai_compatible",
-            "media".to_string(),
             server.uri(),
             None,
-            "x".into(),
             Duration::from_secs(10),
+            profile(),
         );
         let result = c
             .request_answer(
@@ -421,12 +476,10 @@ mod tests {
 
         let c = MediaClient::new(
             twitch_1337_outbound::client().build().unwrap(),
-            "open_ai_compatible",
-            "media".to_string(),
             format!("{}/v1", server.uri()),
             None,
-            "x".into(),
             Duration::from_secs(2),
+            profile(),
         );
         let result = c
             .analyze(
