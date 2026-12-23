@@ -98,7 +98,12 @@ struct EmotesLiveCaps {
 #[derive(Debug, Default)]
 struct PromptCache {
     last_refresh: Option<Instant>,
+    /// `channel` and `global` merged; what the readers get.
     emotes: Option<Vec<PromptEmote>>,
+    /// Last good channel read: emotes, plus every active channel name.
+    channel: (Vec<PromptEmote>, HashSet<String>),
+    /// Last good global set.
+    global: Vec<PromptEmote>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,46 +244,46 @@ impl SevenTvEmoteProvider {
             return cache.emotes.clone();
         }
 
-        match self.refresh_prompt_emotes(caps).await {
+        match self.refresh_prompt_emotes(caps, &mut cache).await {
             Ok(emotes) => {
                 cache.last_refresh = Some(now);
                 cache.emotes = emotes;
             }
             Err(e) => {
                 cache.last_refresh = Some(now);
-                crate::log_handled!(
-                    warn,
-                    e,
-                    "Failed to refresh 7TV emote meanings; using cached entries if available"
-                );
+                cache.emotes = None;
+                crate::log_handled!(warn, e, "Failed to refresh 7TV emote meanings");
             }
         }
 
         cache.emotes.clone()
     }
 
+    /// Refresh both sources; one that fails keeps its last good result.
     async fn refresh_prompt_emotes(
         &self,
         caps: &EmotesLiveCaps,
+        cache: &mut PromptCache,
     ) -> Result<Option<Vec<PromptEmote>>> {
         let mut had_error = false;
-        let (mut emotes, channel_names) = match self.fetch_channel_prompt_emotes().await {
-            Ok(channel) => channel,
+        match self.fetch_channel_prompt_emotes().await {
+            Ok(channel) => cache.channel = channel,
             Err(e) => {
                 crate::log_handled!(warn, e, "Failed to read channel emote catalog from tracker");
                 had_error = true;
-                Default::default()
             }
-        };
+        }
+        let (mut emotes, channel_names) = cache.channel.clone();
 
         if caps.include_global {
             match self.fetch_global_prompt_emotes().await {
-                Ok(global) => merge_prompt_emotes(&mut emotes, channel_names, global),
+                Ok(global) => cache.global = global,
                 Err(e) => {
                     crate::log_handled!(warn, e, "Failed to fetch global 7TV emotes");
                     had_error = true;
                 }
             }
+            merge_prompt_emotes(&mut emotes, channel_names, cache.global.clone());
         }
 
         if emotes.is_empty() {
@@ -1212,6 +1217,96 @@ mod tests {
         );
 
         mock.verify().await;
+    }
+
+    #[tokio::test]
+    async fn failed_source_keeps_its_last_good_emotes() {
+        crate::install_crypto_provider();
+
+        let mock = wiremock::MockServer::start().await;
+        // One good answer; every later request gets wiremock's 404.
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path("/emote-sets/global"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "id": "global",
+                    "emotes": [
+                        {"id": "global-kekw", "name": "KEKW"},
+                        {"id": "global-silent", "name": "SilentEmote"}
+                    ]
+                })),
+            )
+            .up_to_n_times(1)
+            .mount(&mock)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join(crate::emote_tracker::DB_FILENAME);
+        let handle = Arc::new(EmoteTrackerHandle::open(&db_path).unwrap());
+        seed_tracker_emote(
+            &handle,
+            "tracker-1",
+            "TrackerOnly",
+            "from the SQLite catalog",
+            None,
+            None,
+            None,
+        )
+        .await;
+        // Active without a meaning: hides the global of the same name.
+        handle
+            .upsert_emote("channel-silent", "SilentEmote", true, 1)
+            .await
+            .unwrap();
+        for id in ["global-kekw", "global-silent"] {
+            handle
+                .upsert_emote_meaning(id, "global emote", None, None, None, 1)
+                .await
+                .unwrap();
+        }
+
+        let provider = tracker_test_provider(&mock.uri(), handle, true).await;
+        for (step, break_channel) in [
+            ("both sources work", false),
+            ("7TV fails", false),
+            ("channel read fails too", true),
+        ] {
+            if break_channel {
+                rusqlite::Connection::open(&db_path)
+                    .unwrap()
+                    .execute_batch("ALTER TABLE emotes RENAME TO emotes_gone;")
+                    .unwrap();
+            }
+            let prompt = provider
+                .prompt_block_for_turn("hi", "")
+                .await
+                .expect("prompt block should be available");
+            assert!(
+                prompt.contains("- TrackerOnly;"),
+                "{step}: channel emote missing:\n{prompt}"
+            );
+            assert!(
+                prompt.contains("- KEKW;"),
+                "{step}: global emote missing:\n{prompt}"
+            );
+            assert!(
+                !prompt.contains("SilentEmote"),
+                "{step}: global must not describe a channel emote of the same name:\n{prompt}"
+            );
+        }
+
+        let mut snapshot = (*provider.settings.load()).clone();
+        snapshot.ai.emotes.as_mut().unwrap().include_global = false;
+        provider.settings.store(Arc::new(snapshot));
+        let prompt = provider
+            .prompt_block_for_turn("hi", "")
+            .await
+            .expect("channel emotes should stay available");
+        assert!(prompt.contains("- TrackerOnly;"));
+        assert!(
+            !prompt.contains("KEKW"),
+            "disabled globals must not come from the cache:\n{prompt}"
+        );
     }
 
     #[tokio::test]
