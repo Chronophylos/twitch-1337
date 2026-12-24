@@ -25,9 +25,6 @@ jobs:
       - name: Regenerate airports.csv
         run: uv run scripts/update-airports.py
 
-      - name: Regenerate plz.csv
-        run: uv run scripts/update-plz.py
-
       - name: Regenerate flight OurAirports CSVs
         run: bash scripts/update-ourairports.sh
 

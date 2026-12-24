@@ -1,7 +1,7 @@
 //! Public, unauthenticated `GET /1337`: the full 1337 ranking of the current
 //! season, then every finished season, as a standalone German page, linked
-//! from `!lb` when the dashboard is enabled. Reads the same in-memory
-//! leaderboard and the same [`ranking`] as `!lb` and the dashboard
+//! from `!1337` when the dashboard is enabled. Reads the same in-memory
+//! leaderboard and the same [`ranking`] as `!1337` and the dashboard
 //! `/leaderboard`, so the three cannot disagree.
 
 use std::collections::HashMap;
@@ -93,7 +93,7 @@ fn rows(leaderboard: &HashMap<String, PersonalBest>) -> Vec<RowView> {
         .collect()
 }
 
-/// `dd.mm.yyyy`, like `!lb`.
+/// `dd.mm.yyyy`, like `!1337`.
 fn german_date(date: Date) -> String {
     date.strftime("%d.%m.%Y").to_string()
 }

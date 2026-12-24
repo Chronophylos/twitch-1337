@@ -98,12 +98,12 @@ impl CommandCatalog for FixtureCommandCatalog {
                 "Zeigt die Beschreibung und Nutzung eines Befehls oder verlinkt diese Seite",
             ),
             info(
-                "!flight",
+                "!track",
                 &["!flug"],
                 Command,
                 Everyone,
-                "!flight <abflug-icao> <ziel-icao> [flugzeugtyp] [reiseflughöhe] [alternate-icao]",
-                "Plant einen Flug",
+                "!track <callsign/hex/flugnummer> [abflug-icao] [ziel-icao] [flugzeugtyp] [reiseflughöhe]",
+                "Verfolgt einen Flug",
             ),
             info(
                 "!feedback",
@@ -149,7 +149,7 @@ impl CommandCatalog for FixtureCommandCatalog {
     }
 }
 
-/// Personal bests for `/leaderboard` and `/1337`: more rows than `!lb`
+/// Personal bests for `/leaderboard` and `/1337`: more rows than `!1337`
 /// shows, with a tie (`carl`/`dora`) only the login orders. `/1337` also gets
 /// one finished season.
 pub async fn seed_leaderboard(state: &WebState) {
@@ -200,7 +200,7 @@ pub async fn seed_feedback(state: &WebState) {
         (1, "der ping command ist kaputt"),
         (
             2,
-            "Wäre cool, wenn !flight auch Alternates vorschlagen könnte. Manchmal ist der Zielflughafen zu, und dann muss man im Chat nachfragen, welcher in der Nähe offen hat.",
+            "Wäre cool, wenn !fl auch Alternates vorschlagen könnte. Manchmal ist der Zielflughafen zu, und dann muss man im Chat nachfragen, welcher in der Nähe offen hat.",
         ),
         (3, "<b>bold</b> & {mentions} sollte escaped werden"),
     ] {

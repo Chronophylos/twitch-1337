@@ -1,6 +1,5 @@
 # Data directory (persistence history) - allow static generated files
 /data/*
-!/data/plz.csv
 !/data/airports.csv
 !/data/airlines.csv
 !/data/prompts/

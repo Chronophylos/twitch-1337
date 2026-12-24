@@ -52,9 +52,9 @@ Pick exactly one `type:` per PR. `type:security` takes precedence over `type:bug
 | Label | Scope |
 |---|---|
 | `system:ai` | LLM, `!ai` command, memory, prefill |
-| `system:aviation` | ADS-B, flight tracker, `!up`/`!fl`/`!track` |
+| `system:aviation` | ADS-B, flight tracker, `!fl`/`!track` |
 | `system:ping` | Ping subsystem — `!p`, ping templates, render/validate |
-| `system:tracker` | 1337 tracker + leaderboard (`!lb`) + hall of shame (`!sb`, `!pw`) |
+| `system:tracker` | 1337 tracker + leaderboard + hall of shame (`!1337`) |
 | `system:schedule` | Scheduled messages + hot-reload |
 | `system:irc` | IRC client core, broadcast channel, latency monitor |
 | `system:config` | `config.toml` schema, loader, file watcher |

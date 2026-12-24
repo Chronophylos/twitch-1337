@@ -1,6 +1,5 @@
 //! The shared primary chat-history buffer, built once at composition and
-//! cloned by every consumer (`!ai`, `!news`, `!haiku`, history recording,
-//! the recap batcher).
+//! cloned by every consumer (`!ai`, history recording, the recap batcher).
 
 use std::sync::Arc;
 
@@ -43,7 +42,7 @@ impl ChatContext {
     }
 
     /// Build the shared chat-history buffer once at composition (main /
-    /// `TestBotBuilder`). Every consumer — `!ai`, `!news`, `!haiku`, the
+    /// `TestBotBuilder`). Every consumer — `!ai`, the
     /// dispatcher's history recording, and the recap batcher — clones the
     /// same buffer out of `Services` instead of relaying it through handler
     /// configs.

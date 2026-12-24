@@ -1,4 +1,4 @@
-//! `!flight`/`!flights` reach the tracker; `!vol` answers from its hub.
+//! `!vol` answers from its hub.
 
 use super::common;
 
@@ -10,8 +10,7 @@ use common::fake_transport::FakeTransport;
 use twitch_1337_core as twitch_1337;
 use twitch_irc::login::StaticLoginCredentials;
 
-use twitch_1337::aviation::commands::{flights, vol};
-use twitch_1337::aviation::tracker::{commands as tracker_cmds, format as tracker_fmt};
+use twitch_1337::aviation::commands::vol;
 use twitch_1337::aviation::volanta::VolantaHub;
 use twitch_1337::aviation::volanta::state::{Track, VolantaState};
 use twitch_1337::commands::{Command, CommandContext, CommandRegistry, ExecutionClass};
@@ -47,24 +46,6 @@ impl Command<FakeTransport, StaticLoginCredentials> for CatchAll {
     ) -> eyre::Result<()> {
         Ok(())
     }
-}
-
-#[tokio::test]
-async fn flight_commands_reach_the_tracker() {
-    let mut bot = TestBotBuilder::new().spawn().await;
-
-    bot.send("alice", "!flight").await;
-    assert!(bot.expect_reply(WAIT).await.contains(flights::msg::USAGE));
-
-    bot.send("alice", "!flight DLH9").await;
-    let out = bot.expect_reply(WAIT).await;
-    assert!(out.contains(&tracker_cmds::msg::not_found("DLH9")), "{out}");
-
-    bot.send("alice", "!flights").await;
-    let out = bot.expect_reply(WAIT).await;
-    assert!(out.contains(tracker_fmt::msg::NO_FLIGHTS), "{out}");
-
-    bot.shutdown().await;
 }
 
 /// `!vol` is built on its own settings (enabled, Chris listed) so the bot's

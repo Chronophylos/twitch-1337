@@ -5,7 +5,7 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use common::irc_line::privmsg_with;
 use jiff::{SignedDuration, Timestamp, civil};
-use twitch_1337_core::commands::{hall_of_shame, leaderboard};
+use twitch_1337_core::commands::leaderboard;
 use twitch_1337_core::twitch::handlers::tracker_1337::{RaceDay, msg};
 use twitch_1337_core::{load_hall_of_shame, load_leaderboard, load_leaderboard_seasons};
 
@@ -147,6 +147,42 @@ async fn tracker_1337_first_sub_second_time_is_announced_and_persisted() {
         !contents.contains("bob"),
         "1000ms is not sub-second: {contents}"
     );
+
+    bot.shutdown().await;
+}
+
+/// `!1337` contains the race keyword, but asking for the board is not playing.
+#[tokio::test]
+async fn tracker_1337_ignores_the_1337_command() {
+    let mut bot = TestBotBuilder::new()
+        .at(berlin(2026, 4, 18, 13, 35, 0))
+        .spawn()
+        .await;
+
+    advance_to_1337_window(&mut bot).await;
+    for (user, text) in [
+        ("alice", "!1337"),
+        ("bob", "!1337 alice1337"),
+        ("carol", "@bob !1337"),
+        ("dave", "!!1337!!"),
+    ] {
+        let line = privmsg_at(&bot.channel, user, text, TMI_TS_13_37_BERLIN + 234);
+        bot.transport.inject.send(line).await.expect("inject");
+    }
+    // The command still answers; carol's line is chat, not a reply.
+    for answer in [
+        leaderboard::msg::EMPTY.to_owned(),
+        leaderboard::msg::no_times("alice1337"),
+    ] {
+        common::wait_for_say(&mut bot, &answer, Duration::from_secs(2)).await;
+    }
+    yield_a_bit().await;
+    bot.clock.advance(SignedDuration::from_secs(91));
+    common::wait_for_say(&mut bot, "dave", Duration::from_secs(3)).await;
+
+    let bests = load_leaderboard(bot.data_dir.path()).unwrap();
+    let logins: Vec<_> = bests.values().map(|pb| pb.login.as_str()).collect();
+    assert_eq!(logins, ["dave"]);
 
     bot.shutdown().await;
 }
@@ -380,12 +416,13 @@ async fn tracker_1337_zero_ms_ends_the_season_for_both_boards() {
     // Both boards start over, on disk and for the commands.
     assert!(load_leaderboard(bot.data_dir.path()).unwrap().is_empty());
     assert!(load_hall_of_shame(bot.data_dir.path()).unwrap().is_empty());
-    for (command, empty) in [
-        ("!lb", leaderboard::msg::EMPTY),
-        ("!sb", hall_of_shame::msg::EMPTY),
-    ] {
-        bot.send("alice", command).await;
-        common::wait_for_say(&mut bot, empty, Duration::from_secs(2)).await;
+    bot.send("alice", "!1337").await;
+    common::wait_for_say(&mut bot, leaderboard::msg::EMPTY, Duration::from_secs(2)).await;
+    for user in ["alice", "charlie"] {
+        bot.send_privmsg_as(user, &common::user_id(user), &format!("!1337 {user}"))
+            .await;
+        let empty = leaderboard::msg::no_times(user);
+        common::wait_for_say(&mut bot, &empty, Duration::from_secs(2)).await;
     }
 
     bot.shutdown().await;

@@ -187,7 +187,7 @@ async fn wait_history(bot: &TestBot, minimum: usize) {
 async fn command_reply_enters_history_once_as_utility() {
     let lb = FakeCommand::command(
         "leaderboard",
-        "!lb",
+        "!1337",
         ExecutionClass::Inline,
         Action::reply("platz 1"),
     );
@@ -198,10 +198,10 @@ async fn command_reply_enters_history_once_as_utility() {
         .spawn()
         .await;
 
-    bot.send("alice", "!lb").await;
+    bot.send("alice", "!1337").await;
     assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "platz 1");
     bot.send("bot", "platz 1").await;
-    bot.send("bot", "!lb").await;
+    bot.send("bot", "!1337").await;
     bot.send("alice", "danke").await;
 
     wait_history(&bot, 3).await;
@@ -213,7 +213,7 @@ async fn command_reply_enters_history_once_as_utility() {
     assert_eq!(
         lines,
         [
-            ("alice", None, "!lb"),
+            ("alice", None, "!1337"),
             ("bot", Some(Agent::Utility), "platz 1"),
             ("alice", None, "danke"),
         ]
@@ -226,7 +226,7 @@ async fn command_reply_enters_history_once_as_utility() {
 async fn admin_channel_replies_stay_out_of_history() {
     let lb = FakeCommand::command(
         "leaderboard",
-        "!lb",
+        "!1337",
         ExecutionClass::Inline,
         Action::reply("platz 1"),
     );
@@ -240,7 +240,7 @@ async fn admin_channel_replies_stay_out_of_history() {
         .spawn()
         .await;
 
-    let line = common::irc_line::privmsg_as_broadcaster("adminchan", "alice", "!lb");
+    let line = common::irc_line::privmsg_as_broadcaster("adminchan", "alice", "!1337");
     bot.transport.inject.send(line).await.expect("inject");
     // The startup announce goes to the same channel.
     while bot.expect_reply(Duration::from_secs(2)).await != "platz 1" {}
@@ -271,7 +271,7 @@ async fn slow_background_does_not_block_later_inline_or_reorder_history() {
     );
     let fast = FakeCommand::command(
         "leaderboard",
-        "!lb",
+        "!1337",
         ExecutionClass::Inline,
         Action::reply("fast done"),
     );
@@ -288,7 +288,7 @@ async fn slow_background_does_not_block_later_inline_or_reorder_history() {
         .expect("background command start timed out")
         .expect("background command start sender closed");
 
-    bot.send("alice", "!lb second").await;
+    bot.send("alice", "!1337 second").await;
     let first_reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(first_reply, "fast done");
 
@@ -300,7 +300,7 @@ async fn slow_background_does_not_block_later_inline_or_reorder_history() {
         .filter(|entry| entry.agent.is_none())
         .map(|entry| entry.text)
         .collect();
-    assert_eq!(user_rows, ["!fl first", "!lb second"]);
+    assert_eq!(user_rows, ["!fl first", "!1337 second"]);
 
     slow_gate.add_permits(1);
     let second_reply = bot.expect_reply(Duration::from_secs(2)).await;
@@ -308,12 +308,12 @@ async fn slow_background_does_not_block_later_inline_or_reorder_history() {
 
     bot.wait_until_transcript_contains("!fl first", Duration::from_secs(2))
         .await;
-    bot.wait_until_transcript_contains("!lb second", Duration::from_secs(2))
+    bot.wait_until_transcript_contains("!1337 second", Duration::from_secs(2))
         .await;
     let transcript = tokio::fs::read_to_string(bot.transcripts_dir().join("today.md"))
         .await
         .expect("read transcript");
-    assert!(transcript.find("!fl first") < transcript.find("!lb second"));
+    assert!(transcript.find("!fl first") < transcript.find("!1337 second"));
 
     bot.shutdown().await;
 }
@@ -420,7 +420,7 @@ async fn registry_order_aliases_and_enabled_checks_remain_at_ingress() {
     let fallback_registry = registry([
         FakeCommand::with_aliases(
             "leaderboard",
-            "!lb",
+            "!1337",
             &[],
             ExecutionClass::Inline,
             false,
@@ -428,8 +428,8 @@ async fn registry_order_aliases_and_enabled_checks_remain_at_ingress() {
         ),
         FakeCommand::with_aliases(
             "pw",
-            "!pw",
-            &["!lb"],
+            "!e",
+            &["!1337"],
             ExecutionClass::Inline,
             true,
             Action::reply("fallback"),
@@ -439,7 +439,7 @@ async fn registry_order_aliases_and_enabled_checks_remain_at_ingress() {
         .with_command_registry(fallback_registry)
         .spawn()
         .await;
-    bot.send("alice", "!lb").await;
+    bot.send("alice", "!1337").await;
     assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "fallback");
     bot.shutdown().await;
 }
@@ -454,7 +454,7 @@ async fn failed_command_gets_one_fallback_reply_and_cancelled_stays_silent() {
                 FakeCommand::command("random_flight", "!fl", policy, Action::ending(End::Fail)),
                 FakeCommand::command(
                     "leaderboard",
-                    "!lb",
+                    "!1337",
                     policy,
                     Action {
                         started: Some(started_tx),
@@ -472,7 +472,7 @@ async fn failed_command_gets_one_fallback_reply_and_cancelled_stays_silent() {
         );
         bot.expect_silent(Duration::from_millis(300)).await;
 
-        bot.send("alice", "!lb").await;
+        bot.send("alice", "!1337").await;
         // The command ran, so the silence below is its own, not a dropped dispatch.
         tokio::time::timeout(common::GENEROUS_WAIT, started_rx.recv())
             .await

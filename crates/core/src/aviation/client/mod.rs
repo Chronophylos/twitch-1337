@@ -1,18 +1,16 @@
-//! HTTP client for ADS-B aggregators (adsb.lol + fallbacks), adsbdb,
-//! Nominatim, and Aviationstack.
+//! HTTP client for ADS-B aggregators (adsb.lol + fallbacks), adsbdb and
+//! Aviationstack.
 //!
 //! The single shared `AviationClient` (struct + constructors below) talks to
-//! four distinct upstreams, one per submodule:
+//! three distinct upstreams, one per submodule:
 //! - `adsb`: adsb.lol position aggregation (+ fallback aggregators, backend
 //!   health, merge).
 //! - `adsbdb`: route/airline lookup + IATA→ICAO callsign resolution.
-//! - `nominatim`: free-text geocoding.
 //! - `aviationstack`: flight-metadata enrichment.
 
 mod adsb;
 mod adsbdb;
 mod aviationstack;
-mod nominatim;
 mod provider;
 
 pub use provider::AdsbProvider;
@@ -33,7 +31,6 @@ const ADSBLOL_BASE_URL: &str = "https://api.adsb.lol/v2";
 const AIRPLANES_LIVE_BASE_URL: &str = "https://api.airplanes.live/v2";
 const ADSBFI_BASE_URL: &str = "https://opendata.adsb.fi/api/v2";
 const ADSBONE_BASE_URL: &str = "https://api.adsb.one/v2";
-const NOMINATIM_BASE_URL: &str = "https://nominatim.openstreetmap.org";
 const ADSB_AGGREGATOR_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Cooldown duration a backend is parked for after a 429 or error streak.
@@ -45,7 +42,6 @@ pub struct AviationClient {
     adsb_aggregators: Vec<AdsbAggregator>,
     adsb_aggregator_timeout: Duration,
     adsbdb_base_url: String,
-    nominatim_base_url: String,
     aviationstack: Option<AviationstackConfig>,
     adsb_cooldown: Duration,
     health: Arc<Mutex<Vec<BackendHealth>>>,
@@ -65,7 +61,6 @@ impl AviationClient {
         Ok(Self::new_with_adsb_aggregators(
             Self::default_adsb_aggregators(),
             ADSBDB_BASE_URL.to_owned(),
-            NOMINATIM_BASE_URL.to_owned(),
             http,
         ))
     }
@@ -73,13 +68,11 @@ impl AviationClient {
     pub fn new_with_base_url(
         adsb_base_url: String,
         adsbdb_base_url: String,
-        nominatim_base_url: String,
         http_client: reqwest::Client,
     ) -> Self {
         Self::new_with_adsb_aggregators(
             vec![AdsbAggregator::readsb_v2("adsb.lol", adsb_base_url)],
             adsbdb_base_url,
-            nominatim_base_url,
             http_client,
         )
     }
@@ -87,7 +80,6 @@ impl AviationClient {
     pub(super) fn new_with_adsb_aggregators(
         adsb_aggregators: Vec<AdsbAggregator>,
         adsbdb_base_url: String,
-        nominatim_base_url: String,
         http_client: reqwest::Client,
     ) -> Self {
         let now = Instant::now();
@@ -104,7 +96,6 @@ impl AviationClient {
             adsb_aggregators,
             adsb_aggregator_timeout: ADSB_AGGREGATOR_TIMEOUT,
             adsbdb_base_url,
-            nominatim_base_url,
             aviationstack: None,
             adsb_cooldown: ADSB_COOLDOWN,
             health: Arc::new(Mutex::new(health)),
@@ -116,7 +107,7 @@ impl AviationClient {
         vec![
             AdsbAggregator::readsb_v2("adsb.lol", ADSBLOL_BASE_URL.to_owned()),
             AdsbAggregator::readsb_v2("airplanes.live", AIRPLANES_LIVE_BASE_URL.to_owned()),
-            AdsbAggregator::adsb_fi(ADSBFI_BASE_URL.to_owned()),
+            AdsbAggregator::readsb_v2("adsb.fi", ADSBFI_BASE_URL.to_owned()),
             AdsbAggregator::readsb_v2("ADSB.One", ADSBONE_BASE_URL.to_owned()),
         ]
     }

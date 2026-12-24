@@ -1,20 +1,28 @@
-//! `!lb`: the 1337 top 10, plus ` · Alle: <public_url>/1337` when the
+//! `!1337`: the season's top 10, plus ` · Alle: <public_url>/1337` when the
 //! dashboard is up. Places drop from the end until the line fits the
 //! outbound clamp untouched; #1 and the link are never dropped.
+//! `!1337 <user>`: that user's best and worst time of the season.
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use eyre::Result;
+use eyre::{Result, WrapErr as _};
+use jiff::civil::Date;
 use tokio::sync::RwLock;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
-use super::{Command, CommandContext, ExecutionClass};
+use super::{Command, CommandContext, ExecutionClass, normalize_username};
 use crate::twitch::chat_sender::fits_outbound_reply;
 pub use crate::twitch::handlers::tracker_1337::PersonalBest;
+use crate::twitch::handlers::tracker_1337::{PersonalWorst, format_remaining};
+use crate::twitch::helix_users::UserLookup;
 
-/// Places `!lb` shows at most.
+/// Contains the race keyword, so the 1337 tracker has to skip it.
+pub(crate) const TRIGGER: &str = "!1337";
+
+/// Places `!1337` shows at most.
 const TOP_PLACES: usize = 10;
 
 /// User-facing wording for this module.
@@ -35,11 +43,24 @@ pub mod msg {
     pub fn link(url: impl Display) -> String {
         format!(" · Alle: {url}")
     }
+    /// One user's season; `times` joins [`best`] and [`worst`].
+    pub fn times(login: impl Display, times: impl Display) -> String {
+        format!("{login} in dieser Season: {times}")
+    }
+    pub fn best(ms: impl Display, date: impl Display) -> String {
+        format!("Bestzeit {ms}ms am {date}")
+    }
+    pub fn worst(remaining: impl Display, date: impl Display) -> String {
+        format!("langsamste Zeit {remaining} übrig am {date}")
+    }
+    pub fn no_times(login: impl Display) -> String {
+        format!("{login} hat in dieser Season noch keine Zeit")
+    }
 }
 
 /// The one 1337 ranking as `(login snapshot, record)`: best time ascending,
 /// login as tie-break so equal
-/// times rank deterministically. `!lb`, the public `/1337` page, and the
+/// times rank deterministically. `!1337`, the public `/1337` page, and the
 /// dashboard `/leaderboard` all rank through this so they cannot disagree.
 pub fn ranking(leaderboard: &HashMap<String, PersonalBest>) -> Vec<(&str, &PersonalBest)> {
     let mut ranked: Vec<_> = leaderboard
@@ -51,7 +72,10 @@ pub fn ranking(leaderboard: &HashMap<String, PersonalBest>) -> Vec<(&str, &Perso
 }
 
 pub struct LeaderboardCommand {
+    /// Both boards of the running season, keyed by user id.
     leaderboard: Arc<RwLock<HashMap<String, PersonalBest>>>,
+    hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>,
+    user_lookup: Arc<dyn UserLookup>,
     /// `<public_url>/1337`, `None` without a dashboard.
     page_url: Option<String>,
 }
@@ -59,13 +83,54 @@ pub struct LeaderboardCommand {
 impl LeaderboardCommand {
     pub fn new(
         leaderboard: Arc<RwLock<HashMap<String, PersonalBest>>>,
+        hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>,
+        user_lookup: Arc<dyn UserLookup>,
         public_url: Option<&str>,
     ) -> Self {
         Self {
             leaderboard,
-            page_url: public_url.map(|url| format!("{}/1337", url.trim_end_matches('/'))),
+            hall_of_shame,
+            user_lookup,
+            page_url: public_url.map(page_url),
         }
     }
+
+    /// `target`'s best and worst time this season.
+    async fn season_times(&self, target: &str, target_id: Option<&str>) -> String {
+        let Some(id) = target_id else {
+            return msg::no_times(target);
+        };
+        let best = self.leaderboard.read().await.get(id).cloned();
+        let worst = self.hall_of_shame.read().await.get(id).cloned();
+        let times: Vec<String> = best
+            .map(|pb| msg::best(pb.ms, german_date(pb.date)))
+            .into_iter()
+            .chain(worst.map(|pw| msg::worst(format_remaining(pw.ms), german_date(pw.date))))
+            .collect();
+        if times.is_empty() {
+            return msg::no_times(target);
+        }
+        msg::times(target, times.join(", "))
+    }
+}
+
+fn page_url(public_url: &str) -> String {
+    format!("{}/1337", public_url.trim_end_matches('/'))
+}
+
+fn german_date(date: Date) -> impl Display {
+    date.strftime("%d.%m.%Y")
+}
+
+/// The login in the first argument. Anything that cannot be one, such as
+/// Chatterino's invisible suffix on a repeated message, is ignored.
+fn target_login(args: &[String]) -> Option<String> {
+    let login = normalize_username(args.first()?);
+    let valid = !login.is_empty()
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    valid.then_some(login)
 }
 
 #[async_trait]
@@ -79,15 +144,15 @@ where
     }
 
     fn name(&self) -> &str {
-        "!lb"
+        TRIGGER
     }
 
     fn description(&self) -> &str {
-        "1337-Leaderboard, Top 10"
+        "1337-Leaderboard dieser Season: die Top 10, oder beste und langsamste Zeit eines Users"
     }
 
     fn usage(&self) -> &str {
-        "!lb"
+        "!1337 [user]"
     }
 
     fn execution_policy(&self) -> ExecutionClass {
@@ -95,7 +160,21 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        let response = format_top(&*self.leaderboard.read().await, self.page_url.as_deref());
+        let response = match target_login(&ctx.args) {
+            None => format_top(&*self.leaderboard.read().await, self.page_url.as_deref()),
+            Some(target) => {
+                let sender = &ctx.privmsg.sender;
+                let id = if target == sender.login {
+                    Some(sender.id.clone())
+                } else {
+                    self.user_lookup
+                        .user_id_by_login(&target)
+                        .await
+                        .wrap_err("failed to resolve the !1337 user")?
+                };
+                self.season_times(&target, id.as_deref()).await
+            }
+        };
         ctx.sender.reply(&ctx.privmsg, response).await;
 
         Ok(())
@@ -121,7 +200,7 @@ fn format_top(leaderboard: &HashMap<String, PersonalBest>, page_url: Option<&str
         return msg::EMPTY.to_owned();
     };
 
-    let head = msg::first(first, pb.ms, pb.date.strftime("%d.%m.%Y"));
+    let head = msg::first(first, pb.ms, german_date(pb.date));
     let places: Vec<String> = rest
         .iter()
         .take(TOP_PLACES - 1)
@@ -194,11 +273,10 @@ mod tests {
 
     #[test]
     fn dashboard_appends_the_public_page_link() {
-        let cmd = LeaderboardCommand::new(Arc::default(), Some("https://bot.example/"));
-        let page_url = cmd.page_url.as_deref();
-        assert_eq!(page_url, Some("https://bot.example/1337"));
+        let url = page_url("https://bot.example/");
+        assert_eq!(url, "https://bot.example/1337");
 
-        let reply = format_top(&twelve(), page_url);
+        let reply = format_top(&twelve(), Some(&url));
         assert!(
             reply.ends_with(&format!(
                 "{}{}",
@@ -220,9 +298,8 @@ mod tests {
         let refs: Vec<(&str, u64)> = entries.iter().map(|(l, ms)| (l.as_str(), *ms)).collect();
         let public_url = format!("https://bot.example/{}", "a".repeat(236));
         assert_eq!(public_url.len(), 256);
-        let cmd = LeaderboardCommand::new(Arc::default(), Some(&public_url));
 
-        let reply = format_top(&board(&refs), cmd.page_url.as_deref());
+        let reply = format_top(&board(&refs), Some(&page_url(&public_url)));
 
         assert!(
             fits_outbound_reply(&reply),

@@ -293,7 +293,8 @@ pub struct TrackedFlight {
 /// `!track` keep saying `Status: scheduled` after the timezone fix shipped.
 pub const FLIGHT_INFO_CACHE_VERSION: u32 = 3;
 
-/// Persisted AviationStack lookup result shared by `!track` and `!info`.
+/// Persisted AviationStack lookup result, so `!track` does not pay for the
+/// same flight twice.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedFlightInfo {
     pub aliases: Vec<String>,
@@ -386,14 +387,6 @@ pub enum TrackerCommand {
         requested_by: String,
         requested_by_id: String,
         is_mod: bool,
-        reply_to: ReplyTo,
-    },
-    Status {
-        identifier: Option<String>,
-        reply_to: ReplyTo,
-    },
-    Info {
-        identifier: FlightIdentifier,
         reply_to: ReplyTo,
     },
     Snapshot {

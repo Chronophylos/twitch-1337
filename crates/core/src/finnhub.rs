@@ -1,7 +1,6 @@
-//! Finnhub stock client backing `!aktien` and Aurora's `lookup_stock`.
+//! Finnhub stock client backing Aurora's `lookup_stock`.
 //! `/quote` prices one symbol; `/search` maps a company name to a symbol.
-//! The free tier has no top-movers endpoint, so the command quotes a baked
-//! pool and ranks it itself. Free tier: US listings only, 60 calls/min.
+//! Free tier: US listings only, 60 calls/min.
 
 use eyre::{Result, WrapErr};
 use secrecy::{ExposeSecret, SecretString};
@@ -12,8 +11,7 @@ use twitch_1337_outbound::{BodyError, SendTraced as _};
 pub const DEFAULT_BASE_URL: &str = "https://finnhub.io/api/v1";
 
 /// Why a quote request failed. Every variant is an upstream failure; the
-/// command answers all of them with the same chat line, so the cause is for
-/// the log only.
+/// tool answers all of them the same way, so the cause is for the log only.
 #[derive(Debug, thiserror::Error)]
 pub enum FinnhubError {
     #[error("finnhub request failed")]

@@ -275,9 +275,8 @@ chat prose.
 _Avoid_: classifier, judge profile.
 
 **Active Profile**:
-The Profile Aurora's Turns run on. Haiku, News and TLDR follow it. Dreamer,
-Grok, the Emotes agent, and the media tool each name their own Profile; none
-falls back to this one.
+The Profile Aurora's Turns run on. Dreamer, Grok, the Emotes agent, and the media
+tool each name their own Profile; none falls back to this one.
 _Avoid_: default profile, main profile.
 
 ## Emote tracking

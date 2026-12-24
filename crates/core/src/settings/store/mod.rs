@@ -407,7 +407,7 @@ mod tests {
 
         // An unrelated save must not trip over the dropped value.
         let mut patch = SettingsOverrides::default();
-        patch.cooldowns.news = Some(42);
+        patch.cooldowns.help = Some(42);
         store.apply(patch, actor()).await.expect("save succeeds");
         let body = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
         assert!(
@@ -564,12 +564,14 @@ mod tests {
     #[tokio::test]
     async fn prod_shaped_v7_file_with_removed_knobs_loads_and_drops_them_on_save() {
         // Prod files still carry removed keys (the pre-schema-6 `connection`
-        // block, `twitch.ai_channel`, `ai.history.ai_channel_*`): serde must
+        // block, `twitch.ai_channel`, `ai.history.ai_channel_*`, cooldowns of
+        // dropped commands): serde must
         // ignore them rather than refuse the file, and the next save
         // must drop them.
         let (dir, store, handle) = open_with_file(
             r#"(
                 schema_version: 7,
+                cooldowns: (ai: Some(15), news: Some(60), up: Some(30), aktien: Some(60), info: Some(30)),
                 twitch: (ai_channel: Some(Some("ai_chan"))),
                 ai: (
                     connection: (
@@ -594,6 +596,7 @@ mod tests {
             )"#,
         );
         assert_eq!(handle.load().ai.aurora.profile, "p");
+        assert_eq!(handle.load().cooldowns.ai, 15);
 
         store
             .apply(SettingsOverrides::default(), actor())
@@ -602,5 +605,6 @@ mod tests {
         let body = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
         assert!(!body.contains("connection"), "{body}");
         assert!(!body.contains("ai_channel"), "{body}");
+        assert!(!body.contains("aktien"), "{body}");
     }
 }

@@ -5,22 +5,16 @@ use async_trait::async_trait;
 use eyre::Result;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
-pub mod aktien;
 pub mod bash;
 pub mod catalog;
 pub mod delegate;
 pub mod emote;
 pub mod execution;
 pub mod feedback;
-pub mod haiku;
-pub mod hall_of_shame;
 pub mod help;
 pub mod leaderboard;
-pub mod news;
-pub mod pb;
 pub mod ping_admin;
 pub mod ping_trigger;
-pub mod pw;
 pub mod registry;
 pub mod remind;
 pub mod reply_emotes;
@@ -55,11 +49,6 @@ pub fn servers_cooldown_duration(s: &crate::settings::Settings) -> Duration {
     Duration::from_secs(s.cooldowns.servers)
 }
 
-/// Per-user cooldown duration for `!aktien` / `!stocks`.
-pub fn aktien_cooldown_duration(s: &crate::settings::Settings) -> Duration {
-    Duration::from_secs(s.cooldowns.aktien)
-}
-
 /// Per-user cooldown duration for `!bash`.
 pub fn bash_cooldown_duration(s: &crate::settings::Settings) -> Duration {
     Duration::from_secs(s.cooldowns.bash)
@@ -68,11 +57,6 @@ pub fn bash_cooldown_duration(s: &crate::settings::Settings) -> Duration {
 /// Per-user cooldown duration for `!reupload`.
 pub fn reupload_cooldown_duration(s: &crate::settings::Settings) -> Duration {
     Duration::from_secs(s.cooldowns.reupload)
-}
-
-/// Per-user cooldown duration for `!news`, `!tldr`, and `!haiku` (shared bucket).
-pub fn news_cooldown_duration(s: &crate::settings::Settings) -> Duration {
-    Duration::from_secs(s.cooldowns.news)
 }
 
 /// Built-in command triggers that a ping may not be named after.
@@ -96,41 +80,29 @@ pub fn news_cooldown_duration(s: &crate::settings::Settings) -> Duration {
 /// build and is covered by the `ping_name_guard` integration test), while a
 /// stale row is harmless and may simply be deleted.
 pub const RESERVED_PING_NAMES: &[&str] = &[
+    "!1337",
     "!ai",
-    "!aktien",
     "!bash",
     "!commands",
     "!e",
     "!fb",
     "!fl",
-    "!flight",
-    "!flights",
     "!h",
-    "!haiku",
     "!help",
     "!hilfe",
-    "!info",
-    "!lb",
-    "!news",
     "!p",
-    "!pb",
-    "!pw",
     "!remind",
     "!remindme",
     "!reupload",
     "!servers",
-    "!sb",
     "!sp",
     "!spoiler",
-    "!stocks",
     "!sus",
     "!suspend",
-    "!tldr",
     "!track",
     "!unsus",
     "!unsuspend",
     "!untrack",
-    "!up",
     "!v",
     "!vol",
 ];
@@ -168,7 +140,7 @@ where
     /// to the private `CommandId` boundary used for lookup and execution limits.
     fn id(&self) -> &'static str;
 
-    /// The command trigger including "!" prefix (e.g., "!lb").
+    /// The command trigger including "!" prefix (e.g., "!1337").
     fn name(&self) -> &str;
 
     /// Bounded execution class for this command.

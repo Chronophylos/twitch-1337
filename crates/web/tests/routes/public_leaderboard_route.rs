@@ -1,4 +1,4 @@
-//! `GET /1337`: the public, standalone 1337 ranking linked from `!lb`.
+//! `GET /1337`: the public, standalone 1337 ranking linked from `!1337`.
 //! Driven through the production `build_router`, without a session, so the
 //! route is proven to sit in the public group.
 
@@ -31,7 +31,7 @@ async fn state() -> WebState {
     build_state(admin_helix("42")).await
 }
 
-/// Twelve entries, more than `!lb` shows, with a tie (`dora`/`carl` at
+/// Twelve entries, more than `!1337` shows, with a tie (`dora`/`carl` at
 /// 300 ms) that only the login tie-break orders. Inserted out of order.
 async fn seed(state: &WebState) {
     let mut lb = state.leaderboard.write().await;

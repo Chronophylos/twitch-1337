@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use llm::{ToolCall, ToolChatCompletionResponse};
 use serde_json::{Value, json};
-use twitch_1337_core::ai::{run_command_tool::msg, toolbox};
+use twitch_1337_core::ai::toolbox;
 use twitch_1337_core::aviation::tracker::commands::msg as tracker_msg;
 use twitch_1337_core::commands::{ping_admin, reply_emotes};
 use twitch_1337_core::twitch::announce::version_line;
@@ -214,28 +214,16 @@ async fn commands_past_the_turn_budget_are_not_run() {
     bot.shutdown().await;
 }
 
-/// The flight tracker answers from its own task, and `!tldr` by whisper.
+/// The flight tracker answers from its own task.
 #[tokio::test]
-async fn answers_on_other_routes_are_reported_truthfully() {
+async fn an_answer_from_another_task_reaches_the_model() {
     let mut bot = TestBotBuilder::new().with_ai().spawn().await;
-    bot.llm.push_chat("viel los");
-    script(&bot, &["!flight DLH9", "!tldr"]);
-    bot.send_at(
-        "alice",
-        "!ai was macht DLH9, und tldr bitte",
-        jiff::Timestamp::now().as_millisecond(),
-    )
-    .await;
+    script(&bot, &["!untrack DLH9"]);
+    bot.send("alice", "!ai vergiss DLH9").await;
     assert_eq!(bot.expect_reply(WAIT).await, DONE);
 
-    let results = results(&bot);
-    let status = reply(&results[0]);
-    assert!(status.contains(&tracker_msg::not_found("DLH9")), "{status}");
-    assert_eq!(
-        parse(&results[1]),
-        json!({"replies": [], "posted_to_chat": [], "notes": [msg::WHISPERED]})
-    );
-    assert!(bot.expect_whisper(WAIT).await.message.contains("viel los"));
+    let answer = reply(&results(&bot)[0]);
+    assert!(answer.contains(&tracker_msg::not_found("DLH9")), "{answer}");
 
     bot.shutdown().await;
 }

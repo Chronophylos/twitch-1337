@@ -7,18 +7,15 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-mod aktien;
 mod announce;
 mod bash;
 mod command_execution;
 mod emote_lookup;
 mod emote_usage;
 mod feedback;
-mod haiku;
 mod help;
 mod latency_rebase;
 mod link_corrections;
-mod news;
 mod ping;
 mod ping_name_guard;
 mod rat;

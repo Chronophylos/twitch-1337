@@ -10,7 +10,6 @@ pub mod msg {
     use std::fmt::Display;
 
     pub const FLIGHT_TIME_UNKNOWN: &str = "unbekannt (Takeoff nicht beobachtet)";
-    pub const NO_FLIGHTS: &str = "Keine Fl\u{00fc}ge getrackt";
 
     pub fn track_started(prefix: impl Display, adsb_link: impl Display) -> String {
         format!("Tracke {prefix} Okayge{adsb_link}")
@@ -55,25 +54,6 @@ pub mod msg {
     }
     pub fn pending_expired(prefix: impl Display) -> String {
         format!("{prefix} ist nicht im ADS-B aufgetaucht, wird nicht mehr getrackt")
-    }
-    pub fn observed_callsign(callsign: impl Display) -> String {
-        format!(" | ADS-B aktuell {callsign}")
-    }
-    pub fn status_unconfirmed(
-        prefix: impl Display,
-        observed: impl Display,
-        elapsed: impl Display,
-        adsb_link: impl Display,
-    ) -> String {
-        format!(
-            "{prefix} | Aircraft sichtbar, Zielflug noch nicht bestätigt{observed} | seit {elapsed} getrackt{adsb_link}"
-        )
-    }
-    pub fn tracking_since(elapsed: impl Display) -> String {
-        format!("seit {elapsed} getrackt")
-    }
-    pub fn flights_list(parts: impl Display) -> String {
-        format!("Getrackte Fl\u{00fc}ge: {parts}")
     }
 }
 
@@ -339,75 +319,14 @@ pub(crate) fn msg_pending_expired(flight: &TrackedFlight) -> String {
     msg::pending_expired(format_flight_prefix(flight))
 }
 
-pub(crate) fn msg_flight_status(flight: &TrackedFlight, now: Timestamp) -> String {
-    let adsb_link = format_adsb_link_suffix(flight.hex.as_deref());
-    let prefix = format_flight_prefix(flight);
-    if flight.target_confirmation == super::TargetConfirmation::AircraftVisible {
-        let observed = flight
-            .observed_callsign
-            .as_deref()
-            .map(msg::observed_callsign)
-            .unwrap_or_default();
-        let elapsed = now.duration_since(flight.tracked_at);
-        return msg::status_unconfirmed(prefix, observed, format_duration_hm(elapsed), adsb_link);
-    }
-
-    let alt = format_alt(flight.altitude_ft);
-    let speed = flight
-        .ground_speed_kts
-        .map(|gs| format!(" | {gs:.0}kts"))
-        .unwrap_or_default();
-    let squawk = flight
-        .squawk
-        .as_ref()
-        .map(|s| format!(" | Squawk {s}"))
-        .unwrap_or_default();
-    let elapsed = now.duration_since(flight.tracked_at);
-    let tracking_time = msg::tracking_since(format_duration_hm(elapsed));
-    format!(
-        "{prefix} | {} {alt}{speed}{squawk} | {tracking_time}{adsb_link}",
-        flight.phase
-    )
-}
-
-pub(crate) fn msg_flights_list(flights: &[TrackedFlight]) -> String {
-    if flights.is_empty() {
-        return msg::NO_FLIGHTS.to_string();
-    }
-    let parts: Vec<String> = flights
-        .iter()
-        .map(|f| {
-            let name = f.callsign.as_deref().unwrap_or(f.identifier.as_str());
-            let alt = format_alt(f.altitude_ft);
-            let phase = if f.target_confirmation == super::TargetConfirmation::AircraftVisible {
-                "AircraftVisible".to_string()
-            } else {
-                format!("{}", f.phase)
-            };
-            format!("{name} ({phase} {alt})")
-        })
-        .collect();
-    let mut msg = msg::flights_list(parts.join(" | "));
-    if flights.len() == 1 {
-        msg.push_str(&format_adsb_link_suffix(flights[0].hex.as_deref()));
-    }
-    msg
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aviation::tracker::{
-        TargetConfirmation,
-        test_support::{dt, tracked_flight},
-    };
+    use crate::aviation::tracker::test_support::tracked_flight;
 
-    /// A confirmed, non-visible flight with `hex` swapped in, off the shared
-    /// fixture so this module doesn't carry its own full-field copy.
-    fn status_flight(hex: Option<&str>) -> TrackedFlight {
+    fn flight_with_hex(hex: Option<&str>) -> TrackedFlight {
         TrackedFlight {
             hex: hex.map(str::to_string),
-            target_confirmation: TargetConfirmation::ConfirmedByCallsign,
             ..tracked_flight()
         }
     }
@@ -442,27 +361,11 @@ mod tests {
 
     #[test]
     fn adsb_link_is_appended_only_when_hex_known() {
-        type Render = fn(&TrackedFlight) -> String;
-        let renderers: [(&str, Render); 3] = [
-            ("track_started", msg_track_started),
-            ("flight_status", |f| {
-                msg_flight_status(f, dt("2026-04-18T12:30:00Z"))
-            }),
-            ("single-flight list", |f| {
-                msg_flights_list(std::slice::from_ref(f))
-            }),
-        ];
-        for (name, render) in renderers {
-            let without = render(&status_flight(None));
-            assert!(!without.contains("adsbexchange"), "{name}: {without}");
-            assert_eq!(
-                render(&status_flight(Some("3C6589"))),
-                format!("{without} | https://globe.adsbexchange.com/?icao=3c6589"),
-                "{name}"
-            );
-        }
-
-        let two = msg_flights_list(&[status_flight(Some("3C6589")), status_flight(Some("400123"))]);
-        assert!(!two.contains("adsbexchange"), "multi-flight list: {two}");
+        let without = msg_track_started(&flight_with_hex(None));
+        assert!(!without.contains("adsbexchange"), "{without}");
+        assert_eq!(
+            msg_track_started(&flight_with_hex(Some("3C6589"))),
+            format!("{without} | https://globe.adsbexchange.com/?icao=3c6589")
+        );
     }
 }

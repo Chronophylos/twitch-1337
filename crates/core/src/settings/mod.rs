@@ -244,22 +244,12 @@ pub struct Cooldowns {
     #[knob(min = 1, max = 3600)]
     pub ai: u64,
     #[knob(min = 1, max = 3600)]
-    pub news: u64,
-    #[knob(min = 1, max = 3600)]
-    pub up: u64,
-    #[knob(min = 1, max = 3600)]
     pub feedback: u64,
     #[knob(min = 1, max = 3600)]
     pub spoiler: u64,
     /// Per-user cooldown for `!servers` (AMP calls).
     #[knob(min = 1, max = 3600)]
     pub servers: u64,
-    /// Per-user cooldown for `!aktien` / `!stocks` (Finnhub quotes).
-    #[knob(min = 1, max = 3600)]
-    pub aktien: u64,
-    /// Per-user cooldown for `!info` (paid Aviationstack lookups).
-    #[knob(min = 1, max = 3600)]
-    pub info: u64,
     /// Per-user cooldown for `!track` (paid Aviationstack lookups).
     #[knob(min = 1, max = 3600)]
     pub track: u64,
@@ -326,13 +316,9 @@ impl Settings {
             schema_version: SCHEMA_VERSION,
             cooldowns: Cooldowns {
                 ai: 30,
-                news: 60,
-                up: 30,
                 feedback: 60,
                 spoiler: 30,
                 servers: 30,
-                aktien: 60,
-                info: 30,
                 track: 30,
                 ping_membership: 10,
                 help: 10,

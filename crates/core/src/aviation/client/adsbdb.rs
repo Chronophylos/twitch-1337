@@ -178,7 +178,6 @@ mod tests {
         let client = AviationClient::new_with_adsb_aggregators(
             Vec::new(),
             server.uri(),
-            "http://nominatim.test".to_string(),
             twitch_1337_outbound::client().build().unwrap(),
         );
 
@@ -199,7 +198,6 @@ mod tests {
         let client = AviationClient::new_with_adsb_aggregators(
             Vec::new(),
             server.uri(),
-            "http://nominatim.test".to_string(),
             twitch_1337_outbound::client().build().unwrap(),
         );
 
@@ -224,7 +222,6 @@ mod tests {
         let client = AviationClient::new_with_adsb_aggregators(
             Vec::new(),
             server.uri(),
-            "http://nominatim.test".to_string(),
             twitch_1337_outbound::client().build().unwrap(),
         );
 

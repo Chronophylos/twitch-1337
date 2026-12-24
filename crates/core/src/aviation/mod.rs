@@ -1,28 +1,24 @@
-//! Aviation features: ADS-B + flight metadata clients, location resolution,
-//! flight tracking, and `!up`/`!fl`/`!flight`/`!flights` commands.
+//! Aviation features: ADS-B + flight metadata clients, airport and airline
+//! tables, flight tracking, and the flight commands.
 //!
 //! Submodules:
-//! - `client`: HTTP clients (adsb.lol, adsbdb, Nominatim, Aviationstack).
-//! - `commands`: command handlers (`up`, `random_flight`, `track`, etc).
-//! - `formatting`: shared output formatters.
-//! - `location`: embedded data tables + IATA/ICAO predicates + resolver.
+//! - `client`: HTTP clients (adsb.lol, adsbdb, Aviationstack).
+//! - `commands`: command handlers (`random_flight`, `track`, etc).
+//! - `location`: embedded data tables + IATA/ICAO predicates.
 //! - `tracker`: long-running flight tracker task.
 //! - `types`: API response types.
 //!
 //! If the aviation client fails to build at startup, the bot logs it and
-//! runs without `!up`/`!fl`, the flight tracker and the track commands; it
-//! never aborts.
+//! runs without the flight tracker and the track commands; it never aborts.
 
 mod client;
 pub mod commands;
-mod formatting;
 mod location;
 pub mod tracker;
 mod types;
 pub mod volanta;
 
 pub use client::{AdsbProvider, AviationClient};
-pub use commands::up::up_command;
 pub use tracker::{FlightIdentifier, TrackerCommand, run_flight_tracker};
 pub use types::{Airport, AltBaro, AviationstackFlightMetadata, FlightRoute, NearbyAircraft};
 

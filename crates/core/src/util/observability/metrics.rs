@@ -184,8 +184,8 @@ pub fn observe_eventsub_connected(inbox: Arc<dyn crate::twitch::eventsub::Whispe
         .build();
 }
 
-/// `whisper.budget.used`: unique whisper recipients each `whisper.caller`
-/// counted today (Berlin), read at every export. Call once, after
+/// `whisper.budget.used`: unique whisper recipients counted today (Berlin),
+/// read at every export. Call once, after
 /// `enable_otel`.
 pub fn observe_whisper_budget(budget: Arc<crate::twitch::whisper::WhisperBudget>) {
     let Some(instruments) = INSTRUMENTS.get() else {
@@ -195,15 +195,8 @@ pub fn observe_whisper_budget(budget: Arc<crate::twitch::whisper::WhisperBudget>
         .meter
         .u64_observable_gauge("whisper.budget.used")
         .with_unit("{recipient}")
-        .with_description("Unique whisper recipients counted today, by caller (Twitch allows 40)")
-        .with_callback(move |gauge| {
-            for caller in crate::twitch::whisper::WhisperCaller::ALL {
-                gauge.observe(
-                    budget.used(caller),
-                    &[KeyValue::new(attr::WHISPER_CALLER, caller.as_str())],
-                );
-            }
-        })
+        .with_description("Unique whisper recipients counted today (Twitch allows 40)")
+        .with_callback(move |gauge| gauge.observe(budget.used(), &[]))
         .build();
 }
 

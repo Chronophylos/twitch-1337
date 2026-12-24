@@ -806,20 +806,20 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut mgr = empty_manager(dir.path());
 
-        // `!lb` is a registered command, so the dispatcher would always win
+        // `!1337` is a registered command, so the dispatcher would always win
         // this word and the ping would never fire.
         let err = mgr
-            .create_ping("lb", "Hey {mentions}!".into(), "1".into(), "admin".into())
+            .create_ping("1337", "Hey {mentions}!".into(), "1".into(), "admin".into())
             .await
             .expect_err("a built-in command name must be rejected");
         assert!(
-            matches!(err, PingError::ReservedCommand { ref name } if name == "lb"),
+            matches!(err, PingError::ReservedCommand { ref name } if name == "1337"),
             "{err}"
         );
 
         // The name is lowercased before the check, so casing is no escape.
         assert!(
-            mgr.create_ping("LB", "Hey {mentions}!".into(), "1".into(), "admin".into())
+            mgr.create_ping("AI", "Hey {mentions}!".into(), "1".into(), "admin".into())
                 .await
                 .is_err()
         );

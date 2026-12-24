@@ -337,58 +337,6 @@ fn parse_lookup_airports<R: Read>(
     counts.finish(file, rows)
 }
 
-#[derive(Debug)]
-pub struct PlzRow {
-    pub plz: [u8; 5],
-    pub lat: f32,
-    pub lon: f32,
-}
-
-#[cfg(not(test))]
-pub fn read_plz(file: &Path) -> Result<ParsedCsv<Vec<PlzRow>>, String> {
-    let input = std::fs::File::open(file)
-        .map_err(|error| format!("{}: open CSV: {error}", file.display()))?;
-    parse_plz(input, file)
-}
-
-fn parse_plz<R: Read>(input: R, file: &Path) -> Result<ParsedCsv<Vec<PlzRow>>, String> {
-    let mut rdr = ReaderBuilder::new().has_headers(false).from_reader(input);
-    let mut rows = Vec::new();
-    let mut counts = RowCounts::default();
-    for result in rdr.records() {
-        let Ok(rec) = result else {
-            counts.malformed += 1;
-            continue;
-        };
-        if rec.len() < 3 {
-            counts.malformed += 1;
-            continue;
-        }
-        let plz = rec[0].trim();
-        if plz.len() != 5 || !plz.bytes().all(|byte| byte.is_ascii_digit()) {
-            counts.malformed += 1;
-            continue;
-        }
-        let Ok(lat) = rec[1].trim().parse::<f32>() else {
-            counts.malformed += 1;
-            continue;
-        };
-        let Ok(lon) = rec[2].trim().parse::<f32>() else {
-            counts.malformed += 1;
-            continue;
-        };
-        let mut plz_bytes = [0; 5];
-        plz_bytes.copy_from_slice(plz.as_bytes());
-        rows.push(PlzRow {
-            plz: plz_bytes,
-            lat,
-            lon,
-        });
-        counts.kept += 1;
-    }
-    counts.finish(file, rows)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,25 +469,5 @@ mod tests {
         assert_eq!(parsed.rows[0].name, "Local Airfield");
         assert!(parsed.rows[1].has_iata);
         assert_eq!(parsed.rows[1].iata, *b"FRA");
-    }
-
-    #[test]
-    fn valid_plz_is_kept_with_its_coordinates() {
-        let csv = "01053,51.0,13.7\n";
-        let parsed = parse_plz(csv.as_bytes(), Path::new("fixtures/plz.csv")).unwrap();
-        assert_eq!(parsed.counts.kept, 1);
-        assert_eq!(parsed.rows[0].plz, *b"01053");
-        assert_eq!(parsed.rows[0].lat, 51.0);
-        assert_eq!(parsed.rows[0].lon, 13.7);
-    }
-
-    #[test]
-    fn invalid_plz_is_malformed_instead_of_a_deliberate_filter() {
-        let csv = "1234,51.0,13.7\n";
-        let error = parse_plz(csv.as_bytes(), Path::new("fixtures/plz.csv")).unwrap_err();
-        assert!(
-            error.contains("kept=0, filtered=0, malformed=1, total=1"),
-            "{error}"
-        );
     }
 }

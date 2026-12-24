@@ -43,7 +43,7 @@ def main():
     # Sort by ident for deterministic output
     entries.sort(key=lambda e: e[0])
 
-    # Write output (no header row, matching plz.csv convention)
+    # Write output (no header row)
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(OUTPUT_PATH, "w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")

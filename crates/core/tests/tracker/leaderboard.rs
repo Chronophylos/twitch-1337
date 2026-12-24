@@ -23,7 +23,7 @@ async fn leaderboard_returns_top_pbs() {
         .spawn()
         .await;
 
-    bot.send("alice", "!lb").await;
+    bot.send("alice", "!1337").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
         out.ends_with(&format!(
@@ -61,7 +61,7 @@ async fn leaderboard_reply_reserves_the_transport_prefix_at_the_byte_boundary() 
         .spawn()
         .await;
 
-    bot.send("alice", "!lb").await;
+    bot.send("alice", "!1337").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
     assert!(out.starts_with(". "), "not an IRC reply: {out}");
     assert!(out.len() <= 480, "{} bytes: {out}", out.len());
@@ -87,7 +87,7 @@ async fn leaderboard_links_the_public_page_which_shows_the_same_board() {
         .spawn()
         .await;
 
-    bot.send("alice", "!lb").await;
+    bot.send("alice", "!1337").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
         out.ends_with(&format!(

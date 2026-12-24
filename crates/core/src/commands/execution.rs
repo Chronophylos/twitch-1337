@@ -596,18 +596,6 @@ where
                             .await;
                     }
                 }
-                TaskGroupEvent::Child(result) => {
-                    if let Err(join_error) = result {
-                        let error = if join_error.is_panic() {
-                            ExecutionError::ApplicationChildPanicked
-                        } else {
-                            ExecutionError::TaskGroupCleanupFailed
-                        };
-                        return self
-                            .fail(eyre::Report::new(join_error).wrap_err(error))
-                            .await;
-                    }
-                }
                 TaskGroupEvent::Closed => {
                     return self.fail(ExecutionError::TaskGroupClosed).await;
                 }
@@ -642,20 +630,13 @@ where
                 joined(join_error, ExecutionError::TaskGroupCleanupFailed)
             }
             TaskGroupEvent::Blocking(Ok(())) => Ok(()),
-            TaskGroupEvent::Child(Err(join_error)) if join_error.is_panic() => {
-                joined(join_error, ExecutionError::ApplicationChildPanicked)
-            }
-            TaskGroupEvent::Child(Err(join_error)) => {
-                joined(join_error, ExecutionError::TaskGroupCleanupFailed)
-            }
-            TaskGroupEvent::Child(Ok(())) => Ok(()),
             TaskGroupEvent::Closed => Err(ExecutionError::TaskGroupClosed.into()),
         }
     }
 
     /// The single invariant/teardown cleanup path. Pending work is discarded,
-    /// task admission is closed, and all command/application-owned children are
-    /// aborted and joined before the manager returns an error.
+    /// task admission is closed, and all commands and blocking children are
+    /// aborted or joined before the manager returns an error.
     ///
     /// The returned error is a process fault: the lifecycle supervisor logs it
     /// once (ADR-0012 rule 5), so this only marks the span. When cleanup fails,
@@ -1007,7 +988,6 @@ struct CommandTaskGroupInner {
 struct CommandTasks {
     active: JoinSet<TaskCompletion>,
     blocking: JoinSet<()>,
-    children: JoinSet<()>,
     closed: bool,
     /// Waker of the pending [`CommandTaskGroup::join_next_event`]. A `JoinSet`
     /// only wakes its poller for tasks it held when polled, so a spawn into a
@@ -1026,7 +1006,6 @@ impl CommandTasks {
 enum TaskGroupEvent {
     Command(Option<Result<TaskCompletion, JoinError>>),
     Blocking(Result<(), JoinError>),
-    Child(Result<(), JoinError>),
     Closed,
 }
 
@@ -1037,7 +1016,6 @@ impl Default for CommandTaskGroup {
                 tasks: Mutex::new(CommandTasks {
                     active: JoinSet::new(),
                     blocking: JoinSet::new(),
-                    children: JoinSet::new(),
                     closed: false,
                     waker: None,
                 }),
@@ -1051,7 +1029,6 @@ impl std::fmt::Debug for CommandTaskGroup {
         f.debug_struct("CommandTaskGroup")
             .field("active", &self.active_len())
             .field("blocking", &self.blocking_len())
-            .field("children", &self.child_len())
             .field("closed", &self.is_closed())
             .finish()
     }
@@ -1145,30 +1122,6 @@ impl CommandTaskGroup {
         Ok(receiver)
     }
 
-    /// Register an asynchronous application-owned child of a command.
-    pub(crate) fn spawn_child<F, R>(
-        &self,
-        task: F,
-    ) -> std::result::Result<oneshot::Receiver<R>, TaskGroupError>
-    where
-        F: std::future::Future<Output = R> + Send + 'static,
-        R: Send + 'static,
-    {
-        let (sender, receiver) = oneshot::channel();
-        let mut tasks = self.inner.tasks.lock();
-        if tasks.closed {
-            return Err(TaskGroupError::Closed);
-        }
-        tasks.children.spawn(
-            async move {
-                sender.send(task.await).ok();
-            }
-            .in_current_span(),
-        );
-        tasks.wake();
-        Ok(receiver)
-    }
-
     pub(crate) fn current() -> Option<Self> {
         CURRENT_COMMAND_TASK_GROUP.try_with(Clone::clone).ok()
     }
@@ -1181,7 +1134,7 @@ impl CommandTaskGroup {
         CURRENT_COMMAND_TASK_GROUP.scope(self.clone(), future)
     }
 
-    /// Permanently close admission to command and application-owned child work.
+    /// Permanently close admission to commands and blocking work.
     pub fn close(&self) {
         let mut tasks = self.inner.tasks.lock();
         if !tasks.closed {
@@ -1196,7 +1149,7 @@ impl CommandTaskGroup {
 
     pub fn is_empty(&self) -> bool {
         let tasks = self.inner.tasks.lock();
-        tasks.active.is_empty() && tasks.blocking.is_empty() && tasks.children.is_empty()
+        tasks.active.is_empty() && tasks.blocking.is_empty()
     }
 
     pub fn active_len(&self) -> usize {
@@ -1205,10 +1158,6 @@ impl CommandTaskGroup {
 
     pub fn blocking_len(&self) -> usize {
         self.inner.tasks.lock().blocking.len()
-    }
-
-    pub fn child_len(&self) -> usize {
-        self.inner.tasks.lock().children.len()
     }
 
     async fn join_next_event(&self) -> TaskGroupEvent {
@@ -1222,14 +1171,7 @@ impl CommandTaskGroup {
             if let Poll::Ready(Some(result)) = tasks.blocking.poll_join_next(cx) {
                 return Poll::Ready(TaskGroupEvent::Blocking(result));
             }
-            if let Poll::Ready(Some(result)) = tasks.children.poll_join_next(cx) {
-                return Poll::Ready(TaskGroupEvent::Child(result));
-            }
-            if tasks.closed
-                && tasks.active.is_empty()
-                && tasks.blocking.is_empty()
-                && tasks.children.is_empty()
-            {
+            if tasks.closed && tasks.active.is_empty() && tasks.blocking.is_empty() {
                 return Poll::Ready(TaskGroupEvent::Closed);
             }
             tasks.waker = Some(cx.waker().clone());
@@ -1238,33 +1180,29 @@ impl CommandTaskGroup {
         .await
     }
 
-    /// Close admission, then wait for every command and application-owned child.
+    /// Close admission, then wait for every command and blocking child.
     pub async fn join_all(&self) -> std::result::Result<(), TaskGroupError> {
-        let (mut active, mut blocking, mut children) = self.close_and_take();
+        let (mut active, mut blocking) = self.close_and_take();
         Self::join_active(&mut active, false).await?;
-        Self::join_blocking(&mut blocking).await?;
-        Self::join_children(&mut children, false).await
+        Self::join_blocking(&mut blocking).await
     }
 
-    /// Close admission, abort dynamic command/application children where
-    /// cancellation is possible, then join every task and blocking child. Tokio
+    /// Close admission, abort running commands, then join every task and
+    /// blocking child. Tokio
     /// cannot abort an already-running blocking closure, so this may wait for it.
     pub async fn abort_and_join(&self) -> std::result::Result<(), TaskGroupError> {
-        let (mut active, mut blocking, mut children) = self.close_and_take();
+        let (mut active, mut blocking) = self.close_and_take();
         active.abort_all();
-        children.abort_all();
         Self::join_active(&mut active, true).await?;
-        Self::join_blocking(&mut blocking).await?;
-        Self::join_children(&mut children, true).await
+        Self::join_blocking(&mut blocking).await
     }
 
-    fn close_and_take(&self) -> (JoinSet<TaskCompletion>, JoinSet<()>, JoinSet<()>) {
+    fn close_and_take(&self) -> (JoinSet<TaskCompletion>, JoinSet<()>) {
         let mut tasks = self.inner.tasks.lock();
         tasks.closed = true;
         let sets = (
             std::mem::take(&mut tasks.active),
             std::mem::take(&mut tasks.blocking),
-            std::mem::take(&mut tasks.children),
         );
         tasks.wake();
         drop(tasks);
@@ -1300,23 +1238,6 @@ impl CommandTaskGroup {
         }
         Ok(())
     }
-
-    async fn join_children(
-        children: &mut JoinSet<()>,
-        cancellation_expected: bool,
-    ) -> std::result::Result<(), TaskGroupError> {
-        while let Some(result) = children.join_next().await {
-            if let Err(error) = result {
-                if error.is_panic() {
-                    return Err(TaskGroupError::ApplicationChildPanicked);
-                }
-                if !(cancellation_expected && error.is_cancelled()) {
-                    return Err(TaskGroupError::CleanupFailed);
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 tokio::task_local! {
@@ -1334,8 +1255,6 @@ pub enum TaskGroupError {
     CommandPanicked,
     #[error("an application-owned blocking command child panicked")]
     BlockingChildPanicked,
-    #[error("an application-owned command child panicked")]
-    ApplicationChildPanicked,
 }
 
 /// Manager invariant or teardown failure.
@@ -1351,8 +1270,6 @@ pub enum ExecutionError {
     CommandPanicked,
     #[error("an application-owned blocking command child panicked")]
     BlockingChildPanicked,
-    #[error("an application-owned command child panicked")]
-    ApplicationChildPanicked,
     #[error("a command task was aborted while execution was running")]
     CommandAborted,
     #[error("the command task group was closed while the manager was running")]
@@ -1370,7 +1287,6 @@ impl From<TaskGroupError> for ExecutionError {
             TaskGroupError::CleanupFailed => Self::TaskGroupCleanupFailed,
             TaskGroupError::CommandPanicked => Self::CommandPanicked,
             TaskGroupError::BlockingChildPanicked => Self::BlockingChildPanicked,
-            TaskGroupError::ApplicationChildPanicked => Self::ApplicationChildPanicked,
         }
     }
 }
@@ -1844,9 +1760,8 @@ mod tests {
             TaskGroupEvent::Command(Some(Err(error))) => panic!("command task failed: {error}"),
             TaskGroupEvent::Command(None) => panic!("command completion unexpectedly absent"),
             TaskGroupEvent::Blocking(Ok(())) => panic!("blocking child completed first"),
-            TaskGroupEvent::Child(Ok(())) => panic!("application child completed first"),
-            TaskGroupEvent::Blocking(Err(error)) | TaskGroupEvent::Child(Err(error)) => {
-                panic!("application child failed: {error}")
+            TaskGroupEvent::Blocking(Err(error)) => {
+                panic!("blocking child failed: {error}")
             }
             TaskGroupEvent::Closed => panic!("task group closed while waiting for a command"),
         }
@@ -2040,7 +1955,7 @@ mod tests {
         let started = Arc::new(AsyncMutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
         let ai_gate = Arc::new(Semaphore::new(0));
-        let news_gate = Arc::new(Semaphore::new(0));
+        let spoiler_gate = Arc::new(Semaphore::new(0));
         let ai = TestCommand::background(
             "ai",
             "!ai",
@@ -2048,12 +1963,12 @@ mod tests {
             notify.clone(),
             Some(ai_gate.clone()),
         );
-        let news = TestCommand::background(
-            "news",
-            "!news",
+        let spoiler = TestCommand::background(
+            "spoiler",
+            "!spoiler",
             started.clone(),
             notify.clone(),
-            Some(news_gate.clone()),
+            Some(spoiler_gate.clone()),
         );
         let limits = CommandExecutionSettings {
             max_active: 2,
@@ -2063,8 +1978,8 @@ mod tests {
             max_active_per_command: 10,
             max_pending_per_command: 10,
         };
-        let (_sender, mut manager) = make_manager(registry(vec![ai, news]), limits);
-        for (id, user, trigger) in [("ai", "alice", "a1"), ("news", "bob", "b1")] {
+        let (_sender, mut manager) = make_manager(registry(vec![ai, spoiler]), limits);
+        for (id, user, trigger) in [("ai", "alice", "a1"), ("spoiler", "bob", "b1")] {
             manager
                 .admit(invocation(test_sender.sender.clone(), id, user, trigger))
                 .await
@@ -2081,7 +1996,7 @@ mod tests {
         assert_eq!(manager.pending.len(), 2);
 
         // bob finishes while alice's first command still runs.
-        news_gate.add_permits(1);
+        spoiler_gate.add_permits(1);
         let completion = next_command_completion(&manager.task_group).await;
         manager.finish(completion).unwrap();
         manager.refill_pending().unwrap();
@@ -3042,10 +2957,6 @@ mod tests {
             group.spawn_blocking(|| 1_u8).unwrap_err(),
             TaskGroupError::Closed
         );
-        assert_eq!(
-            group.spawn_child(async { 1_u8 }).unwrap_err(),
-            TaskGroupError::Closed
-        );
 
         let command = TestCommand::background(
             "ai",
@@ -3064,7 +2975,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn task_group_distinguishes_blocking_and_application_child_panics() {
+    async fn blocking_child_panic_is_reported_as_its_event() {
         let blocking = CommandTaskGroup::new();
         let receiver = blocking
             .spawn_blocking(|| panic!("intentional blocking panic"))
@@ -3077,27 +2988,6 @@ mod tests {
             TaskGroupEvent::Blocking(Err(ref error)) if error.is_panic()
         ));
         blocking.join_all().await.unwrap();
-        assert_ne!(
-            ExecutionError::from(TaskGroupError::BlockingChildPanicked),
-            ExecutionError::from(TaskGroupError::ApplicationChildPanicked)
-        );
-
-        let child = CommandTaskGroup::new();
-        let receiver = child
-            .spawn_child(async { panic!("intentional child panic") })
-            .unwrap();
-        assert!(receiver.await.is_err());
-        assert!(matches!(
-            timeout(Duration::from_secs(1), child.join_next_event())
-                .await
-                .unwrap(),
-            TaskGroupEvent::Child(Err(ref error)) if error.is_panic()
-        ));
-        child.join_all().await.unwrap();
-        assert_eq!(
-            ExecutionError::from(TaskGroupError::ApplicationChildPanicked),
-            ExecutionError::ApplicationChildPanicked
-        );
     }
 
     #[tokio::test]
@@ -3121,8 +3011,6 @@ mod tests {
             )
             .unwrap();
         wait_started(&notify).await;
-        // An aborted child is the expected outcome, not a cleanup failure.
-        drop(group.spawn_child(std::future::pending::<()>()).unwrap());
         group.abort_and_join().await.unwrap();
         assert!(group.is_empty());
 

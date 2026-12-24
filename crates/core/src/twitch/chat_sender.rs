@@ -130,8 +130,6 @@ pub enum CapturedOutput {
     Posted(String),
     /// A line meant for the channel that IRC did not take.
     PostFailed,
-    /// The answer went to the viewer as a whisper.
-    Whispered,
 }
 
 /// The message to answer, for work that another task finishes. Carries the
@@ -205,11 +203,6 @@ where
     /// The sender that answers `reply_to` where its command was started.
     pub fn answering(&self, reply_to: &ReplyTo) -> Arc<Self> {
         self.with_capture(reply_to.capture.clone())
-    }
-
-    /// Record that the command answered by whisper instead.
-    pub fn note_whispered(&self) {
-        self.record(CapturedOutput::Whispered);
     }
 
     /// `false` when nobody captures this sender's output (any more).

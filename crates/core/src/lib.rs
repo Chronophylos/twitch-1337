@@ -109,8 +109,8 @@ pub struct Services {
     /// AMP game-server panel client backing `!servers`. `None` when `[amp]`
     /// is absent from config.toml, which leaves the command unregistered.
     pub amp: Option<Arc<crate::amp::AmpClient>>,
-    /// Finnhub client backing `!aktien` and Aurora's `lookup_stock`. `None`
-    /// when `[finnhub]` is absent from config.toml, which leaves both off.
+    /// Finnhub client backing Aurora's `lookup_stock`. `None` when `[finnhub]`
+    /// is absent from config.toml, which leaves the tool off.
     pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     /// Parallel Search API key. `Some` when `[parallel]` is configured; AI
     /// `web_search` then queries Parallel instead of SearXNG.
@@ -122,8 +122,7 @@ pub struct Services {
     /// Helix users: login → user id and user ids → current logins (Rat
     /// recipients, ADR-0021 id-keyed stores).
     pub user_lookup: Arc<dyn crate::twitch::helix_users::UserLookup>,
-    /// Unique whisper recipients per Berlin day, shared by `!news` and the
-    /// Rat (Twitch allows 40).
+    /// Unique whisper recipients per Berlin day (Twitch allows 40).
     pub whisper_budget: Arc<crate::twitch::whisper::WhisperBudget>,
     pub data_dir: PathBuf,
     /// Shared dashboard-managed runtime settings. Constructed by the bin so
@@ -194,7 +193,7 @@ pub struct Services {
         >,
     >,
     /// Shared 1337 hall of shame. Created by the bin before handlers spawn so
-    /// the same `Arc` is handed to the IRC tracker and `!sb`/`!pw` commands.
+    /// the same `Arc` is handed to the IRC tracker and the `!1337` command.
     /// Not exposed on `WebState` (no dashboard in v1).
     pub hall_of_shame: Arc<
         tokio::sync::RwLock<

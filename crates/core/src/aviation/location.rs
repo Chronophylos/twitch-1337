@@ -1,44 +1,18 @@
-//! Embedded location data + IATA/ICAO predicates + location resolution.
+//! Embedded airport and airline data + IATA/ICAO predicates.
 //!
-//! PLZ and airport tables come from packed blobs in `twitch_1337_data::location`
-//! and are indexed into `OnceLock` `HashMap`s. Airlines stay as `include_str!`
-//! CSV. Predicate helpers (`is_iata_flight_number` etc.) are used by both
-//! `client/` (for `resolve_callsign` / `aviationstack_queries`) and
-//! `resolve_location`.
+//! The airport table comes from a packed blob in `twitch_1337_data::location`
+//! and is indexed into `OnceLock` `HashMap`s. Airlines stay as `include_str!`
+//! CSV.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::time::Duration;
 
-use eyre::Result;
-use tracing::{trace, warn};
+use tracing::trace;
 
-use twitch_1337_data::location::{LookupAirport, lookup_airports, plz_entries};
+use twitch_1337_data::location::{LookupAirport, lookup_airports};
 use twitch_1337_data::raw::AIRLINES_CSV;
 
-use super::{AviationClient, FlightIdentifier};
-
-const UP_NOMINATIM_TIMEOUT: Duration = Duration::from_secs(5);
-
-// --- PLZ Lookup ---
-
-fn plz_table() -> &'static HashMap<&'static str, (f64, f64)> {
-    static TABLE: OnceLock<HashMap<&'static str, (f64, f64)>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        trace!("Initializing PLZ lookup table from baked data");
-        plz_entries()
-            .map(|e| (e.plz, (f64::from(e.lat), f64::from(e.lon))))
-            .collect()
-    })
-}
-
-fn plz_to_coords(plz: &str) -> Option<(f64, f64)> {
-    plz_table().get(plz).copied()
-}
-
-fn is_valid_plz(plz: &str) -> bool {
-    plz.len() == 5 && plz.chars().all(|c| c.is_ascii_digit())
-}
+use super::FlightIdentifier;
 
 // --- Airport Lookup ---
 
@@ -175,87 +149,6 @@ pub(super) fn is_icao_flight_number(s: &str) -> bool {
     bytes[..3].iter().all(u8::is_ascii_uppercase)
         && bytes[..3].iter().all(u8::is_ascii_alphabetic)
         && bytes[3..].iter().all(u8::is_ascii_digit)
-}
-
-fn is_icao_pattern(s: &str) -> bool {
-    s.len() == 4 && s.chars().all(|c| c.is_ascii_alphabetic())
-}
-
-fn is_iata_pattern(s: &str) -> bool {
-    s.len() == 3 && s.chars().all(|c| c.is_ascii_alphabetic())
-}
-
-// --- Location Resolution ---
-
-pub(super) struct ResolvedLocation {
-    pub lat: f64,
-    pub lon: f64,
-    pub display_name: String,
-}
-
-pub(super) enum ResolveResult {
-    Found(ResolvedLocation),
-    PlzNotFound,
-    NotFound,
-}
-
-pub(super) async fn resolve_location(
-    input: &str,
-    aviation_client: &AviationClient,
-) -> Result<ResolveResult> {
-    // 1. PLZ: 5 ASCII digits — no fallthrough on miss
-    if is_valid_plz(input) {
-        return match plz_to_coords(input) {
-            Some((lat, lon)) => Ok(ResolveResult::Found(ResolvedLocation {
-                lat,
-                lon,
-                display_name: input.to_string(),
-            })),
-            None => Ok(ResolveResult::PlzNotFound),
-        };
-    }
-
-    // Uppercase once for airport code lookups (keys stored uppercase)
-    let upper = input.to_uppercase();
-
-    // 2. ICAO: 4 ASCII letters — falls through to Nominatim on miss
-    if is_icao_pattern(input)
-        && let Some((lat, lon, name)) = icao_to_coords(&upper)
-    {
-        return Ok(ResolveResult::Found(ResolvedLocation {
-            lat,
-            lon,
-            display_name: name.to_string(),
-        }));
-    }
-
-    // 3. IATA: 3 ASCII letters — falls through to Nominatim on miss
-    if is_iata_pattern(input)
-        && let Some((lat, lon, name)) = iata_to_coords(&upper)
-    {
-        return Ok(ResolveResult::Found(ResolvedLocation {
-            lat,
-            lon,
-            display_name: name.to_string(),
-        }));
-    }
-
-    // 4. Nominatim: universal fallback
-    let result = tokio::time::timeout(
-        UP_NOMINATIM_TIMEOUT,
-        aviation_client.geocode_nominatim(input),
-    )
-    .await;
-
-    match result {
-        Ok(Ok(Some(location))) => Ok(ResolveResult::Found(location)),
-        Ok(Ok(None)) => Ok(ResolveResult::NotFound),
-        Ok(Err(e)) => Err(e.wrap_err("Nominatim geocoding failed")),
-        Err(_) => {
-            warn!(input = %input, "Nominatim request timed out");
-            Err(eyre::eyre!("Nominatim request timed out"))
-        }
-    }
 }
 
 #[cfg(test)]
