@@ -30,7 +30,9 @@ impl AiTool for SearchPackagesTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
-            limit: Limit::None,
+            // Repology allows one request a second, queued for the whole bot, so
+            // one Turn must not be able to hold up every other lookup.
+            limit: Limit::PerTurn(8),
             on_shutdown: OnShutdown::Drop,
             public: Some(ViewerToolInfo {
                 display_name: "Paketsuche",
