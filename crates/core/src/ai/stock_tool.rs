@@ -2,16 +2,20 @@
 //! Finnhub, resolved exactly like `!aktien <Aktie>` (pool name, ticker, then
 //! symbol search; see [`crate::commands::aktien::lookup`]).
 //!
-//! Registered on Aurora turns only when `[finnhub]` is configured; Grok never
-//! gets it. Each call costs up to three requests against the 60 calls/min
-//! limit shared with `!aktien`, so a turn gets `MAX_STOCK_LOOKUPS_PER_TURN`
-//! (`ai/turn.rs`). No per-tool settings toggle; adding or removing
-//! `[finnhub]` needs a bot restart.
+//! Offered to Aurora only when `[finnhub]` is configured; Grok never gets it.
+//! No per-tool settings toggle; adding or removing `[finnhub]` needs a bot
+//! restart.
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::commands::aktien::{LookupError, lookup};
 use crate::finnhub::FinnhubClient;
 
@@ -22,6 +26,34 @@ pub mod msg {
 }
 
 pub const LOOKUP_STOCK_TOOL_NAME: &str = "lookup_stock";
+
+pub(crate) struct StockTool(pub Arc<FinnhubClient>);
+
+#[async_trait]
+impl AiTool for StockTool {
+    fn definition(&self) -> ToolDefinition {
+        lookup_stock_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            // Each call costs up to three Finnhub requests against the 60
+            // calls/min free tier shared with `!aktien`.
+            limit: Limit::PerTurn(3),
+            on_shutdown: OnShutdown::Drop,
+            public: Some(ViewerToolInfo {
+                display_name: "Aktienkurs",
+                description: "Zeigt Tageskurs und Veränderung einer an einer US-Börse notierten Aktie oder ADR.",
+                example: "!ai Wie steht die Nvidia-Aktie heute?",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_lookup_stock(&self.0, call).await.content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct LookupStockArgs {

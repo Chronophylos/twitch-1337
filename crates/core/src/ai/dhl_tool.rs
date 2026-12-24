@@ -1,9 +1,15 @@
 //! On-demand `track_shipment` chat-turn tool (DHL Unified lookup).
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::dhl::{DhlClient, DhlError, TrackedShipment};
 
 /// User-facing wording for this module.
@@ -22,6 +28,34 @@ const MAX_LEN: usize = 39;
 /// Chosen low enough to never reject a real number — the gate exists to stop
 /// hallucinated arguments burning one of 250 daily calls, not to classify.
 const MIN_LEN: usize = 8;
+
+pub(crate) struct ShipmentTool(pub Arc<DhlClient>);
+
+#[async_trait]
+impl AiTool for ShipmentTool {
+    fn definition(&self) -> ToolDefinition {
+        track_shipment_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            // The DHL free tier is 250 calls a day, shared by every viewer, so
+            // one Turn must not be able to spend it.
+            limit: Limit::PerTurn(3),
+            on_shutdown: OnShutdown::Drop,
+            public: Some(ViewerToolInfo {
+                display_name: "DHL-Sendung",
+                description: "Fragt Status und letzte Stationen einer DHL-Sendung ab.",
+                example: "!ai Wo ist mein DHL-Paket mit der Sendungsnummer 00340434161094042557?",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_track_shipment(&self.0, call).await.content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct TrackShipmentArgs {

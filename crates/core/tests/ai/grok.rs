@@ -479,13 +479,13 @@ async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
     assert!(checked > 0, "no prompt block asks for a tool");
 }
 
-/// An unconfigured backend (no DHL key, closed emote tracker) must hide its
-/// tool entirely rather than register one that always fails.
+/// An unconfigured backend (no DHL or Finnhub key, closed emote tracker) must
+/// hide its tool entirely rather than register one that always fails.
 #[tokio::test]
 async fn backend_tools_are_absent_when_unconfigured() {
     let (grok, aurora) = grok_and_aurora_tools(TestBotBuilder::new()).await;
 
-    for tool in ["track_shipment", "emote_stats"] {
+    for tool in ["track_shipment", "lookup_stock", "emote_stats"] {
         assert!(!grok.iter().any(|t| t == tool), "grok {tool}: {grok:?}");
         assert!(
             !aurora.iter().any(|t| t == tool),
@@ -494,52 +494,82 @@ async fn backend_tools_are_absent_when_unconfigured() {
     }
 }
 
-/// Grok is never offered `track_shipment`, so a model that emits it anyway
-/// gets `unknown_tool` back and DHL is never called.
+/// Grok is never offered these tools, so a model that emits one anyway gets
+/// `unknown_tool` back and nothing runs: no lookup, no command, no Reminder.
 #[tokio::test]
 async fn grok_cannot_call_an_aurora_only_tool() {
-    let dhl = MockServer::start().await;
+    let backend = MockServer::start().await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(500))
-        .mount(&dhl)
+        .mount(&backend)
         .await;
 
     let mut bot = TestBotBuilder::new()
-        .with_dhl_base_url(dhl.uri())
+        .with_dhl_base_url(backend.uri())
+        .with_finnhub_base_url(backend.uri())
         .with_ai()
         .with_settings(|o| {
             o.ai.history.length = Some(0);
         })
         .spawn()
         .await;
+    let forged = [
+        (
+            "track_shipment",
+            serde_json::json!({ "tracking_number": "00340434161094042557" }),
+        ),
+        ("lookup_stock", serde_json::json!({ "query": "NVDA" })),
+        (
+            "run_command",
+            serde_json::json!({ "command": "!remind me in 5m Tee" }),
+        ),
+        (
+            "set_reminder",
+            serde_json::json!({ "target": "alice", "text": "Tee" }),
+        ),
+        ("run_bash", serde_json::json!({ "script": "echo hi" })),
+    ];
     bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
-        calls: vec![ToolCall {
-            id: "ts1".into(),
-            name: "track_shipment".into(),
-            arguments: serde_json::json!({ "tracking_number": "00340434161094042557" }),
-            arguments_parse_error: None,
-        }],
+        calls: forged
+            .iter()
+            .map(|(name, arguments)| ToolCall {
+                id: format!("{name}_1"),
+                name: (*name).into(),
+                arguments: arguments.clone(),
+                arguments_parse_error: None,
+            })
+            .collect(),
         reasoning_content: None,
     });
-    bot.llm.push_tool_message("kein Paket");
+    bot.llm.push_tool_message("geht nicht");
 
-    bot.send("alice", "@grok wo ist mein paket").await;
-    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "kein Paket");
+    bot.send_privmsg_as("alice", "5001", "@grok mach mal alles")
+        .await;
+    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "geht nicht");
 
     let calls = bot.llm.tool_calls();
-    let result = &calls
+    let results = &calls
         .last()
         .expect("a follow-up round")
         .prior_rounds
         .last()
-        .expect("the track_shipment round")
-        .results[0];
-    assert_eq!(result.tool_name, "track_shipment");
-    assert_eq!(result.content, "unknown_tool");
+        .expect("the forged round")
+        .results;
+    let results: Vec<_> = results
+        .iter()
+        .map(|r| (r.tool_name.as_str(), r.content.as_str()))
+        .collect();
+    let refused = forged.each_ref().map(|(name, _)| (*name, "unknown_tool"));
+    assert_eq!(results, refused);
     assert!(
-        dhl.received_requests().await.unwrap_or_default().is_empty(),
-        "DHL must not be called from a grok turn"
+        backend
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .is_empty(),
+        "no lookup may leave a grok turn"
     );
+    assert!(bot.reminders.list("5001").await.is_empty());
 
     bot.shutdown().await;
 }

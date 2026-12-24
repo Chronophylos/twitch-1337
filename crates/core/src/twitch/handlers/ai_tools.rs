@@ -3,11 +3,16 @@
 use std::sync::Arc;
 
 use crate::Services;
+use crate::ai::bash_tool::RunBashTool;
 use crate::ai::chat_log_tool::{ChatArchive, SearchChatArchiveTool, SearchChatTool};
 use crate::ai::content::ContentToolExecutor;
 use crate::ai::content::tools::{ReadUrlTool, WebSearchTool};
+use crate::ai::dhl_tool::ShipmentTool;
 use crate::ai::emote_stats_tool::EmoteStatsTool;
 use crate::ai::emote_tool::SearchEmotesTool;
+use crate::ai::reminder_tool::SetReminderTool;
+use crate::ai::run_command_tool::RunCommandTool;
+use crate::ai::stock_tool::StockTool;
 use crate::ai::toolbox::Toolbox;
 use crate::settings::Settings;
 
@@ -20,6 +25,23 @@ pub(super) fn ai_tools(
     web: Option<Arc<ContentToolExecutor>>,
 ) -> Toolbox {
     let mut toolbox = Toolbox::default();
+    toolbox.add(RunBashTool {
+        permits: services.bash_permits.clone(),
+        settings: services.settings.clone(),
+    });
+    toolbox.add(SetReminderTool {
+        reminders: services.reminders.clone(),
+        echo: services.echo.clone(),
+        bot_username: services.bot_username.clone(),
+        primary_channel: services.channel.clone(),
+    });
+    toolbox.add(RunCommandTool);
+    if let Some(dhl) = &services.dhl {
+        toolbox.add(ShipmentTool(dhl.clone()));
+    }
+    if let Some(finnhub) = &services.finnhub {
+        toolbox.add(StockTool(finnhub.clone()));
+    }
     if let Some(web) = web {
         toolbox.add(WebSearchTool(web.clone()));
         toolbox.add(ReadUrlTool(web));

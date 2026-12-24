@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use llm::{ToolCall, ToolChatCompletionResponse};
 use serde_json::{Value, json};
-use twitch_1337_core::ai::run_command_tool::msg;
+use twitch_1337_core::ai::{run_command_tool::msg, toolbox};
 use twitch_1337_core::aviation::tracker::commands::msg as tracker_msg;
 use twitch_1337_core::commands::{ping_admin, reply_emotes};
 use twitch_1337_core::twitch::announce::version_line;
@@ -208,11 +208,7 @@ async fn commands_past_the_turn_budget_are_not_run() {
 
     let results = results(&bot);
     assert!(reply(&results[2]).contains(&version_line()));
-    assert!(
-        results[3].starts_with("command_budget_exhausted"),
-        "{}",
-        results[3]
-    );
+    assert_eq!(results[3], toolbox::msg::call_limit_reached("run_command"));
     assert!(bot.reminders.list("5001").await.is_empty());
 
     bot.shutdown().await;

@@ -34,8 +34,8 @@ use crate::ai::model_catalog::ModelCatalog;
 use crate::ai::recap::RecapHandle;
 use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
 use crate::ai::toolbox::{CallBudget, Toolbox, TurnScope};
-use crate::ai::turn_input::{TurnInput, TurnSpeaker};
-use crate::ai::viewer_tools::{AuroraToolAvailability, ViewerTool};
+use crate::ai::turn_input::TurnInput;
+use crate::ai::viewer_tools::ViewerTool;
 use crate::commands::{CommandCancellation, reply_emotes::ReplyEmoteCategory};
 use crate::settings::SettingsHandle;
 use crate::twitch::mouth::Agent;
@@ -55,38 +55,13 @@ pub mod msg {
 /// [`llm::TOOL_BUDGET_EXHAUSTED`]. Matches the default `max_writes_per_turn`.
 const MAX_TOOL_CALLS_PER_ROUND: usize = 8;
 
-/// `track_shipment` calls per turn. The DHL free tier is 250 calls a day,
-/// shared by every viewer, so one turn must not be able to spend it.
-const MAX_SHIPMENT_LOOKUPS_PER_TURN: usize = 3;
-
 /// `lookup_network` calls per turn. RDAP is keyless but rate-limited per
 /// client IP and the ipinfo free tier is a monthly quota, so one turn must
 /// not be able to loop the tool.
 const MAX_NETWORK_LOOKUPS_PER_TURN: usize = 3;
 
-/// `lookup_stock` calls per turn. Each costs up to three Finnhub requests
-/// against the 60 calls/min free tier shared with `!aktien`.
-const MAX_STOCK_LOOKUPS_PER_TURN: usize = 3;
-
-/// `run_bash` calls per turn. Each run may hold an interpreter permit shared
-/// with `!bash` for up to `bash.timeout_ms`, so one turn must not be able to
-/// keep chat out of the sandbox.
-const MAX_BASH_RUNS_PER_TURN: usize = 3;
-
-/// `run_command` calls per turn, so one request cannot flood the channel with
-/// pings or walk through the command list.
-const MAX_COMMAND_RUNS_PER_TURN: usize = 3;
-
-const SHIPMENT_BUDGET_EXHAUSTED: &str = "shipment_budget_exhausted: this turn's \
-     track_shipment limit is used up; answer with what you already have";
 const NETWORK_BUDGET_EXHAUSTED: &str = "network_budget_exhausted: this turn's \
      lookup_network limit is used up; answer with what you already have";
-const STOCK_BUDGET_EXHAUSTED: &str = "stock_budget_exhausted: this turn's \
-     lookup_stock limit is used up; answer with what you already have";
-const BASH_BUDGET_EXHAUSTED: &str = "bash_budget_exhausted: this turn's \
-     run_bash limit is used up; answer with what you already have";
-const COMMAND_BUDGET_EXHAUSTED: &str = "command_budget_exhausted: this turn's \
-     run_command limit is used up; answer with what you already have";
 
 /// The preset's name for an agent. `Utility` speaks as Aurora.
 fn agent_key(agent: Agent) -> &'static str {
@@ -135,20 +110,14 @@ pub struct TurnDeps {
     pub model_catalog: Arc<ModelCatalog>,
     pub mouths: Arc<crate::twitch::mouth::MouthRouter>,
     pub echo: Arc<crate::twitch::echo::EchoGuard>,
-    pub dhl: Option<Arc<crate::dhl::DhlClient>>,
     pub rdap: Arc<crate::rdap::RdapClient>,
     pub ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
-    /// Finnhub client for `lookup_stock`; `None` when `[finnhub]` is absent.
-    pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     pub command_catalog: crate::ai::commands_tool::CatalogCell,
     /// The tools that are an [`AiTool`](crate::ai::toolbox::AiTool).
     pub toolbox: Toolbox,
     /// Filled with Aurora's Viewer-Facing Tools for the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
     pub recap: Option<Arc<RecapHandle>>,
-    /// Interpreter permits shared with `!bash` (`Services::bash_permits`),
-    /// taken by Aurora's `run_bash` tool.
-    pub bash_permits: Arc<tokio::sync::Semaphore>,
 }
 
 /// Owns every dependency the turn body needs, which is all of
@@ -167,17 +136,11 @@ pub struct TurnRunner {
     model_catalog: Arc<ModelCatalog>,
     mouths: Arc<crate::twitch::mouth::MouthRouter>,
     echo: Arc<crate::twitch::echo::EchoGuard>,
-    dhl: Option<Arc<crate::dhl::DhlClient>>,
     rdap: Arc<crate::rdap::RdapClient>,
     ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
-    finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     command_catalog: crate::ai::commands_tool::CatalogCell,
     external: Option<super::external_commands::Catalogs>,
     recap: Option<Arc<RecapHandle>>,
-    /// Interpreter permits shared with `!bash`.
-    bash_permits: Arc<tokio::sync::Semaphore>,
-    /// Available tools that are not in the toolbox yet.
-    viewer_tools: Vec<ViewerTool>,
     toolbox: Toolbox,
     /// Per-process nonce stamped into memory fences. Stable across
     /// turns so the memory block is a byte-stable cache prefix; the real
@@ -187,21 +150,15 @@ pub struct TurnRunner {
 
 impl TurnRunner {
     pub fn new(deps: TurnDeps) -> Self {
-        let viewer_tools: Vec<ViewerTool> = ViewerTool::enabled(AuroraToolAvailability {
-            dhl: deps.dhl.is_some(),
-            stocks: deps.finnhub.is_some(),
-        })
-        .collect();
         // In request order, like the definitions in `run_turn`.
         deps.aurora_tools.initialize(
-            viewer_tools
-                .iter()
-                .map(|tool| tool.metadata())
+            ViewerTool::ALL
+                .into_iter()
+                .map(ViewerTool::metadata)
                 .chain(deps.toolbox.public_infos())
                 .collect(),
         );
         Self {
-            viewer_tools,
             toolbox: deps.toolbox,
             registry: deps.registry,
             settings: deps.settings,
@@ -216,14 +173,11 @@ impl TurnRunner {
             model_catalog: deps.model_catalog,
             mouths: deps.mouths,
             echo: deps.echo,
-            dhl: deps.dhl,
             rdap: deps.rdap,
             ipinfo: deps.ipinfo,
-            finnhub: deps.finnhub,
             command_catalog: deps.command_catalog,
             external: super::external_commands::Catalogs::new(),
             recap: deps.recap,
-            bash_permits: deps.bash_permits,
             prompt_nonce: inject::fresh_nonce(),
         }
     }
@@ -507,7 +461,7 @@ impl TurnRunner {
             rest_tools.push(super::external_commands::definition());
         }
         if !grok_alias {
-            rest_tools.extend(self.viewer_tools.iter().map(|tool| tool.definition()));
+            rest_tools.extend(ViewerTool::ALL.into_iter().map(ViewerTool::definition));
         }
         let tools = self.toolbox.definitions(agent, rest_tools);
         let tool_names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -644,11 +598,7 @@ impl TurnRunner {
                     if input.cancellation.is_cancelled() {
                         return TurnOutcome::Silent;
                     }
-                    let shipment_budget = CallBudget::new(MAX_SHIPMENT_LOOKUPS_PER_TURN);
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
-                    let stock_budget = CallBudget::new(MAX_STOCK_LOOKUPS_PER_TURN);
-                    let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
-                    let command_budget = CallBudget::new(MAX_COMMAND_RUNS_PER_TURN);
                     // Every LLM round may use its full timeout, plus one round's
                     // worth for all tool execution in the turn.
                     let rounds_with_tools =
@@ -663,36 +613,21 @@ impl TurnRunner {
 
                     let rest = V2Executor {
                         chat: &exec,
-                        reminders: &self.reminders,
-                        speaker: &input.speaker,
-                        recent_users: &recent_users,
-                        bot_username: &self.bot_username,
-                        echo: &self.echo,
-                        is_primary_channel: input.channel_login == self.primary_channel,
                         repology: self.repology.as_ref(),
-                        dhl: self.dhl.as_deref(),
                         rdap: self.rdap.as_ref(),
                         ipinfo: self.ipinfo.as_deref(),
-                        finnhub: self.finnhub.as_deref(),
-                        shipment_budget: &shipment_budget,
                         network_budget: &network_budget,
-                        stock_budget: &stock_budget,
-                        bash_budget: &bash_budget,
-                        command_budget: &command_budget,
-                        commands: input.commands.as_ref(),
-                        bash_permits: &self.bash_permits,
-                        settings: &self.settings,
                         command_catalog: &self.command_catalog,
                         external,
                         channel: &input.channel_login,
                         instruction: &input.instruction,
                         local_checked: std::sync::atomic::AtomicBool::new(false),
-                        agent,
                         cancellation: &input.cancellation,
                     };
                     let turn_tools = self.toolbox.for_turn(
                         TurnScope {
                             input: &input,
+                            recent_users: &recent_users,
                             trace: &trace,
                             nonce: &self.prompt_nonce,
                         },
@@ -850,38 +785,16 @@ impl LlmClient for CancellableClient<'_> {
 /// calls to tools this Turn offered, and none after shutdown started.
 struct V2Executor<'a> {
     chat: &'a MemoryExecutor,
-    reminders: &'a crate::reminders::ReminderHandle,
-    speaker: &'a TurnSpeaker,
-    recent_users: &'a BTreeMap<String, String>,
-    bot_username: &'a str,
-    echo: &'a crate::twitch::echo::EchoGuard,
-    is_primary_channel: bool,
     repology: &'a crate::repology::RepologyClient,
-    dhl: Option<&'a crate::dhl::DhlClient>,
     rdap: &'a crate::rdap::RdapClient,
     ipinfo: Option<&'a crate::ipinfo::IpinfoClient>,
-    finnhub: Option<&'a crate::finnhub::FinnhubClient>,
-    /// `track_shipment` quota ([`MAX_SHIPMENT_LOOKUPS_PER_TURN`]).
-    shipment_budget: &'a CallBudget,
     /// `lookup_network` quota ([`MAX_NETWORK_LOOKUPS_PER_TURN`]).
     network_budget: &'a CallBudget,
-    /// `lookup_stock` quota ([`MAX_STOCK_LOOKUPS_PER_TURN`]).
-    stock_budget: &'a CallBudget,
-    /// `run_bash` quota ([`MAX_BASH_RUNS_PER_TURN`]).
-    bash_budget: &'a CallBudget,
-    /// `run_command` quota ([`MAX_COMMAND_RUNS_PER_TURN`]).
-    command_budget: &'a CallBudget,
-    commands: Option<&'a crate::commands::delegate::ViewerCommands>,
-    /// Interpreter permits shared with `!bash`.
-    bash_permits: &'a tokio::sync::Semaphore,
-    /// Read per `run_bash` call for the `bash.*` sandbox limits.
-    settings: &'a SettingsHandle,
     command_catalog: &'a crate::ai::commands_tool::CatalogCell,
     external: Option<&'a super::external_commands::Catalogs>,
     channel: &'a str,
     instruction: &'a str,
     local_checked: std::sync::atomic::AtomicBool,
-    agent: Agent,
     cancellation: &'a CommandCancellation,
 }
 
@@ -909,7 +822,7 @@ impl ToolExecutor for V2Executor<'_> {
 
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
         // Lookups only read, so shutdown may drop them. Everything else runs to
-        // its end: writes must not be cut, bash and flight cancel themselves.
+        // its end: writes must not be cut, and flight cancels itself.
         if !is_remote_lookup(&call.name) {
             return self.dispatch(call).await;
         }
@@ -927,35 +840,13 @@ impl ToolExecutor for V2Executor<'_> {
 fn is_remote_lookup(name: &str) -> bool {
     [
         crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
-        crate::ai::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
         crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
-        crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME,
     ]
     .contains(&name)
 }
 
 impl V2Executor<'_> {
     async fn dispatch(&self, call: &ToolCall) -> ToolResultMessage {
-        if call.name == super::reminder_tool::SET_REMINDER_TOOL_NAME {
-            if self.agent != Agent::Aurora {
-                return ToolResultMessage::for_call(call, "unknown_tool".to_owned());
-            }
-            let result = super::reminder_tool::execute_set_reminder(
-                self.reminders,
-                self.speaker,
-                self.recent_users,
-                self.bot_username,
-                self.echo,
-                self.is_primary_channel,
-                call,
-            )
-            .await;
-            return if self.cancellation.is_cancelled() {
-                ToolResultMessage::for_call(call, "cancelled".to_owned())
-            } else {
-                result
-            };
-        }
         if call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
             return crate::ai::commands_tool::execute_list_commands(self.command_catalog, call);
         }
@@ -977,53 +868,12 @@ impl V2Executor<'_> {
         if call.name == crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME {
             return crate::ai::packages_tool::execute_search_packages(self.repology, call).await;
         }
-        if call.name == crate::ai::dhl_tool::TRACK_SHIPMENT_TOOL_NAME {
-            return match self.dhl {
-                Some(_) if !self.shipment_budget.try_consume() => {
-                    ToolResultMessage::for_call(call, SHIPMENT_BUDGET_EXHAUSTED.to_string())
-                }
-                Some(c) => crate::ai::dhl_tool::execute_track_shipment(c, call).await,
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            };
-        }
-        if call.name == crate::ai::bash_tool::RUN_BASH_TOOL_NAME {
-            if !self.bash_budget.try_consume() {
-                return ToolResultMessage::for_call(call, BASH_BUDGET_EXHAUSTED.to_string());
-            }
-            return crate::ai::bash_tool::execute_run_bash(
-                self.bash_permits,
-                self.settings,
-                call,
-                self.cancellation,
-            )
-            .await;
-        }
-        if call.name == super::run_command_tool::RUN_COMMAND_TOOL_NAME {
-            if !self.command_budget.try_consume() {
-                return ToolResultMessage::for_call(call, COMMAND_BUDGET_EXHAUSTED.to_string());
-            }
-            return super::run_command_tool::execute_run_command(
-                self.commands,
-                call,
-                self.cancellation,
-            )
-            .await;
-        }
         if call.name == crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME {
             if !self.network_budget.try_consume() {
                 return ToolResultMessage::for_call(call, NETWORK_BUDGET_EXHAUSTED.to_string());
             }
             return crate::ai::network_tool::execute_lookup_network(self.rdap, self.ipinfo, call)
                 .await;
-        }
-        if call.name == crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME {
-            return match self.finnhub {
-                Some(_) if !self.stock_budget.try_consume() => {
-                    ToolResultMessage::for_call(call, STOCK_BUDGET_EXHAUSTED.to_string())
-                }
-                Some(c) => crate::ai::stock_tool::execute_lookup_stock(c, call).await,
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            };
         }
         self.chat.execute(call).await
     }
@@ -1121,6 +971,7 @@ mod turn_tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::ai::bash_tool::{RUN_BASH_INFO, RUN_BASH_TOOL_NAME, RunBashTool};
     use crate::ai::chat_log_tool::{
         ChatArchive, SEARCH_CHAT_ARCHIVE_INFO, SEARCH_CHAT_ARCHIVE_TOOL_NAME, SearchChatArchiveTool,
     };
@@ -1134,6 +985,7 @@ mod turn_tests {
     use crate::ai::memory::transcript::TranscriptWriter;
     use crate::ai::memory::types::{FileKind, Role};
     use crate::ai::toolbox;
+    use crate::ai::turn_input::TurnSpeaker;
     use crate::ai::viewer_tools::AuroraToolCatalog;
     use crate::settings::audit::MemoryAuditLog;
     use crate::settings::provider::AiProvider;
@@ -1334,6 +1186,10 @@ mod turn_tests {
         ));
         let aurora_tools = AuroraToolCatalog::default();
         let mut toolbox = Toolbox::default();
+        toolbox.add(RunBashTool {
+            permits: crate::commands::bash::shared_permits(&settings),
+            settings: settings.clone(),
+        });
         if let Some((base_url, _)) = web {
             let web = Arc::new(content::ContentToolExecutor::new(
                 content::SearchClient::new_with_client(
@@ -1381,22 +1237,15 @@ mod turn_tests {
                 MouthIdentities::default(),
                 "utilitybot",
             )),
-            dhl: None,
             rdap: Arc::new(crate::rdap::RdapClient::with_base_url(
                 twitch_1337_outbound::client().build().unwrap(),
                 backend_base,
             )),
             ipinfo: None,
-            finnhub: Some(Arc::new(crate::finnhub::FinnhubClient::with_base_url(
-                twitch_1337_outbound::client().build().unwrap(),
-                backend_base,
-                secrecy::SecretString::new("key".into()),
-            ))),
             command_catalog: Default::default(),
             toolbox,
             aurora_tools: aurora_tools.clone(),
             recap: None,
-            bash_permits: crate::commands::bash::shared_permits(&settings),
         });
 
         Fixture {
@@ -2008,51 +1857,6 @@ mod turn_tests {
         );
     }
 
-    /// `lookup_stock` shares Finnhub's 60 calls/min with `!aktien`, so calls
-    /// past the per-turn budget never reach Finnhub.
-    #[tokio::test]
-    async fn stock_lookups_past_the_turn_budget_are_not_run() {
-        use wiremock::matchers::path;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let finnhub = MockServer::start().await;
-        Mock::given(path("/quote"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(
-                r#"{"c":10.0,"d":0.1,"dp":1.0,"h":11,"l":9,"o":9.9,"pc":9.9,"t":0}"#,
-            ))
-            .mount(&finnhub)
-            .await;
-        let f = Box::pin(fixture_with(
-            Answer::Calls(crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME, 5),
-            30,
-            None,
-            &finnhub.uri(),
-        ))
-        .await;
-
-        let out = f
-            .runner
-            .run_turn(input(Agent::Aurora, "wie stehen diese fünf Aktien?"))
-            .await
-            .unwrap();
-
-        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        // Each fixture query is ticker-shaped and quotes on the first request.
-        assert_eq!(
-            finnhub.received_requests().await.unwrap().len(),
-            MAX_STOCK_LOOKUPS_PER_TURN
-        );
-        let calls = f.llm.calls.lock().unwrap();
-        let results = &calls[1].prior_rounds[0].results;
-        assert_eq!(
-            results
-                .iter()
-                .filter(|r| r.content == STOCK_BUDGET_EXHAUSTED)
-                .count(),
-            5 - MAX_STOCK_LOOKUPS_PER_TURN
-        );
-    }
-
     /// Each `search_chat_archive` call is a slow third-party request, so a
     /// turn gets four of them; the rest never reach the archive. Until more
     /// tools move, this is also the toolbox limit through a real Turn.
@@ -2112,6 +1916,7 @@ mod turn_tests {
             .map(|tool| (tool.definition().name, tool.metadata()))
             .collect();
         infos.extend([
+            (RUN_BASH_TOOL_NAME.into(), RUN_BASH_INFO),
             (WEB_SEARCH_TOOL_NAME.into(), WEB_SEARCH_INFO),
             (READ_URL_TOOL_NAME.into(), READ_URL_INFO),
             (
@@ -2127,7 +1932,12 @@ mod turn_tests {
             .collect();
         let public: Vec<_> = f.aurora_tools.enabled_metadata().collect();
         assert_eq!(public, offered);
-        for info in [WEB_SEARCH_INFO, READ_URL_INFO, SEARCH_CHAT_ARCHIVE_INFO] {
+        for info in [
+            RUN_BASH_INFO,
+            WEB_SEARCH_INFO,
+            READ_URL_INFO,
+            SEARCH_CHAT_ARCHIVE_INFO,
+        ] {
             assert!(public.contains(&info), "missing {info:?}");
         }
 
@@ -2136,38 +1946,6 @@ mod turn_tests {
             for tool in &calls[0].tools {
                 assert!(!text.contains(&tool.name), "{} in {text}", tool.name);
             }
-        }
-    }
-
-    /// Calls past the per-turn budget come back as `bash_budget_exhausted`
-    /// without an interpreter; the first ones run and report JSON.
-    #[tokio::test]
-    async fn bash_runs_past_the_turn_budget_are_not_run() {
-        let f = fixture(Answer::Scripts(vec!["printf ran"; 4]), 30).await;
-
-        let out = f
-            .runner
-            .run_turn(input(Agent::Aurora, "rechne viermal"))
-            .await
-            .unwrap();
-
-        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        let calls = f.llm.calls.lock().unwrap();
-        let results = &calls[1].prior_rounds[0].results;
-        assert_eq!(results.len(), 4);
-        let exhausted = results
-            .iter()
-            .filter(|r| r.content == BASH_BUDGET_EXHAUSTED)
-            .count();
-        assert_eq!(exhausted, 4 - MAX_BASH_RUNS_PER_TURN);
-        for r in results
-            .iter()
-            .filter(|r| r.content != BASH_BUDGET_EXHAUSTED)
-        {
-            let v: serde_json::Value = serde_json::from_str(&r.content)
-                .unwrap_or_else(|e| panic!("not JSON ({e}): {}", r.content));
-            assert_eq!(v["stdout"], "ran");
-            assert_eq!(v["exit_code"], 0);
         }
     }
 

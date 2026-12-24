@@ -244,10 +244,8 @@ where
             bot_username: services.bot_username.clone(),
             repology,
             pronouns,
-            dhl: services.dhl.clone(),
             rdap,
             ipinfo: services.ipinfo.clone(),
-            finnhub: services.finnhub.clone(),
             command_catalog: services.command_catalog.clone(),
             toolbox: ai_tools(services, snapshot, web),
             aurora_tools: services.aurora_tools.clone(),
@@ -255,7 +253,6 @@ where
             mouths: services.mouths.clone(),
             echo: services.echo.clone(),
             recap: services.recap.clone(),
-            bash_permits: services.bash_permits.clone(),
             reminders: services.reminders.clone(),
             primary_channel: services.channel.clone(),
         };

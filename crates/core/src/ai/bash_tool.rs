@@ -10,20 +10,25 @@
 //! interpreter permits but waits for one up to `bash.timeout_ms` instead of
 //! rejecting at once, then answers [`BASH_BUSY`]. It never touches
 //! `cooldowns.bash` or the command's per-user active set; per-user rate
-//! limiting is `cooldowns.ai`, and the per-Turn cap lives in `turn.rs`.
+//! limiting is `cooldowns.ai`, and the per-Turn cap is in [`RunBashTool`].
 //! Oversized scripts are refused before admission; Turn cancellation stops
 //! both the permit wait and an in-flight run. Unexpected Bashkit faults are
 //! logged with their cause and reported to the model as `timeout`.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use bashkit::Error as BashkitError;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Semaphore;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::commands::CommandCancellation;
 use crate::commands::bash::{FailureKind, MAX_INPUT_BYTES, build_interpreter, failure_kind};
 use crate::settings::SettingsHandle;
@@ -40,6 +45,49 @@ pub mod msg {
 }
 
 pub const RUN_BASH_TOOL_NAME: &str = "run_bash";
+
+pub(crate) const RUN_BASH_INFO: ViewerToolInfo = ViewerToolInfo {
+    display_name: "Bash-Sandbox",
+    description: "Führt kleine Bash-Skripte ohne Netz- oder Host-Zugriff in einer wegwerfbaren Sandbox aus.",
+    example: "!ai Rechne mit der Bash-Sandbox die ersten zehn Fibonacci-Zahlen aus.",
+};
+
+pub(crate) struct RunBashTool {
+    /// Interpreter permits shared with `!bash` (`Services::bash_permits`).
+    pub permits: Arc<Semaphore>,
+    /// Read per call for the `bash.*` sandbox limits.
+    pub settings: SettingsHandle,
+}
+
+#[async_trait]
+impl AiTool for RunBashTool {
+    fn definition(&self) -> ToolDefinition {
+        run_bash_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            // Each run may hold a shared permit for up to `bash.timeout_ms`, so
+            // one Turn must not be able to keep chat out of the sandbox.
+            limit: Limit::PerTurn(3),
+            // It stops itself, so the interpreter is told to stop too.
+            on_shutdown: OnShutdown::Finish,
+            public: Some(RUN_BASH_INFO),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        execute_run_bash(
+            &self.permits,
+            &self.settings,
+            call,
+            &turn.input.cancellation,
+        )
+        .await
+        .content
+    }
+}
 
 /// Stderr bytes handed to the model. Enough for a diagnostic, too little to
 /// smuggle a second stdout through.
