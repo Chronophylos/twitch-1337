@@ -854,7 +854,7 @@ async fn tracker_answers_dashboard_commands_while_polling() {
     >::new(client_cfg);
     let client = std::sync::Arc::new(client);
     client.join("test_channel".to_string()).expect("join");
-    let sender = ChatSender::new(client);
+    let sender = ChatSender::new(client, None);
     let aviation = AviationClient::new_with_base_url(
         adsb_mock.uri(),
         adsb_mock.uri(),

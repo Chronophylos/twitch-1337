@@ -131,7 +131,7 @@ All runtime files live under `$DATA_DIR` (default `/var/lib/twitch-1337`, Docker
 - Task ownership (ADR-0015, `lifecycle.rs`): every long-running task is spawned or adopted by `TaskSupervisor` or a `TaskGroup`, never a detached `tokio::spawn`. Race long waits (remote I/O, sleeps) against `wait_for_cancellation`; one that ignores it is aborted after 5 s, so a stop takes longer and that task skips its final work. Don't add `is_cancelled` checks between short local steps: they finish within the drain window, and returning early loses their result.
 - Outbound HTTP goes through `crates/outbound` (ADR-0025). Clients start from `client()` (10 s timeout, redirects refused; clippy blocks `reqwest::Client::new`/`builder`), requests go out with `send_traced`, and `json`/`text`/`bytes` stop at 4 MiB. An upstream that needs more overrides the one value (`.timeout`, `.redirect`, `read_capped`).
 - Chat output: reject control characters in user-supplied templates (CR/LF would split PRIVMSG).
-- The Rat is fully anonymous (ADR-0018): no store, span, log field or metric label may hold a sender or recipient id/login or the message text.
+- The Rat is fully anonymous (ADR-0018): no record may tie a sender to a message, and the Rat's own spans, logs and metrics hold no sender or recipient id/login and no message text (only the guard's prompt has the text). The public line of a Chat Delivery is ordinary Chat History, without its sender.
 - Viewer text reaches GitHub only via a Mod's Promote/Attach, fenced, never as title or body (ADR-0016).
 - AI memory (ADR-0003, `ai/memory/`): SOUL.md is dreamer-only; the model never mints `users/<id>.md` ids. Viewer-steered content (Recap, Scratch, the Ritual's Transcript) is never placed in the system message.
 

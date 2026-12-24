@@ -1018,7 +1018,7 @@ mod tests {
         >::new(twitch_irc::ClientConfig::default());
         let lifecycle = Lifecycle::new();
         let task = tokio::spawn(run_volanta_handler(
-            crate::twitch::ChatSender::new(Arc::new(irc)),
+            crate::twitch::ChatSender::new(Arc::new(irc), None),
             "chan".into(),
             handle.clone(),
             hub.clone(),
@@ -1085,7 +1085,7 @@ mod tests {
         >::new(twitch_irc::ClientConfig::default());
         let lifecycle = Lifecycle::new();
         let task = tokio::spawn(run_volanta_handler(
-            crate::twitch::ChatSender::new(Arc::new(irc)),
+            crate::twitch::ChatSender::new(Arc::new(irc), None),
             "chan".into(),
             SettingsHandle::with_changes(settings, changes.clone()),
             Arc::new(hub),

@@ -14,6 +14,7 @@ use common::{TestBot, TestBotBuilder};
 use twitch_1337::commands::{
     Command, CommandCancelled, CommandContext, CommandRegistry, ExecutionClass,
 };
+use twitch_1337::twitch::mouth::Agent;
 
 type TestRegistry = CommandRegistry<FakeTransport, StaticLoginCredentials>;
 type TestCommand = dyn Command<FakeTransport, StaticLoginCredentials>;
@@ -178,6 +179,79 @@ async fn wait_history(bot: &TestBot, minimum: usize) {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+/// Chat saw the reply once, so history holds it once: Twitch may send the line
+/// back to us, and our own account never runs commands.
+#[tokio::test]
+async fn command_reply_enters_history_once_as_utility() {
+    let lb = FakeCommand::command(
+        "leaderboard",
+        "!lb",
+        ExecutionClass::Inline,
+        Action::reply("platz 1"),
+    );
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|settings| settings.ai.history.length = Some(10))
+        .with_command_registry(registry([lb]))
+        .spawn()
+        .await;
+
+    bot.send("alice", "!lb").await;
+    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "platz 1");
+    bot.send("bot", "platz 1").await;
+    bot.send("bot", "!lb").await;
+    bot.send("alice", "danke").await;
+
+    wait_history(&bot, 3).await;
+    let entries = bot.primary_history_snapshot().await;
+    let lines: Vec<_> = entries
+        .iter()
+        .map(|e| (e.username.as_str(), e.agent, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("alice", None, "!lb"),
+            ("bot", Some(Agent::Utility), "platz 1"),
+            ("alice", None, "danke"),
+        ]
+    );
+
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn admin_channel_replies_stay_out_of_history() {
+    let lb = FakeCommand::command(
+        "leaderboard",
+        "!lb",
+        ExecutionClass::Inline,
+        Action::reply("platz 1"),
+    );
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|settings| {
+            settings.ai.history.length = Some(10);
+            settings.twitch.admin_channel = Some(Some("adminchan".into()));
+        })
+        .with_command_registry(registry([lb]))
+        .spawn()
+        .await;
+
+    let line = common::irc_line::privmsg_as_broadcaster("adminchan", "alice", "!lb");
+    bot.transport.inject.send(line).await.expect("inject");
+    // The startup announce goes to the same channel.
+    while bot.expect_reply(Duration::from_secs(2)).await != "platz 1" {}
+    bot.send("alice", "danke").await;
+
+    wait_history(&bot, 1).await;
+    let entries = bot.primary_history_snapshot().await;
+    let texts: Vec<_> = entries.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(texts, ["danke"]);
+
+    bot.shutdown().await;
 }
 
 #[tokio::test]

@@ -57,3 +57,7 @@ no direction, so it does not link a sender to a message.
   sender needs a new decision that supersedes this one.
 - A test asserts that a full Rat run emits no sender or recipient identity
   and no text outside the guard span.
+
+## Amendments
+
+- 2026-12-23 (#1040): the text of a Chat Delivery, already public in chat, also enters the in-memory Chat History as a Utility line with no sender. Aurora and Grok may read it, and a Recap Note may paraphrase it. The prompts that contain it are exported with their `chat` spans; no span says who sent it. The decision is unchanged: no record joins a sender to a message. Their prompt says that nobody knows the sender and that they must not guess.

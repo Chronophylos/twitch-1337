@@ -151,10 +151,17 @@ The raw verbatim log of one day's channel messages. Not Memory: nobody curates
 it, and it exists to be the Ritual's input.
 _Avoid_: log, raw memory, chat history, recent chat.
 
+**Chat History**:
+The main channel's latest lines, held in memory: people, agents and Utility,
+each with its author. Refilled from the log service after a restart, if one is
+configured. Recent Chat and Recap are made from it.
+_Avoid_: Transcript, Recent Chat, log.
+
 **Recent Chat**:
 The uncompressed tail shown verbatim on a chat turn — other people's last N
 lines plus the speaking agent's own: Grok's latest reply, or every reply Aurora
-wrote in that span. For Aurora it starts after the last silence of 15 minutes
+wrote in that span. Utility's lines from that span are shown too, but do not
+count toward N. For Aurora it starts after the last silence of 15 minutes
 or more. Distinct from Recap (paraphrased older lines) and from the Transcript.
 Never curated, never read by the Ritual.
 _Avoid_: history, transcript, context window, recap.

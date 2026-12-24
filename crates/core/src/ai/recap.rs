@@ -24,6 +24,9 @@ pub const RECAP_FLUSH_AGE: SignedDuration = SignedDuration::from_mins(30);
 pub const RECAP_PARK_FAILURES: u32 = 5;
 pub const RECAP_BACKOFF_INITIAL: Duration = Duration::from_secs(2);
 pub const RECAP_BACKOFF_CAP: Duration = Duration::from_secs(300);
+/// How far a line's timestamp may be from its copy in the log service. Our own
+/// lines carry the time we sent them, the copy carries Twitch's.
+const REBIND_TOLERANCE: SignedDuration = SignedDuration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecapIdentity {
@@ -116,9 +119,15 @@ pub fn rebind_through_seq(log: &RecapChannelLog, entries: &[ChatHistoryEntry]) -
         return 0;
     }
     if let Some(fp) = &log.through_fp
-        && let Some(entry) = entries
+        && let Some((_, entry)) = entries
             .iter()
-            .find(|e| e.timestamp == fp.timestamp && e.username == fp.username && e.text == fp.text)
+            .map(|e| (e.timestamp.duration_since(fp.timestamp).abs(), e))
+            .filter(|(gap, e)| {
+                *gap <= REBIND_TOLERANCE
+                    && e.username.eq_ignore_ascii_case(&fp.username)
+                    && e.text.trim() == fp.text.trim()
+            })
+            .min_by_key(|(gap, _)| *gap)
     {
         return entry.seq;
     }
@@ -359,6 +368,54 @@ mod tests {
         let mut newer = e(2, "y", None);
         newer.timestamp = ts + SignedDuration::from_mins(1);
         assert_eq!(rebind_through_seq(&log, &[old, newer]), 1);
+    }
+
+    /// We stamp our own lines when we send them, Twitch a moment later. Without
+    /// the tolerance the bookmarked line was recapped again after a restart.
+    #[test]
+    fn bookmark_on_an_own_line_survives_a_restart() {
+        use crate::ai::chat_history::ChatHistoryBuffer;
+        use crate::ai::prefill::PrefilledMessage;
+        use crate::settings::test_handle;
+        use crate::twitch::echo::{EchoGuard, MouthIdentities};
+
+        let sent = Timestamp::now() - SignedDuration::from_hours(1);
+        let mut mouths = MouthIdentities::default();
+        mouths.register(Agent::Aurora, "Aurora_Bot", None);
+        mouths.register(Agent::Grok, "grok_bot", None);
+        let echo = EchoGuard::new(mouths, "Utility_Bot");
+        let row = |name: &str, parent: Option<&str>, text: &str, ms: i64| PrefilledMessage {
+            login: name.to_ascii_lowercase(),
+            display_name: name.into(),
+            user_id: None,
+            reply_to: parent.map(str::to_owned),
+            text: text.into(),
+            timestamp: sent + SignedDuration::from_millis(ms),
+        };
+        for (agent, login) in [
+            (Agent::Aurora, "Aurora_Bot"),
+            (Agent::Grok, "grok_bot"),
+            (Agent::Utility, "Utility_Bot"),
+        ] {
+            let mut live = ChatHistoryBuffer::new(test_handle());
+            live.push_bot_at(login, "platz 3", agent, sent);
+            let log = RecapChannelLog {
+                notes: vec![],
+                through_ts: Some(sent),
+                through_fp: Some(LineFingerprint::from_entry(&live.snapshot()[0])),
+            };
+            let rows = [
+                row(login, None, "platz 3", -4 * 3_600_000),
+                row("Lesh", None, "!lb", -1_000),
+                row(login, Some("Lesh"), "@Lesh platz 3", 300),
+                row("Jan", None, "ok", 5_000),
+            ];
+            let prefilled = ChatHistoryBuffer::from_prefill(test_handle(), rows, &echo);
+            let entries = prefilled.snapshot();
+            assert_eq!(rebind_through_seq(&log, &entries), 3, "{agent:?}");
+            // The same text from hours earlier is not the bookmarked line.
+            assert_eq!(rebind_through_seq(&log, &entries[..2]), 2, "{agent:?}");
+        }
     }
 
     #[test]

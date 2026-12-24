@@ -796,7 +796,7 @@ mod trace_tests {
         // Never sends, so it never connects.
         let (_incoming, client) =
             TwitchIRCClient::<TestTransport, TestLogin>::new(ClientConfig::default());
-        ChatSender::new(Arc::new(client))
+        ChatSender::new(Arc::new(client), None)
     }
 
     /// Dispatch one message that runs the command, through the background

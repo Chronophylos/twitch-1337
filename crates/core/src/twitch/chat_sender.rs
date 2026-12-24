@@ -9,6 +9,9 @@
 //! Send errors are logged, not propagated: a chat hiccup must not abort the
 //! caller's task. [`ChatSender::say`] and [`ChatSender::reply_no_byte_clamp`]
 //! return whether the line was handed to IRC.
+//!
+//! What [`ChatSender::say`] and [`ChatSender::reply`] post in the main channel
+//! also enters the Chat History as a Utility line (see [`UtilityLog`]).
 
 use std::sync::Arc;
 
@@ -16,6 +19,8 @@ use tracing::{error, warn};
 use twitch_irc::{
     TwitchIRCClient, login::LoginCredentials, message::PrivmsgMessage, transport::Transport,
 };
+
+use crate::{ai::chat_history::ChatHistory, twitch::mouth::Agent};
 
 /// Maximum byte length of the post-sanitize payload. Twitch enforces a
 /// 500-byte PRIVMSG limit; the 480-byte ceiling leaves headroom for IRC
@@ -95,6 +100,23 @@ pub fn sanitize_outbound(input: &str) -> String {
     out
 }
 
+/// Where the main channel's Utility lines are recorded. An entry holds only
+/// the public text, never who caused it (ADR-0018).
+pub struct UtilityLog {
+    pub history: ChatHistory,
+    /// Main channel login. Lines for any other channel are not recorded.
+    pub channel: String,
+    /// The utility account's login.
+    pub login: String,
+}
+
+impl UtilityLog {
+    pub(crate) async fn record(&self, text: String) {
+        let mut history = self.history.lock().await;
+        history.push_bot(self.login.as_str(), text, Agent::Utility);
+    }
+}
+
 /// Sanitizing wrapper around [`TwitchIRCClient`]. The only chat-send API
 /// the rest of the bot is allowed to call.
 pub struct ChatSender<T, L>
@@ -103,6 +125,7 @@ where
     L: LoginCredentials,
 {
     client: Arc<TwitchIRCClient<T, L>>,
+    log: Option<UtilityLog>,
 }
 
 impl<T, L> ChatSender<T, L>
@@ -110,8 +133,19 @@ where
     T: Transport,
     L: LoginCredentials,
 {
-    pub fn new(client: Arc<TwitchIRCClient<T, L>>) -> Arc<Self> {
-        Arc::new(Self { client })
+    /// `log` is `None` when there is no Chat History to record into.
+    pub fn new(client: Arc<TwitchIRCClient<T, L>>, log: Option<UtilityLog>) -> Arc<Self> {
+        Arc::new(Self { client, log })
+    }
+
+    /// The log and text to record once `cleaned` has been sent to `channel`.
+    fn history_line(&self, channel: &str, cleaned: &str) -> Option<(&UtilityLog, String)> {
+        let log = self.log.as_ref()?;
+        let text = cleaned.trim();
+        if text.is_empty() || !log.channel.eq_ignore_ascii_case(channel) {
+            return None;
+        }
+        Some((log, text.to_owned()))
     }
 
     /// Send `message` as a PRIVMSG to `channel`. Sanitizes the payload,
@@ -125,9 +159,13 @@ where
             warn!(%channel, "outbound message empty after sanitize, dropping");
             return false;
         }
+        let line = self.history_line(&channel, &cleaned);
         if let Err(error) = self.client.say(channel, cleaned).await {
             error!(?error, "chat send failed");
             return false;
+        }
+        if let Some((log, text)) = line {
+            log.record(text).await;
         }
         true
     }
@@ -135,9 +173,13 @@ where
     /// Reply to `privmsg` with `message`. Sanitizes the payload, drops empty
     /// results, and logs (does not propagate) IRC send errors.
     pub async fn reply(&self, privmsg: &PrivmsgMessage, message: impl Into<String>) {
-        let _ = self
-            .send_reply(privmsg, sanitize_outbound(&message.into()))
-            .await;
+        let cleaned = sanitize_outbound(&message.into());
+        let line = self.history_line(&privmsg.channel_login, &cleaned);
+        if self.send_reply(privmsg, cleaned).await
+            && let Some((log, text)) = line
+        {
+            log.record(text).await;
+        }
     }
 
     /// Like [`Self::reply`], but skips the 480-byte clamp. Agent replies are
@@ -148,7 +190,8 @@ where
     /// character policy.
     ///
     /// Returns whether the line was handed to IRC, so agent replies are only
-    /// recorded as speech when chat could have seen them.
+    /// recorded as speech when chat could have seen them. Not recorded here:
+    /// `TurnRunner::record_reply` does that, as the agent's own line.
     pub async fn reply_no_byte_clamp(
         &self,
         privmsg: &PrivmsgMessage,

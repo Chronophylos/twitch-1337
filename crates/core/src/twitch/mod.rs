@@ -12,4 +12,4 @@ pub mod seventv;
 pub mod token_storage;
 pub mod whisper;
 
-pub use chat_sender::ChatSender;
+pub use chat_sender::{ChatSender, UtilityLog};

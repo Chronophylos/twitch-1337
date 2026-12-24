@@ -23,9 +23,7 @@ pub struct BuildOpts {
     /// recent-chat lines: a line is self iff `entry.agent == Some(current_agent)`.
     pub current_agent: Agent,
     /// Lowercased logins the bot speaks under: the utility account plus any
-    /// configured mouths. Only consulted for entries with `agent: None`. Those
-    /// are people, except for what someone typed by hand from the utility
-    /// account.
+    /// configured mouths. Only consulted for entries with `agent: None`.
     pub self_logins: Vec<String>,
     /// Login of the speaking agent's own mouth, empty without one. Marks
     /// untagged lines from that account as its own.
