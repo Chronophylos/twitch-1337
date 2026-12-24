@@ -169,6 +169,24 @@ pub async fn run_my_handler<T, L>(
 
 New chat command: implement `Command` and register it in `commands.rs`.
 
+## Adding an AI tool
+
+Every tool of Aurora and Grok except the Memory tools implements `AiTool` (`crates/core/src/ai/toolbox.rs`), holds its own clients and states its own rules. `ai/turn.rs` needs no edit.
+
+1. A module `crates/core/src/ai/<name>_tool.rs` with the tool: a `pub(crate)` struct, so clippy reports one that is never added.
+2. A `mod` line in `crates/core/src/ai/mod.rs`.
+3. A `toolbox.add(...)` in `crates/core/src/twitch/handlers/ai_tools.rs`, only when its backend is configured. The order there is the request order.
+4. Its name in the expected list of `every_tool_is_offered_in_a_fixed_order_per_agent` (`crates/core/tests/ai/grok.rs`).
+
+Only when needed: a prompt section in `preset.ron`, opened with `{% if "<tool>" in tools %}` (`docs/ai-prompts.md`).
+
+The compiler makes you write every field of `ToolRules`, but only a review catches a wrong value:
+
+- `audience`: `Both` also gives the tool to Grok.
+- `limit`: `Limit::None` on a paid or rate-limited service lets one Turn use it up.
+- `on_shutdown`: `Drop` cuts a running call, so never use it on a tool that writes.
+- `public`: `None` hides the tool from `/commands`; a Viewer-Facing Tool needs its public text here.
+
 ## Testing
 
 - Add a test only for a bug fix (reproduce first) or an edge case no existing test covers. It must fail on a plausible user-visible regression; never pin defaults, wording, HTML substrings, serde/derive output, or wiring. Extend an existing table-driven test before writing a new fn.
