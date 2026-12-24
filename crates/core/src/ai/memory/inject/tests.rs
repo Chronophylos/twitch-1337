@@ -36,45 +36,6 @@ fn grok_line_on_aurora_turn_is_not_self() {
     assert!(line.contains(" Grok (self): "), "got: {line}");
 }
 
-/// Prefilled history carries `agent: None` (the speaking agent was never
-/// recorded), so after a restart the bot would read its own past lines back
-/// as a stranger's for the whole prefill window without the login fallback.
-#[test]
-fn format_entry_line_untagged_bot_login_is_self() {
-    let ts = jiff::Timestamp::now();
-    let prefilled = ChatHistoryEntry {
-        seq: 1,
-        username: "GrokBot".into(),
-        display_name: None,
-        user_id: None,
-        text: "nuh uh".into(),
-        source: ChatHistorySource::User,
-        agent: None,
-        answers: None,
-        timestamp: ts,
-    };
-    let self_logins = vec!["chronophylosbot".to_string(), "grokbot".to_string()];
-
-    // Case-insensitive, and it does not matter which agent is speaking now:
-    // the tag is only about whether the bot said it.
-    let line = format_entry_line(&prefilled, Agent::Aurora, &self_logins);
-    assert!(line.contains(" GrokBot (self): "), "got: {line}");
-    let line = format_entry_line(&prefilled, Agent::Grok, &self_logins);
-    assert!(line.contains(" GrokBot (self): "), "got: {line}");
-
-    // A real viewer stays a third party.
-    let viewer = ChatHistoryEntry {
-        username: "someviewer".into(),
-        ..prefilled.clone()
-    };
-    let line = format_entry_line(&viewer, Agent::Aurora, &self_logins);
-    assert!(line.ends_with(" someviewer: nuh uh"), "got: {line}");
-
-    // An empty list is the pre-mouths behavior: nothing is self.
-    let line = format_entry_line(&prefilled, Agent::Aurora, &[]);
-    assert!(line.ends_with(" GrokBot: nuh uh"), "got: {line}");
-}
-
 async fn test_store() -> (MemoryStore, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let store = MemoryStore::open(tmp.path(), test_handle()).await.unwrap();
@@ -150,8 +111,8 @@ async fn grok_tail_keeps_only_latest_own_line() {
 }
 
 /// A streak: two viewers ask before the first answer is out. Aurora must see
-/// each question right before her answer to it, and only her own mouth's lines
-/// as hers: recovered command output of the utility bot is not her talking,
+/// each question right before her answer to it, and only her own lines as hers:
+/// recovered command output of the utility bot is not her talking,
 /// and a question to Grok stays where it was asked.
 #[tokio::test]
 async fn aurora_sees_her_answers_as_a_conversation() {
@@ -161,8 +122,8 @@ async fn aurora_sees_her_answers_as_a_conversation() {
     let trigger_seq = {
         let mut h = buf.lock().await;
         h.push_user_at("alice", "morgen", now);
-        h.push_user_at("mouth", "recovered answer", now);
-        h.push_user_at("utility", "command output", now);
+        h.push_bot_at("mouth", "recovered answer", Agent::Aurora, now);
+        h.push_bot_at("utility", "command output", Agent::Utility, now);
         h.push_user_with_identity_at("lesh", None, Some("1"), "!ai year in review?", now);
         h.push_user_with_identity_at("jan", None, Some("2"), "!ai der track?", now);
         for (id, text) in [("1", "alex adams"), ("2", "guter drop")] {
@@ -203,13 +164,251 @@ async fn aurora_sees_her_answers_as_a_conversation() {
     use llm::Role::{Assistant, User};
     let want = [
         (Assistant, "recovered answer"),
-        (User, "lesh: !ai year in review?"),
+        (User, "utility: command output\nlesh: !ai year in review?"),
         (Assistant, "alex adams"),
         (User, "jan: !ai der track?"),
         (Assistant, "guter drop"),
         (User, "lesh: UM\njan: @grok stimmt das?\nGrok: ja"),
     ];
     assert_eq!(got, want.map(|(role, text)| (role, text.to_owned())));
+}
+
+/// Without the author on each recovered line, a restart turned the bot's own
+/// posts into a stranger's, and one agent's answers into the other's.
+#[tokio::test]
+async fn prefilled_lines_know_their_author() {
+    use crate::ai::chat_log_tool::{SEARCH_CHAT_TOOL_NAME, execute_search_chat};
+    use crate::ai::prefill::PrefilledMessage;
+    use crate::ai::recap::{format_batch_line, identities_from_batch};
+    use crate::twitch::echo::{EchoGuard, MouthIdentities};
+    use llm::Role::{Assistant, User};
+
+    let (store, _tmp) = test_store().await;
+    let now = jiff::Timestamp::now();
+    let settings = test_handle().load();
+    let aurora = settings.ai.aurora.persona_name.as_str();
+    let grok = settings.ai.grok.persona_name.as_str();
+
+    let mut mouths = MouthIdentities::default();
+    mouths.register(Agent::Aurora, "aurorabot", Some("42"));
+    mouths.register(Agent::Grok, "grokbot", Some("77"));
+    let echo = EchoGuard::new(mouths, "UtilityBot");
+    let row = |name: &str, id: &str, reply_to: Option<&str>, text: &str| PrefilledMessage {
+        login: name.to_ascii_lowercase(),
+        display_name: name.into(),
+        user_id: Some(id.into()),
+        reply_to: reply_to.map(str::to_owned),
+        text: text.into(),
+        timestamp: now,
+    };
+    let rows = [
+        row("Lesh", "1", Some("Jan"), "@Jan moin"),
+        row("UtilityBot", "99", Some("Lesh"), "@Lesh platz 3"),
+        row("GrokBot", "77", Some("Lesh"), "@Lesh stimmt"),
+        // Only the mention Twitch added goes, in whatever casing.
+        row("AuroraBot", "42", Some("Lesh"), "@lesh @Lesh hallo"),
+        row("Jan", "2", None, "ok"),
+    ];
+    let buffer = ChatHistoryBuffer::from_prefill(test_handle(), rows, &echo);
+    let history = Arc::new(Mutex::new(buffer));
+
+    let ts = format!("[{}] ", crate::util::to_berlin(now).strftime("%H:%M"));
+    let context = async |agent: Agent| {
+        let opts = BuildOpts {
+            primary_history: Some(history.clone()),
+            current_agent: agent,
+            ..build_opts()
+        };
+        build_chat_turn_context(&store, opts).await.unwrap()
+    };
+    let ctx = context(Agent::Aurora).await;
+    assert_eq!(
+        ctx.recent_chat.replace(&ts, ""),
+        format!("## Recent chat (#chan)\nLesh: @Jan moin\nutilitybot: platz 3\n{grok}: stimmt")
+    );
+    let exchanges: Vec<_> = ctx
+        .exchanges
+        .iter()
+        .map(|m| (m.role, m.content.replace(&ts, "")))
+        .collect();
+    assert_eq!(
+        exchanges,
+        [
+            (Assistant, "@Lesh hallo".to_owned()),
+            (User, "Jan: ok".to_owned()),
+        ]
+    );
+    assert_eq!(
+        context(Agent::Grok).await.recent_chat.replace(&ts, ""),
+        format!(
+            "## Recent chat (#chan)\nLesh: @Jan moin\nutilitybot: platz 3\n\
+             {grok} (self): stimmt\n{aurora}: @Lesh hallo\nJan: ok"
+        )
+    );
+
+    let call = llm::ToolCall {
+        id: "call_1".into(),
+        name: SEARCH_CHAT_TOOL_NAME.into(),
+        arguments: serde_json::json!({ "limit": 10 }),
+        arguments_parse_error: None,
+    };
+    for (agent, name) in [(Agent::Aurora, aurora), (Agent::Grok, grok)] {
+        let found = execute_search_chat(&history, agent, &[], "n", &call)
+            .await
+            .content;
+        assert_eq!(found.matches("(self)").count(), 1, "{found}");
+        assert!(found.contains(&format!("{name} (self): ")), "{found}");
+    }
+
+    let entries = history.lock().await.snapshot();
+    let batch: Vec<_> = entries
+        .iter()
+        .map(|e| format_batch_line(e, &[]).replace(&ts, ""))
+        .collect();
+    assert_eq!(
+        batch,
+        [
+            "Lesh: @Jan moin",
+            "bot: platz 3",
+            "Grok: stimmt",
+            "Aurora: @Lesh hallo",
+            "Jan: ok",
+        ]
+    );
+    let people: Vec<_> = identities_from_batch(&entries.iter().collect::<Vec<_>>())
+        .into_iter()
+        .map(|i| i.login)
+        .collect();
+    assert_eq!(people, ["lesh", "jan"]);
+}
+
+/// Command output and ads must not push viewers out of the window, nor tie two
+/// conversations together. The line someone is asking about still shows.
+#[tokio::test]
+async fn utility_lines_neither_fill_the_window_nor_bridge_a_pause() {
+    struct Case {
+        agents: &'static [Agent],
+        n: usize,
+        recap_enabled: bool,
+        /// Author, minutes ago, text.
+        lines: &'static [(&'static str, i64, &'static str)],
+        want: &'static [&'static str],
+    }
+    let cases = [
+        Case {
+            agents: &[Agent::Aurora, Agent::Grok],
+            n: 2,
+            recap_enabled: false,
+            lines: &[
+                ("viewer", 6, "outside the window"),
+                ("viewer", 5, "one"),
+                ("utility", 4, "ad 1"),
+                ("utility", 3, "ad 2"),
+                ("utility", 2, "ad 3"),
+                ("viewer", 0, "two"),
+            ],
+            want: &["one", "ad 1", "ad 2", "ad 3", "two"],
+        },
+        // The Recap stretch must not add a Utility line a second time.
+        Case {
+            agents: &[Agent::Aurora, Agent::Grok],
+            n: 1,
+            recap_enabled: true,
+            lines: &[
+                ("viewer", 3, "one"),
+                ("utility", 2, "ad"),
+                ("viewer", 1, "two"),
+                ("viewer", 0, "three"),
+            ],
+            want: &["one", "ad", "two", "three"],
+        },
+        Case {
+            agents: &[Agent::Aurora],
+            n: 20,
+            recap_enabled: false,
+            lines: &[
+                ("viewer", 25, "old topic"),
+                ("utility", 12, "ad"),
+                ("viewer", 0, "new topic"),
+            ],
+            want: &["ad", "new topic"],
+        },
+        Case {
+            agents: &[Agent::Aurora],
+            n: 20,
+            recap_enabled: false,
+            lines: &[
+                ("viewer", 40, "old topic"),
+                ("utility", 20, "old ad"),
+                ("utility", 1, "alert"),
+                ("viewer", 0, "what is that?"),
+            ],
+            want: &["alert", "what is that?"],
+        },
+        // Posts all night long must not chain back from the first question.
+        Case {
+            agents: &[Agent::Aurora, Agent::Grok],
+            n: 20,
+            recap_enabled: false,
+            lines: &[
+                ("utility", 30, "ad 1"),
+                ("utility", 20, "ad 2"),
+                ("utility", 10, "ad 3"),
+                ("viewer", 0, "morning"),
+            ],
+            want: &["ad 3", "morning"],
+        },
+        // Grok's latest line is kept however old it is, the ads after it are not.
+        Case {
+            agents: &[Agent::Grok],
+            n: 2,
+            recap_enabled: false,
+            lines: &[
+                ("grok", 9, "own answer"),
+                ("utility", 8, "old ad 1"),
+                ("utility", 7, "old ad 2"),
+                ("viewer", 6, "outside the window"),
+                ("viewer", 2, "one"),
+                ("utility", 1, "ad"),
+                ("viewer", 0, "two"),
+            ],
+            want: &["own answer", "one", "ad", "two"],
+        },
+    ];
+
+    let (store, _tmp) = test_store().await;
+    let now = jiff::Timestamp::now();
+    for case in &cases {
+        let buf = history_buffer();
+        {
+            let mut h = buf.lock().await;
+            for &(author, mins, text) in case.lines {
+                let at = now - jiff::SignedDuration::from_mins(mins);
+                match author {
+                    "utility" => h.push_bot_at(author, text, Agent::Utility, at),
+                    "grok" => h.push_bot_at(author, text, Agent::Grok, at),
+                    _ => h.push_user_at(author, text, at),
+                }
+            }
+        }
+        for &agent in case.agents {
+            let opts = BuildOpts {
+                primary_history: Some(buf.clone()),
+                current_agent: agent,
+                n: case.n,
+                recap_enabled: case.recap_enabled,
+                ..build_opts()
+            };
+            let ctx = build_chat_turn_context(&store, opts).await.unwrap();
+            let shown: Vec<_> = ctx
+                .recent_chat
+                .lines()
+                .filter_map(|line| line.split_once(": "))
+                .map(|(_, text)| text)
+                .collect();
+            assert_eq!(shown, case.want, "{agent:?}");
+        }
+    }
 }
 
 #[tokio::test]

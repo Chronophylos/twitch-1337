@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::ai::prefill::PrefilledMessage;
 use crate::settings::SettingsHandle;
+use crate::twitch::echo::EchoGuard;
 use crate::twitch::mouth::Agent;
 
 pub const MAX_TOOL_RESULT_MESSAGES: usize = 200;
@@ -39,6 +40,13 @@ pub struct ChatHistoryEntry {
     pub timestamp: Timestamp,
 }
 
+impl ChatHistoryEntry {
+    /// Command output, schedules and reminders: neither a person nor an agent.
+    pub fn is_utility(&self) -> bool {
+        self.agent == Some(Agent::Utility)
+    }
+}
+
 #[derive(Debug)]
 pub struct ChatHistoryBuffer {
     settings: SettingsHandle,
@@ -70,10 +78,14 @@ impl ChatHistoryBuffer {
         }
     }
 
-    pub fn from_prefill<I>(settings: SettingsHandle, messages: I) -> Self
+    /// Fill a new buffer with recovered lines. `echo` decides whose they are:
+    /// the bot's own are tagged like live ones and lose the `@name ` Twitch
+    /// put in front of a reply.
+    pub fn from_prefill<I>(settings: SettingsHandle, messages: I, echo: &EchoGuard) -> Self
     where
         I: IntoIterator<Item = PrefilledMessage>,
     {
+        let current = settings.load();
         let mut buf = Self::new(settings);
         let cap = buf.current_capacity();
         let mut items: Vec<PrefilledMessage> = messages.into_iter().collect();
@@ -81,13 +93,27 @@ impl ChatHistoryBuffer {
             items.drain(..items.len() - cap);
         }
         for m in items {
-            buf.push_user_with_identity_at(
-                m.login,
-                Some(&m.display_name),
-                m.user_id.as_deref(),
-                m.text,
-                m.timestamp,
-            );
+            let user_id = m.user_id.as_deref();
+            let Some(agent) = echo.agent_for(user_id.unwrap_or_default(), &m.login) else {
+                buf.push_user_with_identity_at(
+                    m.login,
+                    Some(&m.display_name),
+                    user_id,
+                    m.text,
+                    m.timestamp,
+                );
+                continue;
+            };
+            let persona = match agent {
+                Agent::Aurora => Some(current.ai.aurora.persona_name.as_str()),
+                Agent::Grok => Some(current.ai.grok.persona_name.as_str()),
+                Agent::Utility => None,
+            };
+            let text = match &m.reply_to {
+                Some(parent) => strip_reply_mention(&m.text, parent),
+                None => m.text.as_str(),
+            };
+            buf.push_bot_with_identity_at(m.login, persona, agent, text, None, m.timestamp);
         }
         buf
     }
@@ -321,6 +347,14 @@ impl ChatHistoryBuffer {
     }
 }
 
+/// `text` without one leading `@<parent> `.
+fn strip_reply_mention<'a>(text: &'a str, parent: &str) -> &'a str {
+    text.strip_prefix('@')
+        .and_then(|rest| rest.split_once(' '))
+        .filter(|(name, _)| name.eq_ignore_ascii_case(parent))
+        .map_or(text, |(_, rest)| rest)
+}
+
 // Recap-eligibility windows over a history snapshot. Shared by the Recap
 // batcher and the Recent Chat renderer, so they live with the entry type
 // rather than in either consumer.
@@ -333,7 +367,8 @@ pub fn is_own(entry: &ChatHistoryEntry, agent: Agent, self_logins: &[String]) ->
     }
 }
 
-/// Newest `n` lines that are not this agent's own, oldest-first.
+/// Newest `n` lines that are neither this agent's own nor Utility's,
+/// oldest-first.
 pub fn n_not_own<'a>(
     entries: &'a [ChatHistoryEntry],
     n: usize,
@@ -342,7 +377,7 @@ pub fn n_not_own<'a>(
 ) -> Vec<&'a ChatHistoryEntry> {
     let mut picked: Vec<&ChatHistoryEntry> = Vec::with_capacity(n);
     for entry in entries.iter().rev() {
-        if is_own(entry, agent, self_logins) {
+        if entry.is_utility() || is_own(entry, agent, self_logins) {
             continue;
         }
         picked.push(entry);
@@ -501,10 +536,12 @@ mod tests {
                     login: login.into(),
                     display_name: login.into(),
                     user_id: None,
+                    reply_to: None,
                     text: text.into(),
                     timestamp: Timestamp::now(),
                 }
             }),
+            &EchoGuard::disabled(),
         );
 
         let page = buffer.query(ChatHistoryQuery {

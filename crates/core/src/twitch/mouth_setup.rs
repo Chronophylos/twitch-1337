@@ -54,7 +54,7 @@ pub async fn build_mouths(
     .await;
     (
         Arc::new(MouthRouter { aurora, grok }),
-        Arc::new(EchoGuard::new(identities)),
+        Arc::new(EchoGuard::new(identities, &config.twitch.username)),
     )
 }
 

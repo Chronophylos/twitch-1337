@@ -252,7 +252,12 @@ async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
         input.through_seq = rebind_through_seq(&input.log, entries);
     }
 
-    let eligible = eligible(entries, input.n as usize, input.through_seq, self_logins);
+    // A batch starts with a person or an agent, or a night of schedule posts
+    // would become a note of its own. The bookmark moves past skipped lines.
+    let eligible: Vec<_> = eligible(entries, input.n as usize, input.through_seq, self_logins)
+        .into_iter()
+        .skip_while(|e| e.is_utility())
+        .collect();
     if !should_flush(&eligible, input.batch_size, entries, input.capacity) {
         return FlushAttempt::Idle;
     }
@@ -867,6 +872,86 @@ mod tests {
         let mut entries = vec![grok_entry(1)];
         entries[0].timestamp = Timestamp::now() - RECAP_FLUSH_AGE - SignedDuration::from_secs(1);
         assert!(should_flush(&[&entries[0]], 40, &entries, 200));
+    }
+
+    /// Schedule posts from a quiet night must neither get a note of their own
+    /// nor push the morning's chat out of the first batch.
+    #[tokio::test]
+    async fn utility_lines_alone_are_not_recapped() {
+        struct Recorder(Mutex<Vec<String>>);
+
+        #[async_trait]
+        impl LlmClient for Recorder {
+            async fn chat_completion(&self, req: ChatCompletionRequest) -> LlmResult<String> {
+                let lines: Vec<_> = req.messages[1]
+                    .content
+                    .lines()
+                    .filter_map(|line| line.split_once("] "))
+                    .map(|(_, line)| line)
+                    .collect();
+                self.0.lock().await.push(lines.join(", "));
+                Ok("ok".into())
+            }
+
+            async fn chat_completion_with_tools(
+                &self,
+                _: llm::ToolChatCompletionRequest,
+            ) -> LlmResult<llm::ToolChatCompletionResponse> {
+                unimplemented!()
+            }
+        }
+
+        let mut s = (*test_settings("tiny-model").load()).clone();
+        s.ai.recap.batch_size = 3;
+        let settings = SettingsHandle::from_settings(s);
+        let primary = Arc::new(Mutex::new(ChatHistoryBuffer::new(settings.clone())));
+        let dir = tempfile::tempdir().unwrap();
+        let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
+        let llm = Recorder(Mutex::new(Vec::new()));
+        let mut last_seen = None;
+        let mut backoff = BatcherBackoff {
+            current: Duration::ZERO,
+            until: None,
+        };
+
+        // n = 2 keeps the newest two viewer lines out of each batch.
+        let steps: [(&[&str], &[&str], u64); 3] = [
+            (&["ad", "ad", "ad", "ad", "ad"], &[], 0),
+            (
+                &["v1", "ad", "v2", "v3", "v4"],
+                &["v1: hi, bot: ad, v2: hi"],
+                8,
+            ),
+            (
+                &["v5", "v6", "v7"],
+                &["v1: hi, bot: ad, v2: hi", "v3: hi, v4: hi, v5: hi"],
+                11,
+            ),
+        ];
+        for (authors, batches, through_seq) in steps {
+            {
+                let mut buf = primary.lock().await;
+                for &author in authors {
+                    if author == "ad" {
+                        buf.push_bot("utility", "ad", Agent::Utility);
+                    } else {
+                        buf.push_user(author, "hi");
+                    }
+                }
+            }
+            recap_batcher_tick(BatcherTickParams {
+                handle: &handle,
+                settings: &settings,
+                llm: &llm,
+                primary: &primary,
+                self_logins: &[],
+                last_seen_profile: &mut last_seen,
+                backoff: &mut backoff,
+            })
+            .await;
+            assert_eq!(*llm.0.lock().await, batches);
+            assert_eq!(handle.primary_through_seq().await, through_seq);
+        }
     }
 
     struct SlowOkLlm;

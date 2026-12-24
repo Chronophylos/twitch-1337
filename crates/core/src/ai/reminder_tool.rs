@@ -168,7 +168,7 @@ mod tests {
         .unwrap();
         let mut mouths = MouthIdentities::default();
         mouths.register(Agent::Aurora, "aurorabot", Some("99"));
-        let echo = EchoGuard::new(mouths);
+        let echo = EchoGuard::new(mouths, "utility");
         let recent = BTreeMap::from([
             ("noid".into(), "".into()),
             ("nonnumeric".into(), "abc".into()),

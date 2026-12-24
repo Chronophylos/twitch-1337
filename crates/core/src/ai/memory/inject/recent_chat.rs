@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::SignedDuration;
 use llm::{Message, Role};
 
-use crate::ai::chat_history::{ChatHistoryEntry, ChatHistorySource, eligible, is_own, n_not_own};
+use crate::ai::chat_history::{ChatHistoryEntry, eligible, is_own, n_not_own};
 use crate::twitch::mouth::Agent;
 
 use super::BuildOpts;
@@ -52,9 +52,11 @@ pub(super) fn user_pack_tier(
 /// Render the `## Recent chat (#login)` section from the N-not-own window, with
 /// optional Recap stretch, plus own lines: Grok's latest one, or every line
 /// Aurora wrote since the window starts (at least her latest). Aurora's is cut
-/// at the last [`CONVERSATION_PAUSE`]. `mentioned` holds the lowercased
-/// usernames of every line that survived. Returns `None` for a missing or
-/// empty buffer.
+/// at the last [`CONVERSATION_PAUSE`]. Utility's lines since the oldest line of
+/// someone else are added last: they neither count toward N nor keep a
+/// conversation going.
+/// `mentioned` holds the lowercased usernames of every line that survived.
+/// Returns `None` for a missing or empty buffer.
 async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     let buf = opts.primary_history.as_ref()?;
     let snapshot: Vec<ChatHistoryEntry> = buf.lock().await.snapshot();
@@ -73,7 +75,7 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
         let stretch = eligible(&snapshot, n, opts.recap_through_seq, self_logins);
         let mut seen: std::collections::BTreeSet<u64> = others.iter().map(|e| e.seq).collect();
         for entry in stretch {
-            if is_own(entry, current_agent, self_logins) {
+            if entry.is_utility() || is_own(entry, current_agent, self_logins) {
                 continue;
             }
             if seen.insert(entry.seq) {
@@ -106,16 +108,26 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
         chosen.drain(..=before);
     }
 
-    if chosen.is_empty() {
-        return None;
-    }
+    // An own line can be far older than the window. Starting there would show
+    // every Utility line since, without the chat between them.
+    let first = *chosen
+        .iter()
+        .find(|e| !opts.is_own_line(e))
+        .or(chosen.first())?;
+    let (before, after) = snapshot.split_at(snapshot.partition_point(|e| e.seq < first.seq));
+    // Someone may be asking about an alert posted right before they spoke.
+    chosen.extend(before.iter().rev().take_while(|e| {
+        e.is_utility() && first.timestamp.duration_since(e.timestamp) < CONVERSATION_PAUSE
+    }));
+    chosen.extend(after.iter().filter(|e| e.is_utility()));
+    chosen.sort_by_key(|e| e.seq);
 
     let mut mentioned: BTreeSet<String> = BTreeSet::new();
     let mut users: BTreeMap<String, String> = BTreeMap::new();
     for entry in &chosen {
         mentioned.insert(entry.username.to_ascii_lowercase());
         let login = entry.username.to_ascii_lowercase();
-        if entry.source == ChatHistorySource::User
+        if entry.agent.is_none()
             && let Some(id) = entry.user_id.as_deref()
             && !id.is_empty()
             && id.bytes().all(|b| b.is_ascii_digit())
@@ -211,8 +223,8 @@ pub(crate) fn format_entry_line(
         .as_deref()
         .filter(|s| !s.is_empty())
         .unwrap_or(entry.username.as_str());
-    // Tagged rows are authoritative. Untagged ones only come from prefill, where
-    // the speaking agent was never recorded, so fall back to the login.
+    // Tagged rows are authoritative. Untagged ones are people, except for what
+    // someone typed by hand from the utility account.
     let is_self = match entry.agent {
         Some(agent) => agent == current_agent,
         None => self_logins
@@ -242,11 +254,11 @@ mod reminder_tests {
             ("Reused", Some("13")),
             ("noid", None),
             ("badid", Some("id")),
-            ("utility", Some("99")),
             ("bad-name", Some("14")),
         ] {
             history.push_user_with_identity(login, None, id, "visible");
         }
+        history.push_bot("utility", "visible", Agent::Utility);
         history.push_bot("bot", "bot line", Agent::Grok);
         let mut opts = BuildOpts {
             inject_byte_budget: 4096,

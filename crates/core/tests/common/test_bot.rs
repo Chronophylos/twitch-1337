@@ -592,13 +592,6 @@ impl TestBotBuilder {
             } else {
                 None
             };
-            let chat_ctx = twitch_1337::ai::chat_context::ChatContext::build(
-                &settings_handle,
-                self.config.ai.is_some(),
-                &channel,
-                recap_handle.as_deref(),
-            )
-            .await;
 
             let (aviation_tracker_tx, aviation_tracker_rx) = {
                 let (tx, rx) =
@@ -651,14 +644,32 @@ impl TestBotBuilder {
             // Per-agent mouths + echo suppression. Tests with a configured
             // mouth identity / fake mouths bypass production `build_mouths`
             // (which performs live Helix I/O) via the stub pair.
-            let (mouths, echo) = match build_mouths_override(self.mouth_identity, self.fake_mouths)
-            {
+            let (mouths, echo) = match build_mouths_override(
+                self.mouth_identity,
+                self.fake_mouths,
+                &self.config.twitch.username,
+            ) {
                 Some(pair) => pair,
                 None => {
                     twitch_1337::twitch::mouth_setup::build_mouths(&self.config, data_dir.path())
                         .await
                 }
             };
+
+            let rows = twitch_1337::ai::chat_context::ChatContext::fetch(
+                &settings_handle,
+                self.config.ai.is_some(),
+                &channel,
+            )
+            .await;
+            let chat_ctx = twitch_1337::ai::chat_context::ChatContext::build(
+                &settings_handle,
+                rows,
+                &echo,
+                &channel,
+                recap_handle.as_deref(),
+            )
+            .await;
 
             // 7TV emote grounding; `None` unless AI + `ai.emotes` + tracker.
             let emote_provider = twitch_1337::twitch::seventv::build_emote_provider(
@@ -1281,6 +1292,7 @@ impl Mouth for FakeMouth {
 fn build_mouths_override(
     identity: Option<(String, String)>,
     fake_mouths: Vec<(Agent, FakeMouth)>,
+    utility_login: &str,
 ) -> Option<(Arc<MouthRouter>, Arc<EchoGuard>)> {
     if identity.is_none() && fake_mouths.is_empty() {
         return None;
@@ -1310,7 +1322,10 @@ fn build_mouths_override(
         }
     }
 
-    Some((Arc::new(router), Arc::new(EchoGuard::new(identities))))
+    Some((
+        Arc::new(router),
+        Arc::new(EchoGuard::new(identities, utility_login)),
+    ))
 }
 
 #[derive(Debug, Clone)]

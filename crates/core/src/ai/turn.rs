@@ -508,8 +508,8 @@ impl TurnRunner {
                 .map(|c| c.primary_login.clone())
                 .unwrap_or_else(|| input.channel_login.clone()),
             current_agent: agent,
-            // Every login the bot speaks under. Only used to rescue `(self)` on
-            // prefilled rows, which carry no agent tag.
+            // Every login the bot speaks under. Only used to mark `(self)` on
+            // rows without an agent tag.
             self_logins: self_logins.clone(),
             agent_login: self.mouths.login_for(agent).unwrap_or_default().to_owned(),
             trigger_seq: input.trigger_seq,
@@ -530,6 +530,7 @@ impl TurnRunner {
                     .await
                     .snapshot()
                     .iter()
+                    .filter(|e| !e.is_utility())
                     .map(|e| inject::format_entry_line(e, agent, &build_opts.self_logins))
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -1531,6 +1532,7 @@ mod turn_tests {
             }),
             echo: Arc::new(crate::twitch::echo::EchoGuard::new(
                 MouthIdentities::default(),
+                "utilitybot",
             )),
             dhl: None,
             rdap: Arc::new(crate::rdap::RdapClient::with_base_url(

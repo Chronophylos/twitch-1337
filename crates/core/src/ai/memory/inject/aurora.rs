@@ -23,13 +23,12 @@ pub struct BuildOpts {
     /// recent-chat lines: a line is self iff `entry.agent == Some(current_agent)`.
     pub current_agent: Agent,
     /// Lowercased logins the bot speaks under: the utility account plus any
-    /// configured mouths. Only consulted for entries with `agent: None`, which
-    /// is what `ChatHistoryBuffer::from_prefill` produces — recovered history
-    /// carries no agent tag, so without this the bot reads its own past lines
-    /// back as a stranger's for the whole prefill window after a restart.
+    /// configured mouths. Only consulted for entries with `agent: None`. Those
+    /// are people, except for what someone typed by hand from the utility
+    /// account.
     pub self_logins: Vec<String>,
-    /// Login of the speaking agent's own mouth, empty without one. Tells its
-    /// untagged (prefilled) lines from the utility bot's command output.
+    /// Login of the speaking agent's own mouth, empty without one. Marks
+    /// untagged lines from that account as its own.
     pub agent_login: String,
     /// `seq` of the message being answered. Aurora's rendered chat omits it.
     pub trigger_seq: Option<u64>,

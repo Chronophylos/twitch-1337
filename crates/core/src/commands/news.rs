@@ -112,6 +112,7 @@ impl NewsCommand {
             let buf = chat.primary_history.lock().await;
             buf.snapshot()
         };
+        snapshot.retain(|entry| !entry.is_utility());
 
         if snapshot.last().is_some_and(|entry| {
             entry.username.eq_ignore_ascii_case(user) && entry.text == current_message

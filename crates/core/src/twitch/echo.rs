@@ -124,13 +124,16 @@ struct PendingIds {
 /// the broadcast channel, so it doesn't treat its own speech as chat input.
 pub struct EchoGuard {
     identities: MouthIdentities,
+    /// Lowercased; empty matches nobody.
+    utility_login: String,
     pending: Mutex<PendingIds>,
 }
 
 impl EchoGuard {
-    pub fn new(identities: MouthIdentities) -> Self {
+    pub fn new(identities: MouthIdentities, utility_login: &str) -> Self {
         Self {
             identities,
+            utility_login: utility_login.to_ascii_lowercase(),
             pending: Mutex::new(PendingIds {
                 order: VecDeque::new(),
                 set: HashSet::new(),
@@ -141,7 +144,7 @@ impl EchoGuard {
     /// No known mouth identities and nothing ever pending — used where echo
     /// suppression isn't wired up (e.g. no AI mouths configured).
     pub fn disabled() -> Self {
-        Self::new(MouthIdentities::default())
+        Self::new(MouthIdentities::default(), "")
     }
 
     /// Records an outgoing message id as pending so a later [`Self::classify`]
@@ -195,19 +198,19 @@ impl EchoGuard {
                 .contains(&sender_login.to_ascii_lowercase())
     }
 
-    /// Which agent owns this mouth identity, if any. Login/user-id only —
-    /// never the pending outgoing-id set, so a Follow-up still resolves after
-    /// the 30s echo TTL and a stale pending id can never pick an agent.
+    /// Which agent owns this account, if any: a Mouth by user id or login,
+    /// else Utility by login. Never the pending outgoing-id set, so a
+    /// Follow-up still resolves after the 30s echo TTL and a stale pending id
+    /// can never pick an agent.
     pub fn agent_for(&self, sender_id: &str, sender_login: &str) -> Option<Agent> {
+        let login = sender_login.to_ascii_lowercase();
         self.identities
             .agent_by_user_id
             .get(sender_id)
+            .or_else(|| self.identities.agent_by_login.get(&login))
             .copied()
             .or_else(|| {
-                self.identities
-                    .agent_by_login
-                    .get(&sender_login.to_ascii_lowercase())
-                    .copied()
+                (!login.is_empty() && login == self.utility_login).then_some(Agent::Utility)
             })
     }
 
@@ -260,7 +263,7 @@ mod tests {
             "aurora_bot",
             Some("42"),
         );
-        let guard = EchoGuard::new(ids);
+        let guard = EchoGuard::new(ids, "utility_bot");
         guard.register("mid1").await;
         assert_eq!(
             guard.classify("42", "whatever", "mid1").await,
@@ -302,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_for_maps_aurora_and_grok_by_id_or_login() {
+    fn agent_for_maps_every_account_of_the_bot() {
         let mut ids = MouthIdentities::default();
         ids.register(
             crate::twitch::mouth::Agent::Aurora,
@@ -310,7 +313,7 @@ mod tests {
             Some("42"),
         );
         ids.register(crate::twitch::mouth::Agent::Grok, "grok_bot", Some("77"));
-        let guard = EchoGuard::new(ids);
+        let guard = EchoGuard::new(ids, "Utility_Bot");
 
         assert_eq!(
             guard.agent_for("42", "whatever"),
@@ -320,7 +323,12 @@ mod tests {
             guard.agent_for("999", "GROK_BOT"),
             Some(crate::twitch::mouth::Agent::Grok)
         );
+        assert_eq!(
+            guard.agent_for("999", "utility_BOT"),
+            Some(crate::twitch::mouth::Agent::Utility)
+        );
         assert_eq!(guard.agent_for("7", "viewer"), None);
+        assert_eq!(EchoGuard::disabled().agent_for("", ""), None);
     }
 
     #[tokio::test]

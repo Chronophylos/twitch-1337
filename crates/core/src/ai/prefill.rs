@@ -50,6 +50,8 @@ struct LogMessage {
 struct LogTags {
     #[serde(rename = "user-id")]
     user_id: Option<String>,
+    #[serde(rename = "reply-parent-display-name")]
+    reply_to: Option<String>,
 }
 
 /// One chat line recovered from the log service.
@@ -58,6 +60,9 @@ pub struct PrefilledMessage {
     pub login: String,
     pub display_name: String,
     pub user_id: Option<String>,
+    /// Display name of the replied-to author. Twitch puts `@name ` in front of
+    /// a reply's text.
+    pub reply_to: Option<String>,
     pub text: String,
     pub timestamp: Timestamp,
 }
@@ -73,6 +78,7 @@ impl From<LogMessage> for PrefilledMessage {
             login,
             display_name: msg.display_name,
             user_id: msg.tags.user_id.filter(|_| is_login),
+            reply_to: msg.tags.reply_to,
             text: msg.text,
             timestamp: msg.timestamp,
         }
@@ -319,7 +325,7 @@ mod tests {
                 "displayName": name,
                 "text": text,
                 "timestamp": at,
-                "tags": { "user-id": "60587167" },
+                "tags": { "user-id": "60587167", "reply-parent-display-name": "Jan" },
             })
         };
         Mock::given(method("GET"))
@@ -335,8 +341,13 @@ mod tests {
             .await;
 
         let rows = prefill_chat_history("somechannel", 10, &config(logs.uri())).await;
-        let entries =
-            ChatHistoryBuffer::from_prefill(crate::settings::test_handle(), rows).snapshot();
+        assert_eq!(rows[1].reply_to.as_deref(), Some("Jan"));
+        let entries = ChatHistoryBuffer::from_prefill(
+            crate::settings::test_handle(),
+            rows,
+            &crate::twitch::echo::EchoGuard::disabled(),
+        )
+        .snapshot();
         // What a live line leaves behind: IRC login and server timestamp.
         let at: Timestamp = "2026-12-22T15:21:31.799Z".parse().unwrap();
         let log = RecapChannelLog {

@@ -428,19 +428,27 @@ async fn prepare(
 
     // Shared chat-history buffers: built once here so `!ai`, `!news`,
     // `!haiku`, the dispatcher, and the recap batcher all clone the same
-    // buffers out of `Services`. `ChatContext::build` may fetch history
-    // prefill (up to ~20 s when `ai.chat_logs` is on); overlap it with the
-    // mouths' Helix I/O instead of serializing both ahead of run_bot.
+    // buffers out of `Services`. `ChatContext::fetch` may read history from
+    // the log service (up to ~20 s when `ai.chat_logs` is on); overlap it with
+    // the mouths' Helix I/O instead of serializing both ahead of run_bot. Only
+    // `build` needs both: the mouths tell it which lines are the bot's own.
     let data_dir = get_data_dir();
-    let (chat_ctx, (mouths, echo)) = tokio::join!(
-        ChatContext::build(
+    let (rows, (mouths, echo)) = tokio::join!(
+        ChatContext::fetch(
             &settings_handle,
             config.ai.is_some(),
             &config.twitch.channel,
-            recap_handle.as_deref(),
         ),
         build_mouths(&config, &data_dir),
     );
+    let chat_ctx = ChatContext::build(
+        &settings_handle,
+        rows,
+        &echo,
+        &config.twitch.channel,
+        recap_handle.as_deref(),
+    )
+    .await;
 
     let suspension = Arc::new(SuspensionManager::new());
     let started_at = std::time::Instant::now();
