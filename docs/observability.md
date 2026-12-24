@@ -59,8 +59,10 @@ persistence), `chat` (LLM call), `execute_tool` (tool execution),
 A Rat message is one tree: `rat.message` → `rat.guard` → `chat` for chat
 delivery, plus `http.client` for the Helix lookup and whispers. No Rat span,
 log or metric carries a sender or recipient id/login or the message text
-(ADR-0018); the text reaches only the guard `chat` span's `gen_ai.prompt`,
-which runs outside a Turn and so carries no `langfuse.user.id`.
+(ADR-0018). The text reaches the guard `chat` span's `gen_ai.prompt`, which
+runs outside a Turn and so carries no `langfuse.user.id`. The public line of a
+chat delivery is ordinary Chat History, so later prompts can contain it too,
+never with its sender.
 
 An `!ai` message is one tree: `irc.message` → `handler` → `command` → `turn`
 → `chat` / `execute_tool` → `http.client`. The root ends when the last

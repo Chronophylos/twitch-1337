@@ -15,6 +15,7 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 use tracing_subscriber::registry::LookupSpan;
 use twitch_1337_core::council::rat::messages::{Catalog, Courier, Reject};
 use twitch_1337_core::settings::council::RatEmotes;
+use twitch_1337_core::twitch::mouth::Agent;
 
 const ALICE_ID: &str = "100";
 const BOB_ID: &str = "200";
@@ -95,6 +96,19 @@ async fn chat_delivery_posts_d1_and_confirms_c2() {
     );
     expect_whisper(&bot, ALICE_ID, &rat().chat_confirmed()).await;
 
+    // Chat saw the line, so the agents may read it. Nothing says who sent it.
+    let entries = bot.primary_history_snapshot().await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let entry = &entries[0];
+    assert_eq!(entry.agent, Some(Agent::Utility));
+    assert_eq!(Some(entry.text.as_str()), line.strip_prefix(". "));
+    assert_eq!(entry.user_id, None);
+    assert_eq!(entry.display_name, None);
+    for secret in ["alice", ALICE_ID] {
+        assert!(!entry.username.contains(secret), "{entry:?}");
+        assert!(!entry.text.contains(secret), "{entry:?}");
+    }
+
     let calls = bot.llm.chat_calls();
     assert_eq!(calls.len(), 1);
     let messages = &calls[0].messages;
@@ -139,6 +153,7 @@ async fn failed_chat_delivery_is_refused_and_not_charged() {
         .expect("inject");
     bot.transport = reconnected;
     expect_whisper(&bot, ALICE_ID, &rat().reject(&Reject::TwitchError)).await;
+    assert!(bot.primary_history_snapshot().await.is_empty());
 
     // The clock stands still, so a charge would hit the sender interval.
     bot.whisper_to_bot(ALICE_ID, "alice", "!rat chat @bob zwei")

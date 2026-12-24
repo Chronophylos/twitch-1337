@@ -282,6 +282,95 @@ async fn prefilled_lines_know_their_author() {
     assert_eq!(people, ["lesh", "jan"]);
 }
 
+/// A restart swaps the live lines for the log service's. Aurora must read the
+/// same chat before and after it.
+#[tokio::test]
+async fn live_and_prefilled_lines_render_alike() {
+    use crate::ai::prefill::PrefilledMessage;
+    use crate::twitch::UtilityLog;
+    use crate::twitch::echo::{EchoGuard, MouthIdentities};
+
+    let (store, _tmp) = test_store().await;
+    let now = jiff::Timestamp::now();
+    let settings = test_handle().load();
+    let aurora = settings.ai.aurora.persona_name.as_str();
+    let grok = settings.ai.grok.persona_name.as_str();
+
+    let live = history_buffer();
+    let utility = UtilityLog {
+        history: live.clone(),
+        channel: "chan".into(),
+        login: "utilitybot".into(),
+    };
+    {
+        let mut h = live.lock().await;
+        h.push_user_with_identity_at("lesh", Some("Lesh"), Some("1"), "!lb", now);
+    }
+    utility.record("platz 3".into()).await;
+    {
+        let mut h = live.lock().await;
+        h.push_user_with_identity_at("jan", Some("Jan"), Some("2"), "!ai wer führt?", now);
+        let question = h.seq_of("2", now);
+        h.push_bot_with_identity_at(
+            "aurorabot",
+            Some(aurora),
+            Agent::Aurora,
+            "moom",
+            question,
+            now,
+        );
+        h.push_user_with_identity_at("lesh", Some("Lesh"), Some("1"), "@grok stimmt das?", now);
+        h.push_bot_with_identity_at("grokbot", Some(grok), Agent::Grok, "ja", None, now);
+    }
+
+    let mut mouths = MouthIdentities::default();
+    mouths.register(Agent::Aurora, "aurorabot", Some("42"));
+    mouths.register(Agent::Grok, "grokbot", Some("77"));
+    let echo = EchoGuard::new(mouths, "utilitybot");
+    let row = |name: &str, id: &str, reply_to: Option<&str>, text: &str| PrefilledMessage {
+        login: name.to_ascii_lowercase(),
+        display_name: name.into(),
+        user_id: Some(id.into()),
+        reply_to: reply_to.map(str::to_owned),
+        text: text.into(),
+        timestamp: now,
+    };
+    let rows = [
+        row("Lesh", "1", None, "!lb"),
+        row("UtilityBot", "99", Some("Lesh"), "@Lesh platz 3"),
+        row("Jan", "2", None, "!ai wer führt?"),
+        row("AuroraBot", "42", Some("Jan"), "@Jan moom"),
+        row("Lesh", "1", None, "@grok stimmt das?"),
+        row("GrokBot", "77", Some("Lesh"), "@Lesh ja"),
+    ];
+    let prefilled = ChatHistoryBuffer::from_prefill(test_handle(), rows, &echo);
+
+    // The live Utility line carries its own time, so compare without times.
+    let without_times = |text: &str| {
+        let lines: Vec<_> = text
+            .lines()
+            .map(|line| line.split_once("] ").map_or(line, |(_, rest)| rest))
+            .collect();
+        lines.join("\n")
+    };
+    let render = async |history: Arc<Mutex<ChatHistoryBuffer>>| {
+        let opts = BuildOpts {
+            primary_history: Some(history),
+            ..build_opts()
+        };
+        let ctx = build_chat_turn_context(&store, opts).await.unwrap();
+        let mut messages = vec![(llm::Role::User, without_times(&ctx.recent_chat))];
+        for m in &ctx.exchanges {
+            messages.push((m.role, without_times(&m.content)));
+        }
+        messages
+    };
+    let before = render(live).await;
+    let after = render(Arc::new(Mutex::new(prefilled))).await;
+    assert!(before[0].1.contains("utilitybot: platz 3"), "{before:?}");
+    assert_eq!(before, after);
+}
+
 /// Command output and ads must not push viewers out of the window, nor tie two
 /// conversations together. The line someone is asking about still shows.
 #[tokio::test]

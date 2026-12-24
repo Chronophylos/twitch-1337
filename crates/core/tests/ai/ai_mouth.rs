@@ -25,7 +25,8 @@ async fn wait_history_len(bot: &TestBot, min: usize) -> Vec<ChatHistoryEntry> {
 
 /// No configured mouth: each trigger falls through to the utility IRC reply,
 /// and the chat-history entry still carries the logical agent + persona
-/// name, so memory and recap attribute the line to the right agent.
+/// name, so memory and recap attribute the line to the right agent. The
+/// utility account posted it, but it must not appear a second time as Utility's.
 #[tokio::test]
 async fn fallback_replies_are_tagged_with_their_agent() {
     let mut bot = TestBotBuilder::new()
@@ -37,15 +38,20 @@ async fn fallback_replies_are_tagged_with_their_agent() {
         .await;
 
     // Different viewers sidestep the per-user cooldown.
-    for (viewer, trigger, agent, persona) in [
+    for (answered, (viewer, trigger, agent, persona)) in [
         ("viewer", "@grok is the sky blue", Agent::Grok, "Grok"),
         ("viewer2", "!ai sag hallo", Agent::Aurora, "Aurora"),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         bot.llm.push_tool_message("nuh uh");
         bot.send(viewer, trigger).await;
         assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "nuh uh");
 
-        let entries = bot.primary_history_snapshot().await;
+        let entries = wait_history_len(&bot, 2 * (answered + 1)).await;
+        let own = entries.iter().filter(|e| e.agent.is_some()).count();
+        assert_eq!(own, answered + 1, "one entry per answer: {entries:?}");
         let entry = entries
             .iter()
             .rev()

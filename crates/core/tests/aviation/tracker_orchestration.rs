@@ -64,7 +64,7 @@ async fn chat_sender() -> Arc<ChatSender<fake_transport::FakeTransport, StaticLo
     >::new(client_cfg);
     let client = Arc::new(client);
     client.join("test_channel".to_string()).expect("join");
-    ChatSender::new(client)
+    ChatSender::new(client, None)
 }
 
 #[tokio::test]

@@ -1510,7 +1510,7 @@ mod tests {
         drop(incoming);
         TestSender {
             id,
-            sender: ChatSender::new(Arc::new(client)),
+            sender: ChatSender::new(Arc::new(client), None),
             _output: output,
             _lock: lock,
         }

@@ -23,7 +23,7 @@ use crate::{
     commands::{self, CommandRegistry},
     lifecycle::{Lifecycle, TaskSupervisor},
     twitch::{
-        ChatSender,
+        ChatSender, UtilityLog,
         handlers::{
             Inbound,
             commands::{CommandConfig, run_generic_command_handler},
@@ -390,7 +390,12 @@ pub(crate) fn spawn_handlers<T, L>(
 {
     // One sanitizing chat sender shared by every PRIVMSG-emitting handler.
     // Tasks that need raw IRC framing (latency PING/PONG, JOINs) keep `client`.
-    let chat_sender = ChatSender::new(client.clone());
+    let utility_log = services.chat_ctx.as_ref().map(|ctx| UtilityLog {
+        history: ctx.primary_history.clone(),
+        channel: services.channel.clone(),
+        login: services.bot_username.clone(),
+    });
+    let chat_sender = ChatSender::new(client.clone(), utility_log);
     register_loop(
         supervisor,
         "reminders",

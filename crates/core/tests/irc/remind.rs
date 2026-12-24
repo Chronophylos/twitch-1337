@@ -913,7 +913,7 @@ async fn remind_missing_sender_id_refuses_at_command_boundary() {
     message.sender.id.clear();
     let context = CommandContext {
         privmsg: message,
-        sender: ChatSender::new(Arc::new(client)),
+        sender: ChatSender::new(Arc::new(client), None),
         settings: bot.settings.clone(),
         trigger: "!remind".into(),
         args: vec!["me".into(), "in".into(), "2m".into(), "never stored".into()],

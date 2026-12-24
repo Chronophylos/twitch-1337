@@ -223,8 +223,7 @@ pub(crate) fn format_entry_line(
         .as_deref()
         .filter(|s| !s.is_empty())
         .unwrap_or(entry.username.as_str());
-    // Tagged rows are authoritative. Untagged ones are people, except for what
-    // someone typed by hand from the utility account.
+    // Tagged rows are authoritative, untagged ones are people.
     let is_self = match entry.agent {
         Some(agent) => agent == current_agent,
         None => self_logins

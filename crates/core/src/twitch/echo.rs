@@ -1,7 +1,7 @@
-//! Echo suppression for AI mouths: a pending outgoing-message-id set plus a
-//! mouth-identity filter. Kept separate from `mouth.rs` (which only speaks)
-//! since this is a distinct responsibility — recognizing our own echoes on
-//! the way back in.
+//! Echo suppression for the bot's own accounts: a pending outgoing-message-id
+//! set plus an identity filter. Kept separate from `mouth.rs` (which only
+//! speaks) since this is a distinct responsibility — recognizing our own
+//! echoes on the way back in.
 //!
 //! Both mechanisms are needed: the Helix `message_id` of each sent reply is
 //! peeked (not removed) on the way back, and the mouth login/user-id identity
@@ -12,6 +12,10 @@
 //! transcript and commands skip `Mouth` and `PendingEcho`; the 1337 tracker,
 //! link correction and emote usage skip only `Mouth`, so a stale pending id
 //! never filters a viewer.
+//!
+//! The utility account counts as `PendingEcho`: `ChatSender` records its lines
+//! when it sends them, and they come back when the IRC client posted them over
+//! another of its connections.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -65,18 +69,20 @@ impl MouthIdentities {
 /// | emote usage | recorded | recorded | recorded, flagged |
 ///
 /// The two "no" kinds differ on purpose. History, transcript and commands
-/// must never re-read our own output, so a pending Helix id also counts.
-/// The tracker, link correction and emote flagging judge the *speaker*, so
-/// they use identity only and a stale pending id can never filter a viewer.
+/// must never re-read our own output, so a pending Helix id and the utility
+/// account also count. The tracker, link correction and emote flagging judge
+/// the *speaker*, so they use the Mouth identity only and a stale pending id
+/// can never filter a viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatOrigin {
-    /// Anyone who is not one of the bot's AI mouths, including every
+    /// Anyone who is not one of the bot's own accounts, including every
     /// non-PRIVMSG message.
     Viewer,
     /// One of the bot's AI mouth accounts, by login or user id.
     Mouth,
-    /// Not a known mouth identity, but the message id matches a reply a
-    /// mouth just sent (the identity backstop missed).
+    /// Our own output, but not from a known mouth identity: the utility
+    /// account, or a message id that matches a reply a mouth just sent (the
+    /// identity backstop missed).
     PendingEcho,
 }
 
@@ -179,6 +185,9 @@ impl EchoGuard {
         if self.is_mouth(sender_id, sender_login) {
             return ChatOrigin::Mouth;
         }
+        if self.is_utility(sender_login) {
+            return ChatOrigin::PendingEcho;
+        }
         let mut pending = self.pending.lock().await;
         prune_expired(&mut pending, Instant::now());
         if pending.set.contains(message_id) {
@@ -198,6 +207,10 @@ impl EchoGuard {
                 .contains(&sender_login.to_ascii_lowercase())
     }
 
+    fn is_utility(&self, sender_login: &str) -> bool {
+        !self.utility_login.is_empty() && self.utility_login.eq_ignore_ascii_case(sender_login)
+    }
+
     /// Which agent owns this account, if any: a Mouth by user id or login,
     /// else Utility by login. Never the pending outgoing-id set, so a
     /// Follow-up still resolves after the 30s echo TTL and a stale pending id
@@ -209,9 +222,7 @@ impl EchoGuard {
             .get(sender_id)
             .or_else(|| self.identities.agent_by_login.get(&login))
             .copied()
-            .or_else(|| {
-                (!login.is_empty() && login == self.utility_login).then_some(Agent::Utility)
-            })
+            .or_else(|| self.is_utility(sender_login).then_some(Agent::Utility))
     }
 
     /// Lowercased mouth logins, for the emote deny-list.
@@ -282,16 +293,28 @@ mod tests {
     /// Pins the policy table on [`ChatOrigin`]: own output never reaches
     /// history, transcript or commands; only a Mouth identity is filtered
     /// from the 1337 tracker and link correction, and flagged in emote usage.
-    #[test]
-    fn origin_policy_table() {
+    /// Those three must keep treating the utility account as before.
+    #[tokio::test]
+    async fn origin_policy_table() {
         use ChatOrigin::{Mouth, PendingEcho, Viewer};
-        type Row = (ChatOrigin, [bool; 6]);
-        let rows: [Row; 3] = [
-            (Viewer, [true, true, true, true, true, false]),
-            (PendingEcho, [false, false, false, true, true, false]),
-            (Mouth, [false, false, false, false, false, true]),
+        type Row = (&'static str, &'static str, ChatOrigin, [bool; 6]);
+        let mut ids = MouthIdentities::default();
+        ids.register(Agent::Aurora, "aurora_bot", Some("42"));
+        let guard = EchoGuard::new(ids, "Utility_Bot");
+        guard.register("sent").await;
+
+        let viewer = [true, true, true, true, true, false];
+        let echo = [false, false, false, true, true, false];
+        let mouth = [false, false, false, false, false, true];
+        let rows: [Row; 4] = [
+            ("viewer", "id", Viewer, viewer),
+            ("viewer", "sent", PendingEcho, echo),
+            ("utility_BOT", "id", PendingEcho, echo),
+            ("aurora_bot", "id", Mouth, mouth),
         ];
-        for (origin, expected) in rows {
+        for (login, message_id, expected_origin, expected) in rows {
+            let origin = guard.classify("7", login, message_id).await;
+            assert_eq!(origin, expected_origin, "{login} {message_id}");
             let got = [
                 origin.records_history(),
                 origin.records_transcript(),
@@ -300,7 +323,7 @@ mod tests {
                 origin.triggers_link_correction(),
                 origin.flags_emote_usage(),
             ];
-            assert_eq!(got, expected, "{origin:?}");
+            assert_eq!(got, expected, "{login} {message_id}");
         }
     }
 
