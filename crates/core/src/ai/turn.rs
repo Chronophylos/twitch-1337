@@ -33,9 +33,8 @@ use crate::ai::memory::writer::Writer;
 use crate::ai::model_catalog::ModelCatalog;
 use crate::ai::recap::RecapHandle;
 use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
-use crate::ai::toolbox::{CallBudget, Toolbox, TurnScope};
+use crate::ai::toolbox::{Toolbox, TurnScope};
 use crate::ai::turn_input::TurnInput;
-use crate::ai::viewer_tools::ViewerTool;
 use crate::commands::{CommandCancellation, reply_emotes::ReplyEmoteCategory};
 use crate::settings::SettingsHandle;
 use crate::twitch::mouth::Agent;
@@ -54,14 +53,6 @@ pub mod msg {
 /// Tool calls executed per agent round; the rest get
 /// [`llm::TOOL_BUDGET_EXHAUSTED`]. Matches the default `max_writes_per_turn`.
 const MAX_TOOL_CALLS_PER_ROUND: usize = 8;
-
-/// `lookup_network` calls per turn. RDAP is keyless but rate-limited per
-/// client IP and the ipinfo free tier is a monthly quota, so one turn must
-/// not be able to loop the tool.
-const MAX_NETWORK_LOOKUPS_PER_TURN: usize = 3;
-
-const NETWORK_BUDGET_EXHAUSTED: &str = "network_budget_exhausted: this turn's \
-     lookup_network limit is used up; answer with what you already have";
 
 /// The preset's name for an agent. `Utility` speaks as Aurora.
 fn agent_key(agent: Agent) -> &'static str {
@@ -105,13 +96,10 @@ pub struct TurnDeps {
     pub memory: AiMemoryV2,
     pub emotes: Option<Arc<SevenTvEmoteProvider>>,
     pub bot_username: String,
-    pub repology: Arc<crate::repology::RepologyClient>,
     pub pronouns: Arc<crate::pronouns::PronounsClient>,
     pub model_catalog: Arc<ModelCatalog>,
     pub mouths: Arc<crate::twitch::mouth::MouthRouter>,
     pub echo: Arc<crate::twitch::echo::EchoGuard>,
-    pub rdap: Arc<crate::rdap::RdapClient>,
-    pub ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
     pub command_catalog: crate::ai::commands_tool::CatalogCell,
     /// The tools that are an [`AiTool`](crate::ai::toolbox::AiTool).
     pub toolbox: Toolbox,
@@ -131,13 +119,10 @@ pub struct TurnRunner {
     memory: AiMemoryV2,
     emotes: Option<Arc<SevenTvEmoteProvider>>,
     bot_username: String,
-    repology: Arc<crate::repology::RepologyClient>,
     pronouns: Arc<crate::pronouns::PronounsClient>,
     model_catalog: Arc<ModelCatalog>,
     mouths: Arc<crate::twitch::mouth::MouthRouter>,
     echo: Arc<crate::twitch::echo::EchoGuard>,
-    rdap: Arc<crate::rdap::RdapClient>,
-    ipinfo: Option<Arc<crate::ipinfo::IpinfoClient>>,
     command_catalog: crate::ai::commands_tool::CatalogCell,
     external: Option<super::external_commands::Catalogs>,
     recap: Option<Arc<RecapHandle>>,
@@ -150,14 +135,8 @@ pub struct TurnRunner {
 
 impl TurnRunner {
     pub fn new(deps: TurnDeps) -> Self {
-        // In request order, like the definitions in `run_turn`.
-        deps.aurora_tools.initialize(
-            ViewerTool::ALL
-                .into_iter()
-                .map(ViewerTool::metadata)
-                .chain(deps.toolbox.public_infos())
-                .collect(),
-        );
+        deps.aurora_tools
+            .initialize(deps.toolbox.public_infos().collect());
         Self {
             toolbox: deps.toolbox,
             registry: deps.registry,
@@ -168,13 +147,10 @@ impl TurnRunner {
             memory: deps.memory,
             emotes: deps.emotes,
             bot_username: deps.bot_username,
-            repology: deps.repology,
             pronouns: deps.pronouns,
             model_catalog: deps.model_catalog,
             mouths: deps.mouths,
             echo: deps.echo,
-            rdap: deps.rdap,
-            ipinfo: deps.ipinfo,
             command_catalog: deps.command_catalog,
             external: super::external_commands::Catalogs::new(),
             recap: deps.recap,
@@ -460,9 +436,6 @@ impl TurnRunner {
         if external.is_some() {
             rest_tools.push(super::external_commands::definition());
         }
-        if !grok_alias {
-            rest_tools.extend(ViewerTool::ALL.into_iter().map(ViewerTool::definition));
-        }
         let tools = self.toolbox.definitions(agent, rest_tools);
         let tool_names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
 
@@ -598,7 +571,6 @@ impl TurnRunner {
                     if input.cancellation.is_cancelled() {
                         return TurnOutcome::Silent;
                     }
-                    let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     // Every LLM round may use its full timeout, plus one round's
                     // worth for all tool execution in the turn.
                     let rounds_with_tools =
@@ -613,10 +585,6 @@ impl TurnRunner {
 
                     let rest = V2Executor {
                         chat: &exec,
-                        repology: self.repology.as_ref(),
-                        rdap: self.rdap.as_ref(),
-                        ipinfo: self.ipinfo.as_deref(),
-                        network_budget: &network_budget,
                         command_catalog: &self.command_catalog,
                         external,
                         channel: &input.channel_login,
@@ -779,17 +747,12 @@ impl LlmClient for CancellableClient<'_> {
     }
 }
 
-/// Runs the tools that are not in the [`Toolbox`] yet, by name: the Memory
-/// tools, list_commands and the Aurora-only tools.
+/// Runs the tools that are not in the [`Toolbox`], by name: the Memory tools,
+/// list_commands and search_external_commands.
 /// [`TurnTools`](crate::ai::toolbox::TurnTools) wraps it and passes on only
 /// calls to tools this Turn offered, and none after shutdown started.
 struct V2Executor<'a> {
     chat: &'a MemoryExecutor,
-    repology: &'a crate::repology::RepologyClient,
-    rdap: &'a crate::rdap::RdapClient,
-    ipinfo: Option<&'a crate::ipinfo::IpinfoClient>,
-    /// `lookup_network` quota ([`MAX_NETWORK_LOOKUPS_PER_TURN`]).
-    network_budget: &'a CallBudget,
     command_catalog: &'a crate::ai::commands_tool::CatalogCell,
     external: Option<&'a super::external_commands::Catalogs>,
     channel: &'a str,
@@ -821,32 +784,6 @@ impl ToolExecutor for V2Executor<'_> {
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
-        // Lookups only read, so shutdown may drop them. Everything else runs to
-        // its end: writes must not be cut, and flight cancels itself.
-        if !is_remote_lookup(&call.name) {
-            return self.dispatch(call).await;
-        }
-        tokio::select! {
-            biased;
-            () = self.cancellation.cancelled() => {
-                ToolResultMessage::for_call(call, "cancelled".to_string())
-            }
-            result = self.dispatch(call) => result,
-        }
-    }
-}
-
-/// Tools that wait on a remote service and change nothing.
-fn is_remote_lookup(name: &str) -> bool {
-    [
-        crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
-        crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
-    ]
-    .contains(&name)
-}
-
-impl V2Executor<'_> {
-    async fn dispatch(&self, call: &ToolCall) -> ToolResultMessage {
         if call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
             return crate::ai::commands_tool::execute_list_commands(self.command_catalog, call);
         }
@@ -858,22 +795,6 @@ impl V2Executor<'_> {
                 result = catalogs.search(self.instruction, self.channel, self.local_checked.load(Ordering::Relaxed), &call.arguments) => result.to_string(),
             };
             return ToolResultMessage::for_call(call, result);
-        }
-        if call.name == crate::ai::tarot_tool::TAROT_TOOL_NAME {
-            return crate::ai::tarot_tool::execute_draw_tarot(call).await;
-        }
-        if call.name == crate::ai::flight_tool::PLAN_FLIGHT_TOOL_NAME {
-            return crate::ai::flight_tool::execute_plan_flight(call, self.cancellation).await;
-        }
-        if call.name == crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME {
-            return crate::ai::packages_tool::execute_search_packages(self.repology, call).await;
-        }
-        if call.name == crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME {
-            if !self.network_budget.try_consume() {
-                return ToolResultMessage::for_call(call, NETWORK_BUDGET_EXHAUSTED.to_string());
-            }
-            return crate::ai::network_tool::execute_lookup_network(self.rdap, self.ipinfo, call)
-                .await;
         }
         self.chat.execute(call).await
     }
@@ -984,6 +905,9 @@ mod turn_tests {
     use crate::ai::memory::store::UserIdentity;
     use crate::ai::memory::transcript::TranscriptWriter;
     use crate::ai::memory::types::{FileKind, Role};
+    use crate::ai::network_tool::{
+        LOOKUP_NETWORK_INFO, LOOKUP_NETWORK_TOOL_NAME, LookupNetworkTool,
+    };
     use crate::ai::toolbox;
     use crate::ai::turn_input::TurnSpeaker;
     use crate::ai::viewer_tools::AuroraToolCatalog;
@@ -1186,6 +1110,13 @@ mod turn_tests {
         ));
         let aurora_tools = AuroraToolCatalog::default();
         let mut toolbox = Toolbox::default();
+        toolbox.add(LookupNetworkTool {
+            rdap: crate::rdap::RdapClient::with_base_url(
+                twitch_1337_outbound::client().build().unwrap(),
+                backend_base,
+            ),
+            ipinfo: None,
+        });
         toolbox.add(RunBashTool {
             permits: crate::commands::bash::shared_permits(&settings),
             settings: settings.clone(),
@@ -1224,7 +1155,6 @@ mod turn_tests {
             memory: AiMemoryV2 { store, transcript },
             emotes: None,
             bot_username: "utilitybot".into(),
-            repology: Arc::new(crate::repology::RepologyClient::new().unwrap()),
             pronouns: Arc::new(crate::pronouns::PronounsClient::new().unwrap()),
             model_catalog: Arc::new(ModelCatalog::new(
                 twitch_1337_outbound::client().build().unwrap(),
@@ -1237,11 +1167,6 @@ mod turn_tests {
                 MouthIdentities::default(),
                 "utilitybot",
             )),
-            rdap: Arc::new(crate::rdap::RdapClient::with_base_url(
-                twitch_1337_outbound::client().build().unwrap(),
-                backend_base,
-            )),
-            ipinfo: None,
             command_catalog: Default::default(),
             toolbox,
             aurora_tools: aurora_tools.clone(),
@@ -1734,7 +1659,7 @@ mod turn_tests {
             .await;
         for answer in [
             Answer::Pending,
-            Answer::Calls(crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME, 1),
+            Answer::Calls(LOOKUP_NETWORK_TOOL_NAME, 1),
             Answer::Calls(WEB_SEARCH_TOOL_NAME, 1),
         ] {
             let web = Some((format!("{}/search", rdap.uri()), 2));
@@ -1811,8 +1736,8 @@ mod turn_tests {
     }
 
     /// Security audit M1: a turn must not be able to loop `lookup_network`.
-    /// Calls past the per-turn budget never reach RDAP and come back as the
-    /// budget-exhausted result, one per call id.
+    /// Calls past the limit never reach RDAP and come back refused, one result
+    /// per call id.
     #[tokio::test]
     async fn network_lookups_past_the_turn_budget_are_not_run() {
         use wiremock::matchers::method;
@@ -1827,7 +1752,7 @@ mod turn_tests {
             .mount(&rdap)
             .await;
         let f = Box::pin(fixture_with(
-            Answer::Calls(crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME, 5),
+            Answer::Calls(LOOKUP_NETWORK_TOOL_NAME, 5),
             30,
             None,
             &rdap.uri(),
@@ -1841,61 +1766,11 @@ mod turn_tests {
             .unwrap();
 
         assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        assert_eq!(
-            rdap.received_requests().await.unwrap().len(),
-            MAX_NETWORK_LOOKUPS_PER_TURN
-        );
+        assert_eq!(rdap.received_requests().await.unwrap().len(), 3);
         let calls = f.llm.calls.lock().unwrap();
         let results = &calls[1].prior_rounds[0].results;
         assert_eq!(results.len(), 5);
-        assert_eq!(
-            results
-                .iter()
-                .filter(|r| r.content == NETWORK_BUDGET_EXHAUSTED)
-                .count(),
-            5 - MAX_NETWORK_LOOKUPS_PER_TURN
-        );
-    }
-
-    /// Each `search_chat_archive` call is a slow third-party request, so a
-    /// turn gets four of them; the rest never reach the archive. Until more
-    /// tools move, this is also the toolbox limit through a real Turn.
-    #[tokio::test]
-    async fn archive_lookups_past_the_turn_limit_are_not_run() {
-        use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let archive = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "messages": [{
-                    "displayName": "alice",
-                    "text": "AS3320 gehört mir",
-                    "timestamp": "2026-01-01T12:00:00Z",
-                }],
-            })))
-            .mount(&archive)
-            .await;
-        let f = Box::pin(fixture_with(
-            Answer::Calls(SEARCH_CHAT_ARCHIVE_TOOL_NAME, 6),
-            30,
-            None,
-            &archive.uri(),
-        ))
-        .await;
-
-        let out = f
-            .runner
-            .run_turn(input(Agent::Aurora, "was hat alice früher gesagt?"))
-            .await
-            .unwrap();
-
-        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        assert_eq!(archive.received_requests().await.unwrap().len(), 4);
-        let llm_calls = f.llm.calls.lock().unwrap();
-        let results = &llm_calls[1].prior_rounds[0].results;
-        assert_eq!(results.len(), 6);
-        let refused = toolbox::msg::call_limit_reached(SEARCH_CHAT_ARCHIVE_TOOL_NAME);
+        let refused = toolbox::msg::call_limit_reached(LOOKUP_NETWORK_TOOL_NAME);
         assert_eq!(results.iter().filter(|r| r.content == refused).count(), 2);
     }
 
@@ -1911,35 +1786,22 @@ mod turn_tests {
         .await;
         f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
 
-        let mut infos: HashMap<String, _> = ViewerTool::ALL
-            .into_iter()
-            .map(|tool| (tool.definition().name, tool.metadata()))
-            .collect();
-        infos.extend([
-            (RUN_BASH_TOOL_NAME.into(), RUN_BASH_INFO),
-            (WEB_SEARCH_TOOL_NAME.into(), WEB_SEARCH_INFO),
-            (READ_URL_TOOL_NAME.into(), READ_URL_INFO),
-            (
-                SEARCH_CHAT_ARCHIVE_TOOL_NAME.into(),
-                SEARCH_CHAT_ARCHIVE_INFO,
-            ),
+        let infos: HashMap<&str, _> = HashMap::from([
+            (LOOKUP_NETWORK_TOOL_NAME, LOOKUP_NETWORK_INFO),
+            (RUN_BASH_TOOL_NAME, RUN_BASH_INFO),
+            (WEB_SEARCH_TOOL_NAME, WEB_SEARCH_INFO),
+            (READ_URL_TOOL_NAME, READ_URL_INFO),
+            (SEARCH_CHAT_ARCHIVE_TOOL_NAME, SEARCH_CHAT_ARCHIVE_INFO),
         ]);
         let calls = f.llm.calls.lock().unwrap();
         let offered: Vec<_> = calls[0]
             .tools
             .iter()
-            .filter_map(|tool| infos.get(&tool.name).copied())
+            .filter_map(|tool| infos.get(tool.name.as_str()).copied())
             .collect();
         let public: Vec<_> = f.aurora_tools.enabled_metadata().collect();
         assert_eq!(public, offered);
-        for info in [
-            RUN_BASH_INFO,
-            WEB_SEARCH_INFO,
-            READ_URL_INFO,
-            SEARCH_CHAT_ARCHIVE_INFO,
-        ] {
-            assert!(public.contains(&info), "missing {info:?}");
-        }
+        assert_eq!(public.len(), infos.len(), "{public:?}");
 
         for info in public {
             let text = format!("{info:?}");

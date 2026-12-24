@@ -91,8 +91,8 @@ pub enum Limit {
 /// What happens to a running call when the bot stops.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OnShutdown {
-    /// Abandon it. Only for tools that wait on a remote service and change
-    /// nothing.
+    /// Abandon it. Only for tools that change nothing and wait on a remote
+    /// service or on work the command task group joins.
     Drop,
     /// Let it run to its end.
     Finish,
@@ -209,13 +209,13 @@ impl Toolbox {
 }
 
 /// Per-turn call quota.
-pub(crate) struct CallBudget {
+struct CallBudget {
     used: AtomicUsize,
     limit: usize,
 }
 
 impl CallBudget {
-    pub(crate) fn new(limit: usize) -> Self {
+    fn new(limit: usize) -> Self {
         Self {
             used: AtomicUsize::new(0),
             limit,
@@ -223,7 +223,7 @@ impl CallBudget {
     }
 
     /// Consume one call; `false` once the quota is spent.
-    pub(crate) fn try_consume(&self) -> bool {
+    fn try_consume(&self) -> bool {
         self.used
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
                 (n < self.limit).then_some(n + 1)

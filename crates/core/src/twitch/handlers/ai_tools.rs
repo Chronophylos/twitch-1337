@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use eyre::{Result, WrapErr as _};
+
 use crate::Services;
 use crate::ai::bash_tool::RunBashTool;
 use crate::ai::chat_log_tool::{ChatArchive, SearchChatArchiveTool, SearchChatTool};
@@ -10,10 +12,16 @@ use crate::ai::content::tools::{ReadUrlTool, WebSearchTool};
 use crate::ai::dhl_tool::ShipmentTool;
 use crate::ai::emote_stats_tool::EmoteStatsTool;
 use crate::ai::emote_tool::SearchEmotesTool;
+use crate::ai::flight_tool::PlanFlightTool;
+use crate::ai::network_tool::LookupNetworkTool;
+use crate::ai::packages_tool::SearchPackagesTool;
 use crate::ai::reminder_tool::SetReminderTool;
 use crate::ai::run_command_tool::RunCommandTool;
 use crate::ai::stock_tool::StockTool;
+use crate::ai::tarot_tool::DrawTarotTool;
 use crate::ai::toolbox::Toolbox;
+use crate::rdap::RdapClient;
+use crate::repology::RepologyClient;
 use crate::settings::Settings;
 
 /// Every tool whose backend is configured. The order here is the order in the
@@ -23,8 +31,17 @@ pub(super) fn ai_tools(
     services: &Services,
     settings: &Settings,
     web: Option<Arc<ContentToolExecutor>>,
-) -> Toolbox {
+) -> Result<Toolbox> {
     let mut toolbox = Toolbox::default();
+    toolbox.add(DrawTarotTool);
+    toolbox.add(PlanFlightTool);
+    toolbox.add(SearchPackagesTool(
+        RepologyClient::new().wrap_err("build repology HTTP client for AI tools")?,
+    ));
+    toolbox.add(LookupNetworkTool {
+        rdap: RdapClient::new().wrap_err("build RDAP HTTP client for AI tools")?,
+        ipinfo: services.ipinfo.clone(),
+    });
     toolbox.add(RunBashTool {
         permits: services.bash_permits.clone(),
         settings: services.settings.clone(),
@@ -62,5 +79,5 @@ pub(super) fn ai_tools(
             Err(error) => crate::log_handled!(warn, error, "Chat archive disabled"),
         }
     }
-    toolbox
+    Ok(toolbox)
 }
