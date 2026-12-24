@@ -10,12 +10,17 @@
 //! bot restart, and an empty token fails startup validation.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 use url::Host;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::ipinfo::IpinfoClient;
 use crate::rdap::{RdapClient, RdapError};
 use crate::util::net::is_non_public_ip;
@@ -35,6 +40,42 @@ pub mod msg {
 }
 
 pub const LOOKUP_NETWORK_TOOL_NAME: &str = "lookup_network";
+
+pub(crate) const LOOKUP_NETWORK_INFO: ViewerToolInfo = ViewerToolInfo {
+    display_name: "Netzwerk-Lookup",
+    description: "Schlägt öffentliche IPs, AS-Nummern und Domains in Registry-Daten nach.",
+    example: "!ai Schlag die Domain twitch.tv nach.",
+};
+
+pub(crate) struct LookupNetworkTool {
+    pub rdap: RdapClient,
+    /// `None` when `[ipinfo]` is absent; IP results then hold RDAP data only.
+    pub ipinfo: Option<Arc<IpinfoClient>>,
+}
+
+#[async_trait]
+impl AiTool for LookupNetworkTool {
+    fn definition(&self) -> ToolDefinition {
+        lookup_network_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            // RDAP is rate-limited per client IP and the ipinfo free tier is a
+            // monthly quota, so one Turn must not be able to loop the tool.
+            limit: Limit::PerTurn(3),
+            on_shutdown: OnShutdown::Drop,
+            public: Some(LOOKUP_NETWORK_INFO),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_lookup_network(&self.rdap, self.ipinfo.as_deref(), call)
+            .await
+            .content
+    }
+}
 
 /// Top-level labels with no public registry behind them (RFC 6761, 6762,
 /// 7686, 8375, 9476, and `.internal`). `arpa` also covers `home.arpa` and

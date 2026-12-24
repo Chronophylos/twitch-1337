@@ -222,17 +222,9 @@ where
             .build()
             .wrap_err("build model catalog HTTP client for command composition")?;
         let model_catalog = Arc::new(ai::model_catalog::ModelCatalog::new(catalog_http));
-        let repology = Arc::new(
-            crate::repology::RepologyClient::new()
-                .wrap_err("build repology HTTP client for command composition")?,
-        );
         let pronouns = Arc::new(
             crate::pronouns::PronounsClient::new()
                 .wrap_err("build pronouns HTTP client for command composition")?,
-        );
-        let rdap = Arc::new(
-            crate::rdap::RdapClient::new()
-                .wrap_err("build RDAP HTTP client for command composition")?,
         );
 
         let turn_deps = ai::turn::TurnDeps {
@@ -242,12 +234,9 @@ where
             memory,
             emotes: services.emote_provider.clone(),
             bot_username: services.bot_username.clone(),
-            repology,
             pronouns,
-            rdap,
-            ipinfo: services.ipinfo.clone(),
             command_catalog: services.command_catalog.clone(),
-            toolbox: ai_tools(services, snapshot, web),
+            toolbox: ai_tools(services, snapshot, web)?,
             aurora_tools: services.aurora_tools.clone(),
             model_catalog,
             mouths: services.mouths.clone(),

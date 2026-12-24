@@ -1,8 +1,12 @@
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use rand::rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::tarot::{
     Arcana, DrawnCard, Orientation, SpreadKind, draw_single_card, draw_three_card, guide_for,
     parse_spread,
@@ -14,6 +18,32 @@ pub mod msg {
 }
 
 pub const TAROT_TOOL_NAME: &str = "draw_tarot";
+
+pub(crate) struct DrawTarotTool;
+
+#[async_trait]
+impl AiTool for DrawTarotTool {
+    fn definition(&self) -> ToolDefinition {
+        tarot_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Finish,
+            public: Some(ViewerToolInfo {
+                display_name: "Tarotkarten",
+                description: "Zieht eine Tageskarte oder ein Tarotbild zu einer Frage.",
+                example: "!ai Zieh eine Tarot-Tageskarte für mich.",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_draw_tarot(call).await.content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct DrawTarotArgs {

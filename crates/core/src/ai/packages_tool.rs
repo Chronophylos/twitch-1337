@@ -1,9 +1,13 @@
 //! On-demand `search_packages` chat-turn tool (Repology lookup).
 
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::repology::{
     ALL_FAMILIES, FILTERED_SUITE_CAP, ProjectLookup, RepologyClient, collapse_hits, parse_ecosystem,
 };
@@ -14,6 +18,32 @@ pub mod msg {
 }
 
 pub const SEARCH_PACKAGES_TOOL_NAME: &str = "search_packages";
+
+pub(crate) struct SearchPackagesTool(pub RepologyClient);
+
+#[async_trait]
+impl AiTool for SearchPackagesTool {
+    fn definition(&self) -> ToolDefinition {
+        search_packages_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Drop,
+            public: Some(ViewerToolInfo {
+                display_name: "Paketsuche",
+                description: "Sucht Softwarepakete in Repositories wie AUR, Debian, Ubuntu und winget.",
+                example: "!ai Welche Version von ripgrep ist in Debian?",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_search_packages(&self.0, call).await.content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct SearchPackagesArgs {

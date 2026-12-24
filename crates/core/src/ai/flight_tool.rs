@@ -1,3 +1,4 @@
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use rand::RngExt;
 use random_flight::{Direction, FlightRequest};
@@ -5,7 +6,10 @@ use serde::Deserialize;
 use serde_json::json;
 use twitch_1337_data::flight::{Aircraft, Airport};
 
-use crate::commands::{CommandCancellation, CommandCancelled, CommandTaskGroup};
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
+use crate::commands::CommandTaskGroup;
 use crate::util::parse_flight_duration;
 
 /// User-facing wording for this module.
@@ -14,6 +18,34 @@ pub mod msg {
 }
 
 pub const PLAN_FLIGHT_TOOL_NAME: &str = "plan_flight";
+
+pub(crate) struct PlanFlightTool;
+
+#[async_trait]
+impl AiTool for PlanFlightTool {
+    fn definition(&self) -> ToolDefinition {
+        plan_flight_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            limit: Limit::None,
+            // Drops only the wait: the command task group still joins the
+            // generator.
+            on_shutdown: OnShutdown::Drop,
+            public: Some(ViewerToolInfo {
+                display_name: "Flugplaner",
+                description: "Plant eine Simulatorroute mit Flughäfen, Flugzeug und SimBrief-Link.",
+                example: "!ai Plane einen zweistündigen Flug ab Frankfurt.",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_plan_flight(call).await.content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct PlanFlightArgs {
@@ -115,10 +147,7 @@ fn err(call: &ToolCall, value: serde_json::Value) -> ToolResultMessage {
     ToolResultMessage::for_call(call, value.to_string())
 }
 
-pub async fn execute_plan_flight(
-    call: &ToolCall,
-    cancellation: &CommandCancellation,
-) -> ToolResultMessage {
+pub async fn execute_plan_flight(call: &ToolCall) -> ToolResultMessage {
     let args = match call.parse_args::<PlanFlightArgs>() {
         Ok(a) => a,
         Err(e) => {
@@ -225,15 +254,13 @@ pub async fn execute_plan_flight(
     use crate::aviation::commands::random_flight::{
         GENERATION_DEADLINE, Generation, await_generation,
     };
-    let generation = await_generation(receiver, GENERATION_DEADLINE);
-    let result = match cancellation.race(generation).await {
-        Err(CommandCancelled) => return err(call, json!({"error": "cancelled"})),
-        Ok(Generation::TimedOut) => {
+    let result = match await_generation(receiver, GENERATION_DEADLINE).await {
+        Generation::TimedOut => {
             tracing::debug!("plan_flight: generation hit its deadline");
             return err(call, json!({"error": "timeout"}));
         }
-        Ok(Generation::Done(result)) => Ok(result),
-        Ok(Generation::Failed(e)) => Err(e),
+        Generation::Done(result) => Ok(result),
+        Generation::Failed(e) => Err(e),
     };
 
     let fp = match result {
@@ -364,11 +391,8 @@ mod tests {
     }
 
     async fn run(args: serde_json::Value) -> serde_json::Value {
-        let cancellation = CommandCancellation::new();
         let group = CommandTaskGroup::new();
-        let msg = group
-            .scope(execute_plan_flight(&call(args), &cancellation))
-            .await;
+        let msg = group.scope(execute_plan_flight(&call(args))).await;
         group.join_all().await.expect("plan_flight task group");
         serde_json::from_str(&msg.content).expect("tool result is json")
     }
