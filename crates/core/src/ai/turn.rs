@@ -341,6 +341,12 @@ impl TurnRunner {
         chat.primary_history.lock().await.seq_of(user_id, sent_at)
     }
 
+    /// Whether replies in this channel are recorded. Only the main channel's
+    /// are: the admin channel stays out of chat history and the Transcript.
+    pub fn records_replies_in(&self, channel_login: &str) -> bool {
+        channel_login.eq_ignore_ascii_case(&self.primary_channel)
+    }
+
     /// Record a reply chat actually saw: chat history (when enabled), then
     /// the Transcript. Once chat saw the reply, shutdown cannot omit its
     /// transcript entry. `answers` is the turn's `trigger_seq`.
