@@ -7,6 +7,7 @@
 //!
 //! A landing is announced at touchdown, rated from Volanta's landing
 //! events, and the arrival (distance, block time) follows at completion.
+//! A rated landing carries its [`Landing`] entry for the handler to store.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -222,6 +223,40 @@ impl Arrival {
     }
 }
 
+/// One rated landing, as stored in `landings.ron`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Landing {
+    /// Volanta user id.
+    pub user_id: String,
+    /// Volanta username at the time of the landing.
+    pub pilot: String,
+    pub flight_id: String,
+    pub airport: Option<String>,
+    pub origin: Option<String>,
+    pub aircraft: Option<String>,
+    pub rating: Rating,
+}
+
+impl Landing {
+    fn new(
+        user_id: &str,
+        pilot: &str,
+        progress: &Progress,
+        airport: Option<String>,
+        rating: Rating,
+    ) -> Self {
+        Self {
+            user_id: user_id.to_owned(),
+            pilot: pilot.to_owned(),
+            flight_id: progress.flight_id.clone(),
+            airport,
+            origin: progress.origin.clone(),
+            aircraft: progress.aircraft.clone(),
+            rating,
+        }
+    }
+}
+
 /// Something to say in chat about a tracked flight. `pilot` already carries
 /// the flight number.
 #[derive(Debug, Clone, PartialEq)]
@@ -246,7 +281,8 @@ pub enum Event {
     Landed {
         pilot: String,
         airport: Option<String>,
-        rating: Option<Rating>,
+        /// `None` when Volanta recorded no touchdown to rate.
+        landing: Option<Box<Landing>>,
         arrival: Option<Arrival>,
     },
     /// Completion after the landing was already announced.
@@ -370,10 +406,19 @@ impl VolantaState {
         }
         progress.landing_due = None;
         progress.landed = true;
+        let airport = progress.arrival_airport();
         let event = Event::Landed {
             pilot: who(&track.pilot, progress),
-            airport: progress.arrival_airport(),
-            rating,
+            landing: rating.map(|rating| {
+                Box::new(Landing::new(
+                    user_id,
+                    &track.pilot,
+                    progress,
+                    airport.clone(),
+                    rating,
+                ))
+            }),
+            airport,
             arrival: None,
         };
         (Some(event), true)
@@ -415,10 +460,19 @@ impl VolantaState {
                         arrival,
                     }
                 } else {
+                    let rating = rating::rate_latest(&d.events, progress.rating_after);
                     Event::Landed {
                         pilot,
+                        landing: rating.map(|rating| {
+                            Box::new(Landing::new(
+                                user_id,
+                                &track.pilot,
+                                progress,
+                                airport.clone(),
+                                rating,
+                            ))
+                        }),
                         airport,
-                        rating: rating::rate_latest(&d.events, progress.rating_after),
                         arrival: Some(arrival),
                     }
                 })
@@ -553,13 +607,13 @@ pub fn render(event: &Event) -> String {
         Event::Landed {
             pilot,
             airport,
-            rating,
+            landing,
             arrival,
         } => {
             let mut line = msg::landed(pilot, at(airport));
-            if let Some(rating) = rating {
+            if let Some(landing) = landing {
                 line.push_str(": ");
-                line.push_str(&rating::render(rating));
+                line.push_str(&rating::render(&landing.rating));
             }
             if let Some(details) = arrival.as_ref().and_then(Arrival::render) {
                 line.push_str(" · ");
@@ -725,7 +779,7 @@ mod tests {
         let Some(Event::Landed {
             pilot,
             airport,
-            rating: Some(rating),
+            landing: Some(landing),
             arrival: None,
         }) = event
         else {
@@ -735,7 +789,7 @@ mod tests {
             (pilot.as_str(), airport.as_deref()),
             ("Chris (LH123)", Some("EDDG"))
         );
-        assert_eq!(rating.grade, Grade::Butter);
+        assert_eq!(landing.rating.grade, Grade::Butter);
         // Announced once: further ground samples ask for nothing.
         assert!(
             step(&mut state, Some(sample("f1", true, 0.0)), at(12))
@@ -776,7 +830,7 @@ mod tests {
         assert_eq!(s.need_landing.len(), 1);
         let (event, _) = state.apply_landing(PILOT, "f1", Detail::Unavailable, at(12));
         assert!(
-            matches!(event, Some(Event::Landed { rating: None, .. })),
+            matches!(event, Some(Event::Landed { landing: None, .. })),
             "{event:?}"
         );
     }
@@ -805,14 +859,14 @@ mod tests {
         );
         let (event, _) = state.apply_detail(PILOT, "f1", Detail::Found(&done), at(30));
         let Some(Event::Landed {
-            rating: Some(rating),
+            landing: Some(landing),
             arrival: Some(_),
             ..
         }) = &event
         else {
             panic!("rated landing with arrival: {event:?}");
         };
-        assert_eq!(rating.grade, Grade::Firm);
+        assert_eq!(landing.rating.grade, Grade::Firm);
         let line = render(event.as_ref().unwrap());
         assert!(
             line.contains("61 NM") && line.contains(&msg::block_time(1, 15)),
@@ -860,7 +914,7 @@ mod tests {
         );
         let (event, _) = state.apply_landing(PILOT, "f1", Detail::Found(&both), at(10));
         assert!(
-            matches!(&event, Some(Event::Landed { rating: Some(r), .. }) if r.rate_fpm == 400),
+            matches!(&event, Some(Event::Landed { landing: Some(l), .. }) if l.rating.rate_fpm == 400),
             "{event:?}"
         );
     }

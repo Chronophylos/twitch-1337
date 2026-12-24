@@ -5,7 +5,7 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use common::irc_line::privmsg_with;
 use jiff::{SignedDuration, Timestamp, civil};
-use twitch_1337_core::twitch::handlers::tracker_1337::msg;
+use twitch_1337_core::twitch::handlers::tracker_1337::{RaceDay, msg};
 
 use crate::common::test_bot::TestBot;
 
@@ -144,6 +144,64 @@ async fn tracker_1337_first_sub_second_time_is_announced_and_persisted() {
     assert!(
         !contents.contains("bob"),
         "1000ms is not sub-second: {contents}"
+    );
+
+    bot.shutdown().await;
+}
+
+/// Every finished window is stored with all its times, also those that set no
+/// record and days nobody played.
+#[tokio::test]
+async fn tracker_1337_stores_every_window_in_the_race_history() {
+    let mut bot = TestBotBuilder::new()
+        .at(berlin(2026, 4, 18, 13, 35, 0))
+        .spawn()
+        .await;
+
+    advance_to_1337_window(&mut bot).await;
+    for (user, ms) in [("carol", 55_000), ("bob", 30_000), ("alice", 234)] {
+        let line = privmsg_at(&bot.channel, user, "1337", TMI_TS_13_37_BERLIN + ms);
+        bot.transport.inject.send(line).await.expect("inject");
+    }
+    yield_a_bit().await;
+    bot.clock.advance(SignedDuration::from_secs(91));
+    bot.expect_say(Duration::from_secs(3)).await;
+    yield_a_bit().await;
+
+    // The next day, nobody plays.
+    bot.clock.set(berlin(2026, 4, 19, 13, 35, 0));
+    advance_to_1337_window(&mut bot).await;
+    bot.clock.advance(SignedDuration::from_secs(91));
+    bot.expect_say(Duration::from_secs(3)).await;
+
+    let contents = tokio::fs::read_to_string(bot.data_dir.path().join("race_history.ron"))
+        .await
+        .expect("read race_history.ron");
+    let history: Vec<RaceDay> = ron::from_str(&contents).expect("parse race_history.ron");
+    let days: Vec<_> = history
+        .iter()
+        .map(|day| {
+            let times: Vec<_> = day
+                .participants
+                .iter()
+                .map(|p| (p.user_id.clone(), p.login.as_str(), p.ms))
+                .collect();
+            (day.date, times)
+        })
+        .collect();
+    assert_eq!(
+        days,
+        [
+            (
+                civil::date(2026, 4, 18),
+                vec![
+                    (common::user_id("alice"), "alice", 234),
+                    (common::user_id("bob"), "bob", 30_000),
+                    (common::user_id("carol"), "carol", 55_000),
+                ]
+            ),
+            (civil::date(2026, 4, 19), vec![]),
+        ]
     );
 
     bot.shutdown().await;
