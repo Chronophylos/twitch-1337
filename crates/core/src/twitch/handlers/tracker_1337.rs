@@ -1074,7 +1074,7 @@ mod tests {
             std::time::Duration::from_secs(5),
             run_1337_handler(
                 broadcast::channel(1).0,
-                ChatSender::new(Arc::new(irc)),
+                ChatSender::new(Arc::new(irc), None),
                 "main".to_owned(),
                 Arc::default(),
                 Arc::default(),
