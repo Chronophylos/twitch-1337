@@ -188,6 +188,7 @@ pub fn build_router(state: WebState) -> Router {
         ))
         .merge(routes::public_leaderboard::router(
             state.leaderboard.clone(),
+            state.hall_of_shame.clone(),
             state.leaderboard_seasons.clone(),
             state.channel.clone(),
         ))

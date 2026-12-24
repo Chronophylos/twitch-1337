@@ -193,8 +193,8 @@ pub struct Services {
         >,
     >,
     /// Shared 1337 hall of shame. Created by the bin before handlers spawn so
-    /// the same `Arc` is handed to the IRC tracker and the `!1337` command.
-    /// Not exposed on `WebState` (no dashboard in v1).
+    /// the same `Arc` is handed to the IRC tracker, the `!1337` command and the
+    /// public `/1337` page.
     pub hall_of_shame: Arc<
         tokio::sync::RwLock<
             std::collections::HashMap<String, crate::twitch::handlers::tracker_1337::PersonalWorst>,

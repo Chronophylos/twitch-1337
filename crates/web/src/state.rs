@@ -15,13 +15,13 @@ use secrecy::ExposeSecret;
 use secrecy::SecretString;
 use tokio::sync::RwLock;
 use tower_cookies::Key;
-use twitch_1337_core::LeaderboardSeason;
 use twitch_1337_core::ai::memory::store::MemoryStore;
 use twitch_1337_core::ai::recap::RecapHandle;
 use twitch_1337_core::aviation::TrackerCommand;
 use twitch_1337_core::commands::leaderboard::PersonalBest;
 use twitch_1337_core::ping::PingHandle;
 use twitch_1337_core::settings::FileAuditLog;
+use twitch_1337_core::{LeaderboardSeason, PersonalWorst};
 
 use crate::auth::OAuthCtx;
 use crate::auth::session::SessionTable;
@@ -73,8 +73,11 @@ pub struct WebState {
     /// through). `None`-valued entries mean the user was removed. Read-only
     /// from web handlers; mutations happen only inside the IRC tracker.
     pub leaderboard: Arc<RwLock<HashMap<String, PersonalBest>>>,
+    /// Shared 1337 hall of shame (same `Arc` the tracker handler writes through).
+    pub hall_of_shame: Arc<RwLock<HashMap<String, PersonalWorst>>>,
     /// Finished 1337 seasons, oldest first (same `Arc` the tracker handler
-    /// writes through). Lock `leaderboard` first when holding both.
+    /// writes through). Lock order when holding several: `leaderboard`,
+    /// `hall_of_shame`, this.
     pub leaderboard_seasons: Arc<RwLock<Vec<LeaderboardSeason>>>,
     /// Sender half of the flight-tracker command channel. `None` when
     /// aviation is disabled at startup; the `/flights` handler then renders
@@ -151,7 +154,7 @@ pub struct WebBoot {
 impl WebState {
     /// Build the dashboard state from the bot's `Services` plus the
     /// web-owned inputs. Every bot handle (settings, ping, memory,
-    /// leaderboard, tracker, schedule_runtime, recap, irc_connected, channel) is
+    /// leaderboard, hall_of_shame, tracker, schedule_runtime, recap, irc_connected, channel) is
     /// cloned from `core`, so the dashboard and the bot share one source
     /// of truth. Typeable without generics: `WebState` stores zero
     /// generic fields.
@@ -173,6 +176,7 @@ impl WebState {
             memory_audit: web.memory_audit,
             signed_key: web.signed_key,
             leaderboard: core.leaderboard.clone(),
+            hall_of_shame: core.hall_of_shame.clone(),
             leaderboard_seasons: core.leaderboard_seasons.clone(),
             tracker_tx: core.aviation_tracker_tx.clone(),
             emote_tracker: core.emote_tracker.clone(),
@@ -260,6 +264,7 @@ impl WebState {
             memory_audit,
             signed_key,
             leaderboard: Arc::new(RwLock::new(HashMap::new())),
+            hall_of_shame: Arc::default(),
             leaderboard_seasons: Arc::default(),
             tracker_tx: None,
             emote_tracker: None,

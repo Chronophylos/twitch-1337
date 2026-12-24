@@ -6,8 +6,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use jiff::civil::date;
 use tower::ServiceExt as _;
-use twitch_1337_core::LeaderboardSeason;
 use twitch_1337_core::commands::leaderboard::PersonalBest;
+use twitch_1337_core::{LeaderboardSeason, PersonalWorst};
 use twitch_1337_web::{WebState, build_router};
 
 use super::helpers::{admin_helix, build_state, cookie_header, insert_session, install_crypto};
@@ -156,4 +156,46 @@ async fn dashboard_leaderboard_still_needs_login_and_ranks_the_same() {
     );
     assert_eq!(dashboard, ORDER);
     assert_eq!(dashboard, public);
+}
+
+/// Each season names its own slowest time; one without any says nothing.
+#[tokio::test]
+async fn public_page_names_the_slowest_time_of_each_season() {
+    let shame = |entries: &[(&str, u64)]| {
+        let entry = |&(login, ms): &(&str, u64)| {
+            let date = date(2026, 3, 7);
+            let login = login.to_owned();
+            (format!("id-{login}"), PersonalWorst { ms, date, login })
+        };
+        entries.iter().map(entry).collect()
+    };
+    let state = state().await;
+    // zora and yves tie.
+    *state.hall_of_shame.write().await =
+        shame(&[("zora", 58_800), ("yves", 58_800), ("xeno", 55_000)]);
+    for (number, hall_of_shame) in [(1, shame(&[])), (2, shame(&[("wanda", 59_950)]))] {
+        state
+            .leaderboard_seasons
+            .write()
+            .await
+            .push(LeaderboardSeason {
+                number,
+                ended: date(2026, 2, 14),
+                leaderboard: Default::default(),
+                hall_of_shame,
+            });
+    }
+
+    let res = build_router(state).oneshot(get("/1337")).await.unwrap();
+    let html = body(res).await;
+
+    let (current, finished) = html.split_once("Season 2 ").expect("season 2");
+    let (second, first) = finished.split_once("Season 1 ").expect("season 1");
+    assert!(current.contains("yves mit 1.2s übrig"), "{current}");
+    assert!(
+        !current.contains("zora") && !current.contains("xeno"),
+        "{current}"
+    );
+    assert!(second.contains("wanda mit 50ms übrig"), "{second}");
+    assert!(!first.contains("übrig"), "{first}");
 }
