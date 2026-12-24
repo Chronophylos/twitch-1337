@@ -6,6 +6,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use jiff::civil::date;
 use tower::ServiceExt as _;
+use twitch_1337_core::LeaderboardSeason;
 use twitch_1337_core::commands::leaderboard::PersonalBest;
 use twitch_1337_web::{WebState, build_router};
 
@@ -86,6 +87,42 @@ async fn public_page_lists_the_full_ranking_without_a_session() {
     assert!(html.contains("data-label=\"#\">12<"), "{html}");
     assert!(html.contains("1200 ms"), "{html}");
     assert!(html.contains("07.03.2026"), "{html}");
+}
+
+#[tokio::test]
+async fn public_page_shows_finished_seasons_below_the_current_one() {
+    let state = state().await;
+    seed(&state).await;
+    for (number, winner) in [(1, "otto"), (2, "paul")] {
+        let bests = [(winner, 0), ("rosa", 40)].map(|(login, ms)| {
+            let date = date(2026, 2, 1);
+            let login = login.to_owned();
+            (format!("id-{login}"), PersonalBest { ms, date, login })
+        });
+        state
+            .leaderboard_seasons
+            .write()
+            .await
+            .push(LeaderboardSeason {
+                number,
+                ended: date(2026, 2, 14),
+                leaderboard: bests.into(),
+                hall_of_shame: Default::default(),
+            });
+    }
+
+    let res = build_router(state).oneshot(get("/1337")).await.unwrap();
+    let html = body(res).await;
+
+    let mut expected = ORDER.to_vec();
+    expected.extend(["paul", "rosa", "otto", "rosa"]);
+    assert_eq!(rendered_order(&html, "Name"), expected);
+    let heading = |number: u32| {
+        html.find(&format!("Season {number} "))
+            .unwrap_or_else(|| panic!("Season {number} missing: {html}"))
+    };
+    assert!(heading(3) < heading(2) && heading(2) < heading(1), "{html}");
+    assert!(html.contains("14.02.2026"), "{html}");
 }
 
 #[tokio::test]

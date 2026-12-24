@@ -1,5 +1,30 @@
-{#- Public 1337 leaderboard (/1337). Standalone on purpose: no sidebar, no
-    auth-only links, no scripts. Same ranking as !lb and /leaderboard. -#}
+{#- Public 1337 leaderboard (/1337): the current season, then the finished
+    ones. Standalone on purpose: no sidebar, no auth-only links, no scripts.
+    Same ranking as !lb and /leaderboard. -#}
+{%- macro ranking(entries) -%}
+<div class="table leaderboard">
+  <div class="thead">
+    <div class="th col-rank">#</div>
+    <div class="th col-user">Name</div>
+    <div class="th col-best">Bestzeit</div>
+    <div class="th col-date">Datum</div>
+  </div>
+  {%- if entries.is_empty() %}
+  <div class="empty">Noch keine Einträge vorhanden</div>
+  {%- else %}
+  <div class="tbody">
+  {%- for row in entries.iter() %}
+    <div class="tr">
+      <div class="td col-rank mono" data-label="#">{{ row.rank }}</div>
+      <div class="td col-user mono" data-label="Name">{{ row.login }}</div>
+      <div class="td col-best mono num" data-label="Bestzeit">{{ row.ms }} ms</div>
+      <div class="td col-date mono" data-label="Datum">{{ row.date }}</div>
+    </div>
+  {%- endfor %}
+  </div>
+  {%- endif %}
+</div>
+{%- endmacro -%}
 <!doctype html>
 <html lang="de">
 <head>
@@ -15,33 +40,22 @@
   <main class="public-page page">
     <div class="page-head">
       <div>
-        <h1>1337-Leaderboard <span class="count">({{ rows.len() }})</span></h1>
-        <p class="page-sub">Die schnellsten 1337 um 13:37 in #{{ channel }}, jeweils die persönliche Bestzeit. Im Chat zeigt <code>!lb</code> die Top 10.</p>
+        <h1>1337-Leaderboard, Season {{ season }} <span class="count">({{ rows.len() }})</span></h1>
+        <p class="page-sub">Die schnellsten 1337 um 13:37 in #{{ channel }}, jeweils die persönliche Bestzeit. Wer genau 0 ms trifft, beendet die Season. Im Chat zeigt <code>!lb</code> die Top 10.</p>
       </div>
     </div>
 
-    <div class="table leaderboard">
-      <div class="thead">
-        <div class="th col-rank">#</div>
-        <div class="th col-user">Name</div>
-        <div class="th col-best">Bestzeit</div>
-        <div class="th col-date">Datum</div>
+    {% call ranking(rows) %}{% endcall %}
+
+    {%- for past in finished %}
+    <div class="page-head sub-head">
+      <div>
+        <h2 class="sub-title">Season {{ past.number }} <span class="count">({{ past.rows.len() }})</span></h2>
+        <p class="page-sub">Beendet am {{ past.ended }}</p>
       </div>
-      {%- if rows.is_empty() %}
-      <div class="empty">Noch keine Einträge vorhanden</div>
-      {%- else %}
-      <div class="tbody">
-      {%- for row in rows %}
-        <div class="tr">
-          <div class="td col-rank mono" data-label="#">{{ row.rank }}</div>
-          <div class="td col-user mono" data-label="Name">{{ row.login }}</div>
-          <div class="td col-best mono num" data-label="Bestzeit">{{ row.ms }} ms</div>
-          <div class="td col-date mono" data-label="Datum">{{ row.date }}</div>
-        </div>
-      {%- endfor %}
-      </div>
-      {%- endif %}
     </div>
+    {% call ranking(past.rows) %}{% endcall %}
+    {%- endfor %}
   </main>
 </body>
 </html>

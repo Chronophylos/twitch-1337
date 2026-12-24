@@ -15,6 +15,7 @@ use secrecy::ExposeSecret;
 use secrecy::SecretString;
 use tokio::sync::RwLock;
 use tower_cookies::Key;
+use twitch_1337_core::LeaderboardSeason;
 use twitch_1337_core::ai::memory::store::MemoryStore;
 use twitch_1337_core::ai::recap::RecapHandle;
 use twitch_1337_core::aviation::TrackerCommand;
@@ -72,6 +73,9 @@ pub struct WebState {
     /// through). `None`-valued entries mean the user was removed. Read-only
     /// from web handlers; mutations happen only inside the IRC tracker.
     pub leaderboard: Arc<RwLock<HashMap<String, PersonalBest>>>,
+    /// Finished 1337 seasons, oldest first (same `Arc` the tracker handler
+    /// writes through). Lock `leaderboard` first when holding both.
+    pub leaderboard_seasons: Arc<RwLock<Vec<LeaderboardSeason>>>,
     /// Sender half of the flight-tracker command channel. `None` when
     /// aviation is disabled at startup; the `/flights` handler then renders
     /// the disabled placeholder instead of awaiting a snapshot.
@@ -169,6 +173,7 @@ impl WebState {
             memory_audit: web.memory_audit,
             signed_key: web.signed_key,
             leaderboard: core.leaderboard.clone(),
+            leaderboard_seasons: core.leaderboard_seasons.clone(),
             tracker_tx: core.aviation_tracker_tx.clone(),
             emote_tracker: core.emote_tracker.clone(),
             emotes_agent: core.emotes_agent.clone(),
@@ -255,6 +260,7 @@ impl WebState {
             memory_audit,
             signed_key,
             leaderboard: Arc::new(RwLock::new(HashMap::new())),
+            leaderboard_seasons: Arc::default(),
             tracker_tx: None,
             emote_tracker: None,
             emotes_agent: Default::default(),

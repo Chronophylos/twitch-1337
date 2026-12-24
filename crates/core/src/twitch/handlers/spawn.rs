@@ -543,11 +543,24 @@ pub(crate) fn spawn_handlers<T, L>(
         let lat = latency_value.clone();
         let lb = services.leaderboard.clone();
         let hos = services.hall_of_shame.clone();
+        let seasons = services.leaderboard_seasons.clone();
         let clk = services.clock.clone();
         let dd = services.data_dir.clone();
         let task_lifecycle = lifecycle.clone();
         register_loop(supervisor, "1337 handler", async move {
-            run_1337_handler(btx, sender, channel, lat, lb, hos, clk, dd, task_lifecycle).await
+            run_1337_handler(
+                btx,
+                sender,
+                channel,
+                lat,
+                lb,
+                hos,
+                seasons,
+                clk,
+                dd,
+                task_lifecycle,
+            )
+            .await
         });
     }
 

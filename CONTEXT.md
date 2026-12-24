@@ -84,6 +84,14 @@ _Avoid_: gave up, abandoned.
 A one-shot chat line the setter asks Utility to post to a target (possibly themselves), either at a given time or when the target next writes in the main channel. Next-chat Reminders have no expiry. Schedules repeat and Alerts announce events. The Race-Week Reminder is an Alert.
 _Avoid_: timer, schedule, alarm.
 
+## 1337 race
+
+**Season**:
+A numbered run of the 1337 leaderboard and the hall of shame. It ends for both when
+someone hits exactly 0 ms; that day's times still count. Both are then frozen together,
+and the next Season starts empty.
+_Avoid_: round, era, all-time leaderboard.
+
 ## F1 alerts
 
 **Race Week**:

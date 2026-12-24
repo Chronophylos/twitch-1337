@@ -21,7 +21,7 @@ use twitch_1337::{
     PersonalBest, PersonalWorst, Services,
     aviation::AviationClient,
     config::{AiBootstrap, Configuration},
-    load_hall_of_shame, load_leaderboard, run_bot,
+    load_hall_of_shame, load_leaderboard, load_leaderboard_seasons, run_bot,
     twitch::echo::{EchoGuard, MouthIdentities},
     twitch::eventsub::{InboundWhisper, WhisperInbox},
     twitch::helix_users::{UserLookup, UserLookupError},
@@ -765,6 +765,9 @@ impl TestBotBuilder {
                 emote_provider,
                 leaderboard: leaderboard.clone(),
                 hall_of_shame: Arc::new(tokio::sync::RwLock::new(hall_of_shame)),
+                leaderboard_seasons: Arc::new(tokio::sync::RwLock::new(
+                    load_leaderboard_seasons(data_dir.path()).unwrap(),
+                )),
                 aviation_tracker_tx,
                 primary_history_tap: Some(primary_history_tap.clone()),
                 schedule_runtime: schedule_runtime.clone(),

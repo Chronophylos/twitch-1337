@@ -78,7 +78,10 @@ pub use ai::chat_history::{
 pub use config::{load_configuration, validate_config};
 pub use settings::ai::{DEFAULT_HISTORY_LENGTH, MAX_HISTORY_LENGTH};
 pub use twitch::{
-    handlers::tracker_1337::{PersonalBest, PersonalWorst, load_hall_of_shame, load_leaderboard},
+    handlers::tracker_1337::{
+        LeaderboardSeason, PersonalBest, PersonalWorst, current_season_number, load_hall_of_shame,
+        load_leaderboard, load_leaderboard_seasons,
+    },
     setup::{setup_and_verify_twitch_client, setup_twitch_client},
     token_storage::FileBasedTokenStorage,
 };
@@ -195,6 +198,10 @@ pub struct Services {
             std::collections::HashMap<String, crate::twitch::handlers::tracker_1337::PersonalWorst>,
         >,
     >,
+    /// Finished 1337 seasons, oldest first. Written by the IRC tracker, read
+    /// by the public `/1337` page. Whoever also holds `leaderboard` or
+    /// `hall_of_shame` locks this one last.
+    pub leaderboard_seasons: Arc<tokio::sync::RwLock<Vec<LeaderboardSeason>>>,
     /// Sender half of the flight-tracker mpsc channel, wrapped in `Arc` so
     /// it can be cheaply cloned into `WebState`. `None` when aviation is
     /// disabled. The receiver is passed to [`run_bot`] separately and

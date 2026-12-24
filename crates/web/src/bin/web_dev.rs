@@ -12,7 +12,8 @@
 //!   - `CHANNEL`    default `devchannel`  (cosmetic, login/denied copy only)
 //!
 //! Pages the running bot fills show dev-data where the bot left data there
-//! (`leaderboard.ron`, `feedback.ron`, a non-empty `emotes.db`) and
+//! (`leaderboard.ron` with `leaderboard_seasons.ron`, `feedback.ron`, a
+//! non-empty `emotes.db`) and
 //! [`twitch_1337_web::fixtures`] otherwise; flights and `/commands` are
 //! always fixtures. Fixture stores live in a temp dir, never in dev-data.
 //!
@@ -143,10 +144,13 @@ async fn fill_bot_fed_pages(
     fixtures::fill_commands_page(state);
 
     let leaderboard = twitch_1337_core::load_leaderboard(data_dir)?;
-    if leaderboard.is_empty() {
+    let seasons = twitch_1337_core::load_leaderboard_seasons(data_dir)?;
+    // Right after a season ends, the leaderboard is empty but not missing.
+    if leaderboard.is_empty() && seasons.is_empty() {
         fixtures::seed_leaderboard(state).await;
     } else {
         *state.leaderboard.write().await = leaderboard;
+        *state.leaderboard_seasons.write().await = seasons;
     }
 
     if !data_dir.join(feedback::FILENAME).exists() {
