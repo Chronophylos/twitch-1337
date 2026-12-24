@@ -9,7 +9,7 @@ pub mod dhl_tool;
 pub mod emote_stats_tool;
 pub mod emote_tool;
 pub mod emotes_agent;
-mod external_commands;
+pub(crate) mod external_commands;
 pub mod flight_tool;
 pub mod memory;
 pub mod model_catalog;

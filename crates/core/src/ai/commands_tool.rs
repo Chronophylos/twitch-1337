@@ -4,9 +4,11 @@
 
 use std::sync::{Arc, OnceLock};
 
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde_json::json;
 
+use crate::ai::toolbox::{AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope};
 use crate::commands::CommandCatalog;
 
 pub const LIST_COMMANDS_TOOL_NAME: &str = "list_commands";
@@ -14,6 +16,28 @@ pub const LIST_COMMANDS_TOOL_NAME: &str = "list_commands";
 /// Shared cell filled by `run_bot` once the registry exists; the `!ai`
 /// command is itself in the registry, so it cannot hold the catalog directly.
 pub type CatalogCell = Arc<OnceLock<Arc<dyn CommandCatalog>>>;
+
+pub(crate) struct ListCommandsTool(pub CatalogCell);
+
+#[async_trait]
+impl AiTool for ListCommandsTool {
+    fn definition(&self) -> ToolDefinition {
+        list_commands_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Both,
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Finish,
+            public: None,
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_list_commands(&self.0, call).content
+    }
+}
 
 pub fn list_commands_tool() -> ToolDefinition {
     ToolDefinition {

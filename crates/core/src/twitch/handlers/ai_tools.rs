@@ -7,11 +7,13 @@ use eyre::{Result, WrapErr as _};
 use crate::Services;
 use crate::ai::bash_tool::RunBashTool;
 use crate::ai::chat_log_tool::{ChatArchive, SearchChatArchiveTool, SearchChatTool};
+use crate::ai::commands_tool::ListCommandsTool;
 use crate::ai::content::ContentToolExecutor;
 use crate::ai::content::tools::{ReadUrlTool, WebSearchTool};
 use crate::ai::dhl_tool::ShipmentTool;
 use crate::ai::emote_stats_tool::EmoteStatsTool;
 use crate::ai::emote_tool::SearchEmotesTool;
+use crate::ai::external_commands::{Catalogs, SearchExternalCommandsTool};
 use crate::ai::flight_tool::PlanFlightTool;
 use crate::ai::network_tool::LookupNetworkTool;
 use crate::ai::packages_tool::SearchPackagesTool;
@@ -25,14 +27,18 @@ use crate::repology::RepologyClient;
 use crate::settings::Settings;
 
 /// Every tool whose backend is configured. The order here is the order in the
-/// model request and on `/commands`; adding a tool in the middle invalidates
-/// the prompt cache once.
+/// model request, after the Memory tools, and on `/commands`; adding a tool
+/// invalidates the prompt cache once.
 pub(super) fn ai_tools(
     services: &Services,
     settings: &Settings,
     web: Option<Arc<ContentToolExecutor>>,
 ) -> Result<Toolbox> {
     let mut toolbox = Toolbox::default();
+    toolbox.add(ListCommandsTool(services.command_catalog.clone()));
+    if let Some(catalogs) = Catalogs::new() {
+        toolbox.add(SearchExternalCommandsTool(catalogs));
+    }
     toolbox.add(DrawTarotTool);
     toolbox.add(PlanFlightTool);
     toolbox.add(SearchPackagesTool(

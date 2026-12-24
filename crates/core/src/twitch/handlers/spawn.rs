@@ -235,7 +235,6 @@ where
             emotes: services.emote_provider.clone(),
             bot_username: services.bot_username.clone(),
             pronouns,
-            command_catalog: services.command_catalog.clone(),
             toolbox: ai_tools(services, snapshot, web)?,
             aurora_tools: services.aurora_tools.clone(),
             model_catalog,

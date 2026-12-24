@@ -9,7 +9,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -17,9 +16,8 @@ use eyre::Result;
 use tracing::{error, info, warn};
 
 use llm::{
-    AgentOpts, AgentOutcome, ChatCompletionRequest, LlmClient, LlmError, ToolCall,
-    ToolChatCompletionRequest, ToolChatCompletionResponse, ToolExecutor, ToolResultMessage,
-    TraceIds, run_agent,
+    AgentOpts, AgentOutcome, ChatCompletionRequest, LlmClient, LlmError, ToolChatCompletionRequest,
+    ToolChatCompletionResponse, TraceIds, run_agent,
 };
 
 use crate::ai::chat_context::ChatContext;
@@ -100,8 +98,7 @@ pub struct TurnDeps {
     pub model_catalog: Arc<ModelCatalog>,
     pub mouths: Arc<crate::twitch::mouth::MouthRouter>,
     pub echo: Arc<crate::twitch::echo::EchoGuard>,
-    pub command_catalog: crate::ai::commands_tool::CatalogCell,
-    /// The tools that are an [`AiTool`](crate::ai::toolbox::AiTool).
+    /// Every tool except the Memory tools, which belong to one Turn.
     pub toolbox: Toolbox,
     /// Filled with Aurora's Viewer-Facing Tools for the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
@@ -123,8 +120,6 @@ pub struct TurnRunner {
     model_catalog: Arc<ModelCatalog>,
     mouths: Arc<crate::twitch::mouth::MouthRouter>,
     echo: Arc<crate::twitch::echo::EchoGuard>,
-    command_catalog: crate::ai::commands_tool::CatalogCell,
-    external: Option<super::external_commands::Catalogs>,
     recap: Option<Arc<RecapHandle>>,
     toolbox: Toolbox,
     /// Per-process nonce stamped into memory fences. Stable across
@@ -151,8 +146,6 @@ impl TurnRunner {
             model_catalog: deps.model_catalog,
             mouths: deps.mouths,
             echo: deps.echo,
-            command_catalog: deps.command_catalog,
-            external: super::external_commands::Catalogs::new(),
             recap: deps.recap,
             prompt_nonce: inject::fresh_nonce(),
         }
@@ -426,17 +419,12 @@ impl TurnRunner {
         };
 
         // Before the prompt: its tool sections depend on what is offered.
-        let mut rest_tools = if grok_alias {
+        let memory_tools = if grok_alias {
             grok_chat_turn_tools()
         } else {
             chat_turn_tools()
         };
-        rest_tools.push(crate::ai::commands_tool::list_commands_tool());
-        let external = self.external.as_ref().filter(|_| agent == Agent::Aurora);
-        if external.is_some() {
-            rest_tools.push(super::external_commands::definition());
-        }
-        let tools = self.toolbox.definitions(agent, rest_tools);
+        let tools = self.toolbox.definitions(agent, memory_tools);
         let tool_names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
 
         let preset = crate::ai::preset::preset();
@@ -583,24 +571,10 @@ impl TurnRunner {
                         deadline: Some(turn_deadline),
                     };
 
-                    let rest = V2Executor {
-                        chat: &exec,
-                        command_catalog: &self.command_catalog,
-                        external,
-                        channel: &input.channel_login,
-                        instruction: &input.instruction,
-                        local_checked: std::sync::atomic::AtomicBool::new(false),
-                        cancellation: &input.cancellation,
-                    };
                     let turn_tools = self.toolbox.for_turn(
-                        TurnScope {
-                            input: &input,
-                            recent_users: &recent_users,
-                            trace: &trace,
-                            nonce: &self.prompt_nonce,
-                        },
+                        TurnScope::new(&input, &recent_users, &trace, &self.prompt_nonce),
                         &tools,
-                        &rest,
+                        &exec,
                     );
                     // Grok always searches first: a named `tool_choice` makes the
                     // model write objective and keywords itself.
@@ -747,59 +721,6 @@ impl LlmClient for CancellableClient<'_> {
     }
 }
 
-/// Runs the tools that are not in the [`Toolbox`], by name: the Memory tools,
-/// list_commands and search_external_commands.
-/// [`TurnTools`](crate::ai::toolbox::TurnTools) wraps it and passes on only
-/// calls to tools this Turn offered, and none after shutdown started.
-struct V2Executor<'a> {
-    chat: &'a MemoryExecutor,
-    command_catalog: &'a crate::ai::commands_tool::CatalogCell,
-    external: Option<&'a super::external_commands::Catalogs>,
-    channel: &'a str,
-    instruction: &'a str,
-    local_checked: std::sync::atomic::AtomicBool,
-    cancellation: &'a CommandCancellation,
-}
-
-#[async_trait]
-impl ToolExecutor for V2Executor<'_> {
-    fn round_finished(&self, round: &llm::ToolCallRound) {
-        if round
-            .calls
-            .iter()
-            .zip(&round.results)
-            .any(|(call, result)| {
-                if call.name != crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
-                    return false;
-                }
-                // A known outage permits fallback. Other errors do not complete discovery.
-                serde_json::from_str::<serde_json::Value>(&result.content).is_ok_and(|body| {
-                    body["commands"].is_array()
-                        || body["error"] == super::external_commands::msg::UNAVAILABLE
-                })
-            })
-        {
-            self.local_checked.store(true, Ordering::Relaxed);
-        }
-    }
-
-    async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
-        if call.name == crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME {
-            return crate::ai::commands_tool::execute_list_commands(self.command_catalog, call);
-        }
-        if call.name == super::external_commands::NAME
-            && let Some(catalogs) = self.external
-        {
-            let result = tokio::select! {
-                () = self.cancellation.cancelled() => "cancelled".to_owned(),
-                result = catalogs.search(self.instruction, self.channel, self.local_checked.load(Ordering::Relaxed), &call.arguments) => result.to_string(),
-            };
-            return ToolResultMessage::for_call(call, result);
-        }
-        self.chat.execute(call).await
-    }
-}
-
 /// Build the user-message instruction block when the viewer's `!ai` / `@grok`
 /// turn includes a Twitch reply parent.
 ///
@@ -889,6 +810,7 @@ mod turn_tests {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
+    use llm::ToolCall;
     use tempfile::TempDir;
 
     use super::*;
@@ -896,10 +818,12 @@ mod turn_tests {
     use crate::ai::chat_log_tool::{
         ChatArchive, SEARCH_CHAT_ARCHIVE_INFO, SEARCH_CHAT_ARCHIVE_TOOL_NAME, SearchChatArchiveTool,
     };
+    use crate::ai::commands_tool::{CatalogCell, LIST_COMMANDS_TOOL_NAME, ListCommandsTool};
     use crate::ai::content::tools::{
         READ_URL_INFO, READ_URL_TOOL_NAME, ReadUrlTool, WEB_LIMIT, WEB_SEARCH_INFO,
         WEB_SEARCH_TOOL_NAME, WebSearchTool,
     };
+    use crate::ai::external_commands::{Catalogs, SearchExternalCommandsTool};
     use crate::ai::memory::AiMemoryV2;
     use crate::ai::memory::store::MemoryStore;
     use crate::ai::memory::store::UserIdentity;
@@ -1036,6 +960,7 @@ mod turn_tests {
     struct Fixture {
         runner: TurnRunner,
         llm: Arc<CapturingLlm>,
+        command_catalog: CatalogCell,
         settings_store: Arc<SettingsStore>,
         aurora_tools: AuroraToolCatalog,
         _dir: TempDir,
@@ -1060,8 +985,8 @@ mod turn_tests {
         .await
     }
 
-    /// `backend_base` points `lookup_network` (RDAP) and
-    /// `search_chat_archive` at a wiremock server.
+    /// `backend_base` points `search_external_commands`, `lookup_network`
+    /// (RDAP) and `search_chat_archive` at a wiremock server.
     async fn fixture_with(
         answer: Answer,
         timeout_secs: u64,
@@ -1109,7 +1034,12 @@ mod turn_tests {
             settings.clone(),
         ));
         let aurora_tools = AuroraToolCatalog::default();
+        let command_catalog = CatalogCell::default();
+        let mut catalogs = Catalogs::new().unwrap();
+        catalogs.use_server(backend_base);
         let mut toolbox = Toolbox::default();
+        toolbox.add(ListCommandsTool(command_catalog.clone()));
+        toolbox.add(SearchExternalCommandsTool(catalogs));
         toolbox.add(LookupNetworkTool {
             rdap: crate::rdap::RdapClient::with_base_url(
                 twitch_1337_outbound::client().build().unwrap(),
@@ -1167,7 +1097,6 @@ mod turn_tests {
                 MouthIdentities::default(),
                 "utilitybot",
             )),
-            command_catalog: Default::default(),
             toolbox,
             aurora_tools: aurora_tools.clone(),
             recap: None,
@@ -1176,6 +1105,7 @@ mod turn_tests {
         Fixture {
             runner,
             llm,
+            command_catalog,
             settings_store,
             aurora_tools,
             _dir: dir,
@@ -1504,7 +1434,7 @@ mod turn_tests {
                 .mount(&server)
                 .await;
         }
-        let local = (crate::ai::commands_tool::LIST_COMMANDS_TOOL_NAME, "");
+        let local = (LIST_COMMANDS_TOOL_NAME, "");
         let search = (NAME, "remind");
         for (agent, text, rounds, expected) in [
             (
@@ -1557,16 +1487,17 @@ mod turn_tests {
             ),
         ] {
             let before = server.received_requests().await.unwrap().len();
-            let mut f = fixture(Answer::Discovery(rounds), 30).await;
+            let f = Box::pin(fixture_with(
+                Answer::Discovery(rounds),
+                30,
+                None,
+                &server.uri(),
+            ))
+            .await;
             let outage = text.contains("#gamescom");
             if !outage {
-                assert!(f.runner.command_catalog.set(Arc::new(Local)).is_ok());
+                assert!(f.command_catalog.set(Arc::new(Local)).is_ok());
             }
-            f.runner
-                .external
-                .as_mut()
-                .unwrap()
-                .use_server(&server.uri());
             f.runner.run_turn(input(agent, text)).await.unwrap();
             if expected == msg::LOCAL || agent == Agent::Grok {
                 assert_eq!(server.received_requests().await.unwrap().len(), before);

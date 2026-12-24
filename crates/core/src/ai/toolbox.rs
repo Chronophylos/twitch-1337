@@ -7,8 +7,9 @@
 //! never reaches the tool. The order of [`Toolbox::add`] calls is the order in
 //! the model request, which is part of the prompt-cache prefix.
 //!
-//! Tools that are not an [`AiTool`] yet, and the Memory tools, come in as the
-//! `rest`: definitions plus an executor with its own limits.
+//! The Memory tools stay outside as the `rest`: definitions plus an executor
+//! with its own limits. They share one write limit and what a run knows about
+//! its chat, and the Ritual uses the same executor.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use llm::{ToolCall, ToolCallRound, ToolDefinition, ToolExecutor, ToolResultMessage, TraceIds};
+use parking_lot::Mutex;
 use tracing::warn;
 
 use crate::ai::turn_input::TurnInput;
@@ -115,6 +117,40 @@ pub struct TurnScope<'a> {
     pub trace: &'a TraceIds,
     /// Fence nonce for viewer-written text in tool results.
     pub nonce: &'a str,
+    ran: Mutex<RanTools>,
+}
+
+impl<'a> TurnScope<'a> {
+    pub fn new(
+        input: &'a TurnInput,
+        recent_users: &'a BTreeMap<String, String>,
+        trace: &'a TraceIds,
+        nonce: &'a str,
+    ) -> Self {
+        Self {
+            input,
+            recent_users,
+            trace,
+            nonce,
+            ran: Mutex::default(),
+        }
+    }
+
+    /// Whether the model has already read a result this [`AiTool`] gave: it ran
+    /// to its end in an earlier round of this Turn. A refused or dropped call
+    /// does not count, nor does one from the current round.
+    pub fn ran_earlier(&self, tool: &str) -> bool {
+        let ran = self.ran.lock();
+        ran.first.get(tool).is_some_and(|round| *round < ran.round)
+    }
+}
+
+#[derive(Default)]
+struct RanTools {
+    /// Rounds finished so far.
+    round: usize,
+    /// The round each tool first ran to its end in, by name.
+    first: HashMap<String, usize>,
 }
 
 /// Every [`AiTool`] of this process, in request order.
@@ -257,8 +293,8 @@ impl TurnTools<'_> {
 
 #[async_trait]
 impl ToolExecutor for TurnTools<'_> {
-    fn round_finished(&self, round: &ToolCallRound) {
-        self.rest.round_finished(round);
+    fn round_finished(&self, _: &ToolCallRound) {
+        self.scope.ran.lock().round += 1;
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
@@ -283,9 +319,12 @@ impl ToolExecutor for TurnTools<'_> {
             OnShutdown::Finish => run.await,
             OnShutdown::Drop => match cancellation.race(run).await {
                 Ok(content) => content,
-                Err(CommandCancelled) => msg::CANCELLED.to_owned(),
+                Err(CommandCancelled) => return ToolResultMessage::for_call(call, msg::CANCELLED),
             },
         };
+        let mut ran = self.scope.ran.lock();
+        let round = ran.round;
+        ran.first.entry(call.name.clone()).or_insert(round);
         ToolResultMessage::for_call(call, content)
     }
 }
@@ -365,7 +404,6 @@ mod tests {
     #[derive(Default)]
     struct Rest {
         runs: AtomicUsize,
-        rounds: AtomicUsize,
     }
 
     #[async_trait]
@@ -373,10 +411,6 @@ mod tests {
         async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
             self.runs.fetch_add(1, Ordering::SeqCst);
             ToolResultMessage::for_call(call, REST)
-        }
-
-        fn round_finished(&self, _: &ToolCallRound) {
-            self.rounds.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -407,12 +441,7 @@ mod tests {
         rest: &'a Rest,
     ) -> TurnTools<'a> {
         let rest_definitions = rest_names.iter().map(|name| definition(name)).collect();
-        let scope = TurnScope {
-            input,
-            recent_users: &RECENT_USERS,
-            trace: &TRACE,
-            nonce: "n",
-        };
+        let scope = TurnScope::new(input, &RECENT_USERS, &TRACE, "n");
         let offered = toolbox.definitions(input.agent, rest_definitions);
         toolbox.for_turn(scope, &offered, rest)
     }
@@ -430,6 +459,14 @@ mod tests {
             (call.id, call.name)
         );
         result.content
+    }
+
+    fn finish_round(tools: &TurnTools<'_>) {
+        tools.round_finished(&ToolCallRound {
+            calls: Vec::new(),
+            results: Vec::new(),
+            reasoning_content: None,
+        });
     }
 
     #[test]
@@ -558,20 +595,68 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_rest_gets_its_own_calls_and_every_finished_round() {
+    async fn a_tool_ran_earlier_only_once_its_round_is_finished() {
+        let mut toolbox = Toolbox::default();
+        toolbox.add(FakeTool::new("tool"));
+        toolbox.add(FakeTool::new("other"));
+        let input = input(Agent::Aurora);
+        let rest = Rest::default();
+        let tools = turn(&toolbox, &input, &[], &rest);
+
+        finish_round(&tools);
+        assert_eq!(call(&tools, "tool").await, DONE);
+        assert!(!tools.scope.ran_earlier("tool"), "same round");
+        finish_round(&tools);
+        assert!(tools.scope.ran_earlier("tool"));
+        assert_eq!(call(&tools, "tool").await, DONE);
+        assert!(tools.scope.ran_earlier("tool"), "a repeat hides the first");
+        assert!(!tools.scope.ran_earlier("other"), "never called");
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_cancelled_call_never_counts_as_ran_earlier() {
+        let limited = FakeTool {
+            limit: Limit::PerTurn(0),
+            ..FakeTool::new("tool")
+        };
+        let not_offered = FakeTool {
+            audience: Audience::Aurora,
+            ..FakeTool::new("tool")
+        };
+        let dropped = FakeTool {
+            on_shutdown: OnShutdown::Drop,
+            stops_bot: true,
+            ..FakeTool::new("tool")
+        };
+        for (tool, already_stopped, expected) in [
+            (limited, false, msg::call_limit_reached("tool")),
+            (not_offered, false, msg::UNKNOWN_TOOL.to_owned()),
+            (dropped, false, msg::CANCELLED.to_owned()),
+            (FakeTool::new("tool"), true, msg::CANCELLED.to_owned()),
+        ] {
+            let mut toolbox = Toolbox::default();
+            toolbox.add(tool);
+            let input = input(Agent::Grok);
+            if already_stopped {
+                input.cancellation.cancel();
+            }
+            let rest = Rest::default();
+            let tools = turn(&toolbox, &input, &[], &rest);
+
+            assert_eq!(call(&tools, "tool").await, expected);
+            finish_round(&tools);
+            assert!(!tools.scope.ran_earlier("tool"), "{expected}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_rest_gets_its_own_calls() {
         let toolbox = Toolbox::default();
         let input = input(Agent::Aurora);
         let rest = Rest::default();
         let tools = turn(&toolbox, &input, &["memory"], &rest);
 
         assert_eq!(call(&tools, "memory").await, REST);
-        tools.round_finished(&ToolCallRound {
-            calls: Vec::new(),
-            results: Vec::new(),
-            reasoning_content: None,
-        });
-
         assert_eq!(rest.runs.load(Ordering::SeqCst), 1);
-        assert_eq!(rest.rounds.load(Ordering::SeqCst), 1);
     }
 }
