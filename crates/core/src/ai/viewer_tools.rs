@@ -19,9 +19,6 @@ pub struct AuroraToolAvailability {
     pub dhl: bool,
     /// `[finnhub]` is configured: `lookup_stock`.
     pub stocks: bool,
-    pub web: bool,
-    pub emotes: bool,
-    pub emote_stats: bool,
 }
 
 /// Public copy of Aurora's tools, published when the Turn runner is built.
@@ -46,8 +43,9 @@ impl AuroraToolCatalog {
     }
 }
 
-/// The Viewer-Facing Tools that are not in the toolbox yet. Internal
-/// Memory/Scratch maintenance and command discovery have no variant here.
+/// The Viewer-Facing Tools that are not in the toolbox yet, all Aurora-only.
+/// Internal Memory/Scratch maintenance and command discovery have no variant
+/// here.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewerTool {
     DrawTarot,
@@ -59,14 +57,10 @@ pub enum ViewerTool {
     RunCommand,
     TrackShipment,
     LookupStock,
-    WebSearch,
-    ReadUrl,
-    SearchEmotes,
-    EmoteStats,
 }
 
 impl ViewerTool {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 9] = [
         Self::DrawTarot,
         Self::PlanFlight,
         Self::SearchPackages,
@@ -76,10 +70,6 @@ impl ViewerTool {
         Self::RunCommand,
         Self::TrackShipment,
         Self::LookupStock,
-        Self::WebSearch,
-        Self::ReadUrl,
-        Self::SearchEmotes,
-        Self::EmoteStats,
     ];
 
     /// The available tools in stable display and registration order.
@@ -137,26 +127,6 @@ impl ViewerTool {
                 "Zeigt Tageskurs und Veränderung einer an einer US-Börse notierten Aktie oder ADR.",
                 "!ai Wie steht die Nvidia-Aktie heute?",
             ),
-            Self::WebSearch => (
-                "Websuche",
-                "Findet aktuelle Informationen und passende Quellen im Web.",
-                "!ai Such nach dem aktuellen Rust-Release und nenne mir die Quelle.",
-            ),
-            Self::ReadUrl => (
-                "URL lesen",
-                "Öffnet einen Link und fasst Webseiten, Dokumente oder Medien zusammen.",
-                "!ai Fass https://www.rust-lang.org/de für den Chat zusammen.",
-            ),
-            Self::SearchEmotes => (
-                "Emote-Suche",
-                "Findet passende 7TV-Emotes nach Code, Aussehen oder Bedeutung.",
-                "!ai Welches Channel-Emote passt zu sarkastischem Applaus?",
-            ),
-            Self::EmoteStats => (
-                "Emote-Statistik",
-                "Zeigt Nutzungsranglisten und Set-Änderungen der Channel-Emotes.",
-                "!ai Welche fünf Emotes wurden diese Woche am häufigsten genutzt?",
-            ),
         };
         ViewerToolInfo {
             display_name,
@@ -171,9 +141,6 @@ impl ViewerTool {
         match self {
             Self::TrackShipment => availability.dhl,
             Self::LookupStock => availability.stocks,
-            Self::WebSearch | Self::ReadUrl => availability.web,
-            Self::SearchEmotes => availability.emotes,
-            Self::EmoteStats => availability.emote_stats,
             Self::DrawTarot
             | Self::PlanFlight
             | Self::SearchPackages
@@ -182,23 +149,6 @@ impl ViewerTool {
             | Self::SetReminder
             | Self::RunCommand => true,
         }
-    }
-
-    /// Aurora-only tools are omitted from Grok Turns. Shared tools use the
-    /// same integration availability but have no separate public Grok entry.
-    pub(crate) const fn is_aurora_only(self) -> bool {
-        matches!(
-            self,
-            Self::DrawTarot
-                | Self::PlanFlight
-                | Self::SearchPackages
-                | Self::LookupNetwork
-                | Self::RunBash
-                | Self::SetReminder
-                | Self::RunCommand
-                | Self::TrackShipment
-                | Self::LookupStock
-        )
     }
 
     /// Preserve the existing model-facing definitions and schemas.
@@ -213,10 +163,6 @@ impl ViewerTool {
             Self::RunCommand => super::run_command_tool::run_command_tool(),
             Self::TrackShipment => super::dhl_tool::track_shipment_tool(),
             Self::LookupStock => super::stock_tool::lookup_stock_tool(),
-            Self::WebSearch => super::content::tools::web_search_tool(),
-            Self::ReadUrl => super::content::tools::read_url_tool(),
-            Self::SearchEmotes => super::emote_tool::search_emotes_tool(),
-            Self::EmoteStats => super::emote_stats_tool::emote_stats_tool(),
         }
     }
 }
@@ -266,27 +212,6 @@ mod tests {
                     ..Default::default()
                 },
                 vec!["lookup_stock"],
-            ),
-            (
-                AuroraToolAvailability {
-                    web: true,
-                    ..Default::default()
-                },
-                vec!["web_search", "read_url"],
-            ),
-            (
-                AuroraToolAvailability {
-                    emotes: true,
-                    ..Default::default()
-                },
-                vec!["search_emotes"],
-            ),
-            (
-                AuroraToolAvailability {
-                    emote_stats: true,
-                    ..Default::default()
-                },
-                vec!["emote_stats"],
             ),
         ];
         for (availability, additions) in cases {

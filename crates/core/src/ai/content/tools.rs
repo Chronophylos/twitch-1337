@@ -1,12 +1,74 @@
-use llm::ToolDefinition;
+//! `web_search` and `read_url`, shared by Aurora and Grok. Both run on one
+//! [`ContentToolExecutor`] and share one limit, `ai.web.max_rounds`.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use llm::{ToolCall, ToolDefinition};
+
+use super::ContentToolExecutor;
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 
 pub const WEB_SEARCH_TOOL_NAME: &str = "web_search";
 pub const READ_URL_TOOL_NAME: &str = "read_url";
 
-const WEB_TOOL_NAMES: &[&str] = &[WEB_SEARCH_TOOL_NAME, READ_URL_TOOL_NAME];
+/// Name of the limit both tools share.
+pub(crate) const WEB_LIMIT: &str = "web_search/read_url";
 
-pub fn is_web_tool(name: &str) -> bool {
-    WEB_TOOL_NAMES.contains(&name)
+pub(crate) const WEB_SEARCH_INFO: ViewerToolInfo = ViewerToolInfo {
+    display_name: "Websuche",
+    description: "Findet aktuelle Informationen und passende Quellen im Web.",
+    example: "!ai Such nach dem aktuellen Rust-Release und nenne mir die Quelle.",
+};
+pub(crate) const READ_URL_INFO: ViewerToolInfo = ViewerToolInfo {
+    display_name: "URL lesen",
+    description: "Öffnet einen Link und fasst Webseiten, Dokumente oder Medien zusammen.",
+    example: "!ai Fass https://www.rust-lang.org/de für den Chat zusammen.",
+};
+
+fn rules(web: &ContentToolExecutor, public: ViewerToolInfo) -> ToolRules {
+    ToolRules {
+        audience: Audience::Both,
+        limit: Limit::Shared(WEB_LIMIT, web.max_rounds()),
+        on_shutdown: OnShutdown::Drop,
+        public: Some(public),
+    }
+}
+
+pub(crate) struct WebSearchTool(pub Arc<ContentToolExecutor>);
+
+#[async_trait]
+impl AiTool for WebSearchTool {
+    fn definition(&self) -> ToolDefinition {
+        web_search_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        rules(&self.0, WEB_SEARCH_INFO)
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        self.0.web_search(call).await
+    }
+}
+
+pub(crate) struct ReadUrlTool(pub Arc<ContentToolExecutor>);
+
+#[async_trait]
+impl AiTool for ReadUrlTool {
+    fn definition(&self) -> ToolDefinition {
+        read_url_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        rules(&self.0, READ_URL_INFO)
+    }
+
+    async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        self.0.read_url(call, turn.trace).await
+    }
 }
 
 pub fn web_search_tool() -> ToolDefinition {

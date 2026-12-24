@@ -1,8 +1,8 @@
 //! The tools Aurora and Grok can call, each one an [`AiTool`] that holds its
 //! own clients and states its own [`ToolRules`].
 //!
-//! The [`Toolbox`] is built once per process. [`Toolbox::for_turn`] picks the
-//! tools for one Turn, and [`TurnTools`] runs every call through the same
+//! The [`Toolbox`] is built once per process. [`Toolbox::definitions`] picks
+//! the tools for one Turn, and [`TurnTools`] runs every call through the same
 //! checks: not cancelled, offered this Turn, within its limit. A refused call
 //! never reaches the tool. The order of [`Toolbox::add`] calls is the order in
 //! the model request, which is part of the prompt-cache prefix.
@@ -11,10 +11,11 @@
 //! `rest`: definitions plus an executor with its own limits.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use llm::{ToolCall, ToolCallRound, ToolDefinition, ToolExecutor, ToolResultMessage};
+use llm::{ToolCall, ToolCallRound, ToolDefinition, ToolExecutor, ToolResultMessage, TraceIds};
 use tracing::warn;
 
 use crate::ai::turn_input::TurnInput;
@@ -39,9 +40,10 @@ pub mod msg {
 /// One tool the model can call.
 #[async_trait]
 pub trait AiTool: Send + Sync {
-    /// Model-facing name, description and argument schema.
+    /// Model-facing name, description and argument schema. Read once, when the
+    /// tool is added.
     fn definition(&self) -> ToolDefinition;
-    /// Read once per Turn.
+    /// Read on every Turn, so a limit can follow a live setting.
     fn rules(&self) -> ToolRules;
     /// Run one call and return the result text for the model.
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String;
@@ -81,6 +83,9 @@ impl Audience {
 pub enum Limit {
     None,
     PerTurn(usize),
+    /// One counter for every tool that gives the same name. The name is shown
+    /// to the model when the limit is reached.
+    Shared(&'static str, usize),
 }
 
 /// What happens to a running call when the bot stops.
@@ -104,6 +109,8 @@ pub struct ViewerToolInfo {
 /// What a tool may read about the Turn it runs in.
 pub struct TurnScope<'a> {
     pub input: &'a TurnInput,
+    /// Trace ids for a model call the tool makes itself.
+    pub trace: &'a TraceIds,
     /// Fence nonce for viewer-written text in tool results.
     pub nonce: &'a str,
 }
@@ -111,59 +118,91 @@ pub struct TurnScope<'a> {
 /// Every [`AiTool`] of this process, in request order.
 #[derive(Default)]
 pub struct Toolbox {
-    tools: Vec<Box<dyn AiTool>>,
+    tools: Vec<Entry>,
+}
+
+struct Entry {
+    definition: ToolDefinition,
+    tool: Box<dyn AiTool>,
 }
 
 impl Toolbox {
     /// Append a tool. Leave out a tool whose backend is not configured: what
     /// is in here is offered to the model and listed on `/commands`.
     pub fn add(&mut self, tool: impl AiTool + 'static) {
-        self.tools.push(Box::new(tool));
+        self.tools.push(Entry {
+            definition: tool.definition(),
+            tool: Box::new(tool),
+        });
     }
 
     /// Public copy of every Viewer-Facing Tool.
     pub fn public_infos(&self) -> impl Iterator<Item = ViewerToolInfo> {
-        self.tools.iter().filter_map(|tool| tool.rules().public)
+        self.tools
+            .iter()
+            .filter_map(|entry| entry.tool.rules().public)
     }
 
-    /// The tools for one Turn and their definitions for the request: `rest`
-    /// first, then every tool for this agent in [`Self::add`] order.
-    /// `rest_executor` gets the calls to `rest`.
+    /// The definitions for one request: `rest` first, then every tool for this
+    /// agent in [`Self::add`] order.
+    pub fn definitions(&self, agent: Agent, rest: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
+        let mut definitions = rest;
+        definitions.extend(
+            self.tools
+                .iter()
+                .filter(|entry| entry.tool.rules().audience.includes(agent))
+                .map(|entry| entry.definition.clone()),
+        );
+        definitions
+    }
+
+    /// Runs the calls of one Turn. `offered` is what [`Self::definitions`]
+    /// returned for it; `rest_executor` gets the calls to `rest`.
     pub fn for_turn<'a>(
         &'a self,
         scope: TurnScope<'a>,
-        rest: Vec<ToolDefinition>,
+        offered: &[ToolDefinition],
         rest_executor: &'a dyn ToolExecutor,
-    ) -> (TurnTools<'a>, Vec<ToolDefinition>) {
-        let rest_names = rest.iter().map(|tool| tool.name.clone()).collect();
-        let mut definitions = rest;
-        let mut offered = HashMap::new();
-        for tool in &self.tools {
-            let rules = tool.rules();
-            if !rules.audience.includes(scope.input.agent) {
+    ) -> TurnTools<'a> {
+        let mut tools = HashMap::new();
+        let mut rest_names = HashSet::new();
+        let mut shared: HashMap<&'static str, Arc<CallBudget>> = HashMap::new();
+        for definition in offered {
+            let Some(entry) = self
+                .tools
+                .iter()
+                .find(|entry| entry.definition.name == definition.name)
+            else {
+                rest_names.insert(definition.name.clone());
                 continue;
-            }
-            let definition = tool.definition();
-            offered.insert(
-                definition.name.clone(),
+            };
+            let name = entry.definition.name.as_str();
+            let rules = entry.tool.rules();
+            let budget = match rules.limit {
+                Limit::None => None,
+                Limit::PerTurn(limit) => Some((name, Arc::new(CallBudget::new(limit)))),
+                Limit::Shared(group, limit) => {
+                    let budget = shared
+                        .entry(group)
+                        .or_insert_with(|| Arc::new(CallBudget::new(limit)));
+                    Some((group, Arc::clone(budget)))
+                }
+            };
+            tools.insert(
+                name,
                 Offered {
-                    tool: tool.as_ref(),
-                    budget: match rules.limit {
-                        Limit::None => None,
-                        Limit::PerTurn(limit) => Some(CallBudget::new(limit)),
-                    },
+                    tool: entry.tool.as_ref(),
+                    budget,
                     on_shutdown: rules.on_shutdown,
                 },
             );
-            definitions.push(definition);
         }
-        let tools = TurnTools {
+        TurnTools {
             scope,
-            offered,
+            offered: tools,
             rest_names,
             rest: rest_executor,
-        };
-        (tools, definitions)
+        }
     }
 }
 
@@ -193,7 +232,8 @@ impl CallBudget {
 
 struct Offered<'a> {
     tool: &'a dyn AiTool,
-    budget: Option<CallBudget>,
+    /// Name of the limit, for the refusal, and its counter.
+    budget: Option<(&'a str, Arc<CallBudget>)>,
     on_shutdown: OnShutdown,
 }
 
@@ -201,9 +241,16 @@ struct Offered<'a> {
 pub struct TurnTools<'a> {
     scope: TurnScope<'a>,
     /// By tool name.
-    offered: HashMap<String, Offered<'a>>,
+    offered: HashMap<&'a str, Offered<'a>>,
     rest_names: HashSet<String>,
     rest: &'a dyn ToolExecutor,
+}
+
+impl TurnTools<'_> {
+    /// Whether this Turn's request lists the tool.
+    pub fn offers(&self, name: &str) -> bool {
+        self.offered.contains_key(name) || self.rest_names.contains(name)
+    }
 }
 
 #[async_trait]
@@ -217,15 +264,17 @@ impl ToolExecutor for TurnTools<'_> {
         if cancellation.is_cancelled() {
             return ToolResultMessage::for_call(call, msg::CANCELLED);
         }
-        let Some(offered) = self.offered.get(&call.name) else {
+        let Some(offered) = self.offered.get(call.name.as_str()) else {
             if self.rest_names.contains(&call.name) {
                 return self.rest.execute(call).await;
             }
             warn!(tool = %call.name, "model called a tool not offered this turn");
             return ToolResultMessage::for_call(call, msg::UNKNOWN_TOOL);
         };
-        if offered.budget.as_ref().is_some_and(|b| !b.try_consume()) {
-            return ToolResultMessage::for_call(call, msg::call_limit_reached(&call.name));
+        if let Some((limit, budget)) = &offered.budget
+            && !budget.try_consume()
+        {
+            return ToolResultMessage::for_call(call, msg::call_limit_reached(limit));
         }
         let run = offered.tool.run(call, &self.scope);
         let content = match offered.on_shutdown {
@@ -241,8 +290,6 @@ impl ToolExecutor for TurnTools<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
     use crate::ai::memory::types::Role;
     use crate::ai::turn_input::TurnSpeaker;
@@ -250,6 +297,10 @@ mod tests {
 
     const DONE: &str = "done";
     const REST: &str = "rest";
+    static TRACE: TraceIds = TraceIds {
+        user: None,
+        session_id: None,
+    };
 
     /// Counts its runs. With `stops_bot`, the bot stops while it runs.
     struct FakeTool {
@@ -345,8 +396,21 @@ mod tests {
         }
     }
 
-    fn scope(input: &TurnInput) -> TurnScope<'_> {
-        TurnScope { input, nonce: "n" }
+    /// One Turn's tools, with `rest` as the tools outside the toolbox.
+    fn turn<'a>(
+        toolbox: &'a Toolbox,
+        input: &'a TurnInput,
+        rest_names: &[&str],
+        rest: &'a Rest,
+    ) -> TurnTools<'a> {
+        let rest_definitions = rest_names.iter().map(|name| definition(name)).collect();
+        let scope = TurnScope {
+            input,
+            trace: &TRACE,
+            nonce: "n",
+        };
+        let offered = toolbox.definitions(input.agent, rest_definitions);
+        toolbox.for_turn(scope, &offered, rest)
     }
 
     async fn call(tools: &TurnTools<'_>, name: &str) -> String {
@@ -378,10 +442,7 @@ mod tests {
             (Agent::Aurora, vec!["memory", "zebra", "only_aurora", "ant"]),
             (Agent::Grok, vec!["memory", "zebra", "ant"]),
         ] {
-            let input = input(agent);
-            let rest = Rest::default();
-            let (_, definitions) =
-                toolbox.for_turn(scope(&input), vec![definition("memory")], &rest);
+            let definitions = toolbox.definitions(agent, vec![definition("memory")]);
             let names: Vec<_> = definitions.iter().map(|d| d.name.as_str()).collect();
             assert_eq!(names, expected, "{agent:?}");
         }
@@ -402,7 +463,8 @@ mod tests {
         let rest = Rest::default();
 
         let grok = input(Agent::Grok);
-        let (tools, _) = toolbox.for_turn(scope(&grok), vec![definition("memory")], &rest);
+        let tools = turn(&toolbox, &grok, &["memory"], &rest);
+        assert!(tools.offers("memory") && !tools.offers("lookup"));
         assert_eq!(call(&tools, "lookup").await, msg::UNKNOWN_TOOL);
         assert_eq!(call(&tools, "made_up").await, msg::UNKNOWN_TOOL);
         grok.cancellation.cancel();
@@ -410,7 +472,8 @@ mod tests {
         assert_eq!(call(&tools, "memory").await, msg::CANCELLED);
 
         let aurora = input(Agent::Aurora);
-        let (tools, _) = toolbox.for_turn(scope(&aurora), Vec::new(), &rest);
+        let tools = turn(&toolbox, &aurora, &[], &rest);
+        assert!(tools.offers("lookup"));
         assert_eq!(
             call(&tools, "lookup").await,
             msg::call_limit_reached("lookup")
@@ -439,7 +502,7 @@ mod tests {
         let rest = Rest::default();
 
         for _turn in 0..2 {
-            let (tools, _) = toolbox.for_turn(scope(&input), Vec::new(), &rest);
+            let tools = turn(&toolbox, &input, &[], &rest);
             assert_eq!(call(&tools, "limited").await, DONE);
             assert_eq!(call(&tools, "limited").await, DONE);
             assert_eq!(
@@ -449,6 +512,26 @@ mod tests {
             assert_eq!(call(&tools, "other").await, DONE);
         }
         assert_eq!(runs.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn a_shared_limit_is_one_counter_for_all_its_tools() {
+        let mut toolbox = Toolbox::default();
+        for (name, group) in [("search", "web"), ("read", "web"), ("other", "else")] {
+            toolbox.add(FakeTool {
+                limit: Limit::Shared(group, 2),
+                ..FakeTool::new(name)
+            });
+        }
+        let input = input(Agent::Aurora);
+        let rest = Rest::default();
+        let tools = turn(&toolbox, &input, &[], &rest);
+
+        assert_eq!(call(&tools, "search").await, DONE);
+        assert_eq!(call(&tools, "read").await, DONE);
+        assert_eq!(call(&tools, "search").await, msg::call_limit_reached("web"));
+        assert_eq!(call(&tools, "read").await, msg::call_limit_reached("web"));
+        assert_eq!(call(&tools, "other").await, DONE);
     }
 
     #[tokio::test]
@@ -465,7 +548,7 @@ mod tests {
             });
             let input = input(Agent::Aurora);
             let rest = Rest::default();
-            let (tools, _) = toolbox.for_turn(scope(&input), Vec::new(), &rest);
+            let tools = turn(&toolbox, &input, &[], &rest);
             assert_eq!(call(&tools, "tool").await, expected, "{on_shutdown:?}");
         }
     }
@@ -475,7 +558,7 @@ mod tests {
         let toolbox = Toolbox::default();
         let input = input(Agent::Aurora);
         let rest = Rest::default();
-        let (tools, _) = toolbox.for_turn(scope(&input), vec![definition("memory")], &rest);
+        let tools = turn(&toolbox, &input, &["memory"], &rest);
 
         assert_eq!(call(&tools, "memory").await, REST);
         tools.round_finished(&ToolCallRound {

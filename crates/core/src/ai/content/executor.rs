@@ -6,7 +6,7 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use tracing::{debug, error};
 
-use llm::{ToolCall, ToolResultMessage, TraceIds};
+use llm::{ToolCall, TraceIds};
 
 use super::cache::TtlCache;
 use super::client::{FetchError, SearchClient, SearchError, SearchResult, is_flake};
@@ -120,26 +120,32 @@ impl ContentToolExecutor {
         self.current_max_results()
     }
 
-    pub async fn execute_tool_call(&self, call: &ToolCall, trace: &TraceIds) -> ToolResultMessage {
-        let content = self.execute(call, trace).await;
-        ToolResultMessage::for_call(call, content)
+    /// Live read of `ai.web.max_rounds`, the web calls one Turn may make. Falls
+    /// back to the compiled default (3) if the web card was disabled since
+    /// startup.
+    pub(super) fn max_rounds(&self) -> usize {
+        self.settings
+            .load()
+            .ai
+            .web
+            .as_ref()
+            .map(|w| w.max_rounds)
+            .unwrap_or(3)
     }
 
-    async fn execute(&self, call: &ToolCall, trace: &TraceIds) -> String {
-        match call.name.as_str() {
-            "web_search" => match call.parse_args::<WebSearchArgs>() {
-                Ok(args) => self.execute_web_search(args).await,
-                Err(e) => Self::args_error_payload(&call.name, &e),
-            },
-            "read_url" => match call.parse_args::<ReadUrlArgs>() {
-                Ok(args) => self.execute_read_url(args, trace).await,
-                Err(e) => Self::args_error_payload(&call.name, &e),
-            },
-            other => json!({
-                "error": "unknown_tool",
-                "tool": other,
-            })
-            .to_string(),
+    /// Run a `web_search` call.
+    pub(super) async fn web_search(&self, call: &ToolCall) -> String {
+        match call.parse_args::<WebSearchArgs>() {
+            Ok(args) => self.execute_web_search(args).await,
+            Err(e) => Self::args_error_payload(&call.name, &e),
+        }
+    }
+
+    /// Run a `read_url` call.
+    pub(super) async fn read_url(&self, call: &ToolCall, trace: &TraceIds) -> String {
+        match call.parse_args::<ReadUrlArgs>() {
+            Ok(args) => self.execute_read_url(args, trace).await,
+            Err(e) => Self::args_error_payload(&call.name, &e),
         }
     }
 
@@ -503,25 +509,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejects_unknown_tool_name() {
-        let executor = test_executor(test_handle());
-        let call = ToolCall {
-            id: "c1".into(),
-            name: "save_memory".into(),
-            arguments: serde_json::json!({}),
-            arguments_parse_error: None,
-        };
-        let result = executor
-            .execute_tool_call(&call, &TraceIds::default())
-            .await;
-        assert!(
-            result.content.contains("\"unknown_tool\""),
-            "{}",
-            result.content
-        );
-    }
-
-    #[tokio::test]
     async fn read_url_surfaces_arguments_parse_error() {
         let executor = test_executor(test_handle());
         let call = ToolCall {
@@ -533,14 +520,8 @@ mod tests {
                 raw: "{bad".into(),
             }),
         };
-        let result = executor
-            .execute_tool_call(&call, &TraceIds::default())
-            .await;
-        assert!(
-            result.content.contains("\"invalid_arguments_json\""),
-            "{}",
-            result.content
-        );
+        let result = executor.read_url(&call, &TraceIds::default()).await;
+        assert!(result.contains("\"invalid_arguments_json\""), "{result}");
     }
 
     /// The SSRF guard's target (here an internal IP) stays in the log; the
@@ -555,10 +536,8 @@ mod tests {
             arguments: serde_json::json!({ "url": "http://10.1.2.3:8080/admin" }),
             arguments_parse_error: None,
         };
-        let result = executor
-            .execute_tool_call(&call, &TraceIds::default())
-            .await;
-        assert_eq!(result.content, r#"{"error":"fetch_blocked"}"#);
+        let result = executor.read_url(&call, &TraceIds::default()).await;
+        assert_eq!(result, r#"{"error":"fetch_blocked"}"#);
     }
 
     #[test]

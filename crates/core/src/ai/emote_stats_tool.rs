@@ -2,10 +2,14 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use jiff::{Span, Timestamp};
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::emote_tracker::{
     EmoteTrackerHandle, EmoteUsageCount, SetEventKind, SetEventListFilter, SetEventRow, SetTenure,
     format_berlin_millis, format_set_event_by, lifecycle_verb,
@@ -124,6 +128,32 @@ pub mod msg {
 }
 
 pub const EMOTE_STATS_TOOL_NAME: &str = "emote_stats";
+
+pub(crate) struct EmoteStatsTool(pub Arc<EmoteTrackerHandle>);
+
+#[async_trait]
+impl AiTool for EmoteStatsTool {
+    fn definition(&self) -> ToolDefinition {
+        emote_stats_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Both,
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Finish,
+            public: Some(ViewerToolInfo {
+                display_name: "Emote-Statistik",
+                description: "Zeigt Nutzungsranglisten und Set-Änderungen der Channel-Emotes.",
+                example: "!ai Welche fünf Emotes wurden diese Woche am häufigsten genutzt?",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_emote_stats(self.0.clone(), call).await.content
+    }
+}
 
 /// Hard cap for any result list this tool forwards to the model. The turn
 /// already carries chat history and memory bodies; more would be tokens on

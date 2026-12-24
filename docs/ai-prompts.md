@@ -36,7 +36,7 @@ Bodies are [minijinja](https://docs.rs/minijinja) templates, so `{{ value }}` in
 | `persona.utility_login` | The utility bot's login, used for the fallback wording and to say what that account posts |
 | `limits.{reply_target,reply_soft,reply_hard}` | Aurora's length knobs from `ai.aurora` |
 | `model.{display,id}` | Resolved model; `display` is the normalized catalog name on OpenRouter |
-| `tools.{emotes,emote_stats,web,dhl,bash}` | Whether that tool is registered this turn (`bash` = `run_bash`, Aurora only) |
+| `tools` | Names of the tools this turn offers the agent. A tool's block starts with `{% if "run_bash" in tools %}`; a test checks every name used that way |
 | `inject.memory` | Stable injected context (Aurora only) |
 | `inject.{recap,memory_index,scratch,recent_chat,emote_block}` | Per-turn injected context; `memory_index` is Grok's |
 
@@ -66,7 +66,7 @@ The environment runs with strict undefined, so a typo (`{{ speaker.usernam }}`) 
 
 **Relevant-emotes block.** Built per turn by `SevenTvEmoteProvider::prompt_block_for_turn` from `$DATA_DIR/emotes.db` (`emote_meanings` ⋈ active channel catalog; optional globals via REST ∩ meanings). Not a prompt template — runtime text only. Lands first in the user message so it never disturbs the cached system prefix. Each line is `- {name}` plus only non-empty fields: `appearance=`, `meaning=`, `use=`, `avoid=` (semicolon-separated). Selection is pinned core → scored (recent chat + instruction terms) → baseline fill, capped by `ai.emotes.max_prompt_emotes`. When the block is present, `search_emotes` is registered so the model can look up codes beyond the window. If the emote tracker is unavailable, the block is omitted entirely. Automatic and curated semantics live only in `emote_meanings` (see ADR-0008 and ADR-0014). The separate Emotes agent maintains that dataset from 7TV static frames and real post-Try-out-Window usage; selection and ranking in this block are unchanged.
 
-**Bash-Sandbox block.** `bash_tools` renders for Aurora when `tools.bash` is set and tells her `run_bash` exists: same sandbox as `!bash`, no network, no files beyond an empty in-memory scratch, fresh on every call. She should use it when computing or running something actually helps, not on every message, and must read stdout/stderr/error before replying instead of pasting stdout into chat.
+**Bash-Sandbox block.** `bash_tools` renders when `run_bash` is offered (Aurora only) and tells her it exists: same sandbox as `!bash`, no network, no files beyond an empty in-memory scratch, fresh on every call. She should use it when computing or running something actually helps, not on every message, and must read stdout/stderr/error before replying instead of pasting stdout into chat.
 
 **Chat-Befehle block.** `command_tools` always renders for Aurora and tells her to run a command with `run_command` when the viewer wants what it does, instead of only naming it. The tool description carries the rules the model has to follow: only at the viewer's own request, syntax from `list_commands`, dedicated tools first, output is data. Rights are enforced in code, not by the prompt (ADR-0026).
 

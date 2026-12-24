@@ -4,8 +4,8 @@
 //! The preset (`crates/data/assets/prompts/preset.ron`) is baked into the
 //! binary, not read from disk — prompts are code (#321). Each block body is a
 //! minijinja template; whether a block appears is decided inside its own body
-//! (`{% if tools.emotes %}…{% endif %}`), and a block that renders to nothing
-//! is dropped without leaving a separator behind.
+//! (`{% if "web_search" in tools %}…{% endif %}`), and a block that renders to
+//! nothing is dropped without leaving a separator behind.
 //!
 //! The prompt cache depends on the System message being byte-identical across
 //! turns for a given config + memory snapshot. That is enforced here rather
@@ -211,7 +211,8 @@ pub struct PromptContext<'a> {
     pub persona: Persona<'a>,
     pub limits: Limits,
     pub model: ModelInfo<'a>,
-    pub tools: Tools,
+    /// Names of the tools this Turn offers.
+    pub tools: &'a [&'a str],
     pub inject: Inject<'a>,
 }
 
@@ -252,15 +253,6 @@ pub struct Limits {
 pub struct ModelInfo<'a> {
     pub display: &'a str,
     pub id: &'a str,
-}
-
-pub struct Tools {
-    pub emotes: bool,
-    pub emote_stats: bool,
-    pub web: bool,
-    pub dhl: bool,
-    /// `run_bash` is registered (Aurora Turns only).
-    pub bash: bool,
 }
 
 pub struct Inject<'a> {
@@ -304,13 +296,7 @@ impl PromptContext<'_> {
                 display => self.model.display,
                 id => self.model.id,
             },
-            tools => context! {
-                emotes => self.tools.emotes,
-                emote_stats => self.tools.emote_stats,
-                web => self.tools.web,
-                dhl => self.tools.dhl,
-                bash => self.tools.bash,
-            },
+            tools => self.tools.iter().copied().map(Value::from).collect::<Vec<_>>(),
             inject => context! {
                 memory => self.inject.memory,
             },
@@ -358,7 +344,7 @@ impl PromptContext<'_> {
 mod tests {
     use super::*;
 
-    fn ctx<'a>(agent: &'a str, tools: Tools) -> PromptContext<'a> {
+    fn ctx<'a>(agent: &'a str, tools: &'a [&'a str]) -> PromptContext<'a> {
         PromptContext {
             agent,
             channel: "chan",
@@ -402,24 +388,19 @@ mod tests {
         }
     }
 
-    fn all_tools() -> Tools {
-        Tools {
-            emotes: true,
-            emote_stats: true,
-            web: true,
-            dhl: true,
-            bash: true,
-        }
+    /// Every tool a block asks for.
+    fn all_tools() -> &'static [&'static str] {
+        &[
+            "search_emotes",
+            "emote_stats",
+            "track_shipment",
+            "run_bash",
+            "web_search",
+        ]
     }
 
-    fn no_tools() -> Tools {
-        Tools {
-            emotes: false,
-            emote_stats: false,
-            web: false,
-            dhl: false,
-            bash: false,
-        }
+    fn no_tools() -> &'static [&'static str] {
+        &[]
     }
 
     /// Touching the LazyLock is what turns a broken baked preset into a CI
