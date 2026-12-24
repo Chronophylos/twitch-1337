@@ -6,7 +6,7 @@ use std::sync::Arc;
 use eyre::Result;
 use tokio::sync::Mutex;
 
-use crate::ai::chat_history::{ChatHistoryBuffer, ChatHistoryEntry};
+use crate::ai::chat_history::ChatHistoryBuffer;
 use crate::ai::memory::store::MemoryStore;
 use crate::ai::memory::types::FileKind;
 use crate::twitch::mouth::Agent;
@@ -22,12 +22,6 @@ pub struct BuildOpts {
     /// Which agent is speaking this turn. Drives the `(self)` tag in rendered
     /// recent-chat lines: a line is self iff `entry.agent == Some(current_agent)`.
     pub current_agent: Agent,
-    /// Lowercased logins the bot speaks under: the utility account plus any
-    /// configured mouths. Only consulted for entries with `agent: None`.
-    pub self_logins: Vec<String>,
-    /// Login of the speaking agent's own mouth, empty without one. Marks
-    /// untagged lines from that account as its own.
-    pub agent_login: String,
     /// `seq` of the message being answered. Aurora's rendered chat omits it.
     pub trigger_seq: Option<u64>,
     /// Lowercased Twitch login of the user that triggered this turn (i.e.
@@ -53,19 +47,6 @@ pub struct BuildOpts {
     pub recap_through_seq: u64,
     /// When false, no stretch beyond the N-not-own window.
     pub recap_enabled: bool,
-}
-
-impl BuildOpts {
-    /// Whether the speaking agent wrote this line itself.
-    pub(super) fn is_own_line(&self, entry: &ChatHistoryEntry) -> bool {
-        match entry.agent {
-            Some(agent) => agent == self.current_agent,
-            None => {
-                !self.agent_login.is_empty()
-                    && self.agent_login.eq_ignore_ascii_case(&entry.username)
-            }
-        }
-    }
 }
 
 /// Result of [`build_chat_turn_context`].

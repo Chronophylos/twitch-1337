@@ -233,7 +233,6 @@ struct FlushParams<'a> {
     timeout: Duration,
     reasoning_effort: Option<&'a str>,
     service_tier: Option<&'a str>,
-    self_logins: &'a [String],
 }
 
 async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
@@ -245,7 +244,6 @@ async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
         timeout,
         reasoning_effort,
         service_tier,
-        self_logins,
     } = params;
     let entries = &input.entries;
     if input.through_seq == 0 && input.log.through_fp.is_some() {
@@ -254,7 +252,7 @@ async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
 
     // A batch starts with a person or an agent, or a night of schedule posts
     // would become a note of its own. The bookmark moves past skipped lines.
-    let eligible: Vec<_> = eligible(entries, input.n as usize, input.through_seq, self_logins)
+    let eligible: Vec<_> = eligible(entries, input.n as usize, input.through_seq)
         .into_iter()
         .skip_while(|e| e.is_utility())
         .collect();
@@ -269,7 +267,7 @@ async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
     };
     let user = batch
         .iter()
-        .map(|e| format_batch_line(e, self_logins))
+        .map(|e| format_batch_line(e))
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -366,7 +364,6 @@ pub(crate) struct BatcherTickParams<'a> {
     pub settings: &'a SettingsHandle,
     pub llm: &'a dyn LlmClient,
     pub primary: &'a ChatHistory,
-    pub self_logins: &'a [String],
     pub last_seen_profile: &'a mut Option<String>,
     pub backoff: &'a mut BatcherBackoff,
 }
@@ -378,7 +375,6 @@ pub(crate) async fn recap_batcher_tick(params: BatcherTickParams<'_>) {
         settings,
         llm,
         primary,
-        self_logins,
         last_seen_profile,
         backoff,
     } = params;
@@ -460,7 +456,6 @@ pub(crate) async fn recap_batcher_tick(params: BatcherTickParams<'_>) {
         timeout,
         reasoning_effort: reasoning_effort.as_deref(),
         service_tier: service_tier.as_deref(),
-        self_logins,
     })
     .await
     {
@@ -504,7 +499,6 @@ pub async fn run_recap_batcher(
     settings: SettingsHandle,
     registry: Arc<crate::llm_factory::LlmRegistry>,
     primary: ChatHistory,
-    self_logins: Vec<String>,
     shutdown: Arc<Notify>,
 ) {
     let mut last_seen_profile: Option<String> = None;
@@ -545,7 +539,6 @@ pub async fn run_recap_batcher(
                     settings: &settings,
                     llm: client.as_ref(),
                     primary: &primary,
-                    self_logins: &self_logins,
                     last_seen_profile: &mut last_seen_profile,
                     backoff: &mut backoff,
                 });
@@ -571,7 +564,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::ai::chat_history::{ChatHistoryBuffer, ChatHistorySource};
+    use crate::ai::chat_history::ChatHistoryBuffer;
     use crate::settings::Settings;
     use crate::settings::ai::AiProfile;
     use crate::settings::provider::AiProvider;
@@ -642,7 +635,6 @@ mod tests {
             display_name: Some("Grok".into()),
             user_id: None,
             text: "hello".into(),
-            source: ChatHistorySource::Bot,
             agent: Some(Agent::Grok),
             answers: None,
             timestamp: Timestamp::now() - RECAP_FLUSH_AGE - SignedDuration::from_secs(1),
@@ -713,7 +705,6 @@ mod tests {
                 settings: &settings,
                 llm: &llm,
                 primary: &primary,
-                self_logins: &[],
                 last_seen_profile: &mut last_seen,
                 backoff: &mut backoff,
             })
@@ -728,7 +719,6 @@ mod tests {
             settings: &settings,
             llm: &llm,
             primary: &primary,
-            self_logins: &[],
             last_seen_profile: &mut last_seen,
             backoff: &mut backoff,
         })
@@ -757,7 +747,6 @@ mod tests {
             settings: &settings,
             llm: &OkLlm,
             primary: &primary,
-            self_logins: &[],
             last_seen_profile: &mut last_seen,
             backoff: &mut backoff,
         })
@@ -944,7 +933,6 @@ mod tests {
                 settings: &settings,
                 llm: &llm,
                 primary: &primary,
-                self_logins: &[],
                 last_seen_profile: &mut last_seen,
                 backoff: &mut backoff,
             })
@@ -1000,7 +988,6 @@ mod tests {
                 settings: &settings,
                 llm: &llm,
                 primary: &primary,
-                self_logins: &[],
                 last_seen_profile: &mut last_seen,
                 backoff: &mut backoff,
             })
@@ -1046,7 +1033,6 @@ mod tests {
             settings,
             registry,
             primary,
-            Vec::new(),
             shutdown.clone(),
         ));
         llm.0.notified().await;
@@ -1081,7 +1067,6 @@ mod tests {
             settings: &settings,
             llm: &OkLlm,
             primary: &primary,
-            self_logins: &[],
             last_seen_profile: &mut last_seen,
             backoff: &mut backoff,
         })

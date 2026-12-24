@@ -665,23 +665,18 @@ pub(crate) fn spawn_handlers<T, L>(
     if let (Some(handle), Some(ctx)) = (services.recap.clone(), services.chat_ctx.clone()) {
         let settings = services.settings.clone();
         let shutdown = Arc::new(Notify::new());
-        let echo_for_logins = services.echo.clone();
         let registry = services.llm.clone();
-        let bot_username = services.bot_username.clone();
         register_notify_loop(
             supervisor,
             lifecycle.clone(),
             "recap batcher",
             shutdown.clone(),
             async move {
-                let mut self_logins = vec![bot_username.to_ascii_lowercase()];
-                self_logins.extend(echo_for_logins.mouth_logins().iter().cloned());
                 run_recap_batcher(
                     (*handle).clone(),
                     settings,
                     registry,
                     ctx.primary_history.clone(),
-                    self_logins,
                     shutdown,
                 )
                 .await;

@@ -65,17 +65,16 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     }
 
     let current_agent = opts.current_agent;
-    let self_logins = &opts.self_logins;
     let batch_size = opts.batch_size;
     let n = opts.n;
 
-    let mut others: Vec<&ChatHistoryEntry> = n_not_own(&snapshot, n, current_agent, self_logins);
+    let mut others: Vec<&ChatHistoryEntry> = n_not_own(&snapshot, n, current_agent);
 
     if opts.recap_enabled {
-        let stretch = eligible(&snapshot, n, opts.recap_through_seq, self_logins);
+        let stretch = eligible(&snapshot, n, opts.recap_through_seq);
         let mut seen: std::collections::BTreeSet<u64> = others.iter().map(|e| e.seq).collect();
         for entry in stretch {
-            if entry.is_utility() || is_own(entry, current_agent, self_logins) {
+            if entry.is_utility() || is_own(entry, current_agent) {
                 continue;
             }
             if seen.insert(entry.seq) {
@@ -92,7 +91,10 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     }
 
     let mut chosen: Vec<&ChatHistoryEntry> = others;
-    let own: Vec<&ChatHistoryEntry> = snapshot.iter().filter(|e| opts.is_own_line(e)).collect();
+    let own: Vec<&ChatHistoryEntry> = snapshot
+        .iter()
+        .filter(|e| is_own(e, current_agent))
+        .collect();
     let in_window = match chosen.first() {
         Some(oldest) if current_agent != Agent::Grok => own.partition_point(|e| e.seq < oldest.seq),
         _ => own.len(),
@@ -112,7 +114,7 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     // every Utility line since, without the chat between them.
     let first = *chosen
         .iter()
-        .find(|e| !opts.is_own_line(e))
+        .find(|e| !is_own(e, current_agent))
         .or(chosen.first())?;
     let (before, after) = snapshot.split_at(snapshot.partition_point(|e| e.seq < first.seq));
     // Someone may be asking about an alert posted right before they spoke.
@@ -132,9 +134,6 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
             && !id.is_empty()
             && id.bytes().all(|b| b.is_ascii_digit())
             && crate::ping::is_valid_twitch_login(&login)
-            && !self_logins
-                .iter()
-                .any(|own| own.eq_ignore_ascii_case(&login))
         {
             users.retain(|_, previous_id| previous_id.as_str() != id);
             users.insert(login, id.to_owned());
@@ -145,7 +144,7 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     let (body, exchanges) = if current_agent == Agent::Grok {
         let lines: Vec<String> = chosen
             .iter()
-            .map(|e| format_entry_line(e, current_agent, self_logins))
+            .map(|e| format_entry_line(e, current_agent))
             .collect();
         (heading + &lines.join("\n"), Vec::new())
     } else {
@@ -175,7 +174,7 @@ fn split_at_own_lines(
     // Only hers: a question Grok answered is not repeated below.
     let answered: BTreeSet<u64> = chosen
         .iter()
-        .filter(|e| opts.is_own_line(e))
+        .filter(|e| is_own(e, opts.current_agent))
         .filter_map(|e| e.answers)
         .collect();
     let mut messages = vec![Message::user(heading)];
@@ -191,10 +190,9 @@ fn split_at_own_lines(
             content: line.to_owned(),
         }),
     };
-    let viewer_line =
-        |e: &ChatHistoryEntry| format_entry_line(e, opts.current_agent, &opts.self_logins);
+    let viewer_line = |e: &ChatHistoryEntry| format_entry_line(e, opts.current_agent);
     for entry in chosen {
-        if opts.is_own_line(entry) {
+        if is_own(entry, opts.current_agent) {
             if let Some(seq) = entry.answers
                 && let Some(question) = snapshot.iter().find(|e| e.seq == seq)
             {
@@ -212,25 +210,14 @@ fn split_at_own_lines(
     (body, messages)
 }
 
-pub(crate) fn format_entry_line(
-    entry: &ChatHistoryEntry,
-    current_agent: Agent,
-    self_logins: &[String],
-) -> String {
+pub(crate) fn format_entry_line(entry: &ChatHistoryEntry, current_agent: Agent) -> String {
     let ts = crate::util::to_berlin(entry.timestamp).strftime("%H:%M");
     let name = entry
         .display_name
         .as_deref()
         .filter(|s| !s.is_empty())
         .unwrap_or(entry.username.as_str());
-    // Tagged rows are authoritative, untagged ones are people.
-    let is_self = match entry.agent {
-        Some(agent) => agent == current_agent,
-        None => self_logins
-            .iter()
-            .any(|l| l.eq_ignore_ascii_case(&entry.username)),
-    };
-    if is_self {
+    if is_own(entry, current_agent) {
         return format!("[{ts}] {name} (self): {}", entry.text);
     }
     format!("[{ts}] {name}: {}", entry.text)
@@ -265,8 +252,6 @@ mod reminder_tests {
             primary_history: Some(Arc::new(Mutex::new(history))),
             primary_login: "chan".into(),
             current_agent: Agent::Aurora,
-            self_logins: vec!["utility".into()],
-            agent_login: String::new(),
             trigger_seq: None,
             speaker_login: "speaker".into(),
             speaker_user_id: String::new(),

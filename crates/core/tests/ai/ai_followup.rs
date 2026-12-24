@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use common::TestBotBuilder;
 use llm::{Role, ToolChatCompletionRequest};
-use twitch_1337_core::ai::chat_history::ChatHistorySource;
 use twitch_1337_core::twitch::mouth::Agent;
 
 const AURORA_LOGIN: &str = "aurora_bot";
@@ -128,7 +127,7 @@ async fn reply_to_aurora_mouth_starts_aurora_turn() {
     let bot_entry = entries
         .iter()
         .rev()
-        .find(|e| e.source == ChatHistorySource::Bot)
+        .find(|e| e.agent.is_some())
         .expect("bot history entry");
     assert_eq!(bot_entry.agent, Some(Agent::Aurora));
     assert_eq!(bot_entry.text, "klar, meinte das");

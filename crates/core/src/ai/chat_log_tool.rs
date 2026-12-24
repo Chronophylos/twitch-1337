@@ -148,12 +148,11 @@ fn fenced(header: String, source: &str, nonce: &str, lines: &[String]) -> String
     format!("{header}\n{body}")
 }
 
-/// `search_chat` over the shared buffer. `agent` and `self_logins` mark the
-/// calling agent's own lines `(self)`, as Recent chat does.
+/// `search_chat` over the shared buffer. The calling `agent`'s own lines are
+/// marked `(self)`, as in Recent chat.
 pub async fn execute_search_chat(
     history: &ChatHistory,
     agent: Agent,
-    self_logins: &[String],
     nonce: &str,
     call: &ToolCall,
 ) -> ToolResultMessage {
@@ -175,7 +174,7 @@ pub async fn execute_search_chat(
         .iter()
         .map(|e| {
             let name = e.display_name.as_deref().unwrap_or(&e.username);
-            line(e.timestamp, name, is_own(e, agent, self_logins), &e.text)
+            line(e.timestamp, name, is_own(e, agent), &e.text)
         })
         .collect();
     let header = msg::recent_header(lines.len(), page.next_before_seq);
@@ -481,7 +480,6 @@ mod tests {
         let out = execute_search_chat(
             &h,
             Agent::Aurora,
-            &[],
             "n",
             &call(
                 SEARCH_CHAT_TOOL_NAME,
@@ -501,7 +499,6 @@ mod tests {
         let older = execute_search_chat(
             &h,
             Agent::Aurora,
-            &[],
             "n",
             &call(
                 SEARCH_CHAT_TOOL_NAME,
@@ -520,7 +517,6 @@ mod tests {
         let out = execute_search_chat(
             &history(),
             Agent::Aurora,
-            &[],
             "n",
             &call(
                 SEARCH_CHAT_TOOL_NAME,

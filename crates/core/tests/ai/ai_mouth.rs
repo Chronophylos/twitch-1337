@@ -3,7 +3,7 @@ use super::common;
 use std::time::Duration;
 
 use common::{TestBot, TestBotBuilder};
-use twitch_1337_core::ai::chat_history::{ChatHistoryEntry, ChatHistorySource};
+use twitch_1337_core::ai::chat_history::ChatHistoryEntry;
 use twitch_1337_core::twitch::mouth::Agent;
 
 /// Poll the primary chat history until it holds at least `min` entries.
@@ -55,7 +55,7 @@ async fn fallback_replies_are_tagged_with_their_agent() {
         let entry = entries
             .iter()
             .rev()
-            .find(|e| e.source == ChatHistorySource::Bot)
+            .find(|e| e.agent.is_some())
             .expect("bot history entry");
         assert_eq!(entry.agent, Some(agent));
         assert_eq!(entry.display_name.as_deref(), Some(persona));
@@ -129,7 +129,7 @@ async fn helix_reply_records_once_and_suppresses_echo() {
     let entry = entries
         .iter()
         .rev()
-        .find(|e| e.source == ChatHistorySource::Bot)
+        .find(|e| e.agent.is_some())
         .expect("bot history entry");
     assert_eq!(entry.agent, Some(Agent::Grok));
     assert_eq!(entry.username, "grok_bot");
@@ -185,7 +185,7 @@ async fn whitespace_only_mouth_reply_is_silent() {
 
     let entries = bot.primary_history_snapshot().await;
     assert!(
-        !entries.iter().any(|e| e.source == ChatHistorySource::Bot),
+        !entries.iter().any(|e| e.agent.is_some()),
         "whitespace-only reply must not be spoken or recorded: {entries:?}"
     );
 

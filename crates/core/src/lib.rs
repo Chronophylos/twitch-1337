@@ -73,7 +73,7 @@ pub type AuthenticatedTwitchClient<
 
 pub use ai::chat_history::{
     ChatHistory, ChatHistoryBuffer, ChatHistoryEntry, ChatHistoryPage, ChatHistoryQuery,
-    ChatHistorySource, MAX_TOOL_RESULT_MESSAGES,
+    MAX_TOOL_RESULT_MESSAGES,
 };
 pub use config::{load_configuration, validate_config};
 pub use settings::ai::{DEFAULT_HISTORY_LENGTH, MAX_HISTORY_LENGTH};

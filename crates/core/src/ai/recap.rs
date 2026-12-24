@@ -7,7 +7,7 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::ai::chat_history::{ChatHistoryEntry, ChatHistorySource};
+use crate::ai::chat_history::ChatHistoryEntry;
 use crate::ai::memory::inject::{FenceLabel, fence_block, neutralize_sentinels};
 use crate::twitch::mouth::Agent;
 
@@ -224,19 +224,12 @@ impl RecapHandle {
     }
 }
 
-pub fn format_batch_line(entry: &ChatHistoryEntry, self_logins: &[String]) -> String {
+pub fn format_batch_line(entry: &ChatHistoryEntry) -> String {
     let ts = crate::util::to_berlin(entry.timestamp).strftime("%H:%M");
     let name = match entry.agent {
         Some(Agent::Aurora) => "Aurora",
         Some(Agent::Grok) => "Grok",
         Some(Agent::Utility) => "bot",
-        None if entry.source == ChatHistorySource::Bot
-            || self_logins
-                .iter()
-                .any(|l| l.eq_ignore_ascii_case(&entry.username)) =>
-        {
-            "bot"
-        }
         None => entry
             .display_name
             .as_deref()
@@ -292,11 +285,6 @@ mod tests {
             display_name: None,
             user_id: None,
             text: format!("m{seq}"),
-            source: if agent.is_some() {
-                ChatHistorySource::Bot
-            } else {
-                ChatHistorySource::User
-            },
             agent,
             answers: None,
             timestamp: Timestamp::now(),
@@ -314,19 +302,19 @@ mod tests {
             e(5, "v3", None),
         ];
         // Aurora's window is {grok(4), v3(5)}, Grok's is {v2(3), v3(5)}.
-        assert_eq!(eligibility_cut_seq(&buf, 2, &[]), Some(3));
+        assert_eq!(eligibility_cut_seq(&buf, 2), Some(3));
     }
 
     #[test]
     fn viewer_inside_both_tails_is_not_eligible() {
         let buf = vec![e(1, "old", None), e(2, "a", None), e(3, "b", None)];
         let through = 0;
-        let el = eligible(&buf, 2, through, &[]);
+        let el = eligible(&buf, 2, through);
         assert!(el.iter().all(|x| x.username != "a" && x.username != "b"));
         assert_eq!(el.len(), 1);
         assert_eq!(el[0].username, "old");
         // A line at the watermark was already recapped.
-        assert!(eligible(&buf, 2, 1, &[]).is_empty());
+        assert!(eligible(&buf, 2, 1).is_empty());
     }
 
     #[test]
@@ -517,7 +505,6 @@ mod tests {
             display_name: Some(display_name.into()),
             user_id: None,
             text: "sigma".into(),
-            source: ChatHistorySource::Bot,
             agent: Some(agent),
             answers: None,
             timestamp: Timestamp::now(),
@@ -530,7 +517,7 @@ mod tests {
             ("grok", "Grok", Agent::Grok),
             ("aurora", "Aurora", Agent::Aurora),
         ] {
-            let line = format_batch_line(&batch_entry(login, persona, agent), &[]);
+            let line = format_batch_line(&batch_entry(login, persona, agent));
             assert!(line.contains(&format!("] {persona}:")), "got: {line}");
             assert!(
                 !line.contains(&format!("{persona} {persona}")),
