@@ -25,6 +25,11 @@
   {%- endif %}
 </div>
 {%- endmacro -%}
+{%- macro slowest_line(slowest) -%}
+{%- if let Some(worst) = slowest -%}
+<p class="page-sub">Am langsamsten war {{ worst.login }} mit {{ worst.remaining }} übrig am {{ worst.date }}.</p>
+{%- endif -%}
+{%- endmacro -%}
 <!doctype html>
 <html lang="de">
 <head>
@@ -42,6 +47,7 @@
       <div>
         <h1>1337-Leaderboard, Season {{ season }} <span class="count">({{ rows.len() }})</span></h1>
         <p class="page-sub">Die schnellsten 1337 um 13:37 in #{{ channel }}, jeweils die persönliche Bestzeit. Wer genau 0 ms trifft, beendet die Season. Im Chat zeigt <code>!1337</code> die Top 10.</p>
+        {% call slowest_line(slowest) %}{% endcall %}
       </div>
     </div>
 
@@ -52,6 +58,7 @@
       <div>
         <h2 class="sub-title">Season {{ past.number }} <span class="count">({{ past.rows.len() }})</span></h2>
         <p class="page-sub">Beendet am {{ past.ended }}</p>
+        {% call slowest_line(past.slowest) %}{% endcall %}
       </div>
     </div>
     {% call ranking(past.rows) %}{% endcall %}

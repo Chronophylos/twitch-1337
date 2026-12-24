@@ -9,7 +9,6 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use jiff::civil::date;
 use tokio::sync::mpsc;
-use twitch_1337_core::LeaderboardSeason;
 use twitch_1337_core::ai::toolbox::ViewerToolInfo;
 use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
 use twitch_1337_core::commands::leaderboard::PersonalBest;
@@ -18,6 +17,7 @@ use twitch_1337_core::emote_tracker::{
     EmoteTrackerHandle, NewSetEvent, NewUsageEvent, SetEventKind,
 };
 use twitch_1337_core::feedback::{EntryState, FeedbackEntry};
+use twitch_1337_core::{LeaderboardSeason, PersonalWorst};
 
 use crate::state::WebState;
 
@@ -151,7 +151,7 @@ impl CommandCatalog for FixtureCommandCatalog {
 
 /// Personal bests for `/leaderboard` and `/1337`: more rows than `!1337`
 /// shows, with a tie (`carl`/`dora`) only the login orders. `/1337` also gets
-/// one finished season.
+/// slowest times and one finished season.
 pub async fn seed_leaderboard(state: &WebState) {
     let mut lb = state.leaderboard.write().await;
     for (login, ms, day) in [
@@ -177,6 +177,21 @@ pub async fn seed_leaderboard(state: &WebState) {
             },
         );
     }
+    drop(lb);
+    let worst = |login: &str, ms, date| PersonalWorst {
+        ms,
+        date,
+        login: login.to_owned(),
+    };
+    state.hall_of_shame.write().await.insert(
+        "id-lena".to_owned(),
+        worst(
+            "lena_mit_einem_sehr_langen_namen",
+            58_791,
+            date(2026, 3, 12),
+        ),
+    );
+    let shame = worst("bert", 59_950, date(2026, 2, 6));
     let bests = [("anna", 0, 14), ("bert", 120, 2)].map(|(login, ms, day)| {
         let date = date(2026, 2, day);
         let login = login.to_owned();
@@ -190,7 +205,7 @@ pub async fn seed_leaderboard(state: &WebState) {
             number: 1,
             ended: date(2026, 2, 14),
             leaderboard: bests.into(),
-            hall_of_shame: Default::default(),
+            hall_of_shame: [("id-bert".to_owned(), shame)].into(),
         });
 }
 
