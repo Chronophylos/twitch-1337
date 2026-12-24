@@ -98,4 +98,5 @@ We use option 1, because <reasons>.
 | [ADR-0023](0023-immutable-container-releases.md) | accepted | Verify one image digest, promote it without rebuilding, and confirm production separately |
 | [ADR-0024](0024-damaged-state-files.md) | accepted | A damaged state file stops startup if people would have to recreate its data; any other is set aside |
 | [ADR-0025](0025-outbound-http-defaults.md) | accepted | Outbound HTTP is safe by default: body limit, timeout and refused redirects come from one crate; callers name exceptions |
+| [ADR-0026](0026-aurora-runs-commands.md) | accepted | Aurora runs chat commands for the viewer who asks, with that viewer's identity but never admin rights |
 <!-- adr-index:end -->

@@ -464,9 +464,9 @@ pub(crate) async fn process_command<T, L>(
                 identifier,
                 &requested_by,
                 &requested_by_id,
-                &reply_to,
+                &reply_to.privmsg,
                 state,
-                sender,
+                &sender.answering(&reply_to),
                 settings,
                 aviation_client,
                 data_dir,
@@ -486,9 +486,9 @@ pub(crate) async fn process_command<T, L>(
                 &requested_by,
                 &requested_by_id,
                 is_mod,
-                &reply_to,
+                &reply_to.privmsg,
                 state,
-                sender,
+                &sender.answering(&reply_to),
                 settings,
                 data_dir,
                 clock,
@@ -501,9 +501,9 @@ pub(crate) async fn process_command<T, L>(
         } => {
             handle_status(
                 identifier.as_deref(),
-                &reply_to,
+                &reply_to.privmsg,
                 state,
-                sender,
+                &sender.answering(&reply_to),
                 settings,
                 clock,
             )
@@ -515,9 +515,9 @@ pub(crate) async fn process_command<T, L>(
         } => {
             handle_info(
                 identifier,
-                &reply_to,
+                &reply_to.privmsg,
                 state,
-                sender,
+                &sender.answering(&reply_to),
                 settings,
                 aviation_client,
                 data_dir,

@@ -538,6 +538,7 @@ async fn prepare(
         ping: ping_handle,
         reminders,
         command_catalog: Default::default(),
+        command_delegate: Default::default(),
         aurora_tools: Default::default(),
         memory_store,
         ai_memory,

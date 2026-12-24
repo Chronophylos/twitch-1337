@@ -35,5 +35,7 @@ pub struct TurnInput {
     /// The trigger's own line in chat history
     /// ([`TurnRunner::trigger_seq`](crate::ai::turn::TurnRunner::trigger_seq)).
     pub trigger_seq: Option<u64>,
+    /// Runs chat commands for the speaker. `None` when no viewer asked.
+    pub commands: Option<crate::commands::delegate::ViewerCommands>,
     pub cancellation: CommandCancellation,
 }

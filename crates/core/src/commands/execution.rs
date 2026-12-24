@@ -172,6 +172,32 @@ where
     pub cancellation: CommandCancellation,
     /// Stable key used for admission and tracing.
     pub user_key: UserKey,
+    /// Aurora runs this command for the viewer (ADR-0026).
+    pub delegated: bool,
+}
+
+impl<T, L> CommandContext<T, L>
+where
+    T: Transport,
+    L: LoginCredentials,
+{
+    /// Whether the invoker may use admin rights: a broadcaster or moderator
+    /// badge, or a user id in `twitch.hidden_admins`. Never in a delegated run,
+    /// so every admin check in a command must go through here.
+    pub fn is_admin(&self) -> bool {
+        !self.delegated
+            && (self
+                .privmsg
+                .badges
+                .iter()
+                .any(|badge| badge.name == "broadcaster" || badge.name == "moderator")
+                || self
+                    .settings
+                    .load()
+                    .twitch
+                    .hidden_admins
+                    .contains(&self.privmsg.sender.id))
+    }
 }
 
 /// A resolved command ID and its owned execution context.
@@ -219,6 +245,7 @@ where
                 args,
                 cancellation,
                 user_key,
+                delegated: false,
             },
             span,
             reminder_completion: None,

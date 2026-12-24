@@ -21,6 +21,7 @@ pub mod recap;
 pub mod recap_batcher;
 pub mod reminder_tool;
 pub mod reply;
+pub mod run_command_tool;
 pub mod session;
 pub mod stock_tool;
 pub mod tarot_tool;

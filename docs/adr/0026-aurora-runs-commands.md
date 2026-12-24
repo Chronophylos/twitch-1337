@@ -1,0 +1,56 @@
+---
+status: accepted
+date: 2026-12-24
+summary: Aurora runs chat commands for the viewer who asks, with that viewer's identity but never admin rights
+relates: [ADR-0012, ADR-0022]
+---
+
+# ADR-0026: Aurora runs commands for viewers
+
+## Context
+
+Viewers ask Aurora for things a chat command already does, such as joining a
+ping or tracking a flight. Each such request needed its own tool, or she could
+only name the command. A general tool closes that gap, but the model reads
+untrusted text (web pages, chat, command output), so a prompt injection could
+make it run a command the viewer never asked for.
+
+## Considered options
+
+1. Run commands with the viewer's full rights. A mod could manage pings by
+   asking, but an injected line in a mod's Turn could suspend commands or
+   delete pings.
+2. Run commands with the viewer's identity and only the rights everyone has.
+3. No general tool; keep adding a dedicated tool per command.
+
+## Decision
+
+Option 2. `run_command` takes a chat line and resolves its trigger like the
+dispatcher does. Cooldowns, limits and ownership are those of the viewer who
+started the Turn, so they can stop tracking their own flight.
+
+- **Rights.** Permission in the catalog is per command, but some open commands
+  have mod-only subcommands or let mods change other people's things. Every
+  admin check therefore goes through `CommandContext::is_admin`, which is
+  always false in a delegated run. That covers hidden admins, who are matched
+  by user id and have no badge. Commands marked mod-only are refused outright.
+- **No nesting.** `!ai` and `@grok` are refused, and so are suspended and
+  disabled commands. A Turn runs at most three commands.
+- **Output.** Replies go to the model instead of chat, also when another task
+  such as the flight tracker answers. A line meant for the channel, such as a
+  ping's mentions, is still posted. The tool result says which of these
+  happened, or that the command answered nothing.
+- **Scope.** Aurora only. Grok does not get the tool. A Proactive Turn has no
+  viewer who asked, so it cannot run commands (ADR-0022).
+
+Dedicated tools stay: their typed arguments and results serve the model better.
+
+## Consequences
+
+- Good: a new command works through Aurora without a tool of its own.
+- Good: the worst an injection can do is what any viewer can do by typing, in
+  the name of the viewer who started the Turn.
+- Accepted cost: mods have to type mod commands themselves.
+- Accepted cost: a command must use `CommandContext::is_admin` for admin checks
+  and `ChatSender` for answers. One that answers another way has to report it,
+  as `!news` does for whispers.

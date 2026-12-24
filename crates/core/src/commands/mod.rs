@@ -3,11 +3,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use eyre::Result;
-use twitch_irc::{login::LoginCredentials, message::PrivmsgMessage, transport::Transport};
+use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 pub mod aktien;
 pub mod bash;
 pub mod catalog;
+pub mod delegate;
 pub mod emote;
 pub mod execution;
 pub mod feedback;
@@ -74,21 +75,9 @@ pub fn news_cooldown_duration(s: &crate::settings::Settings) -> Duration {
     Duration::from_secs(s.cooldowns.news)
 }
 
-/// Returns true if the author of `privmsg` is allowed to run admin commands:
-/// carries a broadcaster or moderator badge, or their user id is in
-/// `hidden_admin_ids`.
-pub fn is_admin(privmsg: &PrivmsgMessage, hidden_admin_ids: &[String]) -> bool {
-    for badge in &privmsg.badges {
-        if badge.name == "broadcaster" || badge.name == "moderator" {
-            return true;
-        }
-    }
-    hidden_admin_ids.contains(&privmsg.sender.id)
-}
-
 /// Built-in command triggers that a ping may not be named after.
 ///
-/// `find_enabled_command` scans the registered commands in order and
+/// `CommandRegistry::find_enabled` scans the registered commands in order and
 /// `PingTriggerCommand`'s catch-all is last, so a ping sharing a built-in's
 /// trigger never fires — the built-in wins every time. Rejecting the name at
 /// creation is the only place that hazard is visible to the person causing it.

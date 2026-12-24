@@ -28,7 +28,7 @@ use eyre::Result;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use super::{
-    Command, CommandContext, ExecutionClass, Permission, is_admin, normalize_command_name,
+    Command, CommandContext, ExecutionClass, Permission, normalize_command_name,
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 use crate::ai::commands_tool::CatalogCell;
@@ -139,12 +139,9 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        let s = self.settings.load();
-        let is_admin_user = is_admin(&ctx.privmsg, &s.twitch.hidden_admins);
-        let default_duration_secs = s.suspend.default_duration_secs;
-        drop(s);
+        let default_duration_secs = self.settings.load().suspend.default_duration_secs;
 
-        if !is_admin_user {
+        if !ctx.is_admin() {
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -275,8 +272,7 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        let s = self.settings.load();
-        if !is_admin(&ctx.privmsg, &s.twitch.hidden_admins) {
+        if !ctx.is_admin() {
             ctx.sender
                 .reply(
                     &ctx.privmsg,
@@ -289,7 +285,6 @@ where
                 .await;
             return Ok(());
         }
-        drop(s);
 
         let raw_cmd = match ctx.args.first() {
             Some(c) => c.as_str(),

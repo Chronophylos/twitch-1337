@@ -96,7 +96,7 @@ where
         }
         let cmd = TrackerCommand::Info {
             identifier,
-            reply_to: ctx.privmsg.clone(),
+            reply_to: ctx.sender.reply_to(&ctx.privmsg),
         };
 
         if let Err(e) = self.tracker_tx.send(cmd).await {

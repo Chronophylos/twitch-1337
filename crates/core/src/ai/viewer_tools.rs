@@ -56,6 +56,7 @@ pub enum ViewerTool {
     LookupNetwork,
     RunBash,
     SetReminder,
+    RunCommand,
     TrackShipment,
     LookupStock,
     WebSearch,
@@ -65,13 +66,14 @@ pub enum ViewerTool {
 }
 
 impl ViewerTool {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::DrawTarot,
         Self::PlanFlight,
         Self::SearchPackages,
         Self::LookupNetwork,
         Self::RunBash,
         Self::SetReminder,
+        Self::RunCommand,
         Self::TrackShipment,
         Self::LookupStock,
         Self::WebSearch,
@@ -119,6 +121,11 @@ impl ViewerTool {
                 "Erinnerungen",
                 "Setzt eine einmalige Erinnerung zu einer Zeit oder beim nächsten Chat der Zielperson; ohne Zeit gilt nächster Chat.",
                 "!ai Erinnere mich morgen um 09:00 ans Trinken.",
+            ),
+            Self::RunCommand => (
+                "Befehle ausführen",
+                "Führt einen Chat-Befehl für dich aus, immer nur mit normalen Zuschauerrechten.",
+                "!ai Trag mich in den Ping kaffee ein.",
             ),
             Self::TrackShipment => (
                 "DHL-Sendung",
@@ -172,7 +179,8 @@ impl ViewerTool {
             | Self::SearchPackages
             | Self::LookupNetwork
             | Self::RunBash
-            | Self::SetReminder => true,
+            | Self::SetReminder
+            | Self::RunCommand => true,
         }
     }
 
@@ -187,6 +195,7 @@ impl ViewerTool {
                 | Self::LookupNetwork
                 | Self::RunBash
                 | Self::SetReminder
+                | Self::RunCommand
                 | Self::TrackShipment
                 | Self::LookupStock
         )
@@ -201,6 +210,7 @@ impl ViewerTool {
             Self::LookupNetwork => super::network_tool::lookup_network_tool(),
             Self::RunBash => super::bash_tool::run_bash_tool(),
             Self::SetReminder => super::reminder_tool::set_reminder_tool(),
+            Self::RunCommand => super::run_command_tool::run_command_tool(),
             Self::TrackShipment => super::dhl_tool::track_shipment_tool(),
             Self::LookupStock => super::stock_tool::lookup_stock_tool(),
             Self::WebSearch => super::content::tools::web_search_tool(),
@@ -238,6 +248,7 @@ mod tests {
             "lookup_network",
             "run_bash",
             "set_reminder",
+            "run_command",
         ];
         assert_eq!(ids(AuroraToolAvailability::default()), baseline);
 

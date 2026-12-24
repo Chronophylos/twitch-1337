@@ -53,7 +53,7 @@ where
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
         let cmd = TrackerCommand::Status {
             identifier: None,
-            reply_to: ctx.privmsg.clone(),
+            reply_to: ctx.sender.reply_to(&ctx.privmsg),
         };
 
         if let Err(e) = self.tracker_tx.send(cmd).await {
@@ -114,7 +114,7 @@ where
 
         let cmd = TrackerCommand::Status {
             identifier: Some(input.trim().to_string()),
-            reply_to: ctx.privmsg.clone(),
+            reply_to: ctx.sender.reply_to(&ctx.privmsg),
         };
 
         if let Err(e) = self.tracker_tx.send(cmd).await {

@@ -20,9 +20,9 @@ pub(crate) mod test_support;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::time::Duration;
-use twitch_irc::message::PrivmsgMessage;
 
 use crate::aviation::AviationstackFlightMetadata;
+use crate::twitch::chat_sender::ReplyTo;
 
 pub use commands::poll_all_flights_with_commands;
 pub use loop_run::run_flight_tracker;
@@ -379,22 +379,22 @@ pub enum TrackerCommand {
         identifier: FlightIdentifier,
         requested_by: String,
         requested_by_id: String,
-        reply_to: PrivmsgMessage,
+        reply_to: ReplyTo,
     },
     Untrack {
         identifier: String,
         requested_by: String,
         requested_by_id: String,
         is_mod: bool,
-        reply_to: PrivmsgMessage,
+        reply_to: ReplyTo,
     },
     Status {
         identifier: Option<String>,
-        reply_to: PrivmsgMessage,
+        reply_to: ReplyTo,
     },
     Info {
         identifier: FlightIdentifier,
-        reply_to: PrivmsgMessage,
+        reply_to: ReplyTo,
     },
     Snapshot {
         reply: tokio::sync::oneshot::Sender<Vec<TrackedFlightView>>,

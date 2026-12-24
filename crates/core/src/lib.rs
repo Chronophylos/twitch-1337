@@ -164,6 +164,9 @@ pub struct Services {
     /// once the registry is built; the web state is composed earlier, so it
     /// shares this cell instead of the registry itself.
     pub command_catalog: Arc<std::sync::OnceLock<Arc<dyn commands::CommandCatalog>>>,
+    /// Runs commands for the viewer Aurora talks to. Filled by [`run_bot`]
+    /// like `command_catalog`: `!ai` is itself in the registry.
+    pub command_delegate: commands::delegate::DelegateCell,
     /// Aurora's Viewer-Facing Tool availability. Filled from the actual Turn
     /// dependencies and read by the public `/commands` page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,

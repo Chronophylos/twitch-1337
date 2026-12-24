@@ -340,6 +340,7 @@ mod tests {
             channel_id: "222".into(),
             reply_parent: None,
             trigger_seq: None,
+            commands: None,
             cancellation: CommandCancellation::new(),
         }
     }

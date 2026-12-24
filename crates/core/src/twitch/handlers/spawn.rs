@@ -236,7 +236,7 @@ where
                 .wrap_err("build RDAP HTTP client for command composition")?,
         );
 
-        command_list.push(Arc::new(ai::command::AiCommand::new(ai::turn::TurnDeps {
+        let turn_deps = ai::turn::TurnDeps {
             registry: services.llm.clone(),
             settings: services.settings.clone(),
             chat_ctx: services.chat_ctx.clone(),
@@ -261,7 +261,11 @@ where
             bash_permits: services.bash_permits.clone(),
             reminders: services.reminders.clone(),
             primary_channel: services.channel.clone(),
-        })));
+        };
+        command_list.push(Arc::new(ai::command::AiCommand::new(
+            turn_deps,
+            services.command_delegate.clone(),
+        )));
         command_list.push(Arc::new(commands::news::NewsCommand::new(
             services.llm.clone(),
             services.settings.clone(),
@@ -381,6 +385,16 @@ pub(crate) fn spawn_handlers<T, L>(
         login: services.bot_username.clone(),
     });
     let chat_sender = ChatSender::new(client.clone(), utility_log);
+    // Like the catalog, a second `run_bot` on the same Services keeps the first.
+    services
+        .command_delegate
+        .set(Arc::new(commands::delegate::RegistryDelegate {
+            registry: command_registry.clone(),
+            sender: chat_sender.clone(),
+            settings: services.settings.clone(),
+            suspension: services.suspension.clone(),
+        }))
+        .ok();
     register_loop(
         supervisor,
         "reminders",

@@ -919,6 +919,7 @@ async fn remind_missing_sender_id_refuses_at_command_boundary() {
         args: vec!["me".into(), "in".into(), "2m".into(), "never stored".into()],
         cancellation: CommandCancellation::new(),
         user_key: UserKey::Login("alice".into()),
+        delegated: false,
     };
     let command = twitch_1337_core::commands::remind::RemindCommand::new(
         bot.reminders.clone(),

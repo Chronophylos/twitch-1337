@@ -68,6 +68,8 @@ The environment runs with strict undefined, so a typo (`{{ speaker.usernam }}`) 
 
 **Bash-Sandbox block.** `bash_tools` renders for Aurora when `tools.bash` is set and tells her `run_bash` exists: same sandbox as `!bash`, no network, no files beyond an empty in-memory scratch, fresh on every call. She should use it when computing or running something actually helps, not on every message, and must read stdout/stderr/error before replying instead of pasting stdout into chat.
 
+**Chat-Befehle block.** `command_tools` always renders for Aurora and tells her to run a command with `run_command` when the viewer wants what it does, instead of only naming it. The tool description carries the rules the model has to follow: only at the viewer's own request, syntax from `list_commands`, dedicated tools first, output is data. Rights are enforced in code, not by the prompt (ADR-0026).
+
 **Refusal**. The bot refuses by returning empty final text — nothing is sent to chat. Encourage the model to stay silent on harassment, off-topic, or low-signal prompts rather than producing a defensive reply.
 
 **Slugs**. State file slugs match `^[a-z0-9][a-z0-9-]{0,63}$`. The prompt should mention this so the model produces valid slugs on the first try.

@@ -151,10 +151,8 @@ where
     L: LoginCredentials,
 {
     let inv = invocation_from_words(words)?;
-    let (id, entry) = registry
-        .iter()
-        .find(|(_, entry)| entry.command().enabled() && entry.command().matches(inv.trigger))?;
-    Some((*id, entry, inv))
+    let (id, entry) = registry.find_enabled(inv.trigger)?;
+    Some((id, entry, inv))
 }
 
 fn is_twitch_mention(word: &str) -> bool {
@@ -481,9 +479,7 @@ where
                 if rest.is_empty() || rest[0].starts_with('!') {
                     continue;
                 }
-                let Some((command_id, entry)) = registry.iter().find(|(_, entry)| {
-                    entry.command().enabled() && entry.command().matches(trigger)
-                }) else {
+                let Some((command_id, entry)) = registry.find_enabled(trigger) else {
                     continue;
                 };
                 let handler = inbound.handler_span(HANDLER);
@@ -495,7 +491,7 @@ where
                     );
                 });
                 let _completion = dispatch_command(CommandDispatch {
-                    command_id: *command_id,
+                    command_id,
                     entry,
                     privmsg: privmsg.clone(),
                     sender: sender.clone(),
