@@ -78,4 +78,4 @@ answers differ for good reasons.
 
 ## Amendments
 
-- 2026-12-24 (#TBD): `race_history` and `landings` join the refuse list, because a past 13:37 window or landing grade cannot be recreated.
+- 2026-12-24 (#1045): `race_history` and `landings` join the refuse list, because a past 13:37 window or landing grade cannot be recreated.
