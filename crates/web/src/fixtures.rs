@@ -9,7 +9,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use jiff::civil::date;
 use tokio::sync::mpsc;
-use twitch_1337_core::ai::viewer_tools::AuroraToolAvailability;
+use twitch_1337_core::ai::toolbox::ViewerToolInfo;
 use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
 use twitch_1337_core::commands::leaderboard::PersonalBest;
 use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
@@ -21,18 +21,33 @@ use twitch_1337_core::feedback::{EntryState, FeedbackEntry};
 use crate::state::WebState;
 
 /// Fills everything `/commands` renders: the [`FixtureCommandCatalog`],
-/// every Aurora tool, and the Rat section (`council.rat.enabled`, in memory
+/// [`AURORA_TOOLS`], and the Rat section (`council.rat.enabled`, in memory
 /// only, so a data dir keeps its stored value until a `/settings` save).
 pub fn fill_commands_page(state: &WebState) {
     state
         .command_catalog
         .set(Arc::new(FixtureCommandCatalog))
         .ok();
-    state.aurora_tools.initialize(AuroraToolAvailability::all());
+    state.aurora_tools.initialize(AURORA_TOOLS.to_vec());
     let mut settings = (*state.settings.load()).clone();
     settings.council.rat.enabled = true;
     state.settings.store(Arc::new(settings));
 }
+
+/// Made-up Aurora tools for `/commands`: the real ones live in the bot's
+/// toolbox. One short row, one that wraps.
+const AURORA_TOOLS: [ViewerToolInfo; 2] = [
+    ViewerToolInfo {
+        display_name: "Würfel",
+        description: "Würfelt eine Zahl.",
+        example: "!ai Würfel für mich.",
+    },
+    ViewerToolInfo {
+        display_name: "Fahrplanauskunft",
+        description: "Sucht Verbindungen zwischen zwei Bahnhöfen und zeigt Abfahrt, Umstiege und die aktuelle Verspätung.",
+        example: "!ai Wie komme ich morgen um 09:00 von Frankfurt nach Berlin, ohne umzusteigen?",
+    },
+];
 
 /// Made-up commands for `/commands`, not the real registry (that needs the
 /// bot's `Services`). Covers what the page must lay out: several aliases,

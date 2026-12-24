@@ -26,6 +26,7 @@ use crate::{
         ChatSender, UtilityLog,
         handlers::{
             Inbound,
+            ai_tools::ai_tools,
             commands::{CommandConfig, run_generic_command_handler},
             emote_usage::run_emote_usage_handler,
             latency::run_latency_handler,
@@ -234,22 +235,6 @@ where
             crate::rdap::RdapClient::new()
                 .wrap_err("build RDAP HTTP client for command composition")?,
         );
-        // A failed archive client disables only the tool.
-        let chat_archive =
-            snapshot
-                .ai
-                .chat_logs
-                .as_ref()
-                .and_then(|c| {
-                    match ai::chat_log_tool::ChatArchive::new(&c.base_url, services.channel.clone())
-                    {
-                        Ok(a) => Some(Arc::new(a)),
-                        Err(error) => {
-                            crate::log_handled!(warn, error, "Chat archive disabled");
-                            None
-                        }
-                    }
-                });
 
         command_list.push(Arc::new(ai::command::AiCommand::new(ai::turn::TurnDeps {
             registry: services.llm.clone(),
@@ -266,9 +251,9 @@ where
             ipinfo: services.ipinfo.clone(),
             finnhub: services.finnhub.clone(),
             command_catalog: services.command_catalog.clone(),
+            toolbox: ai_tools(services, snapshot),
             aurora_tools: services.aurora_tools.clone(),
             emote_tracker: services.emote_tracker.clone(),
-            chat_archive,
             model_catalog,
             mouths: services.mouths.clone(),
             echo: services.echo.clone(),

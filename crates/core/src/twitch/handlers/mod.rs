@@ -3,6 +3,7 @@
 //! polling cadence. Entry points are spawned from `main` and shut down together
 //! via `tokio::select!`.
 
+mod ai_tools;
 pub mod commands;
 pub mod emote_usage;
 pub mod feedback;

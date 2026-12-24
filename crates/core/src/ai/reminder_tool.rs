@@ -7,7 +7,7 @@ use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::ai::turn::TurnSpeaker;
+use crate::ai::turn_input::TurnSpeaker;
 use crate::reminders::{
     ReminderError, ReminderHandle, format_due, is_bot_target, msg, parse_local,
 };
