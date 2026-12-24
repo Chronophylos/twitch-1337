@@ -495,9 +495,6 @@ impl TurnRunner {
         // recap and recent chat go in the user message: any scratch write, chat
         // line or new speaker would otherwise invalidate the system-message
         // cache every turn.
-        let self_logins: Vec<String> = std::iter::once(self.bot_username.to_ascii_lowercase())
-            .chain(self.echo.mouth_logins().iter().cloned())
-            .collect();
         let build_opts = inject::BuildOpts {
             inject_byte_budget,
             // Per-process nonce: memory only changes bytes when its
@@ -508,10 +505,6 @@ impl TurnRunner {
                 .map(|c| c.primary_login.clone())
                 .unwrap_or_else(|| input.channel_login.clone()),
             current_agent: agent,
-            // Every login the bot speaks under. Only used to mark `(self)` on
-            // rows without an agent tag.
-            self_logins: self_logins.clone(),
-            agent_login: self.mouths.login_for(agent).unwrap_or_default().to_owned(),
             trigger_seq: input.trigger_seq,
             speaker_login: input.speaker.login.clone(),
             speaker_user_id: input.speaker.user_id.clone(),
@@ -531,7 +524,7 @@ impl TurnRunner {
                     .snapshot()
                     .iter()
                     .filter(|e| !e.is_utility())
-                    .map(|e| inject::format_entry_line(e, agent, &build_opts.self_logins))
+                    .map(|e| inject::format_entry_line(e, agent))
                     .collect::<Vec<_>>()
                     .join("\n")
             } else {
@@ -811,7 +804,6 @@ impl TurnRunner {
                         chat_archive: self.chat_archive.as_deref(),
                         archive_budget: &archive_budget,
                         agent,
-                        self_logins: &self_logins,
                         nonce: &self.prompt_nonce,
                         trace: &trace,
                         cancellation: &input.cancellation,
@@ -998,7 +990,6 @@ struct V2Executor<'a> {
     archive_budget: &'a CallBudget,
     /// The agent speaking this turn, for `(self)` marks in `search_chat`.
     agent: Agent,
-    self_logins: &'a [String],
     /// Fence nonce for chat lines in tool results.
     nonce: &'a str,
     trace: &'a TraceIds,
@@ -1153,14 +1144,8 @@ impl V2Executor<'_> {
         if call.name == crate::ai::chat_log_tool::SEARCH_CHAT_TOOL_NAME {
             return match self.chat_history {
                 Some(h) => {
-                    crate::ai::chat_log_tool::execute_search_chat(
-                        h,
-                        self.agent,
-                        self.self_logins,
-                        self.nonce,
-                        call,
-                    )
-                    .await
+                    crate::ai::chat_log_tool::execute_search_chat(h, self.agent, self.nonce, call)
+                        .await
                 }
                 None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
             };

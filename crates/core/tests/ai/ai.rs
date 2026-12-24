@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use common::{EmoteMeaningSeed, TestBotBuilder};
 use llm::{Role, ToolCall, ToolChatCompletionResponse};
-use twitch_1337::ChatHistorySource;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -526,7 +525,7 @@ async fn overlong_ai_reply_is_rewritten_once() {
     let bot_entry = snap
         .iter()
         .rev()
-        .find(|e| e.source == ChatHistorySource::Bot)
+        .find(|e| e.agent.is_some())
         .expect("bot history entry");
     assert_eq!(bot_entry.text, "rewritten short");
 

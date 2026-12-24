@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::*;
-use crate::ai::chat_history::{ChatHistoryBuffer, ChatHistoryEntry, ChatHistorySource};
+use crate::ai::chat_history::{ChatHistoryBuffer, ChatHistoryEntry};
 use crate::ai::memory::store::{MemoryStore, UserIdentity};
 use crate::ai::memory::types::FileKind;
 use crate::settings::test_handle;
@@ -20,19 +20,18 @@ fn grok_line_on_aurora_turn_is_not_self() {
         display_name: Some("Grok".into()),
         user_id: None,
         text: "nuh uh".into(),
-        source: ChatHistorySource::Bot,
         agent: Some(Agent::Grok),
         answers: None,
         timestamp: ts,
     };
-    let line = format_entry_line(&grok_entry, Agent::Aurora, &[]);
+    let line = format_entry_line(&grok_entry, Agent::Aurora);
     assert!(line.ends_with(" Grok: nuh uh"), "got: {line}");
 
     let aurora_entry = ChatHistoryEntry {
         agent: Some(Agent::Aurora),
         ..grok_entry.clone()
     };
-    let line = format_entry_line(&aurora_entry, Agent::Aurora, &[]);
+    let line = format_entry_line(&aurora_entry, Agent::Aurora);
     assert!(line.contains(" Grok (self): "), "got: {line}");
 }
 
@@ -55,8 +54,6 @@ fn build_opts() -> BuildOpts {
         primary_history: None,
         primary_login: "chan".into(),
         current_agent: Agent::Aurora,
-        self_logins: Vec::new(),
-        agent_login: String::new(),
         trigger_seq: None,
         speaker_login: String::new(),
         speaker_user_id: String::new(),
@@ -87,7 +84,6 @@ async fn ctx_with_history(recap_enabled: bool) -> ChatTurnContext {
         BuildOpts {
             primary_history: Some(buf),
             current_agent: Agent::Grok,
-            self_logins: vec!["grok".into()],
             speaker_login: "carol".into(),
             n: 2,
             recap_enabled,
@@ -141,8 +137,6 @@ async fn aurora_sees_her_answers_as_a_conversation() {
         &store,
         BuildOpts {
             primary_history: Some(buf),
-            self_logins: vec!["utility".into(), "mouth".into()],
-            agent_login: "mouth".into(),
             speaker_login: "lesh".into(),
             trigger_seq,
             ..build_opts()
@@ -253,7 +247,7 @@ async fn prefilled_lines_know_their_author() {
         arguments_parse_error: None,
     };
     for (agent, name) in [(Agent::Aurora, aurora), (Agent::Grok, grok)] {
-        let found = execute_search_chat(&history, agent, &[], "n", &call)
+        let found = execute_search_chat(&history, agent, "n", &call)
             .await
             .content;
         assert_eq!(found.matches("(self)").count(), 1, "{found}");
@@ -263,7 +257,7 @@ async fn prefilled_lines_know_their_author() {
     let entries = history.lock().await.snapshot();
     let batch: Vec<_> = entries
         .iter()
-        .map(|e| format_batch_line(e, &[]).replace(&ts, ""))
+        .map(|e| format_batch_line(e).replace(&ts, ""))
         .collect();
     assert_eq!(
         batch,
@@ -517,7 +511,6 @@ async fn grok_tail_keeps_grok_not_aurora() {
         BuildOpts {
             primary_history: Some(buf),
             current_agent: Agent::Grok,
-            self_logins: vec!["aurora".into(), "grok".into()],
             speaker_login: "carol".into(),
             // Three non-own lines reach back to Aurora's, so its tag is checked.
             n: 3,
@@ -587,7 +580,6 @@ async fn recap_off_keeps_only_tail_and_latest_own_line() {
         &store,
         BuildOpts {
             primary_history: Some(buf),
-            self_logins: vec!["aurora".into()],
             speaker_login: "bob".into(),
             n: 2,
             ..build_opts()

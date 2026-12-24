@@ -297,7 +297,7 @@ async fn slow_background_does_not_block_later_inline_or_reorder_history() {
         .primary_history_snapshot()
         .await
         .into_iter()
-        .filter(|entry| entry.source == twitch_1337::ai::chat_history::ChatHistorySource::User)
+        .filter(|entry| entry.agent.is_none())
         .map(|entry| entry.text)
         .collect();
     assert_eq!(user_rows, ["!fl first", "!lb second"]);
@@ -366,7 +366,7 @@ async fn saturated_background_is_rejected_but_remains_in_history_and_transcript(
     let entries = bot.primary_history_snapshot().await;
     let user_rows: Vec<_> = entries
         .into_iter()
-        .filter(|entry| entry.source == twitch_1337::ai::chat_history::ChatHistorySource::User)
+        .filter(|entry| entry.agent.is_none())
         .map(|entry| entry.text)
         .collect();
     assert_eq!(user_rows.len(), 12);

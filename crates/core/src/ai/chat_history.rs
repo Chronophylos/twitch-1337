@@ -14,13 +14,6 @@ const DEFAULT_TOOL_RESULT_MESSAGES: usize = 50;
 
 pub type ChatHistory = Arc<tokio::sync::Mutex<ChatHistoryBuffer>>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ChatHistorySource {
-    User,
-    Bot,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatHistoryEntry {
     pub seq: u64,
@@ -30,7 +23,7 @@ pub struct ChatHistoryEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_id: Option<String>,
     pub text: String,
-    pub source: ChatHistorySource,
+    /// Which of the bot's accounts wrote it; `None` is a person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<Agent>,
     /// On a bot reply: `seq` of the line it answers. Replies can land after
@@ -141,16 +134,7 @@ impl ChatHistoryBuffer {
         text: impl Into<String>,
         timestamp: Timestamp,
     ) {
-        self.push(
-            username,
-            None,
-            None,
-            text,
-            ChatHistorySource::User,
-            None,
-            None,
-            timestamp,
-        );
+        self.push(username, None, None, text, None, None, timestamp);
     }
 
     pub fn push_user_with_identity(
@@ -176,7 +160,6 @@ impl ChatHistoryBuffer {
             display_name.map(str::to_string),
             user_id.map(str::to_string),
             text,
-            ChatHistorySource::User,
             None,
             None,
             timestamp,
@@ -194,16 +177,7 @@ impl ChatHistoryBuffer {
         agent: Agent,
         timestamp: Timestamp,
     ) {
-        self.push(
-            username,
-            None,
-            None,
-            text,
-            ChatHistorySource::Bot,
-            Some(agent),
-            None,
-            timestamp,
-        );
+        self.push(username, None, None, text, Some(agent), None, timestamp);
     }
 
     pub fn push_bot_with_identity(
@@ -230,7 +204,6 @@ impl ChatHistoryBuffer {
             display_name.map(str::to_string),
             None,
             text,
-            ChatHistorySource::Bot,
             Some(agent),
             answers,
             timestamp,
@@ -247,7 +220,6 @@ impl ChatHistoryBuffer {
         display_name: Option<String>,
         user_id: Option<String>,
         text: impl Into<String>,
-        source: ChatHistorySource,
         agent: Option<Agent>,
         answers: Option<u64>,
         timestamp: Timestamp,
@@ -268,7 +240,6 @@ impl ChatHistoryBuffer {
             display_name,
             user_id,
             text: text.into(),
-            source,
             agent,
             answers,
             timestamp,
@@ -358,26 +329,16 @@ fn strip_reply_mention<'a>(text: &'a str, parent: &str) -> &'a str {
 // Recap-eligibility windows over a history snapshot. Shared by the Recap
 // batcher and the Recent Chat renderer, so they live with the entry type
 // rather than in either consumer.
-pub fn is_own(entry: &ChatHistoryEntry, agent: Agent, self_logins: &[String]) -> bool {
-    match entry.agent {
-        Some(entry_agent) => entry_agent == agent,
-        None => self_logins
-            .iter()
-            .any(|login| login.eq_ignore_ascii_case(&entry.username)),
-    }
+pub fn is_own(entry: &ChatHistoryEntry, agent: Agent) -> bool {
+    entry.agent == Some(agent)
 }
 
 /// Newest `n` lines that are neither this agent's own nor Utility's,
 /// oldest-first.
-pub fn n_not_own<'a>(
-    entries: &'a [ChatHistoryEntry],
-    n: usize,
-    agent: Agent,
-    self_logins: &[String],
-) -> Vec<&'a ChatHistoryEntry> {
+pub fn n_not_own(entries: &[ChatHistoryEntry], n: usize, agent: Agent) -> Vec<&ChatHistoryEntry> {
     let mut picked: Vec<&ChatHistoryEntry> = Vec::with_capacity(n);
     for entry in entries.iter().rev() {
-        if entry.is_utility() || is_own(entry, agent, self_logins) {
+        if entry.is_utility() || is_own(entry, agent) {
             continue;
         }
         picked.push(entry);
@@ -391,20 +352,12 @@ pub fn n_not_own<'a>(
 
 /// Oldest seq among Aurora's N-not-own window and Grok's, whichever is older
 /// (smaller seq). `None` if the buffer is empty.
-pub fn eligibility_cut_seq(
-    entries: &[ChatHistoryEntry],
-    n: usize,
-    self_logins: &[String],
-) -> Option<u64> {
+pub fn eligibility_cut_seq(entries: &[ChatHistoryEntry], n: usize) -> Option<u64> {
     if entries.is_empty() {
         return None;
     }
-    let aurora_oldest = n_not_own(entries, n, Agent::Aurora, self_logins)
-        .first()
-        .map(|e| e.seq);
-    let grok_oldest = n_not_own(entries, n, Agent::Grok, self_logins)
-        .first()
-        .map(|e| e.seq);
+    let aurora_oldest = n_not_own(entries, n, Agent::Aurora).first().map(|e| e.seq);
+    let grok_oldest = n_not_own(entries, n, Agent::Grok).first().map(|e| e.seq);
     match (aurora_oldest, grok_oldest) {
         (Some(a), Some(g)) => Some(a.min(g)),
         (Some(a), None) => Some(a),
@@ -413,13 +366,12 @@ pub fn eligibility_cut_seq(
     }
 }
 
-pub fn eligible<'a>(
-    entries: &'a [ChatHistoryEntry],
+pub fn eligible(
+    entries: &[ChatHistoryEntry],
     n: usize,
     through_seq: u64,
-    self_logins: &[String],
-) -> Vec<&'a ChatHistoryEntry> {
-    let Some(cut) = eligibility_cut_seq(entries, n, self_logins) else {
+) -> Vec<&ChatHistoryEntry> {
+    let Some(cut) = eligibility_cut_seq(entries, n) else {
         return Vec::new();
     };
     entries
@@ -527,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn from_prefill_assigns_sequence_numbers_and_marks_user_source() {
+    fn from_prefill_assigns_sequence_numbers_and_leaves_people_untagged() {
         let handle = make_handle(2);
         let buffer = ChatHistoryBuffer::from_prefill(
             handle,
@@ -552,7 +504,7 @@ mod tests {
         assert_eq!(page.messages[0].seq, 1);
         assert_eq!(page.messages[0].username, "bob");
         assert_eq!(page.messages[1].seq, 2);
-        assert_eq!(page.messages[1].source, ChatHistorySource::User);
+        assert_eq!(page.messages[1].agent, None);
     }
 
     /// Demonstrates live capacity rebinding: fill the buffer, halve the capacity
