@@ -2,11 +2,16 @@
 //! Main-channel requests share chat's persisted store, limits and German refusals.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::ai::turn_input::TurnSpeaker;
 use crate::reminders::{
     ReminderError, ReminderHandle, format_due, is_bot_target, msg, parse_local,
@@ -14,6 +19,49 @@ use crate::reminders::{
 use crate::twitch::echo::EchoGuard;
 
 pub const SET_REMINDER_TOOL_NAME: &str = "set_reminder";
+
+pub(crate) struct SetReminderTool {
+    pub reminders: ReminderHandle,
+    pub echo: Arc<EchoGuard>,
+    pub bot_username: String,
+    /// The only channel Reminders can be set from.
+    pub primary_channel: String,
+}
+
+#[async_trait]
+impl AiTool for SetReminderTool {
+    fn definition(&self) -> ToolDefinition {
+        set_reminder_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            // The store limits Reminders per setter.
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Finish,
+            public: Some(ViewerToolInfo {
+                display_name: "Erinnerungen",
+                description: "Setzt eine einmalige Erinnerung zu einer Zeit oder beim nächsten Chat der Zielperson; ohne Zeit gilt nächster Chat.",
+                example: "!ai Erinnere mich morgen um 09:00 ans Trinken.",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        execute_set_reminder(
+            &self.reminders,
+            &turn.input.speaker,
+            turn.recent_users,
+            &self.bot_username,
+            &self.echo,
+            turn.input.channel_login == self.primary_channel,
+            call,
+        )
+        .await
+        .content
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

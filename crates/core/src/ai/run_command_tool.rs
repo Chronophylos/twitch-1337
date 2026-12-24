@@ -3,11 +3,15 @@
 //! turns a run into a tool result that says where each answer went, so the
 //! model never reports something the command did not do.
 
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::ai::memory::inject::neutralize_sentinels;
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::commands::CommandCancellation;
 use crate::commands::delegate::{DelegateError, DelegatedRun, MAX_LINE_CHARS, ViewerCommands};
 use crate::twitch::chat_sender::CapturedOutput;
@@ -23,6 +27,39 @@ pub mod msg {
 }
 
 pub const RUN_COMMAND_TOOL_NAME: &str = "run_command";
+
+pub(crate) struct RunCommandTool;
+
+#[async_trait]
+impl AiTool for RunCommandTool {
+    fn definition(&self) -> ToolDefinition {
+        run_command_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            // ADR-0026: Grok must never get this tool.
+            audience: Audience::Aurora,
+            // So one request cannot flood the channel with pings or walk
+            // through the command list.
+            limit: Limit::PerTurn(3),
+            // A command may write. It gets the cancellation and stops itself.
+            on_shutdown: OnShutdown::Finish,
+            public: Some(ViewerToolInfo {
+                display_name: "Befehle ausführen",
+                description: "Führt einen Chat-Befehl für dich aus, immer nur mit normalen Zuschauerrechten.",
+                example: "!ai Trag mich in den Ping kaffee ein.",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        let input = turn.input;
+        execute_run_command(input.commands.as_ref(), call, &input.cancellation)
+            .await
+            .content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct RunCommandArgs {

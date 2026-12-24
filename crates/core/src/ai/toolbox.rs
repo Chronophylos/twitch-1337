@@ -10,7 +10,7 @@
 //! Tools that are not an [`AiTool`] yet, and the Memory tools, come in as the
 //! `rest`: definitions plus an executor with its own limits.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -109,6 +109,8 @@ pub struct ViewerToolInfo {
 /// What a tool may read about the Turn it runs in.
 pub struct TurnScope<'a> {
     pub input: &'a TurnInput,
+    /// People in Recent Chat, login to user id. Empty for Grok.
+    pub recent_users: &'a BTreeMap<String, String>,
     /// Trace ids for a model call the tool makes itself.
     pub trace: &'a TraceIds,
     /// Fence nonce for viewer-written text in tool results.
@@ -301,6 +303,7 @@ mod tests {
         user: None,
         session_id: None,
     };
+    static RECENT_USERS: BTreeMap<String, String> = BTreeMap::new();
 
     /// Counts its runs. With `stops_bot`, the bot stops while it runs.
     struct FakeTool {
@@ -406,6 +409,7 @@ mod tests {
         let rest_definitions = rest_names.iter().map(|name| definition(name)).collect();
         let scope = TurnScope {
             input,
+            recent_users: &RECENT_USERS,
             trace: &TRACE,
             nonce: "n",
         };
