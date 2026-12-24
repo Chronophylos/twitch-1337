@@ -116,16 +116,9 @@ async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
         .or(chosen.first())?;
     let (before, after) = snapshot.split_at(snapshot.partition_point(|e| e.seq < first.seq));
     // Someone may be asking about an alert posted right before they spoke.
-    let mut next = first;
-    for entry in before.iter().rev() {
-        if !entry.is_utility()
-            || next.timestamp.duration_since(entry.timestamp) >= CONVERSATION_PAUSE
-        {
-            break;
-        }
-        chosen.push(entry);
-        next = entry;
-    }
+    chosen.extend(before.iter().rev().take_while(|e| {
+        e.is_utility() && first.timestamp.duration_since(e.timestamp) < CONVERSATION_PAUSE
+    }));
     chosen.extend(after.iter().filter(|e| e.is_utility()));
     chosen.sort_by_key(|e| e.seq);
 

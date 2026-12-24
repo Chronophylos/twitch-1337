@@ -345,6 +345,19 @@ async fn utility_lines_neither_fill_the_window_nor_bridge_a_pause() {
             ],
             want: &["alert", "what is that?"],
         },
+        // Posts all night long must not chain back from the first question.
+        Case {
+            agents: &[Agent::Aurora, Agent::Grok],
+            n: 20,
+            recap_enabled: false,
+            lines: &[
+                ("utility", 30, "ad 1"),
+                ("utility", 20, "ad 2"),
+                ("utility", 10, "ad 3"),
+                ("viewer", 0, "morning"),
+            ],
+            want: &["ad 3", "morning"],
+        },
         // Grok's latest line is kept however old it is, the ads after it are not.
         Case {
             agents: &[Agent::Grok],
