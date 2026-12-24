@@ -12,7 +12,7 @@ use crate::{
 };
 
 use super::{
-    Command, CommandContext, ExecutionClass, is_admin, normalize_username,
+    Command, CommandContext, ExecutionClass, normalize_username,
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
 
@@ -192,7 +192,7 @@ impl<T: Transport, L: LoginCredentials> Command<T, L> for RemindCommand {
             self.refuse(&ctx, Invalid, msg::IDENTITY_UNAVAILABLE).await;
             return Ok(());
         }
-        let admin = is_admin(&ctx.privmsg, &ctx.settings.load().twitch.hidden_admins);
+        let admin = ctx.is_admin();
         let first_normalized = normalize_username(first);
         let alias = ctx.trigger == "!remindme";
         if !alias && first_normalized == "del" {

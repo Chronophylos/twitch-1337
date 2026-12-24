@@ -12,7 +12,7 @@ use crate::settings::{Settings, SettingsHandle};
 use crate::twitch::helix_users::UserLookup;
 
 use super::{
-    Command, CommandContext, ExecutionClass, is_admin, normalize_username,
+    Command, CommandContext, ExecutionClass, normalize_username,
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},
 };
 
@@ -167,7 +167,7 @@ where
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
         let subcommand = ctx.args.first().map(String::as_str).unwrap_or("");
         let mod_only = matches!(subcommand, "create" | "delete" | "edit" | "add" | "remove");
-        if mod_only && !is_admin(&ctx.privmsg, &self.settings.load().twitch.hidden_admins) {
+        if mod_only && !ctx.is_admin() {
             let denied = error_reply(
                 &self.settings,
                 ReplyEmoteCategory::Denied,

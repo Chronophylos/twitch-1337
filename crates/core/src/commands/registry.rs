@@ -215,6 +215,14 @@ where
         self.entries.iter()
     }
 
+    /// The enabled command that answers `trigger`, first match in registry order.
+    pub fn find_enabled(&self, trigger: &str) -> Option<(CommandId, &CommandEntry<T, L>)> {
+        self.entries
+            .iter()
+            .find(|(_, entry)| entry.command().enabled() && entry.command().matches(trigger))
+            .map(|(id, entry)| (*id, entry))
+    }
+
     /// Look up a command by its stable ID.
     pub fn get(&self, id: &CommandId) -> Option<&CommandEntry<T, L>> {
         self.entries.get(id)

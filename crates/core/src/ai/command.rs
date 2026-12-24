@@ -12,6 +12,7 @@ use crate::ai::turn::{TurnDeps, TurnOutcome, TurnRunner};
 use crate::ai::turn_input::{TurnInput, TurnReplyParent, TurnSpeaker};
 use crate::commands::{
     Command, CommandContext, CommandInfo, CommandKind, ExecutionClass, Permission,
+    delegate::{DelegateCell, ViewerCommands},
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},
 };
 use crate::cooldown::PerUserCooldown;
@@ -47,6 +48,8 @@ pub struct AiCommand {
     cooldown: PerUserCooldown,
     settings: SettingsHandle,
     turn: TurnRunner,
+    /// Runs other commands for the viewer (Aurora's `run_command`).
+    delegate: DelegateCell,
     /// Held from context building until the reply is in chat history, so
     /// Aurora's next turn sees this one's answer. Waiters go in order.
     aurora_turn: tokio::sync::Mutex<()>,
@@ -57,12 +60,13 @@ fn ai_cooldown_duration(s: &Settings) -> Duration {
 }
 
 impl AiCommand {
-    pub fn new(deps: TurnDeps) -> Self {
+    pub fn new(deps: TurnDeps, delegate: DelegateCell) -> Self {
         let cooldown = PerUserCooldown::live(deps.settings.clone(), ai_cooldown_duration);
         Self {
             cooldown,
             settings: deps.settings.clone(),
             turn: TurnRunner::new(deps),
+            delegate,
             aurora_turn: tokio::sync::Mutex::new(()),
         }
     }
@@ -206,6 +210,11 @@ where
                 text: p.message_text.clone(),
             }),
             trigger_seq,
+            commands: self
+                .delegate
+                .get()
+                .filter(|_| agent == Agent::Aurora)
+                .map(|delegate| ViewerCommands::new(delegate.clone(), &ctx)),
             cancellation: ctx.cancellation.clone(),
         };
 

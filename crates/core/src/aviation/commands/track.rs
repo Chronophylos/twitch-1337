@@ -98,7 +98,7 @@ where
             identifier,
             requested_by: ctx.privmsg.sender.login.clone(),
             requested_by_id: ctx.privmsg.sender.id.clone(),
-            reply_to: ctx.privmsg.clone(),
+            reply_to: ctx.sender.reply_to(&ctx.privmsg),
         };
 
         if let Err(e) = self.tracker_tx.send(cmd).await {

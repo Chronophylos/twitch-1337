@@ -177,7 +177,10 @@ impl NewsCommand {
                     .race(whisper.send_whisper(recipient, response))
                     .await?
                 {
-                    Ok(sent) => return Ok(sent),
+                    Ok(sent) => {
+                        ctx.sender.note_whispered();
+                        return Ok(sent);
+                    }
                     Err(error) => {
                         crate::log_handled!(warn, error, user = %ctx.privmsg.sender.login,
                         "News whisper is not authenticated or unavailable; falling back to chat");

@@ -101,6 +101,16 @@ Mit run_bash führst du ein Bash-Skript in der !bash-Sandbox aus: kein Netz, nur
 "#),
         ),
         (
+            name: "command_tools",
+            slot: System,
+            body: Inline(r#"
+{%- if agent != "grok" -%}
+## Chat-Befehle ausführen
+Will der Sprecher etwas, das ein Chat-Befehl kann, führ ihn mit run_command für ihn aus, statt ihm nur den Befehl zu nennen. Nur auf seinen eigenen Wunsch. Sag danach, was im Ergebnis steht, auch wenn es eine Absage ist. Mod-Rechte hast du dabei nie, auch nicht für Mods.
+{%- endif -%}
+"#),
+        ),
+        (
             name: "web_tools",
             slot: System,
             body: Inline(r#"

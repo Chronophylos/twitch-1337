@@ -12,9 +12,13 @@
 //!
 //! What [`ChatSender::say`] and [`ChatSender::reply`] post in the main channel
 //! also enters the Chat History as a Utility line (see [`UtilityLog`]).
+//!
+//! A [capturing](ChatSender::capturing) sender hands replies to its receiver
+//! instead of chat, for commands Aurora runs for a viewer (ADR-0026).
 
 use std::sync::Arc;
 
+use tokio::sync::mpsc;
 use tracing::{error, warn};
 use twitch_irc::{
     TwitchIRCClient, login::LoginCredentials, message::PrivmsgMessage, transport::Transport,
@@ -117,6 +121,26 @@ impl UtilityLog {
     }
 }
 
+/// What a command run through a capturing [`ChatSender`] did with its answer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CapturedOutput {
+    /// A reply that was kept out of chat.
+    Reply(String),
+    /// A line posted to the channel, e.g. a ping's mentions.
+    Posted(String),
+    /// A line meant for the channel that IRC did not take.
+    PostFailed,
+    /// The answer went to the viewer as a whisper.
+    Whispered,
+}
+
+/// The message to answer, for work that another task finishes. Carries the
+/// capture along, which stays open until every holder is dropped.
+pub struct ReplyTo {
+    pub privmsg: PrivmsgMessage,
+    capture: Option<mpsc::UnboundedSender<CapturedOutput>>,
+}
+
 /// Sanitizing wrapper around [`TwitchIRCClient`]. The only chat-send API
 /// the rest of the bot is allowed to call.
 pub struct ChatSender<T, L>
@@ -125,7 +149,8 @@ where
     L: LoginCredentials,
 {
     client: Arc<TwitchIRCClient<T, L>>,
-    log: Option<UtilityLog>,
+    log: Option<Arc<UtilityLog>>,
+    capture: Option<mpsc::UnboundedSender<CapturedOutput>>,
 }
 
 impl<T, L> ChatSender<T, L>
@@ -135,17 +160,63 @@ where
 {
     /// `log` is `None` when there is no Chat History to record into.
     pub fn new(client: Arc<TwitchIRCClient<T, L>>, log: Option<UtilityLog>) -> Arc<Self> {
-        Arc::new(Self { client, log })
+        Arc::new(Self {
+            client,
+            log: log.map(Arc::new),
+            capture: None,
+        })
     }
 
     /// The log and text to record once `cleaned` has been sent to `channel`.
     fn history_line(&self, channel: &str, cleaned: &str) -> Option<(&UtilityLog, String)> {
-        let log = self.log.as_ref()?;
+        let log = self.log.as_deref()?;
         let text = cleaned.trim();
         if text.is_empty() || !log.channel.eq_ignore_ascii_case(channel) {
             return None;
         }
         Some((log, text.to_owned()))
+    }
+
+    /// A sender for one command run whose replies go to the returned receiver.
+    /// [`Self::say`] still posts. The receiver ends once the command and
+    /// everything it handed a [`ReplyTo`] to are done; replies after the
+    /// receiver is closed go to chat, so none is lost.
+    pub fn capturing(&self) -> (Arc<Self>, mpsc::UnboundedReceiver<CapturedOutput>) {
+        let (capture, captured) = mpsc::unbounded_channel();
+        (self.with_capture(Some(capture)), captured)
+    }
+
+    fn with_capture(&self, capture: Option<mpsc::UnboundedSender<CapturedOutput>>) -> Arc<Self> {
+        Arc::new(Self {
+            client: self.client.clone(),
+            log: self.log.clone(),
+            capture,
+        })
+    }
+
+    /// Hand the answer to `privmsg` to another task.
+    pub fn reply_to(&self, privmsg: &PrivmsgMessage) -> ReplyTo {
+        ReplyTo {
+            privmsg: privmsg.clone(),
+            capture: self.capture.clone(),
+        }
+    }
+
+    /// The sender that answers `reply_to` where its command was started.
+    pub fn answering(&self, reply_to: &ReplyTo) -> Arc<Self> {
+        self.with_capture(reply_to.capture.clone())
+    }
+
+    /// Record that the command answered by whisper instead.
+    pub fn note_whispered(&self) {
+        self.record(CapturedOutput::Whispered);
+    }
+
+    /// `false` when nobody captures this sender's output (any more).
+    fn record(&self, output: CapturedOutput) -> bool {
+        self.capture
+            .as_ref()
+            .is_some_and(|capture| capture.send(output).is_ok())
     }
 
     /// Send `message` as a PRIVMSG to `channel`. Sanitizes the payload,
@@ -160,12 +231,17 @@ where
             return false;
         }
         let line = self.history_line(&channel, &cleaned);
+        let posted = self.capture.is_some().then(|| cleaned.clone());
         if let Err(error) = self.client.say(channel, cleaned).await {
             error!(?error, "chat send failed");
+            self.record(CapturedOutput::PostFailed);
             return false;
         }
         if let Some((log, text)) = line {
             log.record(text).await;
+        }
+        if let Some(line) = posted {
+            self.record(CapturedOutput::Posted(line));
         }
         true
     }
@@ -174,6 +250,12 @@ where
     /// results, and logs (does not propagate) IRC send errors.
     pub async fn reply(&self, privmsg: &PrivmsgMessage, message: impl Into<String>) {
         let cleaned = sanitize_outbound(&message.into());
+        if self.capture.is_some()
+            && !cleaned.is_empty()
+            && self.record(CapturedOutput::Reply(cleaned.clone()))
+        {
+            return;
+        }
         let line = self.history_line(&privmsg.channel_login, &cleaned);
         if self.send_reply(privmsg, cleaned).await
             && let Some((log, text)) = line

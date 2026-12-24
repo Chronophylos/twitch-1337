@@ -73,6 +73,10 @@ const MAX_STOCK_LOOKUPS_PER_TURN: usize = 3;
 /// keep chat out of the sandbox.
 const MAX_BASH_RUNS_PER_TURN: usize = 3;
 
+/// `run_command` calls per turn, so one request cannot flood the channel with
+/// pings or walk through the command list.
+const MAX_COMMAND_RUNS_PER_TURN: usize = 3;
+
 const WEB_BUDGET_EXHAUSTED: &str = "web_budget_exhausted: this turn's web_search/read_url \
      limit is used up; answer with what you already have";
 const SHIPMENT_BUDGET_EXHAUSTED: &str = "shipment_budget_exhausted: this turn's \
@@ -83,6 +87,8 @@ const STOCK_BUDGET_EXHAUSTED: &str = "stock_budget_exhausted: this turn's \
      lookup_stock limit is used up; answer with what you already have";
 const BASH_BUDGET_EXHAUSTED: &str = "bash_budget_exhausted: this turn's \
      run_bash limit is used up; answer with what you already have";
+const COMMAND_BUDGET_EXHAUSTED: &str = "command_budget_exhausted: this turn's \
+     run_command limit is used up; answer with what you already have";
 
 /// The preset's name for an agent. `Utility` speaks as Aurora.
 fn agent_key(agent: Agent) -> &'static str {
@@ -694,6 +700,7 @@ impl TurnRunner {
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     let stock_budget = CallBudget::new(MAX_STOCK_LOOKUPS_PER_TURN);
                     let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
+                    let command_budget = CallBudget::new(MAX_COMMAND_RUNS_PER_TURN);
                     // Every LLM round may use its full timeout, plus one round's
                     // worth for all tool execution in the turn.
                     let rounds_with_tools =
@@ -726,6 +733,8 @@ impl TurnRunner {
                         network_budget: &network_budget,
                         stock_budget: &stock_budget,
                         bash_budget: &bash_budget,
+                        command_budget: &command_budget,
+                        commands: input.commands.as_ref(),
                         bash_permits: &self.bash_permits,
                         settings: &self.settings,
                         command_catalog: &self.command_catalog,
@@ -920,6 +929,9 @@ struct V2Executor<'a> {
     stock_budget: &'a CallBudget,
     /// `run_bash` quota ([`MAX_BASH_RUNS_PER_TURN`]).
     bash_budget: &'a CallBudget,
+    /// `run_command` quota ([`MAX_COMMAND_RUNS_PER_TURN`]).
+    command_budget: &'a CallBudget,
+    commands: Option<&'a crate::commands::delegate::ViewerCommands>,
     /// Interpreter permits shared with `!bash`.
     bash_permits: &'a tokio::sync::Semaphore,
     /// Read per `run_bash` call for the `bash.*` sandbox limits.
@@ -1045,6 +1057,17 @@ impl V2Executor<'_> {
             return crate::ai::bash_tool::execute_run_bash(
                 self.bash_permits,
                 self.settings,
+                call,
+                self.cancellation,
+            )
+            .await;
+        }
+        if call.name == super::run_command_tool::RUN_COMMAND_TOOL_NAME {
+            if !self.command_budget.try_consume() {
+                return ToolResultMessage::for_call(call, COMMAND_BUDGET_EXHAUSTED.to_string());
+            }
+            return super::run_command_tool::execute_run_command(
+                self.commands,
                 call,
                 self.cancellation,
             )
@@ -1483,6 +1506,7 @@ mod turn_tests {
             channel_id: "222".into(),
             reply_parent: None,
             trigger_seq: None,
+            commands: None,
             cancellation: CommandCancellation::new(),
         }
     }
