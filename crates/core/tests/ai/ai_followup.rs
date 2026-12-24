@@ -204,7 +204,7 @@ async fn lb_reply_to_mouth_runs_command_only() {
         .await;
     bot.llm.push_tool_message("should not run");
 
-    bot.send_reply_to_mouth("alice", "!lb", AURORA_LOGIN, AURORA_ID, "hallo")
+    bot.send_reply_to_mouth("alice", "!1337", AURORA_LOGIN, AURORA_ID, "hallo")
         .await;
 
     let body = bot.expect_reply(Duration::from_secs(2)).await;
@@ -226,7 +226,7 @@ async fn plain_mention_prefix_does_not_run_commands() {
 
     // Twitch reply bodies start with `@parent`, but a viewer pinging
     // another viewer in ordinary chat is not a reply.
-    bot.send("alice", "@bob !lb").await;
+    bot.send("alice", "@bob !1337").await;
     bot.expect_silent(Duration::from_millis(400)).await;
 
     bot.shutdown().await;
@@ -241,7 +241,7 @@ async fn unknown_bang_reply_to_mouth_is_not_a_followup() {
         .await;
     bot.llm.push_tool_message("should not run");
 
-    bot.send_reply_to_mouth("alice", "!lbb", AURORA_LOGIN, AURORA_ID, "hallo")
+    bot.send_reply_to_mouth("alice", "!1337b", AURORA_LOGIN, AURORA_ID, "hallo")
         .await;
     bot.expect_silent(Duration::from_millis(400)).await;
     assert!(

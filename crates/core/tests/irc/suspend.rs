@@ -29,18 +29,18 @@ fn builder() -> TestBotBuilder {
     })
 }
 
-/// Insert a single seeded PB so that `!lb` produces a deterministic reply
+/// Insert a single seeded PB so that `!1337` produces a deterministic reply
 /// (instead of the empty-state message).
 fn seeded_lb_with_alice() -> HashMap<String, PersonalBest> {
     common::seed_leaderboard(&[("alice", 234, civil::date(2026, 4, 17))])
 }
 
-/// Sanity check: `!lb` yields a non-empty leaderboard reply mentioning alice.
+/// Sanity check: `!1337` yields a non-empty leaderboard reply mentioning alice.
 /// Used after tests that should NOT actually have suspended the command.
 async fn assert_lb_works(bot: &mut TestBot) {
-    bot.send("alice", "!lb").await;
+    bot.send("alice", "!1337").await;
     let out = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(out.contains("alice"), "expected !lb to reply, got: {out}");
+    assert!(out.contains("alice"), "expected !1337 to reply, got: {out}");
 }
 
 /// Dispatch is in order: when `trigger` is suspended, the next reply is the
@@ -74,21 +74,24 @@ async fn broadcaster_can_suspend_lb_then_unsuspend() {
         .spawn()
         .await;
 
-    // Broadcaster suspends !lb for 1m.
-    bot.send_as_broadcaster("broadcaster", "!suspend lb 1m")
+    // Broadcaster suspends !1337 for 1m.
+    bot.send_as_broadcaster("broadcaster", "!suspend 1337 1m")
         .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
+    assert!(
+        confirm.ends_with(&msg::suspended("1337", "1m")),
+        "{confirm}"
+    );
 
-    assert_suspended(&mut bot, "alice", "!lb").await;
+    assert_suspended(&mut bot, "alice", "!1337").await;
 
     // Broadcaster unsuspends.
-    bot.send_as_broadcaster("broadcaster", "!unsuspend lb")
+    bot.send_as_broadcaster("broadcaster", "!unsuspend 1337")
         .await;
     let unsusp = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(unsusp.ends_with(&msg::unsuspended("lb")), "{unsusp}");
+    assert!(unsusp.ends_with(&msg::unsuspended("1337")), "{unsusp}");
 
-    // Now !lb works again.
+    // Now !1337 works again.
     assert_lb_works(&mut bot).await;
 
     bot.shutdown().await;
@@ -101,9 +104,12 @@ async fn mod_can_suspend_lb() {
         .spawn()
         .await;
 
-    bot.send_as_mod("modguy", "!suspend lb 1m").await;
+    bot.send_as_mod("modguy", "!suspend 1337 1m").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
+    assert!(
+        confirm.ends_with(&msg::suspended("1337", "1m")),
+        "{confirm}"
+    );
 
     bot.shutdown().await;
 }
@@ -120,9 +126,12 @@ async fn hidden_admin_can_suspend_lb() {
         .await;
 
     // Plain send() -> no badges, but user-id matches hidden_admins.
-    bot.send("sneaky", "!suspend lb 1m").await;
+    bot.send("sneaky", "!suspend 1337 1m").await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(confirm.ends_with(&msg::suspended("lb", "1m")), "{confirm}");
+    assert!(
+        confirm.ends_with(&msg::suspended("1337", "1m")),
+        "{confirm}"
+    );
 
     bot.shutdown().await;
 }
@@ -134,11 +143,11 @@ async fn non_admin_cannot_suspend() {
         .spawn()
         .await;
 
-    bot.send("random_user", "!suspend lb").await;
+    bot.send("random_user", "!suspend 1337").await;
     let rejection = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(rejection, format!("{} {DENIED_EMOTE}", msg::ADMIN_DENIED));
 
-    // !lb must still work since the suspend never took effect.
+    // !1337 must still work since the suspend never took effect.
     assert_lb_works(&mut bot).await;
 
     bot.shutdown().await;
@@ -172,10 +181,11 @@ async fn custom_default_from_config() {
         .spawn()
         .await;
 
-    bot.send_as_broadcaster("broadcaster", "!suspend lb").await;
+    bot.send_as_broadcaster("broadcaster", "!suspend 1337")
+        .await;
     let confirm = bot.expect_say(Duration::from_secs(2)).await;
     assert!(
-        confirm.ends_with(&msg::suspended("lb", "1m 30s")),
+        confirm.ends_with(&msg::suspended("1337", "1m 30s")),
         "{confirm}"
     );
 
@@ -189,7 +199,7 @@ async fn bad_duration_format_rejected() {
         .spawn()
         .await;
 
-    bot.send_as_broadcaster("broadcaster", "!suspend lb wat")
+    bot.send_as_broadcaster("broadcaster", "!suspend 1337 wat")
         .await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(

@@ -152,10 +152,9 @@ fn save_form_body(bare_csrf: &str, current: &Settings, extra: &[(&str, &str)]) -
         ("_csrf".to_owned(), bare_csrf.to_owned()),
         ("cooldowns.ai".to_owned(), current.cooldowns.ai.to_string()),
         (
-            "cooldowns.news".to_owned(),
-            current.cooldowns.news.to_string(),
+            "cooldowns.help".to_owned(),
+            current.cooldowns.help.to_string(),
         ),
-        ("cooldowns.up".to_owned(), current.cooldowns.up.to_string()),
         (
             "cooldowns.feedback".to_owned(),
             current.cooldowns.feedback.to_string(),
@@ -403,19 +402,19 @@ async fn validation_error_renders_form_with_errors() {
     let (state, _dirs) = owner_state().await;
     let before = state.settings.load().cooldowns.ai;
     let defaults = state.settings_store.defaults().clone();
-    // The submitted news value (900) is valid and *different* from the
-    // default (60), so the re-rendered form must echo it back to verify
+    // The submitted help value (900) is valid and *different* from the
+    // default (10), so the re-rendered form must echo it back to verify
     // we don't discard the user's other typed input on a validation error.
     assert_ne!(
-        defaults.cooldowns.news, 900,
-        "fixture assumes the default news cooldown is not already 900",
+        defaults.cooldowns.help, 900,
+        "fixture assumes the default help cooldown is not already 900",
     );
     // cooldowns.ai = 0 violates the 1..=3600 bound.
     let res = Owner::login(&state)
         .save(
             &state,
             &defaults,
-            &[("cooldowns.ai", "0"), ("cooldowns.news", "900")],
+            &[("cooldowns.ai", "0"), ("cooldowns.help", "900")],
         )
         .await;
     assert_eq!(
@@ -428,11 +427,11 @@ async fn validation_error_renders_form_with_errors() {
         html.contains("cooldowns.ai"),
         "response must surface the failing field; got: {html}"
     );
-    // Submitted-value preservation: the valid sibling field (news=900) must
+    // Submitted-value preservation: the valid sibling field (help=900) must
     // be echoed back into the form, not replaced by the stored default.
     assert!(
         html.contains("value=\"900\""),
-        "submitted cooldown_news must be preserved on validation error; got: {html}"
+        "submitted cooldowns.help must be preserved on validation error; got: {html}"
     );
     assert_eq!(
         state.settings.load().cooldowns.ai,

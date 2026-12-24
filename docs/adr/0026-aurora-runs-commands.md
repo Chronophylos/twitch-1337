@@ -52,5 +52,4 @@ Dedicated tools stay: their typed arguments and results serve the model better.
   the name of the viewer who started the Turn.
 - Accepted cost: mods have to type mod commands themselves.
 - Accepted cost: a command must use `CommandContext::is_admin` for admin checks
-  and `ChatSender` for answers. One that answers another way has to report it,
-  as `!news` does for whispers.
+  and `ChatSender` for answers. One that answers another way has to report it.

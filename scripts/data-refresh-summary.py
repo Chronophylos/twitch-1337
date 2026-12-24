@@ -24,7 +24,6 @@ ASSETS = Path("crates/data/assets")
 FILES = [
     ("location/airlines.csv", False),
     ("location/airports.csv", False),
-    ("location/plz.csv", False),
     ("flight/ourairports/airports.csv", True),
     ("flight/ourairports/runways.csv", True),
 ]

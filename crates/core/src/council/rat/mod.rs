@@ -5,8 +5,8 @@
 //! One task processes whispers one at a time, so limiter checks and budget
 //! reservations never race. Nothing here records who sent what: no span,
 //! log or metric carries a sender or recipient id/login or the text.
-//! Rate-limit counters and the shared `WhisperBudget` (Twitch's 40 unique
-//! recipients/day, also used by `!news`) live in memory only.
+//! Rate-limit counters and the `WhisperBudget` (Twitch's 40 unique
+//! recipients/day) live in memory only.
 //!
 //! No config.toml section: the bot token's `user:manage:whispers` covers
 //! sending and the `user.whisper.message` EventSub. All `council.rat`
@@ -35,7 +35,7 @@ use crate::settings::council::RatSettings;
 use crate::twitch::ChatSender;
 use crate::twitch::eventsub::InboundWhisper;
 use crate::twitch::helix_users::UserLookup;
-use crate::twitch::whisper::{WhisperBudget, WhisperCaller, WhisperError, WhisperSender};
+use crate::twitch::whisper::{WhisperBudget, WhisperError, WhisperSender};
 use crate::util::clock::Clock;
 
 use self::limits::{Limited, Limiter, Limits};
@@ -293,7 +293,7 @@ where
                 if self
                     .deps
                     .budget
-                    .try_reserve(WhisperCaller::Rat, &[&recipient, sender], cap)
+                    .try_reserve(&[&recipient, sender], cap)
                     .is_err()
                 {
                     // `reply` drops R9 silently if not even the sender fits.
@@ -301,12 +301,7 @@ where
                 }
             }
             Delivery::Chat => {
-                if self
-                    .deps
-                    .budget
-                    .try_reserve(WhisperCaller::Rat, &[sender], cap)
-                    .is_err()
-                {
+                if self.deps.budget.try_reserve(&[sender], cap).is_err() {
                     debug!("Rat message dropped: whisper budget exhausted");
                     return Err(Refusal::Silent(Outcome::Budget));
                 }
@@ -362,12 +357,7 @@ where
     /// Whisper `text` to the sender. Dropped silently (`debug`, no ids) when
     /// the whisper budget has no slot for them.
     async fn reply(&self, rat: &RatSettings, to: &str, text: &str) {
-        if self
-            .deps
-            .budget
-            .try_reserve(WhisperCaller::Rat, &[to], cap(rat))
-            .is_err()
-        {
+        if self.deps.budget.try_reserve(&[to], cap(rat)).is_err() {
             debug!("Rat reply dropped: whisper budget exhausted");
             return;
         }

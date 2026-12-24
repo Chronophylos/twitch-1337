@@ -41,6 +41,7 @@ use twitch_irc::{
 };
 
 use crate::{
+    commands::leaderboard,
     lifecycle::TaskGroup,
     twitch::{ChatSender, clanker::is_clanker, echo::ChatOrigin, handlers::Inbound},
     util::{clock::Clock, resolve_berlin_time, to_berlin},
@@ -455,13 +456,20 @@ pub(crate) async fn sleep_until_hms(
 
 /// Determines if a message should be counted as a valid 1337 message.
 ///
-/// Filters out clanker messages, the bot's own AI mouths, and checks for
-/// keywords "1337" or "DANKIES".
+/// Filters out clanker messages, the bot's own AI mouths and the `!1337`
+/// command, and checks for keywords "1337" or "DANKIES".
 pub(crate) fn is_valid_1337_message(message: &PrivmsgMessage, origin: ChatOrigin) -> bool {
     if is_clanker(&message.sender.login) || !origin.counts_for_1337() {
         return false;
     }
-    message.message_text.contains("DANKIES") || message.message_text.contains("1337")
+    let text = &message.message_text;
+    if text
+        .split_whitespace()
+        .any(|word| word == leaderboard::TRIGGER)
+    {
+        return false;
+    }
+    text.contains("DANKIES") || text.contains("1337")
 }
 
 /// Returns a random element from an array.

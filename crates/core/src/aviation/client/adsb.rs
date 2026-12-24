@@ -105,36 +105,16 @@ fn merge_aircraft(per_backend: Vec<Vec<NearbyAircraft>>) -> Vec<NearbyAircraft> 
 pub(in crate::aviation) struct AdsbAggregator {
     name: &'static str,
     base_url: String,
-    path_style: AdsbPathStyle,
 }
 
 impl AdsbAggregator {
     pub(in crate::aviation) fn readsb_v2(name: &'static str, base_url: String) -> Self {
-        Self {
-            name,
-            base_url,
-            path_style: AdsbPathStyle::ReadsbV2,
-        }
+        Self { name, base_url }
     }
-
-    pub(in crate::aviation) fn adsb_fi(base_url: String) -> Self {
-        Self {
-            name: "adsb.fi",
-            base_url,
-            path_style: AdsbPathStyle::AdsbFiOpenData,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum AdsbPathStyle {
-    ReadsbV2,
-    AdsbFiOpenData,
 }
 
 #[derive(Clone, Copy)]
 enum AdsbEndpoint<'a> {
-    Point { lat: f64, lon: f64, radius_nm: u16 },
     Hex(&'a str),
     Callsign(&'a str),
 }
@@ -142,7 +122,6 @@ enum AdsbEndpoint<'a> {
 impl AdsbEndpoint<'_> {
     fn kind(&self) -> &'static str {
         match self {
-            Self::Point { .. } => "point",
             Self::Hex(_) => "hex",
             Self::Callsign(_) => "callsign",
         }
@@ -150,33 +129,9 @@ impl AdsbEndpoint<'_> {
 
     fn url(&self, aggregator: &AdsbAggregator) -> String {
         let base = aggregator.base_url.trim_end_matches('/');
-        match (aggregator.path_style, self) {
-            (
-                AdsbPathStyle::ReadsbV2,
-                Self::Point {
-                    lat,
-                    lon,
-                    radius_nm,
-                },
-            ) => format!("{base}/point/{lat}/{lon}/{radius_nm}"),
-            (AdsbPathStyle::ReadsbV2, Self::Hex(hex)) => format!("{base}/hex/{hex}"),
-            (AdsbPathStyle::ReadsbV2, Self::Callsign(callsign)) => {
-                format!("{base}/callsign/{callsign}")
-            }
-            (
-                AdsbPathStyle::AdsbFiOpenData,
-                Self::Point {
-                    lat,
-                    lon,
-                    radius_nm,
-                },
-            ) => format!("{base}/lat/{lat}/lon/{lon}/dist/{radius_nm}"),
-            (AdsbPathStyle::AdsbFiOpenData, Self::Hex(hex)) => {
-                format!("{base}/hex/{hex}")
-            }
-            (AdsbPathStyle::AdsbFiOpenData, Self::Callsign(callsign)) => {
-                format!("{base}/callsign/{callsign}")
-            }
+        match self {
+            Self::Hex(hex) => format!("{base}/hex/{hex}"),
+            Self::Callsign(callsign) => format!("{base}/callsign/{callsign}"),
         }
     }
 }
@@ -524,22 +479,6 @@ impl AviationClient {
         })
     }
 
-    pub(in crate::aviation) async fn get_aircraft_nearby(
-        &self,
-        lat: f64,
-        lon: f64,
-        radius_nm: u16,
-    ) -> Result<Vec<NearbyAircraft>> {
-        let resp = self
-            .fetch_adsb_merged(AdsbEndpoint::Point {
-                lat,
-                lon,
-                radius_nm,
-            })
-            .await?;
-        Ok(resp.aircraft)
-    }
-
     pub async fn get_aircraft_by_hex(&self, hex: &str) -> Result<Option<NearbyAircraft>> {
         debug!(hex = %hex, "Fetching aircraft by hex from ADS-B aggregators");
 
@@ -588,7 +527,6 @@ mod tests {
         AviationClient::new_with_adsb_aggregators(
             adsb_aggregators,
             "http://adsbdb.test".to_string(),
-            "http://nominatim.test".to_string(),
             twitch_1337_outbound::client().build().unwrap(),
         )
     }
@@ -663,22 +601,6 @@ mod tests {
             .expect("aircraft returned");
 
         assert_eq!(aircraft.hex.as_deref(), Some("bbb222"));
-    }
-
-    #[test]
-    fn adsb_fi_point_url_uses_open_data_path() {
-        let aggregator = AdsbAggregator::adsb_fi("https://opendata.adsb.fi/api/v2/".to_string());
-        let url = AdsbEndpoint::Point {
-            lat: 1.5,
-            lon: 2.25,
-            radius_nm: 15,
-        }
-        .url(&aggregator);
-
-        assert_eq!(
-            url,
-            "https://opendata.adsb.fi/api/v2/lat/1.5/lon/2.25/dist/15"
-        );
     }
 
     #[test]
@@ -884,36 +806,6 @@ mod tests {
             vec![0],
             "streak reset by success → 2 fresh errors don't park"
         );
-    }
-
-    #[tokio::test]
-    async fn merged_query_unions_two_backends() {
-        let (a, b) = tokio::join!(MockServer::start(), MockServer::start());
-        Mock::given(method("GET"))
-            .and(path("/point/50/8/15"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "ac": [{ "hex": "aaa111", "lat": 50.0, "lon": 8.0, "seen_pos": 1.0, "rssi": -10.0 }]
-            })))
-            .mount(&a)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/point/50/8/15"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "ac": [{ "hex": "bbb222", "lat": 50.0, "lon": 8.0, "seen_pos": 1.0, "rssi": -10.0 }]
-            })))
-            .mount(&b)
-            .await;
-
-        let client = test_client_with_aggregators(vec![
-            AdsbAggregator::readsb_v2("a", a.uri()),
-            AdsbAggregator::readsb_v2("b", b.uri()),
-        ]);
-
-        let aircraft = client.get_aircraft_nearby(50.0, 8.0, 15).await.unwrap();
-        let hexes: Vec<_> = aircraft.iter().filter_map(|a| a.hex.clone()).collect();
-        assert_eq!(aircraft.len(), 2);
-        assert!(hexes.contains(&"aaa111".to_owned()));
-        assert!(hexes.contains(&"bbb222".to_owned()));
     }
 
     #[tokio::test]

@@ -153,7 +153,6 @@ async fn failed_save_is_retried_after_the_last_flight_is_gone() {
         AviationClient::new_with_base_url(
             unused(),
             unused(),
-            unused(),
             twitch_1337_outbound::client().build().unwrap(),
         ),
         SettingsHandle::from_settings(Settings::compiled_defaults()),

@@ -51,8 +51,7 @@ pub const BOT_SCHEDULE_NAME: &str = "bot.schedule.name";
 pub const PING_NAME: &str = "ping.name";
 
 /// Agent, or the feature calling the LLM outside one: `aurora`, `grok`,
-/// `dreamer`, `recap`, `haiku`, `news`, `tldr`, `spoiler`, `feedback`, `rat_guard`,
-/// `profile_test`;
+/// `dreamer`, `recap`, `spoiler`, `feedback`, `rat_guard`, `profile_test`;
 /// `unknown` outside `metrics::with_llm_scope`. Label.
 pub const AI_AGENT: &str = "ai.agent";
 /// AI profile name; `unknown` outside `metrics::with_llm_scope`. Label.
@@ -84,5 +83,3 @@ pub const RAT_OUTCOME: &str = "rat.outcome";
 /// Guard policy category: `slur`, `threat`, `sexual`, `doxxing`,
 /// `harassment`, `other`, `none`. Label.
 pub const RAT_GUARD_CATEGORY: &str = "rat.guard.category";
-/// Feature counted against the whisper budget: `rat`, `news`. Label.
-pub const WHISPER_CALLER: &str = "whisper.caller";

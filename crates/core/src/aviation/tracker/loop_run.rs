@@ -191,10 +191,7 @@ where
 
 /// Commands that ask remote services before they answer.
 fn waits_on_lookup(cmd: &TrackerCommand) -> bool {
-    matches!(
-        cmd,
-        TrackerCommand::Track { .. } | TrackerCommand::Info { .. }
-    )
+    matches!(cmd, TrackerCommand::Track { .. })
 }
 
 /// Run one command. Shutdown drops a pending lookup, which can outlast the
@@ -218,8 +215,6 @@ fn command_span(cmd: &TrackerCommand) -> Span {
     let kind = match cmd {
         TrackerCommand::Track { .. } => "track",
         TrackerCommand::Untrack { .. } => "untrack",
-        TrackerCommand::Status { .. } => "status",
-        TrackerCommand::Info { .. } => "info",
         TrackerCommand::Snapshot { .. } => "snapshot",
         TrackerCommand::DeleteFromWeb { .. } => "delete_from_web",
     };

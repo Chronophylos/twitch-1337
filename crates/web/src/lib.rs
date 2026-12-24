@@ -5,7 +5,7 @@
 //! - `/readyz` (IRC readiness)
 //! - `/commands.json` (always public, chat-client autocomplete)
 //! - `/commands` (always public, chat help plus Aurora Viewer-Facing Tools)
-//! - `/1337` (always public, German full 1337 ranking linked from `!lb`)
+//! - `/1337` (always public, German full 1337 ranking linked from `!1337`)
 //! - `/login`, `/auth/callback`, `/logout` (OAuth + post-login `?next=` deep-link)
 //! - `/assets/*` (embedded htmx + pico bundles, immutable cache)
 //!

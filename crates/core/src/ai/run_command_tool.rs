@@ -21,7 +21,6 @@ pub mod msg {
     pub const NO_OUTPUT: &str =
         "Der Befehl hat nichts geantwortet. Ob er etwas bewirkt hat, ist unbekannt.";
     pub const POST_FAILED: &str = "Eine Nachricht an den Channel konnte nicht gesendet werden.";
-    pub const WHISPERED: &str = "Die Antwort ging per Whisper an den Zuschauer.";
     pub const STILL_RUNNING: &str =
         "Der Befehl läuft noch. Falls er antwortet, steht das direkt im Chat.";
 }
@@ -140,7 +139,6 @@ fn result_content(run: DelegatedRun) -> String {
             CapturedOutput::Reply(line) => replies.push(neutralize_sentinels(&line)),
             CapturedOutput::Posted(line) => posted.push(neutralize_sentinels(&line)),
             CapturedOutput::PostFailed => notes.push(msg::POST_FAILED),
-            CapturedOutput::Whispered => notes.push(msg::WHISPERED),
         }
     }
     if run.still_running {

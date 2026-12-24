@@ -67,9 +67,8 @@ never with its sender.
 An `!ai` message is one tree: `irc.message` → `handler` → `command` → `turn`
 → `chat` / `execute_tool` → `http.client`. The root ends when the last
 handler and command holding it finish, so anything that outlives one handler
-run keeps `Inbound::msg`, never the `Inbound`. The dreamer, recap, `!news` /
-`!tldr` and `!haiku` LLM runs are Turns too; dreamer and recap have no
-speaker.
+run keeps `Inbound::msg`, never the `Inbound`. The dreamer and recap LLM
+runs are Turns too, without a speaker.
 
 Outbound HTTP goes through `twitch_1337_outbound::SendTraced` (`send_traced`,
 or `send_traced_dynamic` for a URL a viewer or the model supplied), never
@@ -175,7 +174,7 @@ licence: secrets still stay in `SecretString` and out of log fields.
   |---|---|---|---|
   |`irc.latency` (ms)|gauge|—|latency EMA, read at each export|
   |`eventsub.connected`|gauge|—|1 while the EventSub session is up with the whisper subscription active, 0 otherwise; read at each export|
-  |`whisper.budget.used`|gauge|`whisper.caller`|unique whisper recipients each caller counted today (Berlin day; Twitch allows 40), read at each export|
+  |`whisper.budget.used`|gauge|—|unique whisper recipients counted today (Berlin day; Twitch allows 40), read at each export|
   |`tracker.flights.tracked`|gauge|`aviation.flight.phase`|every phase (zeros included) after each tracker command and poll cycle|
   |`broadcast.lagged`|counter|`bot.handler`|messages skipped on `RecvError::Lagged`|
   |`llm.tokens`|counter|`ai.agent`, `ai.profile`, `gen_ai.token.type`|every completion that reports usage|
@@ -216,11 +215,11 @@ field syntax needs literals, so spans and logs rely on this table).
 |`twitch.user.id` / `twitch.user.login`|chatter|**no**|
 |`twitch.message.id`|IRC message id|**no**|
 |`bot.handler`|broadcast consumer: `commands`, `emote_usage`, `latency`, `mydealz`, `tracker_1337`, `transcript`|yes|
-|`bot.command.name`|canonical command ID (`ai`, `news`, `ping_trigger`), the same for every alias and ping|yes|
+|`bot.command.name`|canonical command ID (`ai`, `leaderboard`, `ping_trigger`), the same for every alias and ping|yes|
 |`bot.schedule.name`|schedule|yes|
 |`ping.name`|Ping|yes|
 |`emote.id`|stable 7TV emote id for one Emote Meaning generation|**no**|
-|`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `grok`, `dreamer`, `emotes`, `recap`, `haiku`, `news`, `tldr`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
+|`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `grok`, `dreamer`, `emotes`, `recap`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
 |`ai.profile`|profile name; `unknown` for a call outside `with_llm_scope`|yes|
 |`memory.kind`|Memory / Scratch file kind: `soul`, `lore`, `character_sheet`, `scratch`|yes|
 |`ai.turn.session_id`|Turn session nonce (Langfuse session)|**no**|
@@ -242,6 +241,5 @@ field syntax needs literals, so spans and logs rely on this table).
 |`rat.delivery`|Rat message delivery: `whisper`, `chat`, `none` (rejected before a delivery was chosen)|yes|
 |`rat.outcome`|how a Rat message ended: `handed_over`, `disabled`, `invalid`, `rate_limited`, `budget`, `unknown_recipient`, `excluded_recipient`, `guard_blocked`, `guard_error`, `recipient_blocks_whispers`, `twitch_error`|yes|
 |`rat.guard.category`|guard policy category: `slur`, `threat`, `sexual`, `doxxing`, `harassment`, `other`, `none`; unset when the guard failed|yes|
-|`whisper.caller`|feature counted against the daily whisper budget: `rat`, `news`|yes|
 
 A new attribute gets a row here in the same change.

@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -57,36 +57,16 @@ pub trait WhisperSender: Send + Sync {
 /// Twitch's cap on unique whisper recipients per sending account and day.
 pub const DAILY_WHISPER_RECIPIENTS: usize = 40;
 
-/// Feature that whispers through the shared [`WhisperBudget`]; its
-/// [`as_str`](Self::as_str) is the `whisper.caller` metric label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhisperCaller {
-    Rat,
-    News,
-}
-
-impl WhisperCaller {
-    pub const ALL: [Self; 2] = [Self::Rat, Self::News];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Rat => "rat",
-            Self::News => "news",
-        }
-    }
-}
-
-/// A reservation would exceed the global daily recipient budget or the
-/// caller's share of it.
+/// A reservation would exceed the daily recipient budget.
 #[derive(Debug, thiserror::Error)]
 #[error("daily whisper recipient budget exhausted")]
 pub struct BudgetExhausted;
 
-/// Unique whisper recipients per Berlin day, across every caller.
+/// Unique whisper recipients per Berlin day.
 ///
 /// Twitch allows [`DAILY_WHISPER_RECIPIENTS`] per day and has no higher
-/// tier. Whispering a user already counted today is free, whoever counted
-/// them. In memory only: after a restart Twitch's `429` is the backstop.
+/// tier. Whispering a user already counted today is free. In memory only:
+/// after a restart Twitch's `429` is the backstop.
 /// No `Debug`: it holds user ids (ADR-0018).
 pub struct WhisperBudget {
     clock: Arc<dyn Clock>,
@@ -96,8 +76,7 @@ pub struct WhisperBudget {
 #[derive(Default)]
 struct BudgetDay {
     date: Option<civil::Date>,
-    /// Recipient id → the caller that counted them first today.
-    recipients: HashMap<String, WhisperCaller>,
+    recipients: HashSet<String>,
 }
 
 impl WhisperBudget {
@@ -112,15 +91,9 @@ impl WhisperBudget {
         to_berlin(self.clock.now_utc()).date()
     }
 
-    /// Count every id in `user_ids` for `caller`, all or none. Fails when
-    /// the new ids would push today's total past [`DAILY_WHISPER_RECIPIENTS`]
-    /// or `caller`'s own count past `caller_cap` (`None`: no share cap).
-    pub fn try_reserve(
-        &self,
-        caller: WhisperCaller,
-        user_ids: &[&str],
-        caller_cap: Option<u32>,
-    ) -> Result<(), BudgetExhausted> {
+    /// Count every id in `user_ids`, all or none. Fails when the new ids would
+    /// push today's total past [`DAILY_WHISPER_RECIPIENTS`] or a lower `cap`.
+    pub fn try_reserve(&self, user_ids: &[&str], cap: Option<u32>) -> Result<(), BudgetExhausted> {
         let today = self.today();
         let mut day = self.day.lock();
         if day.date != Some(today) {
@@ -130,33 +103,28 @@ impl WhisperBudget {
         let mut fresh: Vec<&str> = user_ids
             .iter()
             .copied()
-            .filter(|id| !day.recipients.contains_key(*id))
+            .filter(|id| !day.recipients.contains(*id))
             .collect();
         fresh.sort_unstable();
         fresh.dedup();
-        if day.recipients.len() + fresh.len() > DAILY_WHISPER_RECIPIENTS {
+        let limit = cap.map_or(DAILY_WHISPER_RECIPIENTS, |cap| {
+            DAILY_WHISPER_RECIPIENTS.min(cap as usize)
+        });
+        if day.recipients.len() + fresh.len() > limit {
             return Err(BudgetExhausted);
         }
-        if let Some(cap) = caller_cap {
-            let used = day.recipients.values().filter(|c| **c == caller).count();
-            if used + fresh.len() > cap as usize {
-                return Err(BudgetExhausted);
-            }
-        }
-        for id in fresh {
-            day.recipients.insert(id.to_owned(), caller);
-        }
+        day.recipients.extend(fresh.into_iter().map(str::to_owned));
         Ok(())
     }
 
-    /// Recipients `caller` counted today (`whisper.budget.used`).
-    pub fn used(&self, caller: WhisperCaller) -> u64 {
+    /// Recipients counted today (`whisper.budget.used`).
+    pub fn used(&self) -> u64 {
         let today = self.today();
         let day = self.day.lock();
         if day.date != Some(today) {
             return 0;
         }
-        day.recipients.values().filter(|c| **c == caller).count() as u64
+        day.recipients.len() as u64
     }
 }
 
@@ -329,79 +297,53 @@ mod tests {
         range.map(|i| i.to_string()).collect()
     }
 
-    fn reserve(
-        budget: &WhisperBudget,
-        caller: WhisperCaller,
-        ids: &[String],
-        cap: Option<u32>,
-    ) -> bool {
+    fn reserve(budget: &WhisperBudget, ids: &[String], cap: Option<u32>) -> bool {
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        budget.try_reserve(caller, &ids, cap).is_ok()
+        budget.try_reserve(&ids, cap).is_ok()
     }
 
     #[test]
     fn rewhispering_a_counted_user_is_free() {
         let (_, budget) = budget_at("2026-11-28T10:00:00Z");
-        assert!(reserve(&budget, WhisperCaller::Rat, &ids(0..2), Some(2)));
+        assert!(reserve(&budget, &ids(0..2), Some(2)));
         // Both already counted: free even at the cap.
-        assert!(reserve(&budget, WhisperCaller::Rat, &ids(0..2), Some(2)));
-        assert!(!reserve(&budget, WhisperCaller::Rat, &ids(1..3), Some(2)));
-        // Counted by the Rat, so `!news` whispering them costs nothing.
-        assert!(reserve(&budget, WhisperCaller::News, &ids(0..1), None));
-        assert_eq!(budget.used(WhisperCaller::Rat), 2);
-        assert_eq!(budget.used(WhisperCaller::News), 0);
+        assert!(reserve(&budget, &ids(0..2), Some(2)));
+        assert!(!reserve(&budget, &ids(1..3), Some(2)));
+        assert_eq!(budget.used(), 2);
     }
 
     #[test]
-    fn rat_cap_and_global_forty() {
+    fn a_cap_above_forty_does_not_raise_the_limit() {
         let (_, budget) = budget_at("2026-11-28T10:00:00Z");
-        assert!(reserve(&budget, WhisperCaller::News, &ids(0..30), None));
-        // The Rat's 20 would fit its share but not the global 40.
-        assert!(!reserve(
-            &budget,
-            WhisperCaller::Rat,
-            &ids(100..111),
-            Some(20)
-        ));
-        assert!(reserve(
-            &budget,
-            WhisperCaller::Rat,
-            &ids(100..110),
-            Some(20)
-        ));
-        assert!(!reserve(&budget, WhisperCaller::News, &ids(200..201), None));
-        assert_eq!(budget.used(WhisperCaller::Rat), 10);
-        assert_eq!(budget.used(WhisperCaller::News), 30);
+        assert!(reserve(&budget, &ids(0..30), Some(50)));
+        assert!(!reserve(&budget, &ids(100..111), Some(50)));
+        assert!(reserve(&budget, &ids(100..110), Some(50)));
+        assert_eq!(budget.used(), 40);
     }
 
     #[test]
     fn reservation_is_all_or_nothing() {
         let (_, budget) = budget_at("2026-11-28T10:00:00Z");
-        assert!(reserve(&budget, WhisperCaller::Rat, &ids(0..1), Some(2)));
+        assert!(reserve(&budget, &ids(0..1), Some(2)));
         // Recipient + sender would need 2 more slots of a cap of 2: refused,
         // and the free sender-only slot is still there afterwards.
-        assert!(!reserve(&budget, WhisperCaller::Rat, &ids(1..3), Some(2)));
-        assert_eq!(budget.used(WhisperCaller::Rat), 1);
-        assert!(reserve(&budget, WhisperCaller::Rat, &ids(2..3), Some(2)));
+        assert!(!reserve(&budget, &ids(1..3), Some(2)));
+        assert_eq!(budget.used(), 1);
+        assert!(reserve(&budget, &ids(2..3), Some(2)));
         // Duplicates in one call count once.
         let (_, fresh) = budget_at("2026-11-28T10:00:00Z");
-        assert!(reserve(
-            &fresh,
-            WhisperCaller::Rat,
-            &["7".into(), "7".into()],
-            Some(1)
-        ));
+        assert!(reserve(&fresh, &["7".into(), "7".into()], Some(1)));
     }
 
     #[test]
     fn budget_resets_at_berlin_midnight() {
         // 22:30 UTC on Nov 28 is 23:30 in Berlin.
         let (clock, budget) = budget_at("2026-11-28T22:30:00Z");
-        assert!(reserve(&budget, WhisperCaller::Rat, &ids(0..40), None));
-        assert!(!reserve(&budget, WhisperCaller::Rat, &ids(40..41), None));
+        assert!(reserve(&budget, &ids(0..40), None));
+        assert!(!reserve(&budget, &ids(40..41), None));
         *clock.0.lock() = "2026-11-28T23:00:00Z".parse().expect("timestamp");
-        assert_eq!(budget.used(WhisperCaller::Rat), 0);
-        assert!(reserve(&budget, WhisperCaller::Rat, &ids(40..41), None));
+        assert_eq!(budget.used(), 0);
+        assert!(reserve(&budget, &ids(40..41), None));
     }
 
     async fn sender(dir: &Path) -> Arc<HelixWhisperSender<StaticLoginCredentials>> {

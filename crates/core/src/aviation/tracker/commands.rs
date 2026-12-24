@@ -19,7 +19,7 @@ use super::{
     CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState, HexSource,
     TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
     decision_event::{DebugHttpOutcome, FlightTrackerDebugEvent},
-    format::{msg_aviationstack_info, msg_flight_status, msg_flights_list, msg_track_started},
+    format::{msg_aviationstack_info, msg_track_started},
     metadata::{
         apply_aviationstack_metadata, metadata_callsign, normalize_flight_code, seed_flight_aliases,
     },
@@ -52,8 +52,6 @@ pub mod msg {
     pub const ADSB_FAILED: &str = "ADS-B Anfrage fehlgeschlagen";
     pub const ADSB_TIMEOUT: &str = "ADS-B Anfrage Timeout";
     pub const UNTRACK_DENIED: &str = "Nur der Tracker oder Mods können das untracking machen";
-    pub const AVIATIONSTACK_FAILED: &str = "AviationStack Anfrage fehlgeschlagen";
-    pub const AVIATIONSTACK_NOT_CONFIGURED: &str = "AviationStack nicht konfiguriert";
 
     pub fn global_limit() -> String {
         format!("Maximal {MAX_TRACKED_FLIGHTS} Flüge gleichzeitig")
@@ -80,9 +78,6 @@ pub mod msg {
     }
     pub fn untracked(name: impl Display) -> String {
         format!("{name} wird nicht mehr getrackt Okayge")
-    }
-    pub fn not_on_aviationstack(id: impl Display) -> String {
-        format!("{id} nicht bei AviationStack gefunden")
     }
 }
 
@@ -168,7 +163,6 @@ struct AviationstackLookup {
     checked: bool,
     metadata: Option<AviationstackFlightMetadata>,
     cache_changed: bool,
-    failed: bool,
 }
 
 fn push_cache_alias(aliases: &mut Vec<String>, value: Option<&str>) {
@@ -332,7 +326,6 @@ async fn lookup_aviationstack_metadata(
             checked: false,
             metadata: None,
             cache_changed,
-            failed: false,
         };
     }
 
@@ -341,7 +334,6 @@ async fn lookup_aviationstack_metadata(
             checked: true,
             metadata,
             cache_changed,
-            failed: false,
         };
     }
 
@@ -350,7 +342,6 @@ async fn lookup_aviationstack_metadata(
             checked: false,
             metadata: None,
             cache_changed,
-            failed: false,
         };
     }
 
@@ -364,7 +355,6 @@ async fn lookup_aviationstack_metadata(
                 checked: true,
                 metadata,
                 cache_changed: true,
-                failed: false,
             }
         }
         Err(e) => {
@@ -373,7 +363,6 @@ async fn lookup_aviationstack_metadata(
                 checked: true,
                 metadata: None,
                 cache_changed,
-                failed: true,
             }
         }
     }
@@ -495,36 +484,6 @@ pub(crate) async fn process_command<T, L>(
             )
             .await;
         }
-        TrackerCommand::Status {
-            identifier,
-            reply_to,
-        } => {
-            handle_status(
-                identifier.as_deref(),
-                &reply_to.privmsg,
-                state,
-                &sender.answering(&reply_to),
-                settings,
-                clock,
-            )
-            .await;
-        }
-        TrackerCommand::Info {
-            identifier,
-            reply_to,
-        } => {
-            handle_info(
-                identifier,
-                &reply_to.privmsg,
-                state,
-                &sender.answering(&reply_to),
-                settings,
-                aviation_client,
-                data_dir,
-                clock,
-            )
-            .await;
-        }
         cmd @ (TrackerCommand::Snapshot { .. } | TrackerCommand::DeleteFromWeb { .. }) => {
             let _ = process_latency_sensitive_command(cmd, state, data_dir, clock).await;
         }
@@ -610,7 +569,6 @@ async fn handle_track<T, L>(
             checked: false,
             metadata: None,
             cache_changed: false,
-            failed: false,
         }
     };
     let aviationstack_cache_changed = aviationstack_lookup.cache_changed;
@@ -893,93 +851,6 @@ async fn handle_untrack<T, L>(
         .unwrap_or_else(|| identifier.to_owned());
 
     sender.reply(reply_to, msg::untracked(name)).await;
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "command handler threads tracker state, client, and reply context"
-)]
-async fn handle_info<T, L>(
-    identifier: FlightIdentifier,
-    reply_to: &PrivmsgMessage,
-    state: &mut FlightTrackerState,
-    sender: &Arc<ChatSender<T, L>>,
-    settings: &SettingsHandle,
-    aviation_client: &AviationClient,
-    data_dir: &Path,
-    clock: &dyn Clock,
-) where
-    T: Transport,
-    L: LoginCredentials,
-{
-    let tracked_callsign = find_flight_index(state.flights.as_slice(), identifier.as_str())
-        .and_then(|idx| state.flights[idx].callsign.clone());
-    let resolved_callsign = match (&identifier, tracked_callsign.as_deref()) {
-        (_, Some(callsign)) => Some(callsign.to_string()),
-        (FlightIdentifier::Callsign(callsign), None) => {
-            Some(aviation_client.resolve_callsign(callsign).await)
-        }
-        (FlightIdentifier::Hex(_), None) => None,
-    };
-
-    let now = clock.now_utc();
-    let lookup = lookup_aviationstack_metadata(
-        state,
-        aviation_client,
-        &identifier,
-        resolved_callsign.as_deref(),
-        now,
-    )
-    .await;
-    if lookup.cache_changed {
-        save_tracker_state(data_dir, state).await;
-    }
-
-    let response = if let Some(metadata) = lookup.metadata {
-        msg_aviationstack_info(&metadata, now)
-    } else if lookup.failed {
-        error_reply(
-            settings,
-            ReplyEmoteCategory::Failure,
-            msg::AVIATIONSTACK_FAILED,
-        )
-    } else if lookup.checked || aviation_client.aviationstack_enabled() {
-        error_reply(
-            settings,
-            ReplyEmoteCategory::Invalid,
-            msg::not_on_aviationstack(&identifier),
-        )
-    } else {
-        error_reply(
-            settings,
-            ReplyEmoteCategory::Unavailable,
-            msg::AVIATIONSTACK_NOT_CONFIGURED,
-        )
-    };
-
-    sender.reply(reply_to, response).await;
-}
-
-async fn handle_status<T, L>(
-    identifier: Option<&str>,
-    reply_to: &PrivmsgMessage,
-    state: &FlightTrackerState,
-    sender: &Arc<ChatSender<T, L>>,
-    settings: &SettingsHandle,
-    clock: &dyn Clock,
-) where
-    T: Transport,
-    L: LoginCredentials,
-{
-    let response = match identifier {
-        None => msg_flights_list(&state.flights),
-        Some(id) => match find_flight_index(&state.flights, id) {
-            Some(idx) => msg_flight_status(&state.flights[idx], clock.now_utc()),
-            None => error_reply(settings, ReplyEmoteCategory::Invalid, msg::not_found(id)),
-        },
-    };
-
-    sender.reply(reply_to, response).await;
 }
 
 /// On the `!track` initial poll: if the flight has a callsign and no route yet,

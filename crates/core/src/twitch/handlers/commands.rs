@@ -436,8 +436,8 @@ where
                 }
 
                 // Twitch reply bodies start with `@parent`. Strip that and
-                // retry so `!lb` / `!ai` still win over a Follow-up. Only
-                // replies get this retry — a plain `@bob !lb` is just chat.
+                // retry so `!1337` / `!ai` still win over a Follow-up. Only
+                // replies get this retry — a plain `@bob !1337` is just chat.
                 let rest = skip_leading_mentions(&words);
                 if privmsg.reply_parent.is_some()
                     && rest.len() != words.len()

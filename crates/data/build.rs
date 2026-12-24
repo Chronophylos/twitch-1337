@@ -69,7 +69,6 @@ fn main() {
 
     generate_aircraft_db(&out_dir, &manifest_dir);
     generate_lookup_airport_db(&out_dir, &manifest_dir);
-    generate_plz_db(&out_dir, &manifest_dir);
 }
 
 // ── Aircraft TOML parsing ──────────────────────────────────────────────
@@ -342,10 +341,6 @@ const LOOKUP_AIRPORT_ROW_SIZE: usize = 24;
 const LOOKUP_FLAG_ICAO: u8 = 1;
 const LOOKUP_FLAG_IATA: u8 = 2;
 
-/// Packed PLZ blob (`PLZ1`): header (8) + rows (`count` × 16).
-/// Row: plz[5] pad[3] lat_le lon_le.
-const PLZ_ROW_SIZE: usize = 16;
-
 fn generate_lookup_airport_db(out_dir: &Path, manifest_dir: &Path) {
     let path = manifest_dir.join("assets/location/airports.csv");
     println!("cargo:rerun-if-changed={}", path.display());
@@ -395,31 +390,4 @@ fn generate_lookup_airport_db(out_dir: &Path, manifest_dir: &Path) {
         reason = "build-script output under OUT_DIR, not runtime persistence"
     )]
     fs::write(&bin_path, &blob).expect("write location_airports.bin");
-}
-
-fn generate_plz_db(out_dir: &Path, manifest_dir: &Path) {
-    let path = manifest_dir.join("assets/location/plz.csv");
-    println!("cargo:rerun-if-changed={}", path.display());
-
-    let parsed = bake::read_plz(&path).unwrap_or_else(|error| panic!("{error}"));
-    report_counts(&path, parsed.counts);
-    let rows = parsed.rows;
-
-    let count = u32::try_from(rows.len()).expect("plz count fits u32");
-    let mut blob = Vec::with_capacity(8 + rows.len() * PLZ_ROW_SIZE);
-    blob.extend_from_slice(b"PLZ1");
-    blob.extend_from_slice(&count.to_le_bytes());
-    for row in &rows {
-        blob.extend_from_slice(&row.plz);
-        blob.extend_from_slice(&[0; 3]);
-        blob.extend_from_slice(&row.lat.to_le_bytes());
-        blob.extend_from_slice(&row.lon.to_le_bytes());
-    }
-
-    let bin_path = out_dir.join("plz.bin");
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "build-script output under OUT_DIR, not runtime persistence"
-    )]
-    fs::write(&bin_path, &blob).expect("write plz.bin");
 }

@@ -120,7 +120,7 @@ async fn mouth_echo_does_not_double_log_or_run_commands() {
         .await;
 
     // A PRIVMSG from the mouth login/id, containing a command trigger.
-    bot.send_privmsg_as("aurora_bot", "42", "!lb").await;
+    bot.send_privmsg_as("aurora_bot", "42", "!1337").await;
 
     // No command output — mouths never dispatch a command.
     bot.expect_silent(Duration::from_millis(400)).await;

@@ -1,6 +1,6 @@
 {#- Public 1337 leaderboard (/1337): the current season, then the finished
     ones. Standalone on purpose: no sidebar, no auth-only links, no scripts.
-    Same ranking as !lb and /leaderboard. -#}
+    Same ranking as !1337 and /leaderboard. -#}
 {%- macro ranking(entries) -%}
 <div class="table leaderboard">
   <div class="thead">
@@ -41,7 +41,7 @@
     <div class="page-head">
       <div>
         <h1>1337-Leaderboard, Season {{ season }} <span class="count">({{ rows.len() }})</span></h1>
-        <p class="page-sub">Die schnellsten 1337 um 13:37 in #{{ channel }}, jeweils die persönliche Bestzeit. Wer genau 0 ms trifft, beendet die Season. Im Chat zeigt <code>!lb</code> die Top 10.</p>
+        <p class="page-sub">Die schnellsten 1337 um 13:37 in #{{ channel }}, jeweils die persönliche Bestzeit. Wer genau 0 ms trifft, beendet die Season. Im Chat zeigt <code>!1337</code> die Top 10.</p>
       </div>
     </div>
 

@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn registry_rejects_unreserved_bang_alias() {
-        let lead = fake("lb", "!lb", &["!lead"]);
+        let lead = fake("lb", "!1337", &["!lead"]);
         assert!(matches!(
             CommandRegistry::from_commands([lead, catch_all()]),
             Err(RegistryBuildError::ReservedPingNameMissing { name, .. }) if name == "!lead"
@@ -534,17 +534,17 @@ mod tests {
 
     #[test]
     fn alias_shares_the_command_suspend_key() {
-        let lb = fake("lb", "!lb", &["!lead"]);
+        let lb = fake("lb", "!1337", &["!lead"]);
         let key = |t| Command::<TestTransport, TestLogin>::suspend_key(&*lb, t).into_owned();
-        assert_eq!(key("!lead"), "lb");
-        assert_eq!(key("!lb"), "lb");
+        assert_eq!(key("!lead"), "1337");
+        assert_eq!(key("!1337"), "1337");
     }
 
     #[test]
     fn catalog_drops_entries_an_earlier_command_shadows() {
         let registry = CommandRegistry::from_commands([
-            fake("lb", "!lb", &[]) as Arc<dyn Command<TestTransport, TestLogin>>,
-            fake("shadowed", "!lb", &[]),
+            fake("lb", "!1337", &[]) as Arc<dyn Command<TestTransport, TestLogin>>,
+            fake("shadowed", "!1337", &[]),
             catch_all(),
         ])
         .unwrap();
@@ -552,7 +552,7 @@ mod tests {
             .into_iter()
             .map(|info| info.name)
             .collect();
-        assert_eq!(names, ["!lb", "!<ping>"]);
+        assert_eq!(names, ["!1337", "!<ping>"]);
     }
 
     #[test]

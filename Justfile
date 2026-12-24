@@ -60,7 +60,6 @@ dev-web-stop:
 data-refresh:
   bash scripts/generate_airlines_csv.sh
   uv run scripts/update-airports.py
-  uv run scripts/update-plz.py
   bash scripts/update-ourairports.sh
   uv run scripts/data-refresh-summary.py
 

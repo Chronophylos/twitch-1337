@@ -159,15 +159,13 @@ fn kind_question() -> Question {
 fn system_question() -> Question {
     let describe = |label: &str| -> &'static str {
         match label {
-            "ai" => "The AI chat agents (Aurora, Grok, !ai), their memory, recaps, news and haiku.",
-            "aviation" => {
-                "Flights and aviation: !up, !fl, !track, !flight, Volanta pilots, random flights."
-            }
+            "ai" => "The AI chat agents (Aurora, Grok, !ai), their memory, recaps.",
+            "aviation" => "Flights and aviation: !fl, !track, Volanta pilots, random flights.",
             "ping" => "The ping system: !p and named pings that mention a group.",
-            "tracker" => "The 1337 tracker at 13:37, the leaderboard !lb and the hall of shame.",
+            "tracker" => "The 1337 tracker at 13:37, the leaderboard !1337 and the hall of shame.",
             "schedule" => "Scheduled or recurring chat messages.",
             "irc" => {
-                "Other chat commands and chat behavior: !fb, !spoiler, !reupload, !bash, !aktien, cooldowns, error replies."
+                "Other chat commands and chat behavior: !fb, !spoiler, !reupload, !bash, cooldowns, error replies."
             }
             "config" => "Bot settings and configuration.",
             "web" => "The web dashboard and its pages.",

@@ -322,7 +322,7 @@ async fn prepare(
             Err(error) => {
                 tracing::error!(
                     ?error,
-                    "failed to build Finnhub client, !aktien and lookup_stock disabled"
+                    "failed to build Finnhub client, lookup_stock disabled"
                 );
                 None
             }
@@ -426,8 +426,8 @@ async fn prepare(
         None
     };
 
-    // Shared chat-history buffers: built once here so `!ai`, `!news`,
-    // `!haiku`, the dispatcher, and the recap batcher all clone the same
+    // Shared chat-history buffers: built once here so `!ai`,
+    // the dispatcher, and the recap batcher all clone the same
     // buffers out of `Services`. `ChatContext::fetch` may read history from
     // the log service (up to ~20 s when `ai.chat_logs` is on); overlap it with
     // the mouths' Helix I/O instead of serializing both ahead of run_bot. Only

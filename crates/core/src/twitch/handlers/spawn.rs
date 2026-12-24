@@ -92,24 +92,11 @@ where
             services.command_catalog.clone(),
         )),
         Arc::new(aviation::commands::random_flight::RandomFlightCommand),
-        Arc::new(aviation::commands::flights_above::FlightsAboveCommand::new(
-            services.aviation.clone(),
-            services.settings.clone(),
-        )),
         Arc::new(commands::leaderboard::LeaderboardCommand::new(
             services.leaderboard.clone(),
+            services.hall_of_shame.clone(),
+            services.user_lookup.clone(),
             services.public_url.as_deref(),
-        )),
-        Arc::new(commands::hall_of_shame::HallOfShameCommand::new(
-            services.hall_of_shame.clone(),
-        )),
-        Arc::new(commands::pw::PwCommand::new(
-            services.hall_of_shame.clone(),
-            services.user_lookup.clone(),
-        )),
-        Arc::new(commands::pb::PbCommand::new(
-            services.leaderboard.clone(),
-            services.user_lookup.clone(),
         )),
         Arc::new(commands::feedback::FeedbackCommand::new(
             services.feedback.clone(),
@@ -143,30 +130,13 @@ where
             services.settings.clone(),
         )));
         command_list.push(Arc::new(aviation::commands::untrack::UntrackCommand::new(
-            tx.clone(),
-        )));
-        command_list.push(Arc::new(aviation::commands::flights::FlightsCommand::new(
-            tx.clone(),
-        )));
-        command_list.push(Arc::new(aviation::commands::flights::FlightCommand::new(
-            tx.clone(),
-        )));
-        command_list.push(Arc::new(aviation::commands::info::InfoCommand::new(
             tx,
-            services.settings.clone(),
         )));
     }
 
     if let Some(amp) = services.amp.clone() {
         command_list.push(Arc::new(commands::servers::ServersCommand::new(
             amp,
-            services.settings.clone(),
-        )));
-    }
-
-    if let Some(finnhub) = services.finnhub.clone() {
-        command_list.push(Arc::new(commands::aktien::AktienCommand::new(
-            finnhub,
             services.settings.clone(),
         )));
     }
@@ -213,11 +183,6 @@ where
             None
         };
 
-        let news_cooldown = Arc::new(crate::cooldown::PerUserCooldown::live(
-            services.settings.clone(),
-            commands::news_cooldown_duration,
-        ));
-
         let catalog_http = twitch_1337_outbound::client()
             .build()
             .wrap_err("build model catalog HTTP client for command composition")?;
@@ -247,30 +212,6 @@ where
         command_list.push(Arc::new(ai::command::AiCommand::new(
             turn_deps,
             services.command_delegate.clone(),
-        )));
-        command_list.push(Arc::new(commands::news::NewsCommand::new(
-            services.llm.clone(),
-            services.settings.clone(),
-            commands::news::NewsMode::News,
-            services.chat_ctx.clone(),
-            services.whisper.clone(),
-            services.whisper_budget.clone(),
-            news_cooldown.clone(),
-        )));
-        command_list.push(Arc::new(commands::news::NewsCommand::new(
-            services.llm.clone(),
-            services.settings.clone(),
-            commands::news::NewsMode::Tldr,
-            services.chat_ctx.clone(),
-            services.whisper.clone(),
-            services.whisper_budget.clone(),
-            news_cooldown.clone(),
-        )));
-        command_list.push(Arc::new(commands::haiku::HaikuCommand::new(
-            services.llm.clone(),
-            services.settings.clone(),
-            services.chat_ctx.clone(),
-            news_cooldown,
         )));
     }
 

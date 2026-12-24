@@ -77,7 +77,6 @@ pub struct TestBot {
     pub clock: Arc<FakeClock>,
     pub data_dir: TempDir,
     pub adsb_mock: MockServer,
-    pub nominatim_mock: MockServer,
     pub seventv_mock: MockServer,
     pub llm: Arc<FakeLlm>,
     whisper: Arc<FakeWhisperSender>,
@@ -326,9 +325,9 @@ impl TestBotBuilder {
         self
     }
 
-    /// Registers `!aktien` against a stub Finnhub API (key `test`).
-    /// Registration does not perform a request, so an unreachable URL is
-    /// fine for registration-only tests.
+    /// Offers `lookup_stock` against a stub Finnhub API (key `test`). Startup
+    /// does not perform a request, so an unreachable URL is fine when nothing
+    /// is looked up.
     pub fn with_finnhub_base_url(mut self, base: impl Into<String>) -> Self {
         self.finnhub_base_url = Some(base.into());
         self
@@ -448,11 +447,7 @@ impl TestBotBuilder {
                 std::fs::write(&path, contents).expect("write hall_of_shame.ron");
             }
 
-            let (adsb_mock, nominatim_mock, seventv_mock) = tokio::join!(
-                MockServer::start(),
-                MockServer::start(),
-                MockServer::start()
-            );
+            let (adsb_mock, seventv_mock) = tokio::join!(MockServer::start(), MockServer::start());
             // When the test enables aviationstack via settings overrides and uses the
             // default base_url, redirect to the mock server so tests don't hit the
             // real API.
@@ -540,8 +535,7 @@ impl TestBotBuilder {
             let av_settings = settings_handle.load().aviationstack.clone();
             let aviation = AviationClient::new_with_base_url(
                 adsb_mock.uri(),
-                adsb_mock.uri(),      // adsbdb shares the same mock server in tests
-                nominatim_mock.uri(), // nominatim
+                adsb_mock.uri(), // adsbdb shares the same mock server in tests
                 http,
             )
             .with_aviationstack(
@@ -890,7 +884,6 @@ impl TestBotBuilder {
                 clock,
                 data_dir,
                 adsb_mock,
-                nominatim_mock,
                 seventv_mock,
                 llm,
                 whisper,

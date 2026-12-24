@@ -1,6 +1,6 @@
-//! Packed location tables (lookup airports + German PLZ).
+//! Packed table of lookup airports.
 //!
-//! Build emits flat little-endian blobs (`include_bytes!`) so PIE reloc tables
+//! Build emits a flat little-endian blob (`include_bytes!`) so PIE reloc tables
 //! stay tiny — unlike `&str`-heavy generated Rust structs.
 
 use std::str;
@@ -19,27 +19,14 @@ pub struct LookupAirport {
     pub lon: f32,
 }
 
-/// One PLZ coordinate row decoded from the packed blob.
-#[derive(Debug, Clone, Copy)]
-pub struct PlzEntry {
-    pub plz: &'static str,
-    pub lat: f32,
-    pub lon: f32,
-}
-
 const LOOKUP_MAGIC: &[u8; 4] = b"LKA1";
 const LOOKUP_HEADER_LEN: usize = 12;
 const LOOKUP_ROW_SIZE: usize = 24;
 const LOOKUP_FLAG_ICAO: u8 = 1;
 const LOOKUP_FLAG_IATA: u8 = 2;
 
-const PLZ_MAGIC: &[u8; 4] = b"PLZ1";
-const PLZ_HEADER_LEN: usize = 8;
-const PLZ_ROW_SIZE: usize = 16;
-
 static LOOKUP_AIRPORT_BLOB: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/location_airports.bin"));
-static PLZ_BLOB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/plz.bin"));
 
 #[expect(
     clippy::expect_used,
@@ -86,25 +73,6 @@ fn lookup_meta() -> &'static LookupMeta {
     })
 }
 
-fn plz_count() -> usize {
-    static COUNT: OnceLock<usize> = OnceLock::new();
-    *COUNT.get_or_init(|| {
-        assert!(PLZ_BLOB.len() >= PLZ_HEADER_LEN, "plz blob too short");
-        assert_eq!(
-            &PLZ_BLOB[..4],
-            PLZ_MAGIC.as_slice(),
-            "plz blob magic mismatch"
-        );
-        let count = read_u32_le(PLZ_BLOB, 4) as usize;
-        assert_eq!(
-            PLZ_BLOB.len(),
-            PLZ_HEADER_LEN + count * PLZ_ROW_SIZE,
-            "plz blob length mismatch"
-        );
-        count
-    })
-}
-
 #[expect(
     clippy::expect_used,
     reason = "build.rs writes ICAO/IATA codes and names into the baked blob as validated UTF-8"
@@ -143,21 +111,6 @@ fn decode_lookup_airport(index: usize) -> LookupAirport {
     }
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "build.rs writes each PLZ row's first 5 bytes as ASCII digits"
-)]
-fn decode_plz_entry(index: usize) -> PlzEntry {
-    let count = plz_count();
-    assert!(index < count, "plz index out of range");
-    let row_off = PLZ_HEADER_LEN + index * PLZ_ROW_SIZE;
-    let row = &PLZ_BLOB[row_off..row_off + PLZ_ROW_SIZE];
-    let plz = str::from_utf8(&row[0..5]).expect("plz utf8");
-    let lat = read_f32_le(row, 8);
-    let lon = read_f32_le(row, 12);
-    PlzEntry { plz, lat, lon }
-}
-
 /// Number of packed lookup airports.
 pub fn lookup_airport_count() -> usize {
     lookup_meta().count
@@ -181,25 +134,6 @@ pub fn lookup_by_iata(code: &str) -> Option<LookupAirport> {
     lookup_airports().find(|a| a.iata.is_some_and(|c| c.eq_ignore_ascii_case(code)))
 }
 
-/// Number of packed PLZ entries.
-pub fn plz_entry_count() -> usize {
-    plz_count()
-}
-
-/// Decode the PLZ entry at `index` (0..count).
-pub fn plz_entry_at(index: usize) -> PlzEntry {
-    decode_plz_entry(index)
-}
-
-/// Iterate all packed PLZ entries.
-pub fn plz_entries() -> impl Iterator<Item = PlzEntry> {
-    (0..plz_entry_count()).map(plz_entry_at)
-}
-
-pub fn plz_coords(plz: &str) -> Option<(f32, f32)> {
-    plz_entries().find(|e| e.plz == plz).map(|e| (e.lat, e.lon))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,23 +148,13 @@ mod tests {
     }
 
     #[test]
-    fn berlin_plz_resolves() {
-        // 10115 is Mitte — present in current plz.csv
-        let (lat, lon) = plz_coords("10115").expect("10115");
-        assert!((lat - 52.53).abs() < 0.2);
-        assert!((lon - 13.38).abs() < 0.2);
-    }
-
-    #[test]
-    fn packed_blobs_are_dense() {
+    fn packed_blob_is_dense() {
         // Informal floor from #388: usable airports alone ~1.8 MiB packed.
         assert!(
             LOOKUP_AIRPORT_BLOB.len() < 2_500_000,
             "{}",
             LOOKUP_AIRPORT_BLOB.len()
         );
-        assert!(PLZ_BLOB.len() < 200_000, "{}", PLZ_BLOB.len());
         assert!(lookup_airport_count() > 30_000);
-        assert!(plz_entry_count() > 10_000);
     }
 }

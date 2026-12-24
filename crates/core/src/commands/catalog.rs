@@ -72,7 +72,7 @@ pub trait CommandCatalog: Send + Sync {
     }
 }
 
-/// Prefixes a published trigger starts with (`!lb`, `@grok`).
+/// Prefixes a published trigger starts with (`!ai`, `@grok`).
 const TRIGGER_PREFIXES: [char; 2] = ['!', '@'];
 
 impl<T, L> CommandCatalog for CommandRegistry<T, L>

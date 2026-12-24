@@ -257,40 +257,7 @@ async fn aviationstack_resolved_future_flight_strict_chills_without_adsb_lookup(
 }
 
 #[tokio::test]
-async fn info_reuses_aviationstack_cache_seeded_by_track() {
-    let mut bot = aviationstack_bot().await;
-    aviationstack(
-        "flight_iata",
-        "LH1929",
-        flight_record(
-            ("LH1929", "DLH1929"),
-            ("BER", "MUC"),
-            ("2026-04-18T16:00:00Z", "2026-04-18T17:10:00Z"),
-            Some("3c6497"),
-        ),
-    )
-    .mount(&bot.adsb_mock)
-    .await;
-
-    bot.send("alice", "!track LH1929").await;
-    bot.expect_say(Duration::from_secs(5)).await;
-    // Asked under the other alias: still a cache hit.
-    bot.send("bob", "!info DLH1929").await;
-    let info = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(info.contains("BER") && info.contains("MUC"), "got: {info}");
-
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(
-        request_count(&bot, "/flights").await,
-        1,
-        "!info should reuse cached AviationStack data from !track"
-    );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn info_and_track_per_user_cooldown_blocks_second_aviationstack_lookup() {
+async fn track_per_user_cooldown_blocks_second_aviationstack_lookup() {
     let mut bot = aviationstack_bot().await;
     Mock::given(method("GET"))
         .and(path("/flights"))
@@ -298,29 +265,21 @@ async fn info_and_track_per_user_cooldown_blocks_second_aviationstack_lookup() {
         .mount(&bot.adsb_mock)
         .await;
 
-    for (cmd, first, second) in [
-        ("!info", "LH1929", "LH1930"),
-        ("!track", "LH1931", "LH1932"),
-    ] {
-        bot.send("mallory", &format!("{cmd} {first}")).await;
-        bot.expect_say(Duration::from_secs(5)).await;
-        let after_first = request_count(&bot, "/flights").await;
-        assert!(after_first > 0, "{cmd} {first} should query Aviationstack");
+    bot.send("mallory", "!track LH1931").await;
+    bot.expect_say(Duration::from_secs(5)).await;
+    let after_first = request_count(&bot, "/flights").await;
+    assert!(after_first > 0, "the first !track queries Aviationstack");
 
-        bot.send("mallory", &format!("{cmd} {second}")).await;
-        let reply = bot.expect_say(Duration::from_secs(5)).await;
-        assert!(
-            reply.contains(reply_msg::COOLDOWN_PREFIX),
-            "{cmd} got: {reply}"
-        );
+    bot.send("mallory", "!track LH1932").await;
+    let reply = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(reply.contains(reply_msg::COOLDOWN_PREFIX), "got: {reply}");
 
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(
-            request_count(&bot, "/flights").await,
-            after_first,
-            "{cmd} on cooldown must not reach Aviationstack"
-        );
-    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        request_count(&bot, "/flights").await,
+        after_first,
+        "!track on cooldown must not reach Aviationstack"
+    );
 
     bot.shutdown().await;
 }
@@ -832,7 +791,6 @@ async fn tracker_answers_dashboard_commands_while_polling() {
     .unwrap();
 
     let adsb_mock = wiremock::MockServer::start().await;
-    let nominatim_mock = wiremock::MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/callsign/DLH1234"))
         .respond_with(
@@ -858,7 +816,6 @@ async fn tracker_answers_dashboard_commands_while_polling() {
     let aviation = AviationClient::new_with_base_url(
         adsb_mock.uri(),
         adsb_mock.uri(),
-        nominatim_mock.uri(),
         twitch_1337_outbound::client().build().unwrap(),
     );
     let clock = FakeClock::new(now);
