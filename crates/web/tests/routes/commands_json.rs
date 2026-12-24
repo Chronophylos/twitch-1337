@@ -4,7 +4,7 @@ use std::sync::Arc;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt as _;
-use twitch_1337_core::ai::viewer_tools::{AuroraToolAvailability, ViewerTool};
+use twitch_1337_core::ai::toolbox::ViewerToolInfo;
 use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
 use twitch_1337_web::build_router;
 
@@ -40,7 +40,11 @@ async fn commands_json_is_public_and_503_until_catalog_is_set() {
     }))
     .await;
     let cell = state.command_catalog.clone();
-    state.aurora_tools.initialize(AuroraToolAvailability::all());
+    state.aurora_tools.initialize(vec![ViewerToolInfo {
+        display_name: "Werkzeug",
+        description: "Beschreibung",
+        example: "!ai Beispiel",
+    }]);
     let app = build_router(state);
 
     let res = app.clone().oneshot(get()).await.unwrap();
@@ -60,12 +64,8 @@ async fn commands_json_is_public_and_503_until_catalog_is_set() {
     let root = body.as_object().unwrap();
     assert_eq!(root.len(), 5);
     assert!(!root.contains_key("aurora_tools"));
-    let serialized = body.to_string();
-    for tool in ViewerTool::ALL {
-        assert!(
-            !serialized.contains(tool.id()),
-            "Viewer-Facing Tool {} changed /commands.json",
-            tool.id()
-        );
-    }
+    assert!(
+        !body.to_string().contains("Werkzeug"),
+        "an Aurora tool changed /commands.json"
+    );
 }

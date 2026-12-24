@@ -7,9 +7,9 @@
 //! prompt assembly is testable against a fake [`llm::LlmClient`] without a
 //! Twitch round-trip. `AiCommand` is the Twitch adapter around it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -29,12 +29,13 @@ use crate::ai::memory::inject;
 use crate::ai::memory::tools::{
     MemoryExecutor, MemoryExecutorOpts, chat_turn_tools, grok_chat_turn_tools,
 };
-use crate::ai::memory::types::Role;
 use crate::ai::memory::writer::Writer;
 use crate::ai::model_catalog::ModelCatalog;
 use crate::ai::recap::RecapHandle;
 use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
-use crate::ai::viewer_tools::{AuroraToolAvailability, AuroraToolCatalog, ViewerTool};
+use crate::ai::toolbox::{CallBudget, Toolbox, TurnScope};
+use crate::ai::turn_input::{TurnInput, TurnSpeaker};
+use crate::ai::viewer_tools::{AuroraToolAvailability, ViewerTool};
 use crate::commands::{CommandCancellation, reply_emotes::ReplyEmoteCategory};
 use crate::settings::SettingsHandle;
 use crate::twitch::mouth::Agent;
@@ -72,10 +73,6 @@ const MAX_STOCK_LOOKUPS_PER_TURN: usize = 3;
 /// keep chat out of the sandbox.
 const MAX_BASH_RUNS_PER_TURN: usize = 3;
 
-/// `search_chat_archive` calls per turn. Each costs a ~1.5 s third-party
-/// request; enough to search, page back and read the day around a hit.
-const MAX_ARCHIVE_LOOKUPS_PER_TURN: usize = 4;
-
 const WEB_BUDGET_EXHAUSTED: &str = "web_budget_exhausted: this turn's web_search/read_url \
      limit is used up; answer with what you already have";
 const SHIPMENT_BUDGET_EXHAUSTED: &str = "shipment_budget_exhausted: this turn's \
@@ -86,32 +83,6 @@ const STOCK_BUDGET_EXHAUSTED: &str = "stock_budget_exhausted: this turn's \
      lookup_stock limit is used up; answer with what you already have";
 const BASH_BUDGET_EXHAUSTED: &str = "bash_budget_exhausted: this turn's \
      run_bash limit is used up; answer with what you already have";
-const ARCHIVE_BUDGET_EXHAUSTED: &str = "archive_budget_exhausted: this turn's \
-     search_chat_archive limit is used up; answer with what you already have";
-
-/// Per-turn call quota for one paid or rate-limited tool family.
-struct CallBudget {
-    used: AtomicUsize,
-    limit: usize,
-}
-
-impl CallBudget {
-    fn new(limit: usize) -> Self {
-        Self {
-            used: AtomicUsize::new(0),
-            limit,
-        }
-    }
-
-    /// Consume one call; `false` once the quota is spent.
-    fn try_consume(&self) -> bool {
-        self.used
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < self.limit).then_some(n + 1)
-            })
-            .is_ok()
-    }
-}
 
 /// The preset's name for an agent. `Utility` speaks as Aurora.
 fn agent_key(agent: Agent) -> &'static str {
@@ -119,38 +90,6 @@ fn agent_key(agent: Agent) -> &'static str {
         Agent::Grok => "grok",
         Agent::Aurora | Agent::Utility => "aurora",
     }
-}
-
-/// Who is speaking this turn.
-pub struct TurnSpeaker {
-    pub login: String,
-    /// Raw Twitch display name. Empty when Twitch sent none; the login is
-    /// substituted for the prompt but the raw value still reaches the
-    /// memory executor, which is what a user sheet records.
-    pub display_name: String,
-    pub user_id: String,
-    pub role: Role,
-}
-
-/// The message this turn replies to, when the invocation was a Twitch reply.
-pub struct TurnReplyParent {
-    pub user_id: String,
-    pub login: String,
-    pub text: String,
-}
-
-/// Everything the turn needs from the invocation. No `twitch_irc` types: the
-/// dreamer and any future agent have no privmsg to hand over.
-pub struct TurnInput {
-    pub agent: Agent,
-    pub instruction: String,
-    pub speaker: TurnSpeaker,
-    pub channel_login: String,
-    pub channel_id: String,
-    pub reply_parent: Option<TurnReplyParent>,
-    /// The trigger's own line in chat history ([`TurnRunner::trigger_seq`]).
-    pub trigger_seq: Option<u64>,
-    pub cancellation: CommandCancellation,
 }
 
 /// What the turn produced. Transport-free — the caller decides how any of
@@ -220,11 +159,11 @@ pub struct TurnDeps {
     /// Finnhub client for `lookup_stock`; `None` when `[finnhub]` is absent.
     pub finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     pub command_catalog: crate::ai::commands_tool::CatalogCell,
-    /// Viewer-Facing Tool availability shared with the public commands page.
+    /// The tools that are an [`AiTool`](crate::ai::toolbox::AiTool).
+    pub toolbox: Toolbox,
+    /// Filled with Aurora's Viewer-Facing Tools for the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
     pub emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
-    /// `ai.chat_logs` archive client for `search_chat_archive`.
-    pub chat_archive: Option<Arc<crate::ai::chat_log_tool::ChatArchive>>,
     pub recap: Option<Arc<RecapHandle>>,
     /// Interpreter permits shared with `!bash` (`Services::bash_permits`),
     /// taken by Aurora's `run_bash` tool.
@@ -255,12 +194,12 @@ pub struct TurnRunner {
     command_catalog: crate::ai::commands_tool::CatalogCell,
     external: Option<super::external_commands::Catalogs>,
     emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
-    chat_archive: Option<Arc<crate::ai::chat_log_tool::ChatArchive>>,
     recap: Option<Arc<RecapHandle>>,
     /// Interpreter permits shared with `!bash`.
     bash_permits: Arc<tokio::sync::Semaphore>,
-    /// Availability shared with the public Viewer-Facing Tool catalog.
-    tool_catalog: AuroraToolCatalog,
+    /// Available tools that are not in the toolbox yet.
+    viewer_tools: Vec<ViewerTool>,
+    toolbox: Toolbox,
     /// Per-process nonce stamped into memory fences. Stable across
     /// turns so the memory block is a byte-stable cache prefix; the real
     /// fence-injection guard is `scrub_for_inject`, not nonce freshness.
@@ -269,18 +208,25 @@ pub struct TurnRunner {
 
 impl TurnRunner {
     pub fn new(deps: TurnDeps) -> Self {
-        let tool_catalog = deps.aurora_tools.clone();
-        tool_catalog.initialize(AuroraToolAvailability {
+        let viewer_tools: Vec<ViewerTool> = ViewerTool::enabled(AuroraToolAvailability {
             dhl: deps.dhl.is_some(),
             stocks: deps.finnhub.is_some(),
             web: deps.web.is_some(),
             emotes: deps.emotes.is_some(),
             emote_stats: deps.emote_tracker.is_some(),
-            chat_history: deps.chat_ctx.is_some(),
-            chat_archive: deps.chat_archive.is_some(),
-        });
+        })
+        .collect();
+        // In request order, like the definitions in `run_turn`.
+        deps.aurora_tools.initialize(
+            viewer_tools
+                .iter()
+                .map(|tool| tool.metadata())
+                .chain(deps.toolbox.public_infos())
+                .collect(),
+        );
         Self {
-            tool_catalog,
+            viewer_tools,
+            toolbox: deps.toolbox,
             registry: deps.registry,
             settings: deps.settings,
             reminders: deps.reminders,
@@ -302,7 +248,6 @@ impl TurnRunner {
             command_catalog: deps.command_catalog,
             external: super::external_commands::Catalogs::new(),
             emote_tracker: deps.emote_tracker,
-            chat_archive: deps.chat_archive,
             recap: deps.recap,
             bash_permits: deps.bash_permits,
             prompt_nonce: inject::fresh_nonce(),
@@ -708,22 +653,21 @@ impl TurnRunner {
         }
         if !grok_alias {
             tools.extend(
-                self.tool_catalog
-                    .enabled_tools()
+                self.viewer_tools
+                    .iter()
                     .filter(|tool| tool.is_aurora_only())
-                    .map(ViewerTool::definition),
+                    .map(|tool| tool.definition()),
             );
         }
         // Web and emote tools retain their original position after the
         // Aurora-only tools. Grok receives the shared ones from the same
         // availability snapshot, without affecting Aurora's public section.
         tools.extend(
-            self.tool_catalog
-                .enabled_tools()
+            self.viewer_tools
+                .iter()
                 .filter(|tool| !tool.is_aurora_only())
-                .map(ViewerTool::definition),
+                .map(|tool| tool.definition()),
         );
-        let registered_tools: HashSet<String> = tools.iter().map(|t| t.name.clone()).collect();
         let session_id = crate::ai::session::new_session_id();
         let llm_agent = if grok_alias { "grok" } else { "aurora" };
         let trace = TraceIds {
@@ -750,21 +694,6 @@ impl TurnRunner {
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     let stock_budget = CallBudget::new(MAX_STOCK_LOOKUPS_PER_TURN);
                     let bash_budget = CallBudget::new(MAX_BASH_RUNS_PER_TURN);
-                    let archive_budget = CallBudget::new(MAX_ARCHIVE_LOOKUPS_PER_TURN);
-                    // Grok always searches first: a named `tool_choice` makes the
-                    // model write objective and keywords itself.
-                    let req = ToolChatCompletionRequest {
-                        model: model.clone(),
-                        messages: messages.clone(),
-                        tools,
-                        reasoning_effort: reasoning_effort.clone(),
-                        service_tier: service_tier.clone(),
-                        prior_rounds: Vec::new(),
-                        tail_messages: Vec::new(),
-                        required_tool: (grok_alias && self.web.is_some())
-                            .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
-                        trace: trace.clone(),
-                    };
                     // Every LLM round may use its full timeout, plus one round's
                     // worth for all tool execution in the turn.
                     let rounds_with_tools =
@@ -777,7 +706,7 @@ impl TurnRunner {
                         deadline: Some(turn_deadline),
                     };
 
-                    let combined_exec = V2Executor {
+                    let rest = V2Executor {
                         chat: &exec,
                         reminders: &self.reminders,
                         speaker: &input.speaker,
@@ -785,7 +714,6 @@ impl TurnRunner {
                         bot_username: &self.bot_username,
                         echo: &self.echo,
                         is_primary_channel: input.channel_login == self.primary_channel,
-                        registered_tools: &registered_tools,
                         web: self.web.as_ref().map(|w| w.executor.as_ref()),
                         emotes: self.emotes.as_deref(),
                         repology: self.repology.as_ref(),
@@ -806,13 +734,31 @@ impl TurnRunner {
                         instruction: &input.instruction,
                         local_checked: std::sync::atomic::AtomicBool::new(false),
                         emote_tracker: self.emote_tracker.as_ref(),
-                        chat_history: cc.map(|c| &c.primary_history),
-                        chat_archive: self.chat_archive.as_deref(),
-                        archive_budget: &archive_budget,
                         agent,
-                        nonce: &self.prompt_nonce,
                         trace: &trace,
                         cancellation: &input.cancellation,
+                    };
+                    let (turn_tools, tools) = self.toolbox.for_turn(
+                        TurnScope {
+                            input: &input,
+                            nonce: &self.prompt_nonce,
+                        },
+                        tools,
+                        &rest,
+                    );
+                    // Grok always searches first: a named `tool_choice` makes the
+                    // model write objective and keywords itself.
+                    let req = ToolChatCompletionRequest {
+                        model: model.clone(),
+                        messages: messages.clone(),
+                        tools,
+                        reasoning_effort: reasoning_effort.clone(),
+                        service_tier: service_tier.clone(),
+                        prior_rounds: Vec::new(),
+                        tail_messages: Vec::new(),
+                        required_tool: (grok_alias && self.web.is_some())
+                            .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
+                        trace: trace.clone(),
                     };
                     if input.cancellation.is_cancelled() {
                         return TurnOutcome::Silent;
@@ -821,8 +767,7 @@ impl TurnRunner {
                         inner: &*llm_client,
                         cancellation: &input.cancellation,
                     };
-                    let final_text = match run_agent(&agent_client, req, &combined_exec, opts).await
-                    {
+                    let final_text = match run_agent(&agent_client, req, &turn_tools, opts).await {
                         Err(LlmError::Cancelled) => return TurnOutcome::Silent,
                         Ok(AgentOutcome::Text { text, prior_rounds }) => {
                             Ok(Some((text, prior_rounds)))
@@ -945,17 +890,12 @@ impl LlmClient for CancellableClient<'_> {
     }
 }
 
-/// Memory-v2 path executor that dispatches by tool name to the chat-turn
-/// executor (write_file/write_scratch/delete_scratch), the web search executor
-/// (web_search/read_url) when web tools are configured, the on-demand
-/// `search_emotes` tool when the emote provider is active, the always-on
-/// list_commands tool, the Aurora-only draw_tarot and plan_flight tools, or the
-/// Aurora-only search_packages, lookup_network and run_bash tools. A name outside
-/// `registered_tools` runs nothing, so a model can't reach a tool this turn
-/// never offered it.
+/// Runs the tools that are not in the [`Toolbox`] yet, by name: the Memory
+/// tools, web_search/read_url, search_emotes, emote_stats, list_commands and the
+/// Aurora-only tools. [`TurnTools`](crate::ai::toolbox::TurnTools) wraps it and
+/// passes on only calls to tools this Turn offered, and none after shutdown
+/// started.
 struct V2Executor<'a> {
-    /// Names of the tool definitions sent with this turn's request.
-    registered_tools: &'a HashSet<String>,
     chat: &'a MemoryExecutor,
     reminders: &'a crate::reminders::ReminderHandle,
     speaker: &'a TurnSpeaker,
@@ -990,14 +930,7 @@ struct V2Executor<'a> {
     instruction: &'a str,
     local_checked: std::sync::atomic::AtomicBool,
     emote_tracker: Option<&'a Arc<crate::emote_tracker::EmoteTrackerHandle>>,
-    chat_history: Option<&'a crate::ai::chat_history::ChatHistory>,
-    chat_archive: Option<&'a crate::ai::chat_log_tool::ChatArchive>,
-    /// `search_chat_archive` quota ([`MAX_ARCHIVE_LOOKUPS_PER_TURN`]).
-    archive_budget: &'a CallBudget,
-    /// The agent speaking this turn, for `(self)` marks in `search_chat`.
     agent: Agent,
-    /// Fence nonce for chat lines in tool results.
-    nonce: &'a str,
     trace: &'a TraceIds,
     cancellation: &'a CommandCancellation,
 }
@@ -1025,9 +958,6 @@ impl ToolExecutor for V2Executor<'_> {
     }
 
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
-        if self.cancellation.is_cancelled() {
-            return ToolResultMessage::for_call(call, "cancelled".to_string());
-        }
         // Lookups only read, so shutdown may drop them. Everything else runs to
         // its end: writes must not be cut, bash and flight cancel themselves.
         if !is_remote_lookup(&call.name) {
@@ -1051,7 +981,6 @@ fn is_remote_lookup(name: &str) -> bool {
             crate::ai::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
             crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
             crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME,
-            crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
             crate::ai::emote_tool::SEARCH_EMOTES_TOOL_NAME,
         ]
         .contains(&name)
@@ -1059,10 +988,6 @@ fn is_remote_lookup(name: &str) -> bool {
 
 impl V2Executor<'_> {
     async fn dispatch(&self, call: &ToolCall) -> ToolResultMessage {
-        if !self.registered_tools.contains(&call.name) {
-            warn!(tool = %call.name, "model called a tool not offered this turn");
-            return ToolResultMessage::for_call(call, "unknown_tool".to_string());
-        }
         if call.name == super::reminder_tool::SET_REMINDER_TOOL_NAME {
             if self.agent != Agent::Aurora {
                 return ToolResultMessage::for_call(call, "unknown_tool".to_owned());
@@ -1144,26 +1069,6 @@ impl V2Executor<'_> {
         if call.name == crate::ai::emote_stats_tool::EMOTE_STATS_TOOL_NAME {
             return match self.emote_tracker {
                 Some(t) => crate::ai::emote_stats_tool::execute_emote_stats(t.clone(), call).await,
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            };
-        }
-        if call.name == crate::ai::chat_log_tool::SEARCH_CHAT_TOOL_NAME {
-            return match self.chat_history {
-                Some(h) => {
-                    crate::ai::chat_log_tool::execute_search_chat(h, self.agent, self.nonce, call)
-                        .await
-                }
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            };
-        }
-        if call.name == crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME {
-            return match self.chat_archive {
-                Some(_) if !self.archive_budget.try_consume() => {
-                    ToolResultMessage::for_call(call, ARCHIVE_BUDGET_EXHAUSTED.to_string())
-                }
-                Some(a) => {
-                    crate::ai::chat_log_tool::execute_search_chat_archive(a, self.nonce, call).await
-                }
                 None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
             };
         }
@@ -1279,11 +1184,16 @@ mod turn_tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::ai::chat_log_tool::{
+        ChatArchive, SEARCH_CHAT_ARCHIVE_INFO, SEARCH_CHAT_ARCHIVE_TOOL_NAME, SearchChatArchiveTool,
+    };
     use crate::ai::memory::AiMemoryV2;
     use crate::ai::memory::store::MemoryStore;
     use crate::ai::memory::store::UserIdentity;
     use crate::ai::memory::transcript::TranscriptWriter;
-    use crate::ai::memory::types::FileKind;
+    use crate::ai::memory::types::{FileKind, Role};
+    use crate::ai::toolbox;
+    use crate::ai::viewer_tools::AuroraToolCatalog;
     use crate::settings::audit::MemoryAuditLog;
     use crate::settings::provider::AiProvider;
     use crate::settings::{Actor, Settings, SettingsOverrides, SettingsStore};
@@ -1410,6 +1320,7 @@ mod turn_tests {
         runner: TurnRunner,
         llm: Arc<CapturingLlm>,
         settings_store: Arc<SettingsStore>,
+        aurora_tools: AuroraToolCatalog,
         _dir: TempDir,
     }
 
@@ -1496,6 +1407,11 @@ mod turn_tests {
             settings: settings.clone(),
         });
 
+        let aurora_tools = AuroraToolCatalog::default();
+        let mut toolbox = Toolbox::default();
+        toolbox.add(SearchChatArchiveTool(
+            ChatArchive::new(backend_base, "testchan".into()).unwrap(),
+        ));
         let runner = TurnRunner::new(TurnDeps {
             registry,
             settings: settings.clone(),
@@ -1537,12 +1453,9 @@ mod turn_tests {
                 secrecy::SecretString::new("key".into()),
             ))),
             command_catalog: Default::default(),
-            aurora_tools: Default::default(),
+            toolbox,
+            aurora_tools: aurora_tools.clone(),
             emote_tracker: None,
-            chat_archive: Some(Arc::new(
-                crate::ai::chat_log_tool::ChatArchive::new(backend_base, "testchan".into())
-                    .unwrap(),
-            )),
             recap: None,
             bash_permits: crate::commands::bash::shared_permits(&settings),
         });
@@ -1551,6 +1464,7 @@ mod turn_tests {
             runner,
             llm,
             settings_store,
+            aurora_tools,
             _dir: dir,
         }
     }
@@ -2190,10 +2104,10 @@ mod turn_tests {
     }
 
     /// Each `search_chat_archive` call is a slow third-party request, so a
-    /// turn gets [`MAX_ARCHIVE_LOOKUPS_PER_TURN`] of them; the rest never
-    /// reach the archive and come back as the budget-exhausted result.
+    /// turn gets four of them; the rest never reach the archive. Until more
+    /// tools move, this is also the toolbox limit through a real Turn.
     #[tokio::test]
-    async fn archive_lookups_past_the_turn_budget_are_not_run() {
+    async fn archive_lookups_past_the_turn_limit_are_not_run() {
         use wiremock::matchers::method;
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -2208,12 +2122,8 @@ mod turn_tests {
             })))
             .mount(&archive)
             .await;
-        let calls = MAX_ARCHIVE_LOOKUPS_PER_TURN + 2;
         let f = Box::pin(fixture_with(
-            Answer::Calls(
-                crate::ai::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
-                calls,
-            ),
+            Answer::Calls(SEARCH_CHAT_ARCHIVE_TOOL_NAME, 6),
             30,
             None,
             &archive.uri(),
@@ -2227,20 +2137,50 @@ mod turn_tests {
             .unwrap();
 
         assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        assert_eq!(
-            archive.received_requests().await.unwrap().len(),
-            MAX_ARCHIVE_LOOKUPS_PER_TURN
-        );
+        assert_eq!(archive.received_requests().await.unwrap().len(), 4);
         let llm_calls = f.llm.calls.lock().unwrap();
         let results = &llm_calls[1].prior_rounds[0].results;
-        assert_eq!(results.len(), calls);
-        assert_eq!(
-            results
-                .iter()
-                .filter(|r| r.content == ARCHIVE_BUDGET_EXHAUSTED)
-                .count(),
-            calls - MAX_ARCHIVE_LOOKUPS_PER_TURN
+        assert_eq!(results.len(), 6);
+        let refused = toolbox::msg::call_limit_reached(SEARCH_CHAT_ARCHIVE_TOOL_NAME);
+        assert_eq!(results.iter().filter(|r| r.content == refused).count(), 2);
+    }
+
+    /// `/commands` must list the Viewer-Facing Tools Aurora was offered, in the
+    /// same order, and never a model identifier.
+    #[tokio::test]
+    async fn public_page_lists_exactly_the_tools_aurora_was_offered() {
+        let f = fixture_with_web(
+            Answer::Text("ok".into()),
+            30,
+            Some(("http://127.0.0.1:1/search".into(), 2)),
+        )
+        .await;
+        f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+
+        let mut infos: HashMap<String, _> = ViewerTool::ALL
+            .into_iter()
+            .map(|tool| (tool.definition().name, tool.metadata()))
+            .collect();
+        infos.insert(
+            SEARCH_CHAT_ARCHIVE_TOOL_NAME.into(),
+            SEARCH_CHAT_ARCHIVE_INFO,
         );
+        let calls = f.llm.calls.lock().unwrap();
+        let offered: Vec<_> = calls[0]
+            .tools
+            .iter()
+            .filter_map(|tool| infos.get(&tool.name).copied())
+            .collect();
+        let public: Vec<_> = f.aurora_tools.enabled_metadata().collect();
+        assert_eq!(public, offered);
+        assert!(public.contains(&SEARCH_CHAT_ARCHIVE_INFO));
+
+        for info in public {
+            let text = format!("{info:?}");
+            for tool in &calls[0].tools {
+                assert!(!text.contains(&tool.name), "{} in {text}", tool.name);
+            }
+        }
     }
 
     /// Calls past the per-turn budget come back as `bash_budget_exhausted`

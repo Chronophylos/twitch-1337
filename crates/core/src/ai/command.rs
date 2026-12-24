@@ -8,7 +8,8 @@ use tracing::debug;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use crate::ai::memory::types::Role;
-use crate::ai::turn::{TurnDeps, TurnInput, TurnOutcome, TurnReplyParent, TurnRunner, TurnSpeaker};
+use crate::ai::turn::{TurnDeps, TurnOutcome, TurnRunner};
+use crate::ai::turn_input::{TurnInput, TurnReplyParent, TurnSpeaker};
 use crate::commands::{
     Command, CommandContext, CommandInfo, CommandKind, ExecutionClass, Permission,
     reply_emotes::{ReplyEmoteCategory, cooldown_reply, error_reply},

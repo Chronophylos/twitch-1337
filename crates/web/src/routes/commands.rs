@@ -14,7 +14,8 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
-use twitch_1337_core::ai::viewer_tools::{AuroraToolCatalog, ViewerToolInfo};
+use twitch_1337_core::ai::toolbox::ViewerToolInfo;
+use twitch_1337_core::ai::viewer_tools::AuroraToolCatalog;
 use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
 use twitch_1337_core::settings::SettingsHandle;
 

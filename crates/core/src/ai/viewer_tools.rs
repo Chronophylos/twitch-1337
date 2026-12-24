@@ -1,16 +1,18 @@
-//! Aurora's Viewer-Facing Tools and their public German documentation.
+//! Aurora's Viewer-Facing Tools for the public `/commands` page, and the tools
+//! that are not an [`AiTool`](super::toolbox::AiTool) yet.
 //!
-//! The catalog is initialized from the same dependencies used to execute a
-//! Turn. Both tool registration and the public `/commands` page then read the
-//! resulting availability, so a backing integration cannot be advertised when
-//! Aurora did not receive it. Model-facing prompt instructions stay in the
-//! individual tool modules; [`ViewerToolInfo`] is deliberately public copy.
+//! The Turn runner fills the [`AuroraToolCatalog`] with the tools it offers
+//! Aurora, so a backing integration cannot be advertised when Aurora did not
+//! receive it. Model-facing prompt instructions stay in the individual tool
+//! modules; [`ViewerToolInfo`] is deliberately public copy.
 
 use std::sync::{Arc, OnceLock};
 
 use llm::ToolDefinition;
 
-/// Backing integrations that are optional for Aurora's Viewer-Facing Tools.
+use super::toolbox::ViewerToolInfo;
+
+/// Backing integrations that are optional for the tools in [`ViewerTool`].
 /// Tools without a field here are available on every Aurora Turn.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AuroraToolAvailability {
@@ -20,68 +22,32 @@ pub struct AuroraToolAvailability {
     pub web: bool,
     pub emotes: bool,
     pub emote_stats: bool,
-    /// Chat history is on (`ai.history.length > 0`): `search_chat`.
-    pub chat_history: bool,
-    /// `ai.chat_logs` is configured: `search_chat_archive`.
-    pub chat_archive: bool,
 }
 
-impl AuroraToolAvailability {
-    /// Every optional integration is available.
-    pub const fn all() -> Self {
-        Self {
-            dhl: true,
-            stocks: true,
-            web: true,
-            emotes: true,
-            emote_stats: true,
-            chat_history: true,
-            chat_archive: true,
-        }
-    }
-}
-
-/// Shared Aurora tool availability, published when the Turn runner is built.
+/// Public copy of Aurora's tools, published when the Turn runner is built.
 ///
 /// Clones refer to the same cell. Before initialization (for example, when AI
-/// is disabled or the bot is still composing commands) the enabled set is
-/// empty. Initialization happens once with the runner's actual dependencies.
+/// is disabled or the bot is still composing commands) it is empty.
 #[derive(Clone, Debug, Default)]
 pub struct AuroraToolCatalog {
-    availability: Arc<OnceLock<AuroraToolAvailability>>,
+    tools: Arc<OnceLock<Vec<ViewerToolInfo>>>,
 }
 
 impl AuroraToolCatalog {
-    /// Publish availability from Aurora's executable tool dependencies.
-    /// The first runner wins; production constructs one runner per process.
-    pub fn initialize(&self, availability: AuroraToolAvailability) {
-        let _published = self.availability.get_or_init(|| availability);
-    }
-
-    /// Enabled Viewer-Facing Tools in stable display and registration order.
-    pub fn enabled_tools(&self) -> impl Iterator<Item = ViewerTool> {
-        let availability = self.availability.get().copied();
-        ViewerTool::ALL
-            .into_iter()
-            .filter(move |tool| availability.is_some_and(|a| tool.is_enabled(a)))
+    /// Publish the tools Aurora is offered, in display order. The first runner
+    /// wins; production constructs one runner per process.
+    pub fn initialize(&self, tools: Vec<ViewerToolInfo>) {
+        let _published = self.tools.get_or_init(|| tools);
     }
 
     /// Public metadata for the enabled Viewer-Facing Tools.
     pub fn enabled_metadata(&self) -> impl Iterator<Item = ViewerToolInfo> {
-        self.enabled_tools().map(ViewerTool::metadata)
+        self.tools.get().into_iter().flatten().copied()
     }
 }
 
-/// Public copy for one Viewer-Facing Tool. This is not model prompt text.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ViewerToolInfo {
-    pub display_name: &'static str,
-    pub description: &'static str,
-    pub example: &'static str,
-}
-
-/// Every capability a viewer can ask Aurora to use. Internal Memory/Scratch
-/// maintenance and command discovery intentionally have no variant here.
+/// The Viewer-Facing Tools that are not in the toolbox yet. Internal
+/// Memory/Scratch maintenance and command discovery have no variant here.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewerTool {
     DrawTarot,
@@ -96,12 +62,10 @@ pub enum ViewerTool {
     ReadUrl,
     SearchEmotes,
     EmoteStats,
-    SearchChat,
-    SearchChatArchive,
 }
 
 impl ViewerTool {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 12] = [
         Self::DrawTarot,
         Self::PlanFlight,
         Self::SearchPackages,
@@ -114,29 +78,13 @@ impl ViewerTool {
         Self::ReadUrl,
         Self::SearchEmotes,
         Self::EmoteStats,
-        Self::SearchChat,
-        Self::SearchChatArchive,
     ];
 
-    /// Stable model identifier, used for registration tests rather than as
-    /// public invocation syntax.
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::DrawTarot => super::tarot_tool::TAROT_TOOL_NAME,
-            Self::PlanFlight => super::flight_tool::PLAN_FLIGHT_TOOL_NAME,
-            Self::SearchPackages => super::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
-            Self::LookupNetwork => super::network_tool::LOOKUP_NETWORK_TOOL_NAME,
-            Self::RunBash => super::bash_tool::RUN_BASH_TOOL_NAME,
-            Self::SetReminder => super::reminder_tool::SET_REMINDER_TOOL_NAME,
-            Self::TrackShipment => super::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
-            Self::LookupStock => super::stock_tool::LOOKUP_STOCK_TOOL_NAME,
-            Self::WebSearch => super::content::tools::WEB_SEARCH_TOOL_NAME,
-            Self::ReadUrl => super::content::tools::READ_URL_TOOL_NAME,
-            Self::SearchEmotes => super::emote_tool::SEARCH_EMOTES_TOOL_NAME,
-            Self::EmoteStats => super::emote_stats_tool::EMOTE_STATS_TOOL_NAME,
-            Self::SearchChat => super::chat_log_tool::SEARCH_CHAT_TOOL_NAME,
-            Self::SearchChatArchive => super::chat_log_tool::SEARCH_CHAT_ARCHIVE_TOOL_NAME,
-        }
+    /// The available tools in stable display and registration order.
+    pub(crate) fn enabled(availability: AuroraToolAvailability) -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(move |tool| tool.is_enabled(availability))
     }
 
     /// Friendly public copy, kept separate from the operational prompt text.
@@ -202,16 +150,6 @@ impl ViewerTool {
                 "Zeigt Nutzungsranglisten und Set-Änderungen der Channel-Emotes.",
                 "!ai Welche fünf Emotes wurden diese Woche am häufigsten genutzt?",
             ),
-            Self::SearchChat => (
-                "Chat-Suche",
-                "Durchsucht den Chat seit dem letzten Neustart nach Person oder Stichwort.",
-                "!ai Was hat vorhin jemand über den Flugplan gesagt?",
-            ),
-            Self::SearchChatArchive => (
-                "Chat-Archiv",
-                "Durchsucht die Nachrichten einer Person im Archiv oder liest den Chat eines Tages.",
-                "!ai Was hat @alice letztes Jahr über Snus geschrieben?",
-            ),
         };
         ViewerToolInfo {
             display_name,
@@ -229,8 +167,6 @@ impl ViewerTool {
             Self::WebSearch | Self::ReadUrl => availability.web,
             Self::SearchEmotes => availability.emotes,
             Self::EmoteStats => availability.emote_stats,
-            Self::SearchChat => availability.chat_history,
-            Self::SearchChatArchive => availability.chat_archive,
             Self::DrawTarot
             | Self::PlanFlight
             | Self::SearchPackages
@@ -271,8 +207,6 @@ impl ViewerTool {
             Self::ReadUrl => super::content::tools::read_url_tool(),
             Self::SearchEmotes => super::emote_tool::search_emotes_tool(),
             Self::EmoteStats => super::emote_stats_tool::emote_stats_tool(),
-            Self::SearchChat => super::chat_log_tool::search_chat_tool(),
-            Self::SearchChatArchive => super::chat_log_tool::search_chat_archive_tool(),
         }
     }
 }
@@ -283,25 +217,16 @@ mod tests {
 
     use super::*;
 
-    fn catalog(availability: AuroraToolAvailability) -> AuroraToolCatalog {
-        let catalog = AuroraToolCatalog::default();
-        catalog.initialize(availability);
-        catalog
-    }
-
-    /// Names as registered with the model, not `ViewerTool::id`.
-    fn ids(catalog: &AuroraToolCatalog) -> Vec<String> {
-        catalog
-            .enabled_tools()
+    /// Names as registered with the model.
+    fn ids(availability: AuroraToolAvailability) -> Vec<String> {
+        ViewerTool::enabled(availability)
             .map(|t| t.definition().name)
             .collect()
     }
 
     #[test]
     fn uninitialized_catalog_has_no_enabled_tools() {
-        let catalog = AuroraToolCatalog::default();
-        assert_eq!(catalog.enabled_tools().count(), 0);
-        assert_eq!(catalog.enabled_metadata().count(), 0);
+        assert_eq!(AuroraToolCatalog::default().enabled_metadata().count(), 0);
     }
 
     #[test]
@@ -314,7 +239,7 @@ mod tests {
             "run_bash",
             "set_reminder",
         ];
-        assert_eq!(ids(&catalog(AuroraToolAvailability::default())), baseline);
+        assert_eq!(ids(AuroraToolAvailability::default()), baseline);
 
         let cases = [
             (
@@ -352,25 +277,11 @@ mod tests {
                 },
                 vec!["emote_stats"],
             ),
-            (
-                AuroraToolAvailability {
-                    chat_history: true,
-                    ..Default::default()
-                },
-                vec!["search_chat"],
-            ),
-            (
-                AuroraToolAvailability {
-                    chat_archive: true,
-                    ..Default::default()
-                },
-                vec!["search_chat_archive"],
-            ),
         ];
         for (availability, additions) in cases {
             let mut expected = baseline.clone();
             expected.extend(additions);
-            assert_eq!(ids(&catalog(availability)), expected);
+            assert_eq!(ids(availability), expected);
         }
     }
 

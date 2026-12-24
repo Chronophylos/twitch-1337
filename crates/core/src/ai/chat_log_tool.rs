@@ -10,6 +10,7 @@
 //! Both return viewer-written text, so the lines go inside a nonce fence
 //! (`FenceLabel::ChatLog`) with sentinels defused; paging hints stay outside.
 
+use async_trait::async_trait;
 use jiff::civil::{Date, Time};
 use jiff::{Timestamp, ToSpan as _};
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
@@ -18,6 +19,9 @@ use serde::Deserialize;
 
 use crate::ai::chat_history::{ChatHistory, ChatHistoryQuery, is_own};
 use crate::ai::memory::inject::{FenceLabel, fence_block, neutralize_sentinels};
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::twitch::mouth::Agent;
 use twitch_1337_outbound::SendTraced as _;
 
@@ -68,10 +72,71 @@ pub mod msg {
 pub const SEARCH_CHAT_TOOL_NAME: &str = "search_chat";
 pub const SEARCH_CHAT_ARCHIVE_TOOL_NAME: &str = "search_chat_archive";
 
+const SEARCH_CHAT_INFO: ViewerToolInfo = ViewerToolInfo {
+    display_name: "Chat-Suche",
+    description: "Durchsucht den Chat seit dem letzten Neustart nach Person oder Stichwort.",
+    example: "!ai Was hat vorhin jemand über den Flugplan gesagt?",
+};
+pub(crate) const SEARCH_CHAT_ARCHIVE_INFO: ViewerToolInfo = ViewerToolInfo {
+    display_name: "Chat-Archiv",
+    description: "Durchsucht die Nachrichten einer Person im Archiv oder liest den Chat eines Tages.",
+    example: "!ai Was hat @alice letztes Jahr über Snus geschrieben?",
+};
+
 const ARCHIVE_DEFAULT_LIMIT: usize = 50;
 const ARCHIVE_MAX_LIMIT: usize = 100;
 /// `user` without `date` reads this far back.
 const ARCHIVE_USER_WINDOW_DAYS: i64 = 365;
+
+pub(crate) struct SearchChatTool(pub ChatHistory);
+
+#[async_trait]
+impl AiTool for SearchChatTool {
+    fn definition(&self) -> ToolDefinition {
+        search_chat_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Both,
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Finish,
+            public: Some(SEARCH_CHAT_INFO),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        execute_search_chat(&self.0, turn.input.agent, turn.nonce, call)
+            .await
+            .content
+    }
+}
+
+pub(crate) struct SearchChatArchiveTool(pub ChatArchive);
+
+#[async_trait]
+impl AiTool for SearchChatArchiveTool {
+    fn definition(&self) -> ToolDefinition {
+        search_chat_archive_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Both,
+            // Each call costs a ~1.5 s third-party request; enough to search,
+            // page back and read the day around a hit.
+            limit: Limit::PerTurn(4),
+            on_shutdown: OnShutdown::Drop,
+            public: Some(SEARCH_CHAT_ARCHIVE_INFO),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        execute_search_chat_archive(&self.0, turn.nonce, call)
+            .await
+            .content
+    }
+}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct SearchChatArgs {

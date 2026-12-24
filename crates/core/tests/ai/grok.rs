@@ -281,11 +281,12 @@ async fn grok_uses_its_own_profile_model_effort_and_tier() {
 }
 
 /// Run a `@grok` turn then an `!ai` turn and return each request's tool names.
+/// Chat history is off unless `builder` sets its length.
 async fn grok_and_aurora_tools(builder: TestBotBuilder) -> (Vec<String>, Vec<String>) {
     let mut bot = builder
         .with_ai()
         .with_settings(|o| {
-            o.ai.history.length = Some(0);
+            o.ai.history.length.get_or_insert(0);
         })
         .spawn()
         .await;
@@ -390,41 +391,65 @@ async fn grok_user_message_has_a_manifest_not_memory_bodies() {
     bot.shutdown().await;
 }
 
-/// Per-persona tool sets with every optional backend configured. Aurora has
-/// memory bodies injected, so a `read_memory` round-trip would be waste; Grok
-/// is the neutral fact-checker and gets no tarot or package tools.
+/// Every tool each agent gets with every backend configured, in request order.
+/// The order is part of the prompt-cache prefix. Aurora has memory bodies
+/// injected, so a `read_memory` round-trip would be waste; Grok is the neutral
+/// fact-checker and gets no tarot or package tools.
 #[tokio::test]
-async fn tools_are_registered_per_persona_when_configured() {
+async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
     let (grok, aurora) = grok_and_aurora_tools(
         TestBotBuilder::new()
             .with_dhl_base_url("http://127.0.0.1:1")
-            .with_emote_tracker(),
+            .with_finnhub_base_url("http://127.0.0.1:1")
+            .with_emote_tracker()
+            .with_settings(|o| {
+                o.ai.history.length = Some(10);
+                o.ai.chat_logs.enabled = Some(true);
+                o.ai.chat_logs.base_url = Some("http://127.0.0.1:1".into());
+                o.ai.web.enabled = Some(true);
+                o.ai.web.base_url = Some("http://127.0.0.1:1/search".into());
+                o.ai.emotes.enabled = Some(true);
+            }),
     )
     .await;
 
-    let cases = [
-        ("read_memory", true, false),
-        ("draw_tarot", false, true),
-        ("search_packages", false, true),
-        ("track_shipment", false, true),
-        ("lookup_network", false, true),
-        ("emote_stats", true, true),
-        ("write_file", false, true),
-        ("run_bash", false, true),
-        ("set_reminder", false, true),
-    ];
-    for (tool, in_grok, in_aurora) in cases {
-        assert_eq!(
-            grok.iter().any(|t| t == tool),
-            in_grok,
-            "grok {tool}: {grok:?}"
-        );
-        assert_eq!(
-            aurora.iter().any(|t| t == tool),
-            in_aurora,
-            "aurora {tool}: {aurora:?}"
-        );
-    }
+    assert_eq!(
+        aurora,
+        [
+            "write_file",
+            "write_scratch",
+            "delete_scratch",
+            "list_commands",
+            "search_external_commands",
+            "draw_tarot",
+            "plan_flight",
+            "search_packages",
+            "lookup_network",
+            "run_bash",
+            "set_reminder",
+            "track_shipment",
+            "lookup_stock",
+            "web_search",
+            "read_url",
+            "search_emotes",
+            "emote_stats",
+            "search_chat",
+            "search_chat_archive",
+        ]
+    );
+    assert_eq!(
+        grok,
+        [
+            "read_memory",
+            "list_commands",
+            "web_search",
+            "read_url",
+            "search_emotes",
+            "emote_stats",
+            "search_chat",
+            "search_chat_archive",
+        ]
+    );
 }
 
 /// An unconfigured backend (no DHL key, closed emote tracker) must hide its
