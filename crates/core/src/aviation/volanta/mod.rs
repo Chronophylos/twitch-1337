@@ -22,6 +22,9 @@
 //! name the flight number, else the callsign. A 429 pauses all requests for
 //! `Retry-After`. Volanta has resisted scraping before: expect breakage and
 //! keep everything fail-soft.
+//!
+//! Every rated landing is kept in `$DATA_DIR/landings.ron`, once per
+//! touchdown even if the flight is tracked again. Unrated ones are not stored.
 
 pub mod client;
 pub mod rating;
@@ -36,11 +39,12 @@ use jiff::{SignedDuration, Timestamp};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
 use self::client::{LiveFlight, VolantaClient, VolantaError};
-use self::state::{Detail, Progress, Track, VolantaState};
+use self::state::{Detail, Event, Landing, Progress, Track, VolantaState};
 use crate::lifecycle::Lifecycle;
 use crate::settings::{SettingsHandle, VolantaSettings};
 
 pub const FILENAME: &str = "volanta.ron";
+const LANDINGS_FILENAME: &str = "landings.ron";
 
 /// Fallback wake; a settings save wakes the loop at once.
 const TICK: Duration = Duration::from_secs(15);
@@ -60,6 +64,10 @@ struct Inner {
     live: HashMap<String, LiveFlight>,
     /// When `live` was taken; `None` before the first successful poll.
     live_at: Option<Timestamp>,
+    /// Every rated landing, oldest first.
+    landings: Vec<Landing>,
+    /// The last write of `landings` failed, so the file lacks some.
+    landings_unsaved: bool,
 }
 
 /// What `!vol <user>` reports.
@@ -98,14 +106,18 @@ pub enum UntrackOutcome {
 }
 
 impl VolantaHub {
-    /// Load `$DATA_DIR/volanta.ron`. A missing or damaged file starts empty:
-    /// losing tracks costs announcements, not correctness.
+    /// Load the tracks and landings. A missing or damaged `volanta.ron` starts
+    /// empty: losing tracks costs announcements, not correctness. A damaged
+    /// `landings.ron` is an error, because nobody could recreate the landings.
     pub fn load(data_dir: &Path) -> eyre::Result<Self> {
+        let landings = crate::util::persist::load_or_refuse(&data_dir.join(LANDINGS_FILENAME))?
+            .unwrap_or_default();
         let state =
             crate::util::persist::load_or_set_aside(&data_dir.join(FILENAME))?.unwrap_or_default();
         Ok(Self {
             inner: tokio::sync::Mutex::new(Inner {
                 state,
+                landings,
                 ..Inner::default()
             }),
             data_dir: data_dir.to_owned(),
@@ -120,6 +132,31 @@ impl VolantaHub {
         state.unsaved = saved.is_err();
         if let Err(error) = saved {
             crate::log_handled!(warn, error, "Failed to save volanta.ron");
+        }
+    }
+
+    /// Store a rated landing unless it already is: tracking a landed flight
+    /// again, or a crash before `volanta.ron` was saved, rates it twice.
+    async fn record_landing(&self, inner: &mut Inner, landing: &Landing) {
+        let known = inner.landings.iter().any(|l| {
+            l.flight_id == landing.flight_id && l.rating.touchdown_at == landing.rating.touchdown_at
+        });
+        if !known {
+            inner.landings.push(landing.clone());
+            self.save_landings(inner).await;
+        }
+    }
+
+    /// Persist atomically. After a failed write the handler retries on every
+    /// wake, so only the first failure is logged.
+    async fn save_landings(&self, inner: &mut Inner) {
+        let path = self.data_dir.join(LANDINGS_FILENAME);
+        let saved = crate::util::persist::atomic_save_ron_async(&inner.landings, &path).await;
+        let was_unsaved = std::mem::replace(&mut inner.landings_unsaved, saved.is_err());
+        if let Err(error) = saved
+            && !was_unsaved
+        {
+            crate::log_handled!(error, error, "Failed to save landings.ron; retrying");
         }
     }
 
@@ -281,6 +318,9 @@ pub async fn run_volanta_handler<T, L>(
             let mut inner = hub.inner.lock().await;
             if inner.state.unsaved {
                 hub.save(&mut inner.state).await;
+            }
+            if inner.landings_unsaved {
+                hub.save_landings(&mut inner).await;
             }
         }
         let cfg = settings.load().volanta.clone();
@@ -492,6 +532,15 @@ impl Poller {
                 Fetch::Settle => inner.state.apply_detail(&user_id, &flight_id, detail, now),
                 Fetch::Landing => inner.state.apply_landing(&user_id, &flight_id, detail, now),
             };
+            // Before `volanta.ron` marks the flight landed: a crash in between
+            // rates the landing again instead of losing it.
+            if let Some(Event::Landed {
+                landing: Some(landing),
+                ..
+            }) = &event
+            {
+                hub.record_landing(&mut inner, landing).await;
+            }
             events.extend(event);
             dirty |= changed;
         }
@@ -784,6 +833,93 @@ mod tests {
         poller
             .poll(&client, &hub, &cfg, at(60), &Lifecycle::new())
             .await;
+    }
+
+    #[tokio::test]
+    async fn a_rated_landing_is_stored_once() {
+        async fn stored(dir: &Path) -> Vec<Landing> {
+            let hub = VolantaHub::load(dir).unwrap();
+            hub.inner.into_inner().landings
+        }
+
+        let (server, client, dir, hub) = setup().await;
+        let cfg = cfg(&["EChris"]);
+        let mut poller = Poller::new(fixed(at(0)));
+        let lifecycle = Lifecycle::new();
+        feed(
+            &server,
+            json!([flight_json("f1", "id-chris", "EChris", false)]),
+        )
+        .await;
+        poller.poll(&client, &hub, &cfg, at(0), &lifecycle).await;
+        hub.track("EChris", "viewer", "id-viewer", at(0)).await;
+
+        // Touchdown, but Volanta has not recorded it yet.
+        let on_ground = json!([flight_json("f1", "id-chris", "EChris", true)]);
+        feed(&server, on_ground.clone()).await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/Flights/f1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "Active"})))
+            .mount(&server)
+            .await;
+        poller.poll(&client, &hub, &cfg, at(60), &lifecycle).await;
+        poller.poll(&client, &hub, &cfg, at(61), &lifecycle).await;
+        assert!(
+            !dir.path().join(LANDINGS_FILENAME).exists(),
+            "nothing rated, nothing written"
+        );
+
+        // The retry finds it.
+        feed(&server, on_ground).await;
+        flight_detail(&server, "Active").await;
+        poller.poll(&client, &hub, &cfg, at(62), &lifecycle).await;
+        let landings = stored(dir.path()).await;
+        let [landing] = &landings[..] else {
+            panic!("one landing: {landings:?}");
+        };
+        assert_eq!(
+            (landing.user_id.as_str(), landing.pilot.as_str()),
+            ("id-chris", "EChris")
+        );
+        assert_eq!(
+            landing.rating.touchdown_at,
+            "2026-11-24T13:00:00.4Z".parse().unwrap()
+        );
+
+        // Tracked again after landing, the same touchdown is announced again
+        // at completion but not stored again.
+        hub.untrack("EChris", "viewer", "id-viewer", false).await;
+        hub.track("EChris", "viewer", "id-viewer", at(63)).await;
+        feed(&server, json!([])).await;
+        flight_detail(&server, "Completed").await;
+        let lines = poller
+            .poll(&client, &hub, &cfg, at(70), &lifecycle)
+            .await
+            .unwrap();
+        assert!(
+            lines[0].contains(rating::Grade::Smooth.label()),
+            "{lines:?}"
+        );
+        assert_eq!(stored(dir.path()).await, landings);
+
+        // Another landing of the same flight (a circuit) is its own entry.
+        let mut second = landing.clone();
+        second.rating.touchdown_at = at(90);
+        hub.record_landing(&mut *hub.inner.lock().await, &second)
+            .await;
+        assert_eq!(stored(dir.path()).await, [landing.clone(), second]);
+    }
+
+    #[tokio::test]
+    async fn damaged_landings_are_refused_and_left_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(LANDINGS_FILENAME);
+        crate::util::persist::atomic_save_ron_async(&"not landings", &file)
+            .await
+            .unwrap();
+        let before = std::fs::read(&file).unwrap();
+        assert!(VolantaHub::load(dir.path()).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 
     #[tokio::test]

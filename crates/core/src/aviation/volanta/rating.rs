@@ -8,8 +8,9 @@
 //! Grades come from the newest touchdown cluster; a bounce is a further
 //! touchdown within 15 s.
 
-use jiff::SignedDuration;
 use jiff::civil::DateTime;
+use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
 
 use super::client::FlightEvent;
 
@@ -17,7 +18,9 @@ use super::client::FlightEvent;
 /// extra one is a bounce.
 const BOUNCE_WINDOW: SignedDuration = SignedDuration::from_secs(15);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// `landings.ron` stores the variant names, so renaming one makes the bot
+/// refuse existing files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Grade {
     Butter,
     Smooth,
@@ -72,8 +75,10 @@ impl Grade {
 }
 
 /// One graded landing.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rating {
+    /// The landing's first touchdown; tells apart the landings of one flight.
+    pub touchdown_at: Timestamp,
     pub grade: Grade,
     pub rate_fpm: i64,
     pub g_force: Option<f64>,
@@ -92,13 +97,15 @@ pub struct Rating {
 /// recorded the newest touchdown yet. Touchdowns are grouped into landings:
 /// a touchdown within [`BOUNCE_WINDOW`] of a landing's first touchdown is a
 /// bounce of it. The newest landing is graded on its first touchdown.
-pub fn rate_latest(events: &[FlightEvent], after: Option<jiff::Timestamp>) -> Option<Rating> {
-    // Volanta's event times are UTC wall times without an offset.
-    let after = after.map(|t| jiff::tz::Offset::UTC.to_datetime(t));
-    let mut touchdowns: Vec<(DateTime, &FlightEvent)> = events
+pub fn rate_latest(events: &[FlightEvent], after: Option<Timestamp>) -> Option<Rating> {
+    let mut touchdowns: Vec<(Timestamp, &FlightEvent)> = events
         .iter()
         .filter(|e| !e.is_hidden && e.landing_rate.is_some_and(f64::is_finite))
-        .filter_map(|e| Some((e.time.as_deref()?.parse::<DateTime>().ok()?, e)))
+        .filter_map(|e| {
+            // Volanta's event times are UTC wall times without an offset.
+            let time = e.time.as_deref()?.parse::<DateTime>().ok()?;
+            Some((jiff::tz::Offset::UTC.to_timestamp(time).ok()?, e))
+        })
         .filter(|(t, _)| after.is_none_or(|after| *t > after))
         .collect();
     touchdowns.sort_by_key(|(t, _)| *t);
@@ -109,7 +116,7 @@ pub fn rate_latest(events: &[FlightEvent], after: Option<jiff::Timestamp>) -> Op
             first = i;
         }
     }
-    let (_, touchdown) = touchdowns.get(first)?;
+    let &(touchdown_at, touchdown) = touchdowns.get(first)?;
     let bounces = touchdowns.len() - first - 1;
 
     let fpm = touchdown.landing_rate.map_or(0.0, f64::abs);
@@ -121,6 +128,7 @@ pub fn rate_latest(events: &[FlightEvent], after: Option<jiff::Timestamp>) -> Op
     #[expect(clippy::cast_possible_truncation, reason = "finite, rounded sink rate")]
     let rate_fpm = fpm.round() as i64;
     Some(Rating {
+        touchdown_at,
         grade,
         rate_fpm,
         g_force,

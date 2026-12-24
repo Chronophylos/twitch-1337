@@ -5,6 +5,9 @@
 //! id in a capped set. `leaderboard.ron` and `hall_of_shame.ron` key records
 //! by Twitch user id; each record keeps the login as a display snapshot,
 //! refreshed whenever the user sets a new entry (ADR-0021).
+//! `race_history.ron` keeps every finished window with all its participants
+//! and times. A day nobody played is an empty entry; a missing day means the
+//! bot did not finish that window.
 
 use std::{
     collections::HashMap,
@@ -191,6 +194,7 @@ pub(crate) const MAX_USERS: usize = 10_000;
 
 pub(crate) const LEADERBOARD_FILENAME: &str = "leaderboard.ron";
 pub(crate) const HALL_OF_SHAME_FILENAME: &str = "hall_of_shame.ron";
+const RACE_HISTORY_FILENAME: &str = "race_history.ron";
 
 const MINUTE_MS: u64 = 60_000;
 
@@ -241,6 +245,24 @@ pub struct PersonalWorst {
     pub date: civil::Date,
     /// Login when the record was set; display only, the map key is the user id.
     pub login: String,
+}
+
+/// One finished 13:37 window, as stored in `race_history.ron`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RaceDay {
+    /// The day of the window (Europe/Berlin).
+    pub date: civil::Date,
+    /// Everyone who took part, fastest first. Empty when nobody did.
+    pub participants: Vec<RaceTime>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RaceTime {
+    pub user_id: String,
+    /// Login on that day; display only.
+    pub login: String,
+    /// Milliseconds after 13:37:00.000.
+    pub ms: u64,
 }
 
 /// How a sub-second winning time ranks against the existing leaderboard.
@@ -489,6 +511,17 @@ pub(crate) async fn save_hall_of_shame(
     }
 }
 
+/// Saves the race history to disk using atomic write+rename.
+///
+/// Logs an error and continues if the write fails; the next day's save
+/// includes the missing entry.
+async fn save_race_history(history: &[RaceDay], data_dir: &std::path::Path) {
+    let path = data_dir.join(RACE_HISTORY_FILENAME);
+    if let Err(e) = crate::util::persist::atomic_save_ron_async(&history, &path).await {
+        crate::log_handled!(error, e, "Failed to save race history");
+    }
+}
+
 /// Today's 1337 sayers: user id → (login, ms after 13:37:00).
 type DailyTally = HashMap<String, (String, u64)>;
 
@@ -586,6 +619,9 @@ where
     T: Transport,
     L: LoginCredentials,
 {
+    let mut race_history: Vec<RaceDay> =
+        crate::util::persist::load_or_refuse(&data_dir.join(RACE_HISTORY_FILENAME))?
+            .unwrap_or_default();
     info!("1337 handler started");
 
     loop {
@@ -706,6 +742,23 @@ where
                 .wrap_err(MONITOR_CHILD_FAILED)?;
             // From here on a stop no longer interrupts: today's times exist
             // only in memory, and the next window is tomorrow.
+
+            let mut participants: Vec<RaceTime> = total_users
+                .lock()
+                .await
+                .iter()
+                .map(|(id, (login, ms))| RaceTime {
+                    user_id: id.clone(),
+                    login: login.clone(),
+                    ms: *ms,
+                })
+                .collect();
+            participants.sort_by_key(|p| p.ms);
+            race_history.push(RaceDay {
+                date: to_berlin(clock.now_utc()).date(),
+                participants,
+            });
+            save_race_history(&race_history, &data_dir).await;
 
             // Get user list, count, fastest, and slowest
             let (count, user_list, fastest, slowest) = {
@@ -1001,6 +1054,40 @@ mod tests {
         assert!(beats_own_worst("alice", 56_000, &map));
         assert!(!beats_own_worst("alice", 55_000, &map));
         assert!(!beats_own_worst("alice", 54_000, &map));
+    }
+
+    #[tokio::test]
+    async fn damaged_race_history_is_refused_and_left_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(RACE_HISTORY_FILENAME);
+        crate::util::persist::atomic_save_ron_async(&"not a history", &file)
+            .await
+            .unwrap();
+        let before = std::fs::read(&file).unwrap();
+        // Never sends: the handler stops before its first window.
+        let (_incoming, irc) = twitch_irc::TwitchIRCClient::<
+            twitch_irc::SecureTCPTransport,
+            twitch_irc::login::StaticLoginCredentials,
+        >::new(twitch_irc::ClientConfig::default());
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            run_1337_handler(
+                broadcast::channel(1).0,
+                ChatSender::new(Arc::new(irc)),
+                "main".to_owned(),
+                Arc::default(),
+                Arc::default(),
+                Arc::default(),
+                Arc::new(crate::util::clock::SystemClock),
+                dir.path().to_owned(),
+                crate::lifecycle::Lifecycle::new(),
+            ),
+        )
+        .await
+        .expect("refused at once");
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 
     #[tokio::test]

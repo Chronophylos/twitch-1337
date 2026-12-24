@@ -33,9 +33,9 @@ Option 1. No damaged file is ever overwritten.
 
 **Refuse** if people would have to recreate the data by hand or cannot recreate
 it at all: `settings`, `pings`, `reminders`, `feedback`, `leaderboard`,
-`hall_of_shame`. The release is not confirmed, and a rollback finds the file
-untouched. An entry that parses but breaks a rule also refuses, and the error
-names it; entries are never dropped one by one.
+`hall_of_shame`, `race_history`, `landings`. The release is not confirmed, and a
+rollback finds the file untouched. An entry that parses but breaks a rule also
+refuses, and the error names it; entries are never dropped one by one.
 
 **Set aside** if the data expires, refills or can be fetched again: `flights`,
 `volanta`, `alerts`, `schedule_runtime`, `sessions`, `whisper_recipients`,
@@ -75,3 +75,7 @@ answers differ for good reasons.
 - Accepted cost: after a rollback across a breaking format change, the bot
   refuses to start until it goes forward again or the migration's backup
   (ADR-0009) is restored.
+
+## Amendments
+
+- 2026-12-24 (#TBD): `race_history` and `landings` join the refuse list, because a past 13:37 window or landing grade cannot be recreated.
