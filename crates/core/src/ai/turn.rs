@@ -77,8 +77,6 @@ const MAX_BASH_RUNS_PER_TURN: usize = 3;
 /// pings or walk through the command list.
 const MAX_COMMAND_RUNS_PER_TURN: usize = 3;
 
-const WEB_BUDGET_EXHAUSTED: &str = "web_budget_exhausted: this turn's web_search/read_url \
-     limit is used up; answer with what you already have";
 const SHIPMENT_BUDGET_EXHAUSTED: &str = "shipment_budget_exhausted: this turn's \
      track_shipment limit is used up; answer with what you already have";
 const NETWORK_BUDGET_EXHAUSTED: &str = "network_budget_exhausted: this turn's \
@@ -120,27 +118,6 @@ pub enum TurnOutcome {
     Silent,
 }
 
-/// Optional web tool-call dependencies for main `!ai` responses.
-#[derive(Clone)]
-pub struct AiWeb {
-    pub executor: Arc<content::ContentToolExecutor>,
-    pub settings: SettingsHandle,
-}
-
-impl AiWeb {
-    /// Live read of `ai.web.max_rounds`. Falls back to compiled default
-    /// (3) if the web card was disabled between construction and use.
-    pub fn max_rounds(&self) -> usize {
-        self.settings
-            .load()
-            .ai
-            .web
-            .as_ref()
-            .map(|w| w.max_rounds)
-            .unwrap_or(3)
-    }
-}
-
 /// Everything a Turn needs, handed over once at composition. The Twitch
 /// adapter (`AiCommand`) keeps only its cooldown and talks to the Turn
 /// through [`TurnRunner`]'s methods.
@@ -151,7 +128,6 @@ pub struct TurnDeps {
     pub primary_channel: String,
     pub chat_ctx: Option<ChatContext>,
     pub memory: AiMemoryV2,
-    pub web: Option<AiWeb>,
     pub emotes: Option<Arc<SevenTvEmoteProvider>>,
     pub bot_username: String,
     pub repology: Arc<crate::repology::RepologyClient>,
@@ -169,7 +145,6 @@ pub struct TurnDeps {
     pub toolbox: Toolbox,
     /// Filled with Aurora's Viewer-Facing Tools for the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
-    pub emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
     pub recap: Option<Arc<RecapHandle>>,
     /// Interpreter permits shared with `!bash` (`Services::bash_permits`),
     /// taken by Aurora's `run_bash` tool.
@@ -185,7 +160,6 @@ pub struct TurnRunner {
     primary_channel: String,
     chat_ctx: Option<ChatContext>,
     memory: AiMemoryV2,
-    web: Option<AiWeb>,
     emotes: Option<Arc<SevenTvEmoteProvider>>,
     bot_username: String,
     repology: Arc<crate::repology::RepologyClient>,
@@ -199,7 +173,6 @@ pub struct TurnRunner {
     finnhub: Option<Arc<crate::finnhub::FinnhubClient>>,
     command_catalog: crate::ai::commands_tool::CatalogCell,
     external: Option<super::external_commands::Catalogs>,
-    emote_tracker: Option<Arc<crate::emote_tracker::EmoteTrackerHandle>>,
     recap: Option<Arc<RecapHandle>>,
     /// Interpreter permits shared with `!bash`.
     bash_permits: Arc<tokio::sync::Semaphore>,
@@ -217,9 +190,6 @@ impl TurnRunner {
         let viewer_tools: Vec<ViewerTool> = ViewerTool::enabled(AuroraToolAvailability {
             dhl: deps.dhl.is_some(),
             stocks: deps.finnhub.is_some(),
-            web: deps.web.is_some(),
-            emotes: deps.emotes.is_some(),
-            emote_stats: deps.emote_tracker.is_some(),
         })
         .collect();
         // In request order, like the definitions in `run_turn`.
@@ -239,7 +209,6 @@ impl TurnRunner {
             primary_channel: deps.primary_channel,
             chat_ctx: deps.chat_ctx,
             memory: deps.memory,
-            web: deps.web,
             emotes: deps.emotes,
             bot_username: deps.bot_username,
             repology: deps.repology,
@@ -253,7 +222,6 @@ impl TurnRunner {
             finnhub: deps.finnhub,
             command_catalog: deps.command_catalog,
             external: super::external_commands::Catalogs::new(),
-            emote_tracker: deps.emote_tracker,
             recap: deps.recap,
             bash_permits: deps.bash_permits,
             prompt_nonce: inject::fresh_nonce(),
@@ -527,6 +495,23 @@ impl TurnRunner {
             )
         };
 
+        // Before the prompt: its tool sections depend on what is offered.
+        let mut rest_tools = if grok_alias {
+            grok_chat_turn_tools()
+        } else {
+            chat_turn_tools()
+        };
+        rest_tools.push(crate::ai::commands_tool::list_commands_tool());
+        let external = self.external.as_ref().filter(|_| agent == Agent::Aurora);
+        if external.is_some() {
+            rest_tools.push(super::external_commands::definition());
+        }
+        if !grok_alias {
+            rest_tools.extend(self.viewer_tools.iter().map(|tool| tool.definition()));
+        }
+        let tools = self.toolbox.definitions(agent, rest_tools);
+        let tool_names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+
         let preset = crate::ai::preset::preset();
         let reply_to = input.reply_parent.as_ref().map(|parent| {
             let parent_agent = self
@@ -570,13 +555,7 @@ impl TurnRunner {
                 display: &model_display,
                 id: &model,
             },
-            tools: crate::ai::preset::Tools {
-                emotes: self.emotes.is_some(),
-                emote_stats: self.emote_tracker.is_some(),
-                web: self.web.is_some(),
-                dhl: self.dhl.is_some(),
-                bash: !grok_alias,
-            },
+            tools: &tool_names,
             inject: crate::ai::preset::Inject {
                 memory: &memory,
                 memory_index: &memory_index,
@@ -647,33 +626,6 @@ impl TurnRunner {
             unseen_sheets: BTreeSet::new(),
         });
 
-        let mut tools = if grok_alias {
-            grok_chat_turn_tools()
-        } else {
-            chat_turn_tools()
-        };
-        tools.push(crate::ai::commands_tool::list_commands_tool());
-        let external = self.external.as_ref().filter(|_| agent == Agent::Aurora);
-        if external.is_some() {
-            tools.push(super::external_commands::definition());
-        }
-        if !grok_alias {
-            tools.extend(
-                self.viewer_tools
-                    .iter()
-                    .filter(|tool| tool.is_aurora_only())
-                    .map(|tool| tool.definition()),
-            );
-        }
-        // Web and emote tools retain their original position after the
-        // Aurora-only tools. Grok receives the shared ones from the same
-        // availability snapshot, without affecting Aurora's public section.
-        tools.extend(
-            self.viewer_tools
-                .iter()
-                .filter(|tool| !tool.is_aurora_only())
-                .map(|tool| tool.definition()),
-        );
         let session_id = crate::ai::session::new_session_id();
         let llm_agent = if grok_alias { "grok" } else { "aurora" };
         let trace = TraceIds {
@@ -692,10 +644,6 @@ impl TurnRunner {
                     if input.cancellation.is_cancelled() {
                         return TurnOutcome::Silent;
                     }
-                    // `ai.web.max_rounds` bounds every web call this turn, Grok's
-                    // opening search included.
-                    let web_budget =
-                        CallBudget::new(self.web.as_ref().map_or(0, AiWeb::max_rounds));
                     let shipment_budget = CallBudget::new(MAX_SHIPMENT_LOOKUPS_PER_TURN);
                     let network_budget = CallBudget::new(MAX_NETWORK_LOOKUPS_PER_TURN);
                     let stock_budget = CallBudget::new(MAX_STOCK_LOOKUPS_PER_TURN);
@@ -721,14 +669,11 @@ impl TurnRunner {
                         bot_username: &self.bot_username,
                         echo: &self.echo,
                         is_primary_channel: input.channel_login == self.primary_channel,
-                        web: self.web.as_ref().map(|w| w.executor.as_ref()),
-                        emotes: self.emotes.as_deref(),
                         repology: self.repology.as_ref(),
                         dhl: self.dhl.as_deref(),
                         rdap: self.rdap.as_ref(),
                         ipinfo: self.ipinfo.as_deref(),
                         finnhub: self.finnhub.as_deref(),
-                        web_budget: &web_budget,
                         shipment_budget: &shipment_budget,
                         network_budget: &network_budget,
                         stock_budget: &stock_budget,
@@ -742,17 +687,16 @@ impl TurnRunner {
                         channel: &input.channel_login,
                         instruction: &input.instruction,
                         local_checked: std::sync::atomic::AtomicBool::new(false),
-                        emote_tracker: self.emote_tracker.as_ref(),
                         agent,
-                        trace: &trace,
                         cancellation: &input.cancellation,
                     };
-                    let (turn_tools, tools) = self.toolbox.for_turn(
+                    let turn_tools = self.toolbox.for_turn(
                         TurnScope {
                             input: &input,
+                            trace: &trace,
                             nonce: &self.prompt_nonce,
                         },
-                        tools,
+                        &tools,
                         &rest,
                     );
                     // Grok always searches first: a named `tool_choice` makes the
@@ -765,8 +709,9 @@ impl TurnRunner {
                         service_tier: service_tier.clone(),
                         prior_rounds: Vec::new(),
                         tail_messages: Vec::new(),
-                        required_tool: (grok_alias && self.web.is_some())
-                            .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
+                        required_tool: (grok_alias
+                            && turn_tools.offers(content::tools::WEB_SEARCH_TOOL_NAME))
+                        .then(|| content::tools::WEB_SEARCH_TOOL_NAME.to_string()),
                         trace: trace.clone(),
                     };
                     if input.cancellation.is_cancelled() {
@@ -900,10 +845,9 @@ impl LlmClient for CancellableClient<'_> {
 }
 
 /// Runs the tools that are not in the [`Toolbox`] yet, by name: the Memory
-/// tools, web_search/read_url, search_emotes, emote_stats, list_commands and the
-/// Aurora-only tools. [`TurnTools`](crate::ai::toolbox::TurnTools) wraps it and
-/// passes on only calls to tools this Turn offered, and none after shutdown
-/// started.
+/// tools, list_commands and the Aurora-only tools.
+/// [`TurnTools`](crate::ai::toolbox::TurnTools) wraps it and passes on only
+/// calls to tools this Turn offered, and none after shutdown started.
 struct V2Executor<'a> {
     chat: &'a MemoryExecutor,
     reminders: &'a crate::reminders::ReminderHandle,
@@ -912,15 +856,11 @@ struct V2Executor<'a> {
     bot_username: &'a str,
     echo: &'a crate::twitch::echo::EchoGuard,
     is_primary_channel: bool,
-    web: Option<&'a content::ContentToolExecutor>,
-    emotes: Option<&'a SevenTvEmoteProvider>,
     repology: &'a crate::repology::RepologyClient,
     dhl: Option<&'a crate::dhl::DhlClient>,
     rdap: &'a crate::rdap::RdapClient,
     ipinfo: Option<&'a crate::ipinfo::IpinfoClient>,
     finnhub: Option<&'a crate::finnhub::FinnhubClient>,
-    /// `web_search` + `read_url` quota (`ai.web.max_rounds`).
-    web_budget: &'a CallBudget,
     /// `track_shipment` quota ([`MAX_SHIPMENT_LOOKUPS_PER_TURN`]).
     shipment_budget: &'a CallBudget,
     /// `lookup_network` quota ([`MAX_NETWORK_LOOKUPS_PER_TURN`]).
@@ -941,9 +881,7 @@ struct V2Executor<'a> {
     channel: &'a str,
     instruction: &'a str,
     local_checked: std::sync::atomic::AtomicBool,
-    emote_tracker: Option<&'a Arc<crate::emote_tracker::EmoteTrackerHandle>>,
     agent: Agent,
-    trace: &'a TraceIds,
     cancellation: &'a CommandCancellation,
 }
 
@@ -987,15 +925,13 @@ impl ToolExecutor for V2Executor<'_> {
 
 /// Tools that wait on a remote service and change nothing.
 fn is_remote_lookup(name: &str) -> bool {
-    content::is_web_tool(name)
-        || [
-            crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
-            crate::ai::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
-            crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
-            crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME,
-            crate::ai::emote_tool::SEARCH_EMOTES_TOOL_NAME,
-        ]
-        .contains(&name)
+    [
+        crate::ai::packages_tool::SEARCH_PACKAGES_TOOL_NAME,
+        crate::ai::dhl_tool::TRACK_SHIPMENT_TOOL_NAME,
+        crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME,
+        crate::ai::stock_tool::LOOKUP_STOCK_TOOL_NAME,
+    ]
+    .contains(&name)
 }
 
 impl V2Executor<'_> {
@@ -1089,29 +1025,7 @@ impl V2Executor<'_> {
                 None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
             };
         }
-        if call.name == crate::ai::emote_stats_tool::EMOTE_STATS_TOOL_NAME {
-            return match self.emote_tracker {
-                Some(t) => crate::ai::emote_stats_tool::execute_emote_stats(t.clone(), call).await,
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            };
-        }
-        if call.name == crate::ai::emote_tool::SEARCH_EMOTES_TOOL_NAME {
-            return match self.emotes {
-                Some(p) => crate::ai::emote_tool::execute_search_emotes(p, call).await,
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            };
-        }
-        if content::is_web_tool(&call.name) {
-            match self.web {
-                Some(_) if !self.web_budget.try_consume() => {
-                    ToolResultMessage::for_call(call, WEB_BUDGET_EXHAUSTED.to_string())
-                }
-                Some(w) => w.execute_tool_call(call, self.trace).await,
-                None => ToolResultMessage::for_call(call, "unknown_tool".to_string()),
-            }
-        } else {
-            self.chat.execute(call).await
-        }
+        self.chat.execute(call).await
     }
 }
 
@@ -1209,6 +1123,10 @@ mod turn_tests {
     use super::*;
     use crate::ai::chat_log_tool::{
         ChatArchive, SEARCH_CHAT_ARCHIVE_INFO, SEARCH_CHAT_ARCHIVE_TOOL_NAME, SearchChatArchiveTool,
+    };
+    use crate::ai::content::tools::{
+        READ_URL_INFO, READ_URL_TOOL_NAME, ReadUrlTool, WEB_LIMIT, WEB_SEARCH_INFO,
+        WEB_SEARCH_TOOL_NAME, WebSearchTool,
     };
     use crate::ai::memory::AiMemoryV2;
     use crate::ai::memory::store::MemoryStore;
@@ -1414,8 +1332,10 @@ mod turn_tests {
             llm.clone() as Arc<dyn LlmClient>,
             settings.clone(),
         ));
-        let web = web.map(|(base_url, _)| AiWeb {
-            executor: Arc::new(content::ContentToolExecutor::new(
+        let aurora_tools = AuroraToolCatalog::default();
+        let mut toolbox = Toolbox::default();
+        if let Some((base_url, _)) = web {
+            let web = Arc::new(content::ContentToolExecutor::new(
                 content::SearchClient::new_with_client(
                     base_url,
                     Duration::from_secs(5),
@@ -1426,12 +1346,10 @@ mod turn_tests {
                 settings.clone(),
                 Duration::from_secs(300),
                 32,
-            )),
-            settings: settings.clone(),
-        });
-
-        let aurora_tools = AuroraToolCatalog::default();
-        let mut toolbox = Toolbox::default();
+            ));
+            toolbox.add(WebSearchTool(web.clone()));
+            toolbox.add(ReadUrlTool(web));
+        }
         toolbox.add(SearchChatArchiveTool(
             ChatArchive::new(backend_base, "testchan".into()).unwrap(),
         ));
@@ -1448,7 +1366,6 @@ mod turn_tests {
             primary_channel: "testchan".into(),
             chat_ctx: None,
             memory: AiMemoryV2 { store, transcript },
-            web,
             emotes: None,
             bot_username: "utilitybot".into(),
             repology: Arc::new(crate::repology::RepologyClient::new().unwrap()),
@@ -1478,7 +1395,6 @@ mod turn_tests {
             command_catalog: Default::default(),
             toolbox,
             aurora_tools: aurora_tools.clone(),
-            emote_tracker: None,
             recap: None,
             bash_permits: crate::commands::bash::shared_permits(&settings),
         });
@@ -1905,46 +1821,54 @@ mod turn_tests {
 
     /// Security audit run-1 §3.1: `ai.web.max_rounds` was never read, so one
     /// viewer turn ran every web call the model emitted. The cap must hold
-    /// however many calls arrive, and the model must still get one result
-    /// per call id.
+    /// however many calls arrive, count both web tools together (Grok's
+    /// required first search too), and the model must still get one result per
+    /// call id.
     #[tokio::test]
     async fn web_calls_past_ai_web_max_rounds_are_not_run() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
-        let searx = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/search"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "results": []
-            })))
-            .mount(&searx)
+        for agent in [Agent::Aurora, Agent::Grok] {
+            let searx = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/search"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "results": []
+                })))
+                .mount(&searx)
+                .await;
+            // The `read_url` calls have no `url`: they count without a request.
+            let round = vec![
+                (WEB_SEARCH_TOOL_NAME, "a"),
+                (READ_URL_TOOL_NAME, "b"),
+                (WEB_SEARCH_TOOL_NAME, "c"),
+                (READ_URL_TOOL_NAME, "d"),
+            ];
+            let f = fixture_with_web(
+                Answer::Discovery(vec![round]),
+                30,
+                Some((format!("{}/search", searx.uri()), 2)),
+            )
             .await;
-        let f = fixture_with_web(
-            Answer::Calls("web_search", 6),
-            30,
-            Some((format!("{}/search", searx.uri()), 2)),
-        )
-        .await;
 
-        let out = f
-            .runner
-            .run_turn(input(Agent::Aurora, "such sechs sachen"))
-            .await
-            .unwrap();
+            let out = f
+                .runner
+                .run_turn(input(agent, "such vier sachen"))
+                .await
+                .unwrap();
 
-        assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
-        assert_eq!(searx.received_requests().await.unwrap().len(), 2);
-        let calls = f.llm.calls.lock().unwrap();
-        let results = &calls[1].prior_rounds[0].results;
-        assert_eq!(results.len(), 6);
-        assert_eq!(
-            results
+            assert!(matches!(out, TurnOutcome::Reply { .. }), "got {out:?}");
+            assert_eq!(searx.received_requests().await.unwrap().len(), 1);
+            let calls = f.llm.calls.lock().unwrap();
+            let refused = toolbox::msg::call_limit_reached(WEB_LIMIT);
+            let results: Vec<_> = calls[1].prior_rounds[0]
+                .results
                 .iter()
-                .filter(|r| r.content == WEB_BUDGET_EXHAUSTED)
-                .count(),
-            4
-        );
+                .map(|r| r.content == refused)
+                .collect();
+            assert_eq!(results, [false, false, true, true], "{agent:?}");
+        }
     }
 
     /// Shutdown must not wait out a slow model or lookup: the supervisor
@@ -1962,8 +1886,10 @@ mod turn_tests {
         for answer in [
             Answer::Pending,
             Answer::Calls(crate::ai::network_tool::LOOKUP_NETWORK_TOOL_NAME, 1),
+            Answer::Calls(WEB_SEARCH_TOOL_NAME, 1),
         ] {
-            let f = Box::pin(fixture_with(answer, 600, None, &rdap.uri())).await;
+            let web = Some((format!("{}/search", rdap.uri()), 2));
+            let f = Box::pin(fixture_with(answer, 600, web, &rdap.uri())).await;
             let input = input(Agent::Aurora, "hi");
             let cancellation = input.cancellation.clone();
             let stop = async {
@@ -2185,10 +2111,14 @@ mod turn_tests {
             .into_iter()
             .map(|tool| (tool.definition().name, tool.metadata()))
             .collect();
-        infos.insert(
-            SEARCH_CHAT_ARCHIVE_TOOL_NAME.into(),
-            SEARCH_CHAT_ARCHIVE_INFO,
-        );
+        infos.extend([
+            (WEB_SEARCH_TOOL_NAME.into(), WEB_SEARCH_INFO),
+            (READ_URL_TOOL_NAME.into(), READ_URL_INFO),
+            (
+                SEARCH_CHAT_ARCHIVE_TOOL_NAME.into(),
+                SEARCH_CHAT_ARCHIVE_INFO,
+            ),
+        ]);
         let calls = f.llm.calls.lock().unwrap();
         let offered: Vec<_> = calls[0]
             .tools
@@ -2197,7 +2127,9 @@ mod turn_tests {
             .collect();
         let public: Vec<_> = f.aurora_tools.enabled_metadata().collect();
         assert_eq!(public, offered);
-        assert!(public.contains(&SEARCH_CHAT_ARCHIVE_INFO));
+        for info in [WEB_SEARCH_INFO, READ_URL_INFO, SEARCH_CHAT_ARCHIVE_INFO] {
+            assert!(public.contains(&info), "missing {info:?}");
+        }
 
         for info in public {
             let text = format!("{info:?}");

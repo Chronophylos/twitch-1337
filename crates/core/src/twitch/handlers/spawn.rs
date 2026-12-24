@@ -199,16 +199,15 @@ where
             let media_http = twitch_1337_outbound::client()
                 .build()
                 .wrap_err("build media HTTP client for command composition")?;
-            search.map(|client| ai::turn::AiWeb {
-                executor: Arc::new(ai::content::ContentToolExecutor::new(
+            search.map(|client| {
+                Arc::new(ai::content::ContentToolExecutor::new(
                     client,
                     media_http,
                     services.llm.clone(),
                     services.settings.clone(),
                     Duration::from_secs(web_config.cache_ttl_secs),
                     web_config.cache_capacity,
-                )),
-                settings: services.settings.clone(),
+                ))
             })
         } else {
             None
@@ -241,7 +240,6 @@ where
             settings: services.settings.clone(),
             chat_ctx: services.chat_ctx.clone(),
             memory,
-            web,
             emotes: services.emote_provider.clone(),
             bot_username: services.bot_username.clone(),
             repology,
@@ -251,9 +249,8 @@ where
             ipinfo: services.ipinfo.clone(),
             finnhub: services.finnhub.clone(),
             command_catalog: services.command_catalog.clone(),
-            toolbox: ai_tools(services, snapshot),
+            toolbox: ai_tools(services, snapshot, web),
             aurora_tools: services.aurora_tools.clone(),
-            emote_tracker: services.emote_tracker.clone(),
             model_catalog,
             mouths: services.mouths.clone(),
             echo: services.echo.clone(),

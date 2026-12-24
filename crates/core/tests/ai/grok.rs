@@ -7,6 +7,7 @@ use llm::{Role, ToolCall, ToolChatCompletionResponse};
 use twitch_1337::settings::ai::AiProfile;
 use twitch_1337::settings::provider::AiProvider;
 use twitch_1337_core as twitch_1337;
+use twitch_1337_data::prompts;
 use wiremock::matchers::{any, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -395,6 +396,9 @@ async fn grok_user_message_has_a_manifest_not_memory_bodies() {
 /// The order is part of the prompt-cache prefix. Aurora has memory bodies
 /// injected, so a `read_memory` round-trip would be waste; Grok is the neutral
 /// fact-checker and gets no tarot or package tools.
+///
+/// Also checks the names prompt blocks ask for (`"web_search" in tools`): a
+/// misspelled one would hide its section without an error.
 #[tokio::test]
 async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
     let (grok, aurora) = grok_and_aurora_tools(
@@ -451,6 +455,28 @@ async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
             "search_chat_archive",
         ]
     );
+
+    let bodies = prompts::PRESET_FILES
+        .iter()
+        .map(|(_, body)| *body)
+        .chain([prompts::PRESET]);
+    let mut checked = 0;
+    for tag in bodies.flat_map(|body| body.split("{%").skip(1)) {
+        let tag = tag.split("%}").next().unwrap();
+        for (at, _) in tag.match_indices(" in tools") {
+            let name = tag[..at]
+                .trim_end_matches(" not")
+                .strip_suffix('"')
+                .and_then(|quoted| quoted.rsplit('"').next())
+                .unwrap_or_else(|| panic!("not a quoted tool name: {tag}"));
+            assert!(
+                aurora.iter().chain(&grok).any(|tool| tool == name),
+                "no tool is called {name}: {tag}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no prompt block asks for a tool");
 }
 
 /// An unconfigured backend (no DHL key, closed emote tracker) must hide its

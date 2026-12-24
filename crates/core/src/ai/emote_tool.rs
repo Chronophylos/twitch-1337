@@ -1,14 +1,19 @@
 //! On-demand `search_emotes` chat-turn tool.
 //!
 //! Lets the model reach the full channel 7TV set (≈982 entries) without
-//! carrying the whole catalog in every prompt. Registered only when the emote
-//! provider is active (mirrors the conditional web-tool registration in
-//! `command.rs`).
+//! carrying the whole catalog in every prompt. Offered only when the emote
+//! provider is active.
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use llm::{ToolCall, ToolDefinition, ToolResultMessage};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+};
 use crate::twitch::seventv::SevenTvEmoteProvider;
 
 /// User-facing wording for this module.
@@ -17,6 +22,33 @@ pub mod msg {
 }
 
 pub const SEARCH_EMOTES_TOOL_NAME: &str = "search_emotes";
+
+pub(crate) struct SearchEmotesTool(pub Arc<SevenTvEmoteProvider>);
+
+#[async_trait]
+impl AiTool for SearchEmotesTool {
+    fn definition(&self) -> ToolDefinition {
+        search_emotes_tool()
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Both,
+            limit: Limit::None,
+            // A search can wait on 7TV to refresh the catalog.
+            on_shutdown: OnShutdown::Drop,
+            public: Some(ViewerToolInfo {
+                display_name: "Emote-Suche",
+                description: "Findet passende 7TV-Emotes nach Code, Aussehen oder Bedeutung.",
+                example: "!ai Welches Channel-Emote passt zu sarkastischem Applaus?",
+            }),
+        }
+    }
+
+    async fn run(&self, call: &ToolCall, _: &TurnScope<'_>) -> String {
+        execute_search_emotes(&self.0, call).await.content
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct SearchEmotesArgs {
