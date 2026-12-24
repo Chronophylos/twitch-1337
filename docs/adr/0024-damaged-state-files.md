@@ -33,9 +33,10 @@ Option 1. No damaged file is ever overwritten.
 
 **Refuse** if people would have to recreate the data by hand or cannot recreate
 it at all: `settings`, `pings`, `reminders`, `feedback`, `leaderboard`,
-`hall_of_shame`, `race_history`, `landings`. The release is not confirmed, and a
-rollback finds the file untouched. An entry that parses but breaks a rule also
-refuses, and the error names it; entries are never dropped one by one.
+`hall_of_shame`, `race_history`, `landings`, `leaderboard_seasons`. The release
+is not confirmed, and a rollback finds the file untouched. An entry that parses
+but breaks a rule also refuses, and the error names it; entries are never
+dropped one by one.
 
 **Set aside** if the data expires, refills or can be fetched again: `flights`,
 `volanta`, `alerts`, `schedule_runtime`, `sessions`, `whisper_recipients`,
@@ -79,3 +80,4 @@ answers differ for good reasons.
 ## Amendments
 
 - 2026-12-24 (#1045): `race_history` and `landings` join the refuse list, because a past 13:37 window or landing grade cannot be recreated.
+- 2026-12-24 (#1046): `leaderboard_seasons` refuses startup, because nobody can recreate a finished 1337 season.

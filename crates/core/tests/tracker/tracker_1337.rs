@@ -5,7 +5,9 @@ use std::time::Duration;
 use common::TestBotBuilder;
 use common::irc_line::privmsg_with;
 use jiff::{SignedDuration, Timestamp, civil};
+use twitch_1337_core::commands::{hall_of_shame, leaderboard};
 use twitch_1337_core::twitch::handlers::tracker_1337::{RaceDay, msg};
+use twitch_1337_core::{load_hall_of_shame, load_leaderboard, load_leaderboard_seasons};
 
 use crate::common::test_bot::TestBot;
 
@@ -332,6 +334,93 @@ async fn tracker_1337_persists_qualifying_personal_worst() {
         !contents.contains("alice"),
         "alice below 50s threshold must not be persisted: {contents}"
     );
+
+    bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn tracker_1337_zero_ms_ends_the_season_for_both_boards() {
+    let date = civil::date(2026, 1, 1);
+    let mut bot = TestBotBuilder::new()
+        .at(berlin(2026, 4, 18, 13, 35, 0))
+        .with_seeded_leaderboard(common::seed_leaderboard(&[("bob", 100, date)]))
+        .with_seeded_hall_of_shame(common::seed_hall_of_shame(&[("dave", 55_000, date)]))
+        .spawn()
+        .await;
+
+    advance_to_1337_window(&mut bot).await;
+    for (user, ms) in [("alice", 0), ("charlie", 58_700)] {
+        let line = privmsg_at(&bot.channel, user, "1337", TMI_TS_13_37_BERLIN + ms);
+        bot.transport.inject.send(line).await.expect("inject");
+    }
+    yield_a_bit().await;
+    bot.clock.advance(SignedDuration::from_secs(91));
+    yield_a_bit().await;
+
+    let stats = bot.expect_say(Duration::from_secs(3)).await;
+    assert!(
+        stats.contains(&msg::season_ended("alice", 1)),
+        "season end not announced: {stats}"
+    );
+
+    // The archive holds the old entries and today's.
+    let seasons = load_leaderboard_seasons(bot.data_dir.path()).unwrap();
+    assert_eq!(seasons.len(), 1);
+    assert_eq!(seasons[0].number, 1);
+    assert_eq!(seasons[0].ended, civil::date(2026, 4, 18));
+    let bests = &seasons[0].leaderboard;
+    assert_eq!(bests.len(), 2);
+    assert_eq!(bests[&common::user_id("alice")].ms, 0);
+    assert_eq!(bests[&common::user_id("bob")].ms, 100);
+    let worsts = &seasons[0].hall_of_shame;
+    assert_eq!(worsts.len(), 2);
+    assert_eq!(worsts[&common::user_id("charlie")].ms, 58_700);
+    assert_eq!(worsts[&common::user_id("dave")].ms, 55_000);
+
+    // Both boards start over, on disk and for the commands.
+    assert!(load_leaderboard(bot.data_dir.path()).unwrap().is_empty());
+    assert!(load_hall_of_shame(bot.data_dir.path()).unwrap().is_empty());
+    for (command, empty) in [
+        ("!lb", leaderboard::msg::EMPTY),
+        ("!sb", hall_of_shame::msg::EMPTY),
+    ] {
+        bot.send("alice", command).await;
+        common::wait_for_say(&mut bot, empty, Duration::from_secs(2)).await;
+    }
+
+    bot.shutdown().await;
+}
+
+/// The board that already held 0 ms when seasons were introduced.
+#[tokio::test]
+async fn tracker_1337_board_with_zero_ms_becomes_season_1_silently_at_startup() {
+    let date = civil::date(2026, 1, 1);
+    let mut bot = TestBotBuilder::new()
+        .at(berlin(2026, 4, 18, 10, 0, 0))
+        .with_seeded_leaderboard(common::seed_leaderboard(&[
+            ("alice", 0, date),
+            ("bob", 100, date),
+        ]))
+        .with_seeded_hall_of_shame(common::seed_hall_of_shame(&[("dave", 55_000, date)]))
+        .spawn()
+        .await;
+
+    tokio::time::timeout(common::GENEROUS_WAIT, async {
+        while !bot.leaderboard.read().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the board was not frozen at startup");
+
+    let seasons = load_leaderboard_seasons(bot.data_dir.path()).unwrap();
+    assert_eq!(seasons.len(), 1);
+    assert_eq!(seasons[0].number, 1);
+    assert_eq!(seasons[0].leaderboard.len(), 2);
+    assert_eq!(seasons[0].hall_of_shame.len(), 1);
+    assert!(load_leaderboard(bot.data_dir.path()).unwrap().is_empty());
+    assert!(load_hall_of_shame(bot.data_dir.path()).unwrap().is_empty());
+    bot.expect_silent(Duration::from_millis(200)).await;
 
     bot.shutdown().await;
 }

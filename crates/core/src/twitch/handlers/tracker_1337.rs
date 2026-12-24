@@ -1,6 +1,8 @@
 //! Daily 13:36–13:38 Berlin window monitor. Counts unique users who say
 //! "1337" or "DANKIES" during the 13:37 minute, posts contextual stats at 13:38,
-//! and persists the fastest sub-second times to the all-time leaderboard.
+//! and persists the fastest sub-second times to the current season's
+//! leaderboard. Exactly 0 ms ends the season: leaderboard and hall of shame
+//! are frozen together in `leaderboard_seasons.ron` and both start empty.
 //! Known bots (`clanker::is_clanker`) are ignored; users are deduped by user
 //! id in a capped set. `leaderboard.ron` and `hall_of_shame.ron` key records
 //! by Twitch user id; each record keeps the login as a display snapshot,
@@ -60,6 +62,13 @@ pub mod msg {
     }
     pub fn slowest(user: impl Display, remaining: impl Display) -> String {
         format!(" | Am langsamsten war {user} mit {remaining} übrig")
+    }
+    /// `users` hit 0 ms and thereby ended `season`.
+    pub fn season_ended(users: impl Display, season: u32) -> String {
+        format!(
+            " | Season {season} endet mit 0ms von {users}, ab morgen läuft Season {}",
+            season + 1
+        )
     }
 
     /// Probability of a meme override firing when the count qualifies.
@@ -195,6 +204,7 @@ pub(crate) const MAX_USERS: usize = 10_000;
 pub(crate) const LEADERBOARD_FILENAME: &str = "leaderboard.ron";
 pub(crate) const HALL_OF_SHAME_FILENAME: &str = "hall_of_shame.ron";
 const RACE_HISTORY_FILENAME: &str = "race_history.ron";
+const SEASONS_FILENAME: &str = "leaderboard_seasons.ron";
 
 const MINUTE_MS: u64 = 60_000;
 
@@ -225,7 +235,7 @@ enum MonitorChildError {
 /// A user's personal best time for the 1337 challenge.
 ///
 /// Tracks the fastest sub-1-second message time and the date it was achieved.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersonalBest {
     /// Milliseconds after 13:37:00.000 (0-999)
     pub ms: u64,
@@ -265,12 +275,27 @@ pub struct RaceTime {
     pub ms: u64,
 }
 
+/// A finished season: both boards as they stood when it was frozen.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LeaderboardSeason {
+    pub number: u32,
+    /// The date (Europe/Berlin) when the season was frozen.
+    pub ended: civil::Date,
+    pub leaderboard: HashMap<String, PersonalBest>,
+    pub hall_of_shame: HashMap<String, PersonalWorst>,
+}
+
+/// Number of the running season, given the finished ones (oldest first).
+pub fn current_season_number(seasons: &[LeaderboardSeason]) -> u32 {
+    seasons.last().map_or(1, |season| season.number + 1)
+}
+
 /// How a sub-second winning time ranks against the existing leaderboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Achievement {
-    /// Beats every existing entry — a new all-time record.
+    /// Beats every existing entry — a new season record.
     OverallRecord,
-    /// Beats the user's own previous best, but not the all-time record.
+    /// Beats the user's own previous best, but not the season record.
     PersonalBest,
     /// No improvement over the user's own previous best.
     None,
@@ -279,7 +304,7 @@ pub(crate) enum Achievement {
 /// Classifies a sub-second winning time (`ms`) against the leaderboard as it
 /// stood *before* today's update.
 ///
-/// `OverallRecord` takes precedence over `PersonalBest`: beating the all-time
+/// `OverallRecord` takes precedence over `PersonalBest`: beating the season's
 /// fastest is always also a personal best, so the stronger label wins. A tie
 /// (equal `ms`) never counts as beating anything.
 pub(crate) fn classify_achievement(
@@ -450,7 +475,7 @@ pub(crate) fn one_of<const L: usize, T>(array: &[T; L]) -> &T {
         .expect("L > 0 asserted above")
 }
 
-/// Loads the all-time leaderboard from disk (see [`load_records`]).
+/// Loads the current season's leaderboard from disk (see [`load_records`]).
 pub fn load_leaderboard(data_dir: &std::path::Path) -> eyre::Result<HashMap<String, PersonalBest>> {
     load_records(&data_dir.join(LEADERBOARD_FILENAME))
 }
@@ -468,7 +493,7 @@ fn load_records<R: DeserializeOwned>(path: &std::path::Path) -> eyre::Result<Has
     Ok(records)
 }
 
-/// Saves the all-time leaderboard to disk using atomic write+rename.
+/// Saves the current season's leaderboard to disk using atomic write+rename.
 ///
 /// Logs an error and continues if the write fails.
 pub(crate) async fn save_leaderboard(
@@ -486,28 +511,34 @@ pub(crate) async fn save_leaderboard(
     }
 }
 
-/// Loads the all-time hall of shame from disk (see [`load_records`]).
+/// Loads the current season's hall of shame from disk (see [`load_records`]).
 pub fn load_hall_of_shame(
     data_dir: &std::path::Path,
 ) -> eyre::Result<HashMap<String, PersonalWorst>> {
     load_records(&data_dir.join(HALL_OF_SHAME_FILENAME))
 }
 
-/// Saves the all-time hall of shame to disk using atomic write+rename.
+/// Saves the current season's hall of shame to disk using atomic write+rename.
 ///
-/// Logs an error and continues if the write fails.
+/// Logs an error and returns `false` if the write fails.
 pub(crate) async fn save_hall_of_shame(
     hall_of_shame: &HashMap<String, PersonalWorst>,
     data_dir: &std::path::Path,
-) {
+) -> bool {
     let path = data_dir.join(HALL_OF_SHAME_FILENAME);
     match crate::util::persist::atomic_save_ron_async(hall_of_shame, &path).await {
-        Ok(()) => info!(
-            entries = hall_of_shame.len(),
-            "Saved hall of shame to {}",
-            path.display()
-        ),
-        Err(e) => crate::log_handled!(error, e, "Failed to save hall of shame"),
+        Ok(()) => {
+            info!(
+                entries = hall_of_shame.len(),
+                "Saved hall of shame to {}",
+                path.display()
+            );
+            true
+        }
+        Err(e) => {
+            crate::log_handled!(error, e, "Failed to save hall of shame");
+            false
+        }
     }
 }
 
@@ -520,6 +551,75 @@ async fn save_race_history(history: &[RaceDay], data_dir: &std::path::Path) {
     if let Err(e) = crate::util::persist::atomic_save_ron_async(&history, &path).await {
         crate::log_handled!(error, e, "Failed to save race history");
     }
+}
+
+/// Loads the finished seasons, oldest first. A missing file means none; a
+/// damaged one is an error, because nobody could recreate them.
+pub fn load_leaderboard_seasons(
+    data_dir: &std::path::Path,
+) -> eyre::Result<Vec<LeaderboardSeason>> {
+    let seasons = crate::util::persist::load_or_refuse(&data_dir.join(SEASONS_FILENAME))?;
+    Ok(seasons.unwrap_or_default())
+}
+
+/// Ends the season if its leaderboard holds a 0 ms time: archives both boards,
+/// then empties both. Returns the season's number and who ended it.
+///
+/// Nothing changes if the archive cannot be saved; the next call retries. The
+/// leaderboard file is emptied last: until then it equals the archived one, so
+/// a restart finishes the job instead of archiving the season twice.
+async fn freeze_finished_season(
+    leaderboard: &tokio::sync::RwLock<HashMap<String, PersonalBest>>,
+    hall_of_shame: &tokio::sync::RwLock<HashMap<String, PersonalWorst>>,
+    seasons: &tokio::sync::RwLock<Vec<LeaderboardSeason>>,
+    today: civil::Date,
+    data_dir: &std::path::Path,
+) -> Option<(u32, String)> {
+    // Lock order for everyone who holds several: leaderboard, hall of shame,
+    // seasons. All stay locked until the end, so no reader sees emptied boards
+    // without the archived season.
+    let mut board = leaderboard.write().await;
+    let enders = {
+        let mut logins: Vec<&str> = board
+            .values()
+            .filter(|pb| pb.ms == 0)
+            .map(|pb| pb.login.as_str())
+            .collect();
+        if logins.is_empty() {
+            return None;
+        }
+        logins.sort_unstable();
+        logins.join(", ")
+    };
+    let mut shame = hall_of_shame.write().await;
+    let mut seasons = seasons.write().await;
+
+    let archived = seasons
+        .last()
+        .is_some_and(|season| season.leaderboard == *board);
+    if !archived {
+        let number = current_season_number(&seasons);
+        seasons.push(LeaderboardSeason {
+            number,
+            ended: today,
+            leaderboard: board.clone(),
+            hall_of_shame: shame.clone(),
+        });
+        let path = data_dir.join(SEASONS_FILENAME);
+        if let Err(e) = crate::util::persist::atomic_save_ron_async(&*seasons, &path).await {
+            seasons.pop();
+            crate::log_handled!(error, e, "Failed to archive the finished 1337 season");
+            return None;
+        }
+        info!(season = number, "Archived the finished 1337 season");
+    }
+
+    board.clear();
+    shame.clear();
+    if save_hall_of_shame(&shame, data_dir).await {
+        save_leaderboard(&board, data_dir).await;
+    }
+    seasons.last().map(|season| (season.number, enders))
 }
 
 /// Today's 1337 sayers: user id → (login, ms after 13:37:00).
@@ -611,6 +711,7 @@ pub async fn run_1337_handler<T, L>(
     latency: Arc<AtomicU32>,
     leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>>,
     hall_of_shame: Arc<tokio::sync::RwLock<HashMap<String, PersonalWorst>>>,
+    seasons: Arc<tokio::sync::RwLock<Vec<LeaderboardSeason>>>,
     clock: Arc<dyn Clock>,
     data_dir: std::path::PathBuf,
     lifecycle: crate::lifecycle::Lifecycle,
@@ -623,6 +724,17 @@ where
         crate::util::persist::load_or_refuse(&data_dir.join(RACE_HISTORY_FILENAME))?
             .unwrap_or_default();
     info!("1337 handler started");
+
+    // A board from before seasons existed, or a freeze cut short by a restart.
+    // Not announced: nobody hit 0 ms just now.
+    freeze_finished_season(
+        &leaderboard,
+        &hall_of_shame,
+        &seasons,
+        to_berlin(clock.now_utc()).date(),
+        &data_dir,
+    )
+    .await;
 
     loop {
         // Wait until 13:36 to start monitoring
@@ -848,6 +960,13 @@ where
                 save_hall_of_shame(&shame, &data_dir).await;
             }
 
+            if let Some((season, users)) =
+                freeze_finished_season(&leaderboard, &hall_of_shame, &seasons, today, &data_dir)
+                    .await
+            {
+                message.push_str(&msg::season_ended(users, season));
+            }
+
             // Post stats message
             info!(count = count, "Posting stats to channel");
             sender.say(channel.clone(), message).await;
@@ -1006,7 +1125,7 @@ mod tests {
             (&[("bob", 100), ("alice", 250)], 400, Achievement::None),
             // Tying own best.
             (&[("bob", 100), ("alice", 250)], 250, Achievement::None),
-            // Matching the all-time best is not beating it; no prior entry.
+            // Matching the season's best is not beating it; no prior entry.
             (&[("bob", 100)], 100, Achievement::PersonalBest),
         ];
         for (board, ms, expected) in cases {
@@ -1056,6 +1175,131 @@ mod tests {
         assert!(!beats_own_worst("alice", 54_000, &map));
     }
 
+    /// The shared boards and their files, as the handler holds them.
+    struct Boards {
+        leaderboard: tokio::sync::RwLock<HashMap<String, PersonalBest>>,
+        hall_of_shame: tokio::sync::RwLock<HashMap<String, PersonalWorst>>,
+        seasons: tokio::sync::RwLock<Vec<LeaderboardSeason>>,
+        dir: tempfile::TempDir,
+    }
+
+    impl Boards {
+        async fn new(entries: &[(&str, u64)]) -> Self {
+            let boards = Self {
+                leaderboard: Default::default(),
+                hall_of_shame: Default::default(),
+                seasons: Default::default(),
+                dir: tempfile::tempdir().unwrap(),
+            };
+            boards.fill(entries, true).await;
+            boards
+        }
+
+        /// Puts `entries` and, if `shame`, one slow time in memory and on disk.
+        async fn fill(&self, entries: &[(&str, u64)], shame: bool) {
+            let mut leaderboard = self.leaderboard.write().await;
+            *leaderboard = lb(entries);
+            save_leaderboard(&leaderboard, self.dir.path()).await;
+            if shame {
+                let mut hall_of_shame = self.hall_of_shame.write().await;
+                hall_of_shame.insert(
+                    "dave".into(),
+                    PersonalWorst {
+                        ms: 55_000,
+                        date: civil::date(2026, 1, 1),
+                        login: "dave".into(),
+                    },
+                );
+                assert!(save_hall_of_shame(&hall_of_shame, self.dir.path()).await);
+            }
+        }
+
+        async fn freeze(&self) -> Option<(u32, String)> {
+            freeze_finished_season(
+                &self.leaderboard,
+                &self.hall_of_shame,
+                &self.seasons,
+                civil::date(2026, 1, 2),
+                self.dir.path(),
+            )
+            .await
+        }
+
+        /// Entries on the leaderboard and in the hall of shame, asserting that
+        /// memory and disk agree.
+        async fn sizes(&self) -> (usize, usize) {
+            let sizes = (
+                self.leaderboard.read().await.len(),
+                self.hall_of_shame.read().await.len(),
+            );
+            let on_disk = (
+                load_leaderboard(self.dir.path()).unwrap().len(),
+                load_hall_of_shame(self.dir.path()).unwrap().len(),
+            );
+            assert_eq!(sizes, on_disk, "memory and disk disagree");
+            sizes
+        }
+
+        fn archived_numbers(&self) -> Vec<u32> {
+            load_leaderboard_seasons(self.dir.path())
+                .unwrap()
+                .iter()
+                .map(|season| season.number)
+                .collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn only_zero_ms_ends_a_season_and_numbers_count_up() {
+        let boards = Boards::new(&[("alice", 1), ("bob", 300)]).await;
+        assert_eq!(boards.freeze().await, None);
+        assert_eq!(boards.sizes().await, (2, 1));
+        assert!(boards.archived_numbers().is_empty());
+
+        boards.fill(&[("alice", 0), ("bob", 300)], true).await;
+        assert_eq!(boards.freeze().await, Some((1, "alice".to_owned())));
+        assert_eq!(boards.sizes().await, (0, 0));
+
+        boards.fill(&[("carol", 0), ("bob", 0)], true).await;
+        assert_eq!(boards.freeze().await, Some((2, "bob, carol".to_owned())));
+        assert_eq!(boards.sizes().await, (0, 0));
+        assert_eq!(boards.archived_numbers(), [1, 2]);
+    }
+
+    #[tokio::test]
+    async fn interrupted_freeze_finishes_without_a_duplicate_season() {
+        // Stopped right after the archive was saved, or after the hall of
+        // shame was emptied as well.
+        for shame_left in [true, false] {
+            let entries = [("alice", 0), ("bob", 300)];
+            let boards = Boards::new(&entries).await;
+            boards.freeze().await;
+            boards.fill(&entries, shame_left).await;
+
+            boards.freeze().await;
+            assert_eq!(boards.sizes().await, (0, 0), "shame_left={shame_left}");
+            assert_eq!(boards.archived_numbers(), [1], "shame_left={shame_left}");
+            assert_eq!(boards.seasons.read().await[0].hall_of_shame.len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn unwritable_archive_leaves_both_boards_intact_until_a_retry() {
+        let boards = Boards::new(&[("alice", 0), ("bob", 300)]).await;
+        // A directory in its place makes the final rename fail.
+        let blocker = boards.dir.path().join(SEASONS_FILENAME);
+        std::fs::create_dir(&blocker).unwrap();
+
+        assert_eq!(boards.freeze().await, None);
+        assert_eq!(boards.sizes().await, (2, 1));
+        assert!(boards.seasons.read().await.is_empty());
+
+        std::fs::remove_dir(&blocker).unwrap();
+        assert_eq!(boards.freeze().await, Some((1, "alice".to_owned())));
+        assert_eq!(boards.sizes().await, (0, 0));
+        assert_eq!(boards.archived_numbers(), [1]);
+    }
+
     #[tokio::test]
     async fn damaged_race_history_is_refused_and_left_untouched() {
         let dir = tempfile::tempdir().unwrap();
@@ -1076,6 +1320,7 @@ mod tests {
                 broadcast::channel(1).0,
                 ChatSender::new(Arc::new(irc), None),
                 "main".to_owned(),
+                Arc::default(),
                 Arc::default(),
                 Arc::default(),
                 Arc::default(),

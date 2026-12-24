@@ -9,6 +9,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use jiff::civil::date;
 use tokio::sync::mpsc;
+use twitch_1337_core::LeaderboardSeason;
 use twitch_1337_core::ai::toolbox::ViewerToolInfo;
 use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
 use twitch_1337_core::commands::leaderboard::PersonalBest;
@@ -149,7 +150,8 @@ impl CommandCatalog for FixtureCommandCatalog {
 }
 
 /// Personal bests for `/leaderboard` and `/1337`: more rows than `!lb`
-/// shows, with a tie (`carl`/`dora`) only the login orders.
+/// shows, with a tie (`carl`/`dora`) only the login orders. `/1337` also gets
+/// one finished season.
 pub async fn seed_leaderboard(state: &WebState) {
     let mut lb = state.leaderboard.write().await;
     for (login, ms, day) in [
@@ -175,6 +177,21 @@ pub async fn seed_leaderboard(state: &WebState) {
             },
         );
     }
+    let bests = [("anna", 0, 14), ("bert", 120, 2)].map(|(login, ms, day)| {
+        let date = date(2026, 2, day);
+        let login = login.to_owned();
+        (format!("id-{login}"), PersonalBest { ms, date, login })
+    });
+    state
+        .leaderboard_seasons
+        .write()
+        .await
+        .push(LeaderboardSeason {
+            number: 1,
+            ended: date(2026, 2, 14),
+            leaderboard: bests.into(),
+            hall_of_shame: Default::default(),
+        });
 }
 
 /// New entries in the feedback inbox: short, long, and markup-looking text.

@@ -13,7 +13,7 @@ use twitch_1337_core::{
     AuthenticatedLoginCredentials, PersonalBest, PersonalWorst, Services,
     ai::chat_context::ChatContext, ai::memory::store::MemoryStore, aviation, ensure_data_dir,
     get_data_dir, install_crypto_provider, install_tracing, llm_factory, load_configuration,
-    load_hall_of_shame, load_leaderboard, ping::PingHandle, run_bot,
+    load_hall_of_shame, load_leaderboard, load_leaderboard_seasons, ping::PingHandle, run_bot,
     setup_and_verify_twitch_client, suspend::SuspensionManager, twitch::mouth_setup::build_mouths,
     twitch::seventv::build_emote_provider, twitch::whisper, util::clock::SystemClock,
     util::observability::metrics,
@@ -462,6 +462,9 @@ async fn prepare(
         tokio::sync::RwLock::new(load_hall_of_shame(&get_data_dir())?),
     );
 
+    let seasons = load_leaderboard_seasons(&get_data_dir())?;
+    let leaderboard_seasons = Arc::new(tokio::sync::RwLock::new(seasons));
+
     // Pre-create the flight-tracker mpsc channel when aviation is enabled so
     // the sender Arc can be wired into WebState before the handlers are spawned.
     let (aviation_tracker_tx, aviation_tracker_rx) = if aviation_client.is_some() {
@@ -542,6 +545,7 @@ async fn prepare(
         emote_provider,
         leaderboard,
         hall_of_shame,
+        leaderboard_seasons,
         aviation_tracker_tx,
         primary_history_tap: None,
         schedule_runtime,
