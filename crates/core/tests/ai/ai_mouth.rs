@@ -67,6 +67,41 @@ async fn fallback_replies_are_tagged_with_their_agent() {
     bot.shutdown().await;
 }
 
+/// Answers in the admin channel belong neither to the main channel's history
+/// nor to the Transcript the Dreamer reads.
+#[tokio::test]
+async fn admin_channel_answers_are_not_recorded() {
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|o| {
+            o.ai.history.length = Some(10);
+            o.twitch.admin_channel = Some(Some("adminchan".into()));
+        })
+        .spawn()
+        .await;
+
+    bot.llm.push_tool_message("geheim");
+    let line = common::irc_line::privmsg_as_broadcaster("adminchan", "owner", "!ai psst");
+    bot.transport.inject.send(line).await.expect("inject");
+    // The startup announce goes to the same channel.
+    while bot.expect_reply(Duration::from_secs(2)).await != "geheim" {}
+
+    // Aurora answers one Turn at a time, so the first is fully done by now.
+    bot.llm.push_tool_message("nuh uh");
+    bot.send("viewer", "!ai sag hallo").await;
+    assert_eq!(bot.expect_reply(Duration::from_secs(2)).await, "nuh uh");
+
+    bot.wait_until_transcript_contains("nuh uh", Duration::from_secs(5))
+        .await;
+    let entries = bot.primary_history_snapshot().await;
+    let texts: Vec<_> = entries.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(texts, ["!ai sag hallo", "nuh uh"]);
+    let transcript = std::fs::read_to_string(bot.transcripts_dir().join("today.md")).unwrap();
+    assert!(!transcript.contains("geheim"), "{transcript}");
+
+    bot.shutdown().await;
+}
+
 /// A PRIVMSG from a known mouth identity (as if Twitch fanned the bot's own
 /// Helix send back over IRC) must be treated as an echo, not fresh chat
 /// input: no chat-history entry, and no command dispatch (mouths are

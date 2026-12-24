@@ -265,6 +265,9 @@ where
                 return Ok(());
             }
         };
+        if !self.turn.records_replies_in(&ctx.privmsg.channel_login) {
+            return Ok(());
+        }
         self.turn
             .record_reply(
                 agent,
