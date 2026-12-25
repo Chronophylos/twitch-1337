@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use eyre::{Result, WrapErr as _};
+use jiff::civil::Date;
 use secrecy::{ExposeSecret as _, SecretString};
 use tracing::{debug, warn};
 
@@ -25,10 +26,14 @@ pub(crate) struct AviationstackConfig {
 }
 
 impl AviationClient {
+    /// The flight's record; with `date`, only the one departing on that date
+    /// (local to the departure airport). The date is matched here because the
+    /// `flight_date` parameter needs a paid plan.
     pub async fn get_aviationstack_flight_metadata(
         &self,
         identifier: &FlightIdentifier,
         callsign: Option<&str>,
+        date: Option<Date>,
     ) -> Result<Option<AviationstackFlightMetadata>> {
         let Some(config) = &self.aviationstack else {
             return Ok(None);
@@ -47,7 +52,7 @@ impl AviationClient {
         let last = queries.len() - 1;
         for (i, (query_key, query_value)) in queries.iter().enumerate() {
             match self
-                .aviationstack_query_one(config, query_key, query_value)
+                .aviationstack_query_one(config, query_key, query_value, date)
                 .await
             {
                 Ok(Some(metadata)) => return Ok(Some(metadata)),
@@ -70,6 +75,7 @@ impl AviationClient {
         config: &AviationstackConfig,
         query_key: &str,
         query_value: &str,
+        date: Option<Date>,
     ) -> Result<Option<AviationstackFlightMetadata>> {
         let url = format!("{}/flights", config.base_url.trim_end_matches('/'));
         debug!(
@@ -85,7 +91,8 @@ impl AviationClient {
             .query(&[
                 ("access_key", config.api_key.expose_secret()),
                 (query_key, query_value),
-                ("limit", "1"),
+                // The records of one flight number: its last few days.
+                ("limit", if date.is_some() { "100" } else { "1" }),
             ])
             .timeout(timeout)
             .send_traced()
@@ -130,8 +137,8 @@ impl AviationClient {
         Ok(resp
             .data
             .into_iter()
-            .next()
-            .map(AviationstackFlightMetadata::from))
+            .map(AviationstackFlightMetadata::from)
+            .find(|metadata| date.is_none_or(|date| metadata.departs_on(date))))
     }
 }
 
@@ -241,6 +248,7 @@ mod tests {
             .get_aviationstack_flight_metadata(
                 &FlightIdentifier::Callsign("DLH1234".to_string()),
                 Some("DLH1234"),
+                None,
             )
             .await
             .expect("4xx is a sanitized provider outcome");
@@ -265,6 +273,7 @@ mod tests {
             .get_aviationstack_flight_metadata(
                 &FlightIdentifier::Callsign("DLH1234".to_string()),
                 Some("DLH1234"),
+                None,
             )
             .await
             .expect_err("lookup must fail");

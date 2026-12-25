@@ -9,8 +9,19 @@ keep entries free of implementation detail.
 **Tracked Flight**:
 A flight the bot is actively following on behalf of a user, from the `!track`
 request until it lands or tracking is lost. Its owner is the requester's user id; the
-login is kept only for display (ADR-0021).
+login is kept only for display (ADR-0021). With a Departure Date it waits for that
+day's schedule first and is not looked for on ADS-B before.
 _Avoid_: target, plane, aircraft (reserve "aircraft" for what ADS-B reports).
+
+**Departure Date**:
+The day, local to the departure airport, on which a requested flight leaves. It
+picks one flight out of those that share a flight number.
+_Avoid_: tracking date, arrival date.
+
+**Arrival Ping**:
+The owner's optional mention when their Tracked Flight starts its arrival, when it
+lands, and when tracking ends without a landing.
+_Avoid_: Ping (a chat ping with members), alert, reminder.
 
 **Observation**:
 What a single ADS-B poll told us about one Tracked Flight on this cycle — a hit
@@ -75,7 +86,8 @@ _Avoid_: dropped, timed out.
 
 **Pending Expired**:
 A Tracked Flight removed because its assigned aircraft never appeared on ADS-B
-within the pending window after tracking began.
+within the pending window after tracking began, or because no schedule was found for
+its Departure Date.
 _Avoid_: gave up, abandoned.
 
 ## Reminders

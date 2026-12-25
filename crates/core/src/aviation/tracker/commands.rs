@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::mpsc;
@@ -19,17 +20,17 @@ use super::{
     CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState, HexSource,
     TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
     decision_event::{DebugHttpOutcome, FlightTrackerDebugEvent},
-    format::{msg_aviationstack_info, msg_track_started},
+    format::{self, msg_aviationstack_info, msg_track_started},
     metadata::{
         apply_aviationstack_metadata, metadata_callsign, normalize_flight_code, seed_flight_aliases,
     },
-    schedule::{is_pending_unknown, poll_readiness},
+    schedule::{awaited_date, is_pending_unknown, poll_readiness},
     state::save_tracker_state,
 };
 
 use super::{
     MAX_FLIGHTS_PER_USER, MAX_PENDING_UNKNOWN_FLIGHTS, MAX_PENDING_UNKNOWN_PER_USER,
-    MAX_TRACKED_FLIGHTS,
+    MAX_TRACKED_FLIGHTS, POLL_SPACING,
 };
 
 use super::advance::{
@@ -46,13 +47,33 @@ use super::schedule::PollReadiness;
 pub mod msg {
     use std::fmt::Display;
 
+    use jiff::civil::Date;
+
     use super::{MAX_FLIGHTS_PER_USER, MAX_PENDING_UNKNOWN_FLIGHTS, MAX_TRACKED_FLIGHTS};
 
     pub const AVIATIONSTACK_FALLBACK: &str = " | AviationStack nix, ADS-B-only";
     pub const ADSB_FAILED: &str = "ADS-B Anfrage fehlgeschlagen";
     pub const ADSB_TIMEOUT: &str = "ADS-B Anfrage Timeout";
+    pub const DATE_NEEDS_FLIGHT_NUMBER: &str = "Ein Datum geht nur mit Flugnummer, nicht mit hex";
+    pub const DATE_NEEDS_AVIATIONSTACK: &str = "Tracken nach Datum geht nur mit AviationStack";
+    pub const OWNER_PING: &str = " | Ping bei Descent und Landung";
     pub const UNTRACK_DENIED: &str = "Nur der Tracker oder Mods können das untracking machen";
 
+    pub fn departure_date(date: Date) -> String {
+        format!(" | Abflug am {}", date.strftime("%d.%m.%Y"))
+    }
+    pub fn awaiting_schedule(date: Date) -> String {
+        format!("{}, Flugplan kommt am Flugtag", departure_date(date))
+    }
+    pub fn already_over(id: impl Display, date: Date) -> String {
+        format!("{id} vom {} ist schon gelandet", date.strftime("%d.%m.%Y"))
+    }
+    pub fn no_schedule(id: impl Display, date: Date) -> String {
+        format!(
+            "Kein Flugplan für {id} am {} gefunden",
+            date.strftime("%d.%m.%Y")
+        )
+    }
     pub fn global_limit() -> String {
         format!("Maximal {MAX_TRACKED_FLIGHTS} Flüge gleichzeitig")
     }
@@ -346,7 +367,7 @@ async fn lookup_aviationstack_metadata(
     }
 
     match aviation_client
-        .get_aviationstack_flight_metadata(identifier, callsign)
+        .get_aviationstack_flight_metadata(identifier, callsign, None)
         .await
     {
         Ok(metadata) => {
@@ -445,12 +466,16 @@ pub(crate) async fn process_command<T, L>(
     match cmd {
         TrackerCommand::Track {
             identifier,
+            date,
+            ping,
             requested_by,
             requested_by_id,
             reply_to,
         } => {
             handle_track(
                 identifier,
+                date,
+                ping,
                 &requested_by,
                 &requested_by_id,
                 &reply_to.privmsg,
@@ -496,6 +521,8 @@ pub(crate) async fn process_command<T, L>(
 )]
 async fn handle_track<T, L>(
     identifier: FlightIdentifier,
+    date: Option<Date>,
+    ping: bool,
     requested_by: &str,
     requested_by_id: &str,
     reply_to: &PrivmsgMessage,
@@ -509,6 +536,21 @@ async fn handle_track<T, L>(
     T: Transport,
     L: LoginCredentials,
 {
+    if date.is_some() {
+        let refusal = if matches!(&identifier, FlightIdentifier::Hex(_)) {
+            Some(msg::DATE_NEEDS_FLIGHT_NUMBER)
+        } else if !aviation_client.aviationstack_enabled() {
+            Some(msg::DATE_NEEDS_AVIATIONSTACK)
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            let reply = error_reply(settings, ReplyEmoteCategory::Invalid, refusal);
+            sender.reply(reply_to, reply).await;
+            return;
+        }
+    }
+
     if state.flights.len() >= MAX_TRACKED_FLIGHTS {
         let reply = error_reply(settings, ReplyEmoteCategory::Limit, msg::global_limit());
         sender.reply(reply_to, reply).await;
@@ -555,7 +597,9 @@ async fn handle_track<T, L>(
     }
 
     let now = clock.now_utc();
-    let aviationstack_lookup = if matches!(&identifier, FlightIdentifier::Callsign(_)) {
+    // With a date the schedule lookup follows once the route is known.
+    let undated_callsign = date.is_none() && matches!(&identifier, FlightIdentifier::Callsign(_));
+    let aviationstack_lookup = if undated_callsign {
         lookup_aviationstack_metadata(
             state,
             aviation_client,
@@ -574,10 +618,10 @@ async fn handle_track<T, L>(
     let aviationstack_cache_changed = aviationstack_lookup.cache_changed;
     let metadata = aviationstack_lookup.metadata;
     let aviationstack_checked = aviationstack_lookup.checked;
-    let aviationstack_info = metadata
+    let mut aviationstack_info = metadata
         .as_ref()
         .map(|metadata| msg_aviationstack_info(metadata, now));
-    if matches!(&identifier, FlightIdentifier::Callsign(_)) {
+    if undated_callsign {
         let outcome = if metadata.is_some() {
             DebugHttpOutcome::success("aviationstack", "flight_metadata")
         } else {
@@ -630,6 +674,10 @@ async fn handle_track<T, L>(
         aviationstack_checked,
         scheduled_departure_at: None,
         last_adsb_poll_at: None,
+        flight_date: date,
+        schedule_checked_at: None,
+        ping_owner: ping,
+        arrival_announced: false,
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
@@ -639,6 +687,28 @@ async fn handle_track<T, L>(
 
     if let Some(metadata) = metadata.clone() {
         apply_aviationstack_metadata(&mut flight, metadata);
+    }
+    if let Some(date) = date {
+        // The route tells which time zone the date is in.
+        resolve_route_if_needed(&mut flight, aviation_client, now).await;
+        if poll_readiness(&flight, now) == PollReadiness::Due {
+            let schedule = lookup_schedule(&mut flight, date, aviation_client, now).await;
+            let refusal = match &schedule {
+                Some(metadata) if is_over(metadata, now) => {
+                    Some(msg::already_over(&identifier, date))
+                }
+                None if poll_readiness(&flight, now) == PollReadiness::Expired => {
+                    Some(msg::no_schedule(&identifier, date))
+                }
+                _ => None,
+            };
+            if let Some(refusal) = refusal {
+                let reply = error_reply(settings, ReplyEmoteCategory::Invalid, refusal);
+                sender.reply(reply_to, reply).await;
+                return;
+            }
+            aviationstack_info = schedule.map(|metadata| msg_aviationstack_info(&metadata, now));
+        }
     }
     if duplicate_tracking_exists(
         state,
@@ -699,7 +769,8 @@ async fn handle_track<T, L>(
         }
     }
 
-    if aviation_client.aviationstack_enabled()
+    if date.is_none()
+        && aviation_client.aviationstack_enabled()
         && !flight.aviationstack_checked
         && flight.callsign.is_some()
     {
@@ -749,18 +820,29 @@ async fn handle_track<T, L>(
         return;
     }
 
-    resolve_route_if_needed(&mut flight, aviation_client, now).await;
+    if date.is_none() {
+        resolve_route_if_needed(&mut flight, aviation_client, now).await;
+    }
 
     let mut response = track_started_response(
         &flight,
         aviationstack_info.as_deref(),
         aviationstack_fallback,
     );
+    if let Some(date) = awaited_date(&flight) {
+        response.push_str(&msg::awaiting_schedule(date));
+    } else if let Some(date) = date {
+        response.push_str(&msg::departure_date(date));
+    }
+    if ping {
+        response.push_str(msg::OWNER_PING);
+    }
     if let Some(update) = first_cycle {
         for event in update.debug {
             event.emit();
         }
         append_consumed_emits(&mut response, &flight, &update.emits, now);
+        flight.arrival_announced = update.emits.iter().any(is_arrival);
     }
     FlightTrackerDebugEvent::track_started(&flight).emit();
     state.flights.push(flight);
@@ -853,6 +935,85 @@ async fn handle_untrack<T, L>(
     sender.reply(reply_to, msg::untracked(name)).await;
 }
 
+/// Look up and apply the schedule of a flight tracked by date.
+async fn lookup_schedule<P: AdsbProvider>(
+    flight: &mut TrackedFlight,
+    date: Date,
+    provider: &P,
+    now: Timestamp,
+) -> Option<AviationstackFlightMetadata> {
+    let result = provider
+        .get_flight_on(&flight.identifier, flight.callsign.as_deref(), date)
+        .await;
+    flight.schedule_checked_at = Some(now);
+    let (outcome, metadata) = match result {
+        Ok(Some(metadata)) => (
+            DebugHttpOutcome::success("aviationstack", "flight_metadata"),
+            Some(metadata),
+        ),
+        Ok(None) => (
+            DebugHttpOutcome::miss("aviationstack", "flight_metadata"),
+            None,
+        ),
+        Err(e) => {
+            crate::log_handled!(warn, e, identifier = %flight.identifier, "Aviationstack schedule lookup failed");
+            (
+                DebugHttpOutcome::error("aviationstack", "flight_metadata"),
+                None,
+            )
+        }
+    };
+    FlightTrackerDebugEvent::aviationstack_metadata(
+        &flight.identifier,
+        flight.callsign.as_deref(),
+        outcome,
+        metadata.as_ref(),
+    )
+    .emit();
+    if let Some(metadata) = &metadata {
+        apply_aviationstack_metadata(flight, metadata.clone());
+    }
+    metadata
+}
+
+/// Whether the flight has arrived. Aviationstack does not always report an
+/// arrival, so one hours past its expected arrival counts too.
+fn is_over(metadata: &AviationstackFlightMetadata, now: Timestamp) -> bool {
+    match metadata.arrival_actual {
+        Some(arrival) => arrival <= now,
+        None => metadata
+            .arrival_estimated
+            .or(metadata.arrival_scheduled)
+            .is_some_and(|arrival| arrival + SignedDuration::from_hours(4) <= now),
+    }
+}
+
+fn is_arrival(emit: &Emit) -> bool {
+    matches!(emit, Emit::Descent | Emit::Approach | Emit::Landing { .. })
+}
+
+/// The chat line for `emit`. It mentions an owner who asked for it at the start
+/// of the arrival, at landing, and when tracking ends before a landing, since
+/// no landing line will follow then.
+fn announcement(flight: &TrackedFlight, emit: &Emit, now: Timestamp) -> String {
+    let line = format_emit(flight, emit, now);
+    let mention = flight.ping_owner
+        && match emit {
+            Emit::Descent | Emit::Approach => !flight.arrival_announced,
+            Emit::Landing { .. } | Emit::PendingExpired => true,
+            // On the ground after an arrival: it has landed.
+            Emit::TrackingLost => {
+                !(flight.arrival_announced && flight.phase == FlightPhase::Ground)
+            }
+            _ => false,
+        };
+    if mention {
+        format::msg::owner_ping(&flight.tracked_by, line)
+    } else {
+        line
+    }
+}
+
 /// On the `!track` initial poll: if the flight has a callsign and no route yet,
 /// resolve it. Keyed on `flight.callsign` so it covers both a callsign the Seed
 /// just resolved (hex track) and one known from the request.
@@ -932,9 +1093,25 @@ where
     let mut messages: Vec<String> = Vec::new();
     let mut deferred_commands = Vec::new();
 
+    for flight in &mut state.flights {
+        let Some(date) = awaited_date(flight) else {
+            continue;
+        };
+        if poll_readiness(flight, now) != PollReadiness::Due {
+            continue;
+        }
+        tokio::select! {
+            biased;
+            _ = lifecycle.wait_for_cancellation() => return Ok(None),
+            _ = lookup_schedule(flight, date, aviation_client, now) => {}
+        }
+        changed = true;
+    }
+
     let mut poll_tasks: TaskGroup<PollAttempt> = TaskGroup::new(lifecycle, "flight poll children");
     let mut fetch_results: Vec<PollAttempt> = Vec::new();
 
+    let mut start_delay = std::time::Duration::ZERO;
     for (child_index, flight) in state.flights.iter().enumerate() {
         let readiness = poll_readiness(flight, now);
         match poll_plan(flight, readiness, now) {
@@ -949,7 +1126,7 @@ where
                     "Pending Expired must not queue Route Resolution"
                 );
                 for emit in &update.emits {
-                    messages.push(format_emit(flight, emit, now));
+                    messages.push(announcement(flight, emit, now));
                 }
                 if let Some(reason) = update.removal {
                     match reason {
@@ -981,12 +1158,13 @@ where
         poll_tasks
             .spawn(
                 format!("poll-{child_index}"),
-                poll_child(cancellation, id, plan, ac)
+                poll_child(cancellation, start_delay, id, plan, ac)
                     // Spawned tasks start detached; keep their HTTP spans under
                     // the caller's `tracker.poll_cycle`.
                     .in_current_span(),
             )
             .await;
+        start_delay += POLL_SPACING;
     }
 
     let child_cancellation = poll_tasks.cancellation_token();
@@ -1098,8 +1276,9 @@ where
         );
 
         for emit in &update.emits {
-            let msg = format_emit(&state.flights[idx], emit, now);
-            messages.push(msg);
+            let flight = &mut state.flights[idx];
+            messages.push(announcement(flight, emit, now));
+            flight.arrival_announced |= is_arrival(emit);
         }
 
         if let Some(reason) = update.removal {
@@ -1146,14 +1325,19 @@ type PollAttempt = Option<(FlightIdentifier, Observation)>;
 /// One poll child. Cancellation drops an in-flight provider request too: the
 /// child has no side effects (results are applied by the parent), and one
 /// fetch can take 2 × `POLL_TIMEOUT`, longer than the shutdown drain.
+/// `start_delay` spaces out the children of one sweep.
 async fn poll_child<P: AdsbProvider>(
     cancellation: tokio_util::sync::CancellationToken,
+    start_delay: std::time::Duration,
     id: FlightIdentifier,
     plan: AdsbLookup,
     provider: P,
 ) -> PollAttempt {
     cancellation
-        .run_until_cancelled(fetch_observation(plan, &provider))
+        .run_until_cancelled(async {
+            tokio::time::sleep(start_delay).await;
+            fetch_observation(plan, &provider).await
+        })
         .await
         .map(|observation| (id, observation))
 }
@@ -1212,6 +1396,7 @@ mod poll_task_group_tests {
         let cancellation = tokio_util::sync::CancellationToken::new();
         let child = tokio::spawn(poll_child(
             cancellation.clone(),
+            std::time::Duration::ZERO,
             FlightIdentifier::Callsign("DLH1".to_owned()),
             AdsbLookup::Hex {
                 hex: "3c6444".to_owned(),
@@ -1269,6 +1454,38 @@ mod tests {
             "Takeoff must be appended: {response}"
         );
         assert!(response.starts_with("Tracke DLH1929 Okayge | "));
+    }
+
+    /// Losing the signal means "landed unseen" before a landing line, and
+    /// nothing after one.
+    #[test]
+    fn arrival_ping_is_sent_once_per_step_and_not_after_landing() {
+        let landing = Emit::Landing {
+            takeoff_at: None,
+            elsewhere: None,
+        };
+        for (phase, arrival_announced, emit, pinged) in [
+            (FlightPhase::Descent, false, Emit::Descent, true),
+            (FlightPhase::Approach, false, Emit::Approach, true),
+            (FlightPhase::Approach, true, Emit::Approach, false),
+            (FlightPhase::Ground, true, landing, true),
+            (FlightPhase::Cruise, false, Emit::TrackingLost, true),
+            (FlightPhase::Approach, true, Emit::TrackingLost, true),
+            (FlightPhase::Ground, true, Emit::TrackingLost, false),
+            (FlightPhase::Cruise, false, Emit::Cruise, false),
+        ] {
+            let mut flight = TrackedFlight {
+                phase,
+                arrival_announced,
+                ping_owner: true,
+                ..tracked_flight()
+            };
+            let now = dt("2026-04-18T12:00:00Z");
+            let line = announcement(&flight, &emit, now);
+            assert_eq!(line.starts_with("@alice "), pinged, "{line}");
+            flight.ping_owner = false;
+            assert!(!announcement(&flight, &emit, now).contains("@alice"));
+        }
     }
 
     /// `!track` rejects a codeshare alias of a tracked flight before spending

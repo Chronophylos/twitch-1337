@@ -5,6 +5,7 @@
 //! `pub(super)` so `client.rs` can deserialize them.
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff::fmt::temporal::Pieces;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use serde::{Deserialize, Serialize};
@@ -245,6 +246,13 @@ impl AviationstackFlightMetadata {
             .as_ref()
             .cloned()
             .or_else(|| self.departure_actual.as_ref().cloned())
+    }
+
+    pub(super) fn departs_on(&self, date: Date) -> bool {
+        self.flight_date
+            .as_deref()
+            .and_then(|value| value.trim().parse::<Date>().ok())
+            == Some(date)
     }
 
     /// Status for chat / logic: prefer Aviationstack's value, but when it still

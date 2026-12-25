@@ -4,10 +4,13 @@ use jiff::{SignedDuration, Timestamp};
 use crate::aviation::AviationstackFlightMetadata;
 
 use super::TrackedFlight;
+use super::schedule::awaited_date;
 
 /// User-facing wording for this module.
 pub mod msg {
     use std::fmt::Display;
+
+    use jiff::civil::Date;
 
     pub const FLIGHT_TIME_UNKNOWN: &str = "unbekannt (Takeoff nicht beobachtet)";
 
@@ -51,6 +54,15 @@ pub mod msg {
     }
     pub fn adsb_visible(prefix: impl Display) -> String {
         format!("{prefix} ist jetzt im ADS-B sichtbar")
+    }
+    pub fn schedule_not_found(prefix: impl Display, date: Date) -> String {
+        format!(
+            "{prefix}: kein Flugplan für den {} gefunden, wird nicht mehr getrackt",
+            date.strftime("%d.%m.%Y")
+        )
+    }
+    pub fn owner_ping(login: &str, line: impl Display) -> String {
+        format!("@{login} {line}")
     }
     pub fn pending_expired(prefix: impl Display) -> String {
         format!("{prefix} ist nicht im ADS-B aufgetaucht, wird nicht mehr getrackt")
@@ -316,7 +328,11 @@ pub(crate) fn msg_adsb_visible(flight: &TrackedFlight) -> String {
 }
 
 pub(crate) fn msg_pending_expired(flight: &TrackedFlight) -> String {
-    msg::pending_expired(format_flight_prefix(flight))
+    let prefix = format_flight_prefix(flight);
+    match awaited_date(flight) {
+        Some(date) => msg::schedule_not_found(prefix, date),
+        None => msg::pending_expired(prefix),
+    }
 }
 
 #[cfg(test)]

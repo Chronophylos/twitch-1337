@@ -1,11 +1,13 @@
 use async_trait::async_trait;
 use eyre::Result;
+use jiff::civil::Date;
 
-use crate::aviation::types::{FlightRoute, NearbyAircraft};
+use crate::aviation::tracker::FlightIdentifier;
+use crate::aviation::types::{AviationstackFlightMetadata, FlightRoute, NearbyAircraft};
 
 use super::AviationClient;
 
-/// ADS-B position and route lookups used by the flight-tracker poll loop.
+/// ADS-B position, route and schedule lookups used by the flight-tracker poll loop.
 #[async_trait]
 pub trait AdsbProvider: Send + Sync {
     async fn get_aircraft_by_hex(&self, hex: &str) -> Result<Option<NearbyAircraft>>;
@@ -17,6 +19,15 @@ pub trait AdsbProvider: Send + Sync {
     async fn get_flight_route(&self, callsign: &str) -> Result<Option<FlightRoute>>;
     async fn resolve_callsign(&self, input: &str) -> String;
     fn aviationstack_enabled(&self) -> bool;
+    /// The flight's record for its departure `date`.
+    async fn get_flight_on(
+        &self,
+        _identifier: &FlightIdentifier,
+        _callsign: Option<&str>,
+        _date: Date,
+    ) -> Result<Option<AviationstackFlightMetadata>> {
+        Ok(None)
+    }
 }
 
 #[async_trait]
@@ -43,5 +54,15 @@ impl AdsbProvider for AviationClient {
 
     fn aviationstack_enabled(&self) -> bool {
         self.aviationstack_enabled()
+    }
+
+    async fn get_flight_on(
+        &self,
+        identifier: &FlightIdentifier,
+        callsign: Option<&str>,
+        date: Date,
+    ) -> Result<Option<AviationstackFlightMetadata>> {
+        self.get_aviationstack_flight_metadata(identifier, callsign, Some(date))
+            .await
     }
 }

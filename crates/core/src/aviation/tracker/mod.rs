@@ -17,6 +17,7 @@ pub(crate) mod state;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::time::Duration;
@@ -33,11 +34,12 @@ pub mod msg {
     pub const INVALID_IDENTIFIER: &str = "Ungültiges callsign/hex";
 }
 
-/// Maximum number of simultaneously tracked flights.
-pub const MAX_TRACKED_FLIGHTS: usize = 12;
+/// Maximum number of simultaneously tracked flights. With [`POLL_SPACING`] a
+/// sweep over all of them must fit into [`POLL_FAST`].
+pub const MAX_TRACKED_FLIGHTS: usize = 24;
 
 /// Maximum number of flights a single user can track.
-pub const MAX_FLIGHTS_PER_USER: usize = 3;
+pub const MAX_FLIGHTS_PER_USER: usize = 6;
 
 /// Most flights that may sit pending on ADS-B with no Aviationstack schedule
 /// (each holds its slot up to 24 h), so unknown callsigns cannot fill every
@@ -55,6 +57,9 @@ pub const TRACKING_LOST_REMOVAL: Duration = Duration::from_secs(1800);
 pub const POLL_FAST: Duration = Duration::from_secs(30);
 pub const POLL_NORMAL: Duration = Duration::from_secs(60);
 pub const POLL_SLOW: Duration = Duration::from_secs(120);
+/// Gap between the lookups of one sweep: the free ADS-B APIs allow one request
+/// per second and answer a burst with 429, which parks them.
+pub(crate) const POLL_SPACING: Duration = Duration::from_secs(1);
 /// Timeout for a single live ADS-B lookup.
 pub const POLL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Timeout for adsbdb route fetch.
@@ -269,6 +274,20 @@ pub struct TrackedFlight {
     pub scheduled_departure_at: Option<Timestamp>,
     #[serde(default)]
     pub last_adsb_poll_at: Option<Timestamp>,
+    /// Requested departure date, local to the departure airport. Until the
+    /// schedule for that day is known, the flight is not looked up on ADS-B:
+    /// the same number flies on other days too.
+    #[serde(default)]
+    pub flight_date: Option<Date>,
+    /// Last schedule lookup for `flight_date`, whatever its outcome.
+    #[serde(default)]
+    pub schedule_checked_at: Option<Timestamp>,
+    /// The owner asked to be mentioned at arrival.
+    #[serde(default)]
+    pub ping_owner: bool,
+    /// Descent, approach or landing was already announced.
+    #[serde(default)]
+    pub arrival_announced: bool,
 
     /// Divert Watch state. Not persisted: a restart starts the watch fresh,
     /// so it can never cause an alert.
@@ -378,6 +397,10 @@ pub fn build_flight_view(state: &FlightTrackerState, now: Timestamp) -> Vec<Trac
 pub enum TrackerCommand {
     Track {
         identifier: FlightIdentifier,
+        /// Departure date; `None` tracks the current flight.
+        date: Option<Date>,
+        /// Mention the owner at arrival.
+        ping: bool,
         requested_by: String,
         requested_by_id: String,
         reply_to: ReplyTo,

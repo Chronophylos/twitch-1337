@@ -128,6 +128,7 @@ where
         command_list.push(Arc::new(aviation::commands::track::TrackCommand::new(
             tx.clone(),
             services.settings.clone(),
+            services.clock.clone(),
         )));
         command_list.push(Arc::new(aviation::commands::untrack::UntrackCommand::new(
             tx,
