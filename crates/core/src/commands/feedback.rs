@@ -101,7 +101,10 @@ where
         }
 
         let sender = &ctx.privmsg.sender;
-        let stamp = match self.cooldown.try_acquire(&sender.login).await {
+        let stamp = match ctx
+            .try_acquire_cooldown(&self.cooldown, &sender.login)
+            .await
+        {
             Ok(stamp) => stamp,
             Err(remaining) => {
                 ctx.sender

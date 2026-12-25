@@ -1,7 +1,8 @@
 //! Runs a chat command for the viewer Aurora is talking to (ADR-0026).
 //!
-//! The run keeps the viewer's identity, so cooldowns, limits and ownership are
-//! theirs, but never their admin rights ([`CommandContext::is_admin`]). Replies
+//! The run keeps the viewer's identity, so limits and ownership are theirs,
+//! but it skips their cooldowns ([`CommandContext::try_acquire_cooldown`]) and
+//! never has their admin rights ([`CommandContext::is_admin`]). Replies
 //! are captured for the model; lines a command posts to the channel, such as a
 //! ping's mentions, still reach chat. The command runs inside the `!ai` task,
 //! so it shares that task's [`CommandTaskGroup`](super::CommandTaskGroup) and
