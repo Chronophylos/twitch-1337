@@ -298,7 +298,10 @@ impl PingAdminCommand {
         L: LoginCredentials,
     {
         let user = &ctx.privmsg.sender.login;
-        if let Err(remaining) = self.membership_cooldown.try_acquire(user).await {
+        if let Err(remaining) = ctx
+            .try_acquire_cooldown(&self.membership_cooldown, user)
+            .await
+        {
             debug!(user = %user, remaining_secs = remaining.as_secs(), join, "!p join/leave on cooldown");
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&self.settings, remaining))

@@ -158,7 +158,7 @@ where
             }
         };
         let user = &ctx.privmsg.sender.login;
-        if let Err(remaining) = self.cooldown.try_acquire(user).await {
+        if let Err(remaining) = ctx.try_acquire_cooldown(&self.cooldown, user).await {
             debug!(user = %user, remaining_secs = remaining.as_secs(), "!track on cooldown");
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&ctx.settings, remaining))

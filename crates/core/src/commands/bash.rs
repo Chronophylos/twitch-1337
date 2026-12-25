@@ -330,7 +330,10 @@ where
                 .await;
             return Ok(());
         };
-        if let Err(remaining) = self.cooldown.try_acquire(&ctx.user_key.to_string()).await {
+        if let Err(remaining) = ctx
+            .try_acquire_cooldown(&self.cooldown, &ctx.user_key.to_string())
+            .await
+        {
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&self.settings, remaining))
                 .await;
