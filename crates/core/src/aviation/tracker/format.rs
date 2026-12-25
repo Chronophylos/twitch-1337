@@ -52,6 +52,12 @@ pub mod msg {
     pub fn tracking_lost(name: impl Display) -> String {
         format!("{name} Signal verloren, wird nicht mehr getrackt")
     }
+    pub fn signal_gap(prefix: impl Display, arrival: Option<impl Display>) -> String {
+        let arrival = arrival
+            .map(|at| format!(" (Ankunft ca. {at} Uhr)"))
+            .unwrap_or_default();
+        format!("{prefix} hat gerade kein ADS-B-Signal{arrival}, wird weiter getrackt")
+    }
     pub fn adsb_visible(prefix: impl Display) -> String {
         format!("{prefix} ist jetzt im ADS-B sichtbar")
     }
@@ -321,6 +327,15 @@ pub(crate) fn msg_tracking_lost(flight: &TrackedFlight) -> String {
         .as_deref()
         .unwrap_or(flight.identifier.as_str());
     msg::tracking_lost(name)
+}
+
+pub(crate) fn msg_signal_gap(flight: &TrackedFlight) -> String {
+    msg::signal_gap(
+        format_flight_prefix(flight),
+        flight
+            .expected_arrival_at
+            .map(|at| crate::util::to_berlin(at).strftime("%H:%M")),
+    )
 }
 
 pub(crate) fn msg_adsb_visible(flight: &TrackedFlight) -> String {

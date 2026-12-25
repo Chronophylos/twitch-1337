@@ -678,6 +678,8 @@ async fn handle_track<T, L>(
         schedule_checked_at: None,
         ping_owner: ping,
         arrival_announced: false,
+        expected_arrival_at: None,
+        signal_gap: false,
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
