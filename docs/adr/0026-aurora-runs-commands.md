@@ -53,7 +53,8 @@ Dedicated tools stay: their typed arguments and results serve the model better.
 
 - Good: a new command works through Aurora without a tool of its own.
 - Good: the worst an injection can do is what any viewer can do by typing, in
-  the name of the viewer who started the Turn.
+  the name of the viewer who started the Turn, only without the wait between
+  commands.
 - Accepted cost: mods have to type mod commands themselves.
 - Accepted cost: a command must use `CommandContext::is_admin` for admin checks
   and `ChatSender` for answers. One that answers another way has to report it.
@@ -61,3 +62,4 @@ Dedicated tools stay: their typed arguments and results serve the model better.
 ## Amendments
 
 - 2026-12-24 (#1057): `!news` is gone, and with it the only command that answered by whisper; the tool result no longer has a note for that.
+- 2026-12-25 (#1062): a delegated run skips the viewer's per-user cooldowns and a Turn may run six commands instead of three, because one request can need several commands or a second try. `track_flight` and `untrack_flight` run their commands the same way.
