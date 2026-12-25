@@ -1,5 +1,9 @@
+use jiff::civil::{Date, Time};
+use jiff::tz::Offset;
 use jiff::{SignedDuration, Timestamp};
 use tokio::time::Duration;
+
+use crate::aviation::airport_coords;
 
 use super::{TargetConfirmation, TrackedFlight};
 
@@ -19,6 +23,12 @@ const PENDING_SCHEDULED_EXPIRE_AFTER: SignedDuration = SignedDuration::from_hour
 const PENDING_UNKNOWN_FAST_AFTER_TRACK: SignedDuration = SignedDuration::from_mins(10);
 const PENDING_UNKNOWN_NORMAL_AFTER_TRACK: SignedDuration = SignedDuration::from_hours(6);
 const PENDING_UNKNOWN_EXPIRE_AFTER: SignedDuration = SignedDuration::from_hours(24);
+
+/// Wait between schedule lookups for a flight tracked by date. Aviationstack
+/// free plan has 100 requests a month.
+const SCHEDULE_LOOKUP_INTERVAL: SignedDuration = SignedDuration::from_hours(6);
+/// Slack around the departure day, whose time zone is only estimated.
+const DEPARTURE_DAY_MARGIN: SignedDuration = SignedDuration::from_hours(4);
 
 use super::{FlightPhase, POLL_FAST, POLL_NORMAL, POLL_SLOW};
 
@@ -51,9 +61,55 @@ pub(crate) fn is_pending_adsb(flight: &TrackedFlight) -> bool {
 }
 
 /// Pending on ADS-B with no Aviationstack schedule: such a flight holds its
-/// slot for the `PENDING_UNKNOWN_EXPIRE_AFTER` window.
+/// slot for the `PENDING_UNKNOWN_EXPIRE_AFTER` window. A flight tracked by date
+/// has no schedule yet; a known route shows that its number exists.
 pub(crate) fn is_pending_unknown(flight: &TrackedFlight) -> bool {
-    is_pending_adsb(flight) && flight.scheduled_departure_at.is_none()
+    is_pending_adsb(flight)
+        && flight.scheduled_departure_at.is_none()
+        && (flight.flight_date.is_none() || flight.route.is_none())
+}
+
+/// The departure date of a flight whose schedule for that day is still unknown.
+pub(crate) fn awaited_date(flight: &TrackedFlight) -> Option<Date> {
+    flight
+        .flight_date
+        .filter(|_| flight.scheduled_departure_at.is_none() && is_pending_adsb(flight))
+}
+
+/// When to look up the schedule for `date`: the day at the departure airport,
+/// plus a margin. The baked airport table has no time zones, so the offset is
+/// estimated from the longitude; without a route the day is Berlin's.
+fn schedule_lookup_window(flight: &TrackedFlight, date: Date) -> (Timestamp, Timestamp) {
+    let midnight = date.to_datetime(Time::midnight());
+    let day_start = flight
+        .route
+        .as_ref()
+        .and_then(|(origin, _)| airport_coords(origin))
+        .and_then(|(_, lon, _)| {
+            let offset = Offset::from_seconds((lon * 240.0) as i32).ok()?;
+            offset.to_timestamp(midnight).ok()
+        })
+        .unwrap_or_else(|| crate::util::resolve_berlin_time(midnight).timestamp());
+    (
+        day_start - DEPARTURE_DAY_MARGIN,
+        day_start + SignedDuration::from_hours(24) + DEPARTURE_DAY_MARGIN,
+    )
+}
+
+/// Readiness of the next schedule lookup, not of an ADS-B poll.
+fn schedule_lookup_readiness(flight: &TrackedFlight, date: Date, now: Timestamp) -> PollReadiness {
+    let (starts_at, ends_at) = schedule_lookup_window(flight, date);
+    // A past date still gets its first lookup: the flight may be in the air.
+    let next_at = flight
+        .schedule_checked_at
+        .map_or(starts_at, |at| at + SCHEDULE_LOOKUP_INTERVAL);
+    if flight.schedule_checked_at.is_some() && now >= ends_at {
+        PollReadiness::Expired
+    } else if next_at <= now {
+        PollReadiness::Due
+    } else {
+        PollReadiness::NotDue(next_at.min(ends_at))
+    }
 }
 
 pub(crate) fn live_poll_interval(flight: &TrackedFlight) -> Duration {
@@ -156,7 +212,12 @@ pub(crate) fn next_due_after_last_poll(
         .unwrap_or(now)
 }
 
+/// Readiness of the flight's next lookup: its schedule while [`awaited_date`]
+/// is set, ADS-B otherwise.
 pub(crate) fn poll_readiness(flight: &TrackedFlight, now: Timestamp) -> PollReadiness {
+    if let Some(date) = awaited_date(flight) {
+        return schedule_lookup_readiness(flight, date, now);
+    }
     let next_due = if is_pending_adsb(flight) {
         match pending_poll_schedule(flight, now) {
             PendingPollSchedule::Expired => return PollReadiness::Expired,
@@ -234,6 +295,73 @@ mod tests {
                 PendingPollSchedule::Expired => None,
             };
             assert_eq!(interval, expected, "{departure:?} at {now}");
+        }
+    }
+
+    #[test]
+    fn schedule_lookups_cover_the_departure_day_at_the_origin() {
+        use PollReadiness::{Due, Expired, NotDue};
+        // Midnight on the 20th is 22:00Z in Berlin, about 05:00Z in New York
+        // and 14:40Z in Tokyo, by longitude.
+        // (origin, last lookup, now, expected)
+        for (origin, checked, now, expected) in [
+            (
+                None,
+                None,
+                "2026-04-18T10:00:00Z",
+                NotDue(dt("2026-04-19T18:00:00Z")),
+            ),
+            (None, None, "2026-04-19T18:00:00Z", Due),
+            (Some("RJTT"), None, "2026-04-19T11:00:00Z", Due),
+            (Some("KJFK"), None, "2026-04-19T18:00:00Z", {
+                let day = pending_flight_from("KJFK");
+                NotDue(schedule_lookup_window(&day, DAY).0)
+            }),
+            (
+                None,
+                Some("2026-04-19T18:00:00Z"),
+                "2026-04-19T19:00:00Z",
+                NotDue(dt("2026-04-20T00:00:00Z")),
+            ),
+            // The last lookup of the day still happens before giving up.
+            (
+                None,
+                Some("2026-04-20T18:00:00Z"),
+                "2026-04-21T00:00:00Z",
+                Due,
+            ),
+            (
+                None,
+                Some("2026-04-21T00:00:00Z"),
+                "2026-04-21T02:00:00Z",
+                Expired,
+            ),
+        ] {
+            let flight = TrackedFlight {
+                schedule_checked_at: checked.map(dt),
+                ..origin.map_or_else(dated_flight, pending_flight_from)
+            };
+            assert_eq!(
+                poll_readiness(&flight, dt(now)),
+                expected,
+                "{origin:?} checked {checked:?} at {now}"
+            );
+        }
+    }
+
+    const DAY: Date = Date::constant(2026, 4, 20);
+
+    fn dated_flight() -> TrackedFlight {
+        TrackedFlight {
+            flight_date: Some(DAY),
+            ..pending_flight()
+        }
+    }
+
+    fn pending_flight_from(origin: &str) -> TrackedFlight {
+        TrackedFlight {
+            route: Some((origin.to_string(), "EDDF".to_string())),
+            ..dated_flight()
         }
     }
 

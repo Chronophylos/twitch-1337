@@ -107,6 +107,7 @@ impl FlightTrackerDebugEvent {
                 "route": route_summary(flight),
                 "scheduled_departure_at": flight.scheduled_departure_at.map(format_ts),
                 "aircraft_type": flight.aircraft_type,
+                "flight_date": flight.flight_date.map(|date| date.to_string()),
             }))
     }
     pub(crate) fn track_started(flight: &TrackedFlight) -> Self {

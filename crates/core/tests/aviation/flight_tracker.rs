@@ -256,6 +256,84 @@ async fn aviationstack_resolved_future_flight_strict_chills_without_adsb_lookup(
     bot.shutdown().await;
 }
 
+/// The same number flies every day: today's flight is on ADS-B when the
+/// tracking starts, and only the record of the requested date may be used.
+#[tokio::test]
+async fn dated_flight_waits_for_its_day_and_pings_its_owner_at_arrival() {
+    // From 14:00 to the next morning, so the 1337 tracker stays silent.
+    let mut bot = TestBotBuilder::new()
+        .at(ts("2026-04-19T12:00:00Z"))
+        .with_config(enable_aviationstack)
+        .with_settings(set_aviationstack_enabled)
+        .spawn()
+        .await;
+    let record = |date: &str, landed: Option<&str>| {
+        json!({
+            "flight_date": date,
+            "flight": { "iata": "LH1929", "icao": "DLH1929" },
+            "departure": { "iata": "BER", "scheduled": format!("{date}T06:00:00Z") },
+            "arrival": { "iata": "MUC", "actual": landed },
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path("/flights"))
+        .and(query_param("flight_iata", "LH1929"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [
+            record("2026-04-19", Some("2026-04-19T07:10:00Z")),
+            record("2026-04-20", None),
+        ] })))
+        .mount(&bot.adsb_mock)
+        .await;
+
+    bot.send("alice", "!track LH1929 2026-04-20 ping").await;
+    let ack = bot.expect_say(Duration::from_secs(5)).await;
+    let date = "2026-04-20".parse().unwrap();
+    assert!(ack.contains(&tracker_msg::awaiting_schedule(date)), "{ack}");
+    assert_eq!(request_count(&bot, "/flights").await, 0);
+
+    // The path also answered the route lookup of `!track`; from here on it
+    // counts ADS-B lookups.
+    let before = request_count(&bot, "/callsign/DLH1929").await;
+    let on_adsb = |alt: Value, rate| {
+        let mut near_munich = aircraft("3c6497", Some("DLH1929"), alt, 20.0, rate);
+        near_munich["lat"] = json!(48.6);
+        near_munich["lon"] = json!(11.8);
+        adsb(&[near_munich])
+    };
+    get("/callsign/DLH1929", on_adsb(json!(12000), -1800))
+        .mount(&bot.adsb_mock)
+        .await;
+    get("/hex/3C6497", on_adsb(json!("ground"), 0))
+        .mount(&bot.adsb_mock)
+        .await;
+
+    bot.clock.set(ts("2026-04-19T20:00:00Z"));
+    let deadline = tokio::time::Instant::now() + common::GENEROUS_WAIT;
+    let scheduled = Some(ts("2026-04-20T06:00:00Z"));
+    while persisted_flight(&bot).await.scheduled_departure_at != scheduled {
+        assert!(tokio::time::Instant::now() < deadline, "no schedule");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(request_count(&bot, "/callsign/DLH1929").await, before);
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    bot.clock.set(ts("2026-04-20T06:50:00Z"));
+    let visible = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(!visible.contains("@alice"), "{visible}");
+    let descent = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(
+        descent.contains("@alice") && descent.contains(&format_msg::descent("")),
+        "{descent}"
+    );
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    bot.clock.set(ts("2026-04-20T07:10:00Z"));
+    let landed = bot.expect_say(Duration::from_secs(5)).await;
+    assert!(landed.contains("@alice"), "{landed}");
+
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn track_per_user_cooldown_blocks_second_aviationstack_lookup() {
     let mut bot = aviationstack_bot().await;
