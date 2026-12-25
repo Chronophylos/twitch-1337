@@ -17,8 +17,8 @@ use crate::twitch::ChatSender;
 use crate::util::clock::Clock;
 
 use super::{
-    CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState, HexSource,
-    TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
+    ArrivalPingError, CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState,
+    HexSource, TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
     decision_event::{DebugHttpOutcome, FlightTrackerDebugEvent},
     format::{self, msg_aviationstack_info, msg_track_started},
     metadata::{
@@ -429,6 +429,26 @@ async fn process_latency_sensitive_command(
             reply.send(removed).ok();
             None
         }
+        TrackerCommand::SetArrivalPing {
+            identifier,
+            requested_by_id,
+            ping,
+            reply,
+        } => {
+            let result = match find_flight_index(&state.flights, &identifier) {
+                None => Err(ArrivalPingError::NotTracked),
+                Some(idx) if state.flights[idx].tracked_by_id != requested_by_id => {
+                    Err(ArrivalPingError::NotOwner)
+                }
+                Some(idx) => {
+                    state.flights[idx].ping_owner = ping;
+                    save_tracker_state(data_dir, state).await;
+                    Ok(())
+                }
+            };
+            reply.send(result).ok();
+            None
+        }
         other => Some(other),
     }
 }
@@ -509,7 +529,9 @@ pub(crate) async fn process_command<T, L>(
             )
             .await;
         }
-        cmd @ (TrackerCommand::Snapshot { .. } | TrackerCommand::DeleteFromWeb { .. }) => {
+        cmd @ (TrackerCommand::Snapshot { .. }
+        | TrackerCommand::DeleteFromWeb { .. }
+        | TrackerCommand::SetArrivalPing { .. }) => {
             let _ = process_latency_sensitive_command(cmd, state, data_dir, clock).await;
         }
     }

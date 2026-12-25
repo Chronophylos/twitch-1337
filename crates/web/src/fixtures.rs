@@ -245,6 +245,7 @@ pub fn tracked_flights() -> Vec<TrackedFlightView> {
             altitude_ft: Some(34000),
             ground_speed_kts: Some(450.0),
             last_seen_secs_ago: Some(12),
+            ..Default::default()
         },
         TrackedFlightView {
             identifier: "N172SP".into(),
@@ -254,6 +255,7 @@ pub fn tracked_flights() -> Vec<TrackedFlightView> {
             altitude_ft: None,
             ground_speed_kts: Some(8.0),
             last_seen_secs_ago: Some(240),
+            ..Default::default()
         },
     ]
 }

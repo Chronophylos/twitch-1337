@@ -235,10 +235,10 @@ async fn commands_past_the_turn_budget_are_not_run() {
     bot.shutdown().await;
 }
 
-/// "G9 650" works, one Turn tracks several flights, and the tracker's answers
+/// "G9 650" works, one Turn handles several flights, and the tracker's answers
 /// from its own task reach the model.
 #[tokio::test]
-async fn aurora_tracks_and_untracks_several_flights_in_one_turn() {
+async fn aurora_manages_several_tracked_flights_in_one_turn() {
     let mut bot = TestBotBuilder::new()
         .at("2026-12-25T19:00:00Z".parse().unwrap())
         .with_ai()
@@ -247,7 +247,11 @@ async fn aurora_tracks_and_untracks_several_flights_in_one_turn() {
                 api_key: SecretString::new("test-key".into()),
             });
         })
-        .with_settings(|o| o.aviationstack.enabled = Some(true))
+        .with_settings(|o| {
+            o.aviationstack.enabled = Some(true);
+            // Four rounds of tools and the answer.
+            o.ai.aurora.max_turn_rounds = Some(5);
+        })
         .spawn()
         .await;
     // A known route, so a flight without a schedule is not a pending-unknown one.
@@ -280,6 +284,21 @@ async fn aurora_tracks_and_untracks_several_flights_in_one_turn() {
     push_round(
         &bot,
         &[
+            (
+                "set_flight_ping",
+                json!({ "flight": "G9 650", "ping": true }),
+            ),
+            (
+                "set_flight_ping",
+                json!({ "flight": "G9682", "ping": false }),
+            ),
+            ("set_flight_ping", json!({ "flight": "DLH9", "ping": true })),
+        ],
+    );
+    push_round(&bot, &[("list_tracked_flights", json!({}))]);
+    push_round(
+        &bot,
+        &[
             ("untrack_flight", json!({ "flight": "G9 650" })),
             ("untrack_flight", json!({ "flight": "DLH9" })),
         ],
@@ -299,7 +318,29 @@ async fn aurora_tracks_and_untracks_several_flights_in_one_turn() {
     assert_eq!(parse(&tracked[2]), json!({"error": "invalid_flight"}));
     assert_eq!(parse(&tracked[3])["error"], "invalid_arguments");
 
-    let untracked = round_results(&bot, 1);
+    let pings: Vec<_> = round_results(&bot, 1).iter().map(|r| parse(r)).collect();
+    assert_eq!(
+        pings,
+        [
+            json!({ "flight": "G9650", "ping": true }),
+            json!({ "flight": "G9682", "ping": false }),
+            json!({ "error": "not_tracked" }),
+        ]
+    );
+    let listed = parse(&round_results(&bot, 2)[0]);
+    let expected = [
+        ("G9650", "2026-12-30", true),
+        ("G9682", "2027-01-14", false),
+    ];
+    for (i, (flight, date, ping)) in expected.into_iter().enumerate() {
+        let entry = &listed["flights"][i];
+        assert_eq!(entry["requested"], flight, "{listed}");
+        assert_eq!(entry["owner_login"], "alice", "{listed}");
+        assert_eq!(entry["flight_date"], date, "{listed}");
+        assert_eq!(entry["arrival_ping"], ping, "{listed}");
+    }
+
+    let untracked = round_results(&bot, 3);
     let flights = std::fs::read_to_string(bot.data_dir.path().join("flights.ron")).unwrap();
     assert!(
         !flights.contains("G9650") && flights.contains("G9682"),
@@ -307,6 +348,24 @@ async fn aurora_tracks_and_untracks_several_flights_in_one_turn() {
     );
     let answer = reply(&untracked[1]);
     assert!(answer.contains(&tracker_msg::not_found("DLH9")), "{answer}");
+
+    // Only the owner may change the ping, also when a mod asks.
+    push_round(
+        &bot,
+        &[(
+            "set_flight_ping",
+            json!({ "flight": "G9682", "ping": true }),
+        )],
+    );
+    bot.llm.push_tool_message(DONE);
+    let tags = [("user-id", "777"), ("badges", "moderator/1"), ("mod", "1")];
+    let line = privmsg_with(&bot.channel, "modbert", "!ai ping alice", &tags);
+    bot.transport.inject.send(line).await.unwrap();
+    assert_eq!(bot.expect_reply(WAIT).await, DONE);
+    assert_eq!(
+        parse(&results(&bot)[0]),
+        json!({ "error": "not_your_flight" })
+    );
 
     bot.shutdown().await;
 }

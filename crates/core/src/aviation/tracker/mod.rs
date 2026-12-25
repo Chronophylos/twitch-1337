@@ -371,8 +371,8 @@ pub struct FlightTrackerState {
     pub unsaved: bool,
 }
 
-/// Read projection of [`TrackedFlight`] for the web dashboard.
-#[derive(Clone, Debug, serde::Serialize)]
+/// Read projection of [`TrackedFlight`] for the web dashboard and Aurora.
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct TrackedFlightView {
     pub identifier: String,
     pub callsign: Option<String>,
@@ -381,6 +381,13 @@ pub struct TrackedFlightView {
     pub altitude_ft: Option<i64>,
     pub ground_speed_kts: Option<f64>,
     pub last_seen_secs_ago: Option<u64>,
+    /// Callsign or hex as it was asked for, e.g. `LH400` for `DLH400`.
+    pub requested: String,
+    pub route: Option<(String, String)>,
+    pub flight_date: Option<Date>,
+    /// Berlin time, `YYYY-MM-DD HH:MM`.
+    pub scheduled_departure: Option<String>,
+    pub arrival_ping: bool,
 }
 
 /// Converts the tracked flights in `state` into a snapshot of [`TrackedFlightView`]s.
@@ -406,8 +413,24 @@ pub fn build_flight_view(state: &FlightTrackerState, now: Timestamp) -> Vec<Trac
             last_seen_secs_ago: f
                 .last_seen
                 .map(|seen| now.duration_since(seen).as_secs().max(0) as u64),
+            requested: f.identifier.to_string(),
+            route: f.route.clone(),
+            flight_date: f.flight_date,
+            scheduled_departure: f.scheduled_departure_at.map(|at| {
+                crate::util::to_berlin(at)
+                    .strftime("%Y-%m-%d %H:%M")
+                    .to_string()
+            }),
+            arrival_ping: f.ping_owner,
         })
         .collect()
+}
+
+/// Why an Arrival Ping was not changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArrivalPingError {
+    NotTracked,
+    NotOwner,
 }
 
 /// Commands sent from chat command handlers to the flight tracker task.
@@ -435,6 +458,13 @@ pub enum TrackerCommand {
     DeleteFromWeb {
         identifier: String,
         reply: tokio::sync::oneshot::Sender<Option<String>>,
+    },
+    /// Switch the Arrival Ping of a flight `requested_by_id` owns.
+    SetArrivalPing {
+        identifier: String,
+        requested_by_id: String,
+        ping: bool,
+        reply: tokio::sync::oneshot::Sender<Result<(), ArrivalPingError>>,
     },
 }
 
