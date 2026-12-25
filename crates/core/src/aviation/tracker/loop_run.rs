@@ -217,6 +217,7 @@ fn command_span(cmd: &TrackerCommand) -> Span {
         TrackerCommand::Untrack { .. } => "untrack",
         TrackerCommand::Snapshot { .. } => "snapshot",
         TrackerCommand::DeleteFromWeb { .. } => "delete_from_web",
+        TrackerCommand::SetArrivalPing { .. } => "set_arrival_ping",
     };
     info_span!(parent: None, "tracker.command", aviation.tracker.command = kind)
 }

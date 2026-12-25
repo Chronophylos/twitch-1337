@@ -434,6 +434,8 @@ async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
             "run_command",
             "track_flight",
             "untrack_flight",
+            "set_flight_ping",
+            "list_tracked_flights",
             "track_shipment",
             "lookup_stock",
             "web_search",

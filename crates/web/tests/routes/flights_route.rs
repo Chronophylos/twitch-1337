@@ -116,6 +116,7 @@ fn spawn_tracker(state: &mut twitch_1337_web::WebState, seen_secs: u64) {
                         altitude_ft: Some(34000),
                         ground_speed_kts: Some(450.0),
                         last_seen_secs_ago: Some(seen_secs),
+                        ..Default::default()
                     }])
                     .ok();
             }
