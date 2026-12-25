@@ -577,7 +577,12 @@ async fn visible_assigned_hex_then_one_empty_poll_keeps_flight_within_grace_wind
 
     // Keep returning empty past TRACKING_LOST_REMOVAL measured from the last
     // visible poll. The flight is removed and the loss is announced.
-    bot.clock.advance(SignedDuration::from_mins(31));
+    // One long jump would look like an outage, which does not count.
+    for _ in 0..4 {
+        bot.clock.advance(SignedDuration::from_mins(5));
+        bot.expect_silent(Duration::from_millis(200)).await;
+    }
+    bot.clock.advance(SignedDuration::from_mins(5));
     let lost = bot.expect_say(Duration::from_secs(5)).await;
     assert!(
         lost.contains(&format_msg::tracking_lost("")),

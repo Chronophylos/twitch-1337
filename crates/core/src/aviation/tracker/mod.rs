@@ -35,7 +35,7 @@ pub mod msg {
 }
 
 /// Maximum number of simultaneously tracked flights. With [`POLL_SPACING`] a
-/// sweep over all of them must fit into [`POLL_FAST`].
+/// sweep over all of them must fit into [`POLL_FAST`] once each is polled by hex.
 pub const MAX_TRACKED_FLIGHTS: usize = 24;
 
 /// Maximum number of flights a single user can track.
@@ -63,8 +63,8 @@ pub(crate) const MIN_ARRIVAL_ESTIMATE_SPEED_KTS: f64 = 250.0;
 pub const POLL_FAST: Duration = Duration::from_secs(30);
 pub const POLL_NORMAL: Duration = Duration::from_secs(60);
 pub const POLL_SLOW: Duration = Duration::from_secs(120);
-/// Gap between the lookups of one sweep: the free ADS-B APIs allow one request
-/// per second and answer a burst with 429, which parks them.
+/// Gap between the requests of one sweep: adsb.fi allows one request per second
+/// and answers a burst with 429, which parks it.
 pub(crate) const POLL_SPACING: Duration = Duration::from_secs(1);
 /// Timeout for a single live ADS-B lookup.
 pub const POLL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -301,6 +301,10 @@ pub struct TrackedFlight {
     /// In a Signal Gap: announced, and no confirmed sighting since.
     #[serde(default)]
     pub signal_gap: bool,
+    /// How long ADS-B has answered without this aircraft since it was last
+    /// visible. Time without an answer (outage, restart) does not count.
+    #[serde(default)]
+    pub absent_secs: i64,
 
     /// Divert Watch state. Not persisted: a restart starts the watch fresh,
     /// so it can never cause an alert.

@@ -1,10 +1,10 @@
-//! HTTP client for ADS-B aggregators (adsb.lol + fallbacks), adsbdb and
+//! HTTP client for ADS-B aggregators (adsb.fi, FlyItalyADSB, adsb.lol), adsbdb and
 //! Aviationstack.
 //!
 //! The single shared `AviationClient` (struct + constructors below) talks to
 //! three distinct upstreams, one per submodule:
-//! - `adsb`: adsb.lol position aggregation (+ fallback aggregators, backend
-//!   health, merge).
+//! - `adsb`: position aggregation (primary aggregators, rationed backup,
+//!   backend health, merge).
 //! - `adsbdb`: route/airline lookup + IATA→ICAO callsign resolution.
 //! - `aviationstack`: flight-metadata enrichment.
 
@@ -27,10 +27,12 @@ use aviationstack::AviationstackConfig;
 
 const ADSBDB_BASE_URL: &str = "https://api.adsbdb.com/v0";
 const ADSBDB_HOST: &str = "api.adsbdb.com";
-const ADSBLOL_BASE_URL: &str = "https://api.adsb.lol/v2";
-const AIRPLANES_LIVE_BASE_URL: &str = "https://api.airplanes.live/v2";
 const ADSBFI_BASE_URL: &str = "https://opendata.adsb.fi/api/v2";
-const ADSBONE_BASE_URL: &str = "https://api.adsb.one/v2";
+const FLYITALYADSB_BASE_URL: &str = "https://api.flyitalyadsb.com/api/aircraft/v2";
+const ADSBLOL_BASE_URL: &str = "https://api.adsb.lol/v2";
+/// Shortest time between two requests to adsb.lol, which allows 500 a day per
+/// IP without a key.
+const ADSBLOL_INTERVAL: Duration = Duration::from_secs(180);
 const ADSB_AGGREGATOR_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Cooldown duration a backend is parked for after a 429 or error streak.
@@ -89,6 +91,7 @@ impl AviationClient {
                 parked_until: now,
                 error_streak: 0,
                 last_park_reason: None,
+                next_backup_at: now,
             })
             .collect();
         Self {
@@ -105,11 +108,25 @@ impl AviationClient {
 
     fn default_adsb_aggregators() -> Vec<AdsbAggregator> {
         vec![
-            AdsbAggregator::readsb_v2("adsb.lol", ADSBLOL_BASE_URL.to_owned()),
-            AdsbAggregator::readsb_v2("airplanes.live", AIRPLANES_LIVE_BASE_URL.to_owned()),
             AdsbAggregator::readsb_v2("adsb.fi", ADSBFI_BASE_URL.to_owned()),
-            AdsbAggregator::readsb_v2("ADSB.One", ADSBONE_BASE_URL.to_owned()),
+            AdsbAggregator::readsb_v2("adsb.lol", ADSBLOL_BASE_URL.to_owned())
+                .into_backup(ADSBLOL_INTERVAL),
         ]
+    }
+
+    /// Add FlyItalyADSB as a second primary aggregator.
+    pub fn with_flyitalyadsb(mut self, api_key: SecretString) -> Self {
+        self.adsb_aggregators.push(
+            AdsbAggregator::readsb_v2("FlyItalyADSB", FLYITALYADSB_BASE_URL.to_owned())
+                .with_api_key(api_key),
+        );
+        self.health.lock().push(BackendHealth {
+            parked_until: Instant::now(),
+            error_streak: 0,
+            last_park_reason: None,
+            next_backup_at: Instant::now(),
+        });
+        self
     }
 
     /// Enable Aviationstack flight-metadata enrichment.

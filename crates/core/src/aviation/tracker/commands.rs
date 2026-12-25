@@ -680,6 +680,7 @@ async fn handle_track<T, L>(
         arrival_announced: false,
         expected_arrival_at: None,
         signal_gap: false,
+        absent_secs: 0,
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,
@@ -1156,6 +1157,7 @@ where
         let ac = aviation_client.clone();
         let id = flight.identifier.clone();
         let plan = plan_adsb_lookup(flight);
+        let spacing = POLL_SPACING * plan.max_requests();
         let cancellation = poll_tasks.cancellation_token();
         poll_tasks
             .spawn(
@@ -1166,7 +1168,7 @@ where
                     .in_current_span(),
             )
             .await;
-        start_delay += POLL_SPACING;
+        start_delay += spacing;
     }
 
     let child_cancellation = poll_tasks.cancellation_token();

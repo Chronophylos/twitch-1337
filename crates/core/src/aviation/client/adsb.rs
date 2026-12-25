@@ -1,11 +1,12 @@
-//! adsb.lol position aggregation: the readsb-v2/adsb.fi aggregator set, the
-//! per-backend health/parking state machine, the merge of per-backend aircraft
-//! lists into a coverage superset, and the `get_aircraft_by_*` entry points.
+//! Position aggregation: the readsb-v2 aggregator set, the per-backend
+//! health/parking state machine, the merge of per-backend aircraft lists into a
+//! coverage superset, and the `get_aircraft_by_*` entry points.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eyre::Result;
+use secrecy::{ExposeSecret as _, SecretString};
 use tracing::{debug, error, warn};
 
 use crate::aviation::FlightIdentifier;
@@ -31,6 +32,8 @@ pub(super) struct BackendHealth {
     pub(super) error_streak: u8,
     /// Last refusal reason that triggered a park; used to dedupe repeated WARN logs.
     pub(super) last_park_reason: Option<String>,
+    /// Earliest next request to a backup aggregator.
+    pub(super) next_backup_at: Instant,
 }
 
 /// Quantize `seen_pos` into a freshness bucket (lower = fresher). Missing,
@@ -105,11 +108,30 @@ fn merge_aircraft(per_backend: Vec<Vec<NearbyAircraft>>) -> Vec<NearbyAircraft> 
 pub(in crate::aviation) struct AdsbAggregator {
     name: &'static str,
     base_url: String,
+    api_key: Option<SecretString>,
+    /// Set on a backup: asked only when the primaries return no aircraft, and
+    /// at most once per interval.
+    backup_interval: Option<Duration>,
 }
 
 impl AdsbAggregator {
     pub(in crate::aviation) fn readsb_v2(name: &'static str, base_url: String) -> Self {
-        Self { name, base_url }
+        Self {
+            name,
+            base_url,
+            api_key: None,
+            backup_interval: None,
+        }
+    }
+
+    pub(super) fn with_api_key(mut self, api_key: SecretString) -> Self {
+        self.api_key = Some(api_key);
+        self
+    }
+
+    pub(super) fn into_backup(mut self, interval: Duration) -> Self {
+        self.backup_interval = Some(interval);
+        self
     }
 }
 
@@ -149,6 +171,8 @@ enum AdsbFetchError {
     /// Non-retryable send error.
     Fatal(eyre::Report),
 }
+
+type AdsbFetchResult = std::result::Result<AdsbAircraftResponse, AdsbFetchError>;
 
 /// Which per-backend failure to log once the merge outcome is known.
 #[derive(Debug, Clone, Copy)]
@@ -191,6 +215,25 @@ fn select_callsign_aircraft(
 }
 
 impl AviationClient {
+    /// Reserve a request to each backup that is not parked and may be asked again.
+    fn claim_backups(&self) -> Vec<usize> {
+        let now = Instant::now();
+        let mut health = self.health.lock();
+        self.adsb_aggregators
+            .iter()
+            .zip(health.iter_mut())
+            .enumerate()
+            .filter_map(|(i, (aggregator, h))| {
+                let interval = aggregator.backup_interval?;
+                if h.parked_until > now || h.next_backup_at > now {
+                    return None;
+                }
+                h.next_backup_at = now + interval;
+                Some(i)
+            })
+            .collect()
+    }
+
     fn live_backend_indices(&self) -> Vec<usize> {
         let now = Instant::now();
         let health = self.health.lock();
@@ -278,13 +321,37 @@ impl AviationClient {
         self
     }
 
+    async fn fetch_from(
+        &self,
+        indices: &[usize],
+        endpoint: AdsbEndpoint<'_>,
+    ) -> Vec<(usize, &'static str, AdsbFetchResult)> {
+        futures_util::future::join_all(indices.iter().map(|&idx| {
+            let aggregator = &self.adsb_aggregators[idx];
+            let url = endpoint.url(aggregator);
+            async move {
+                let result = self.fetch_adsb_response_once(aggregator, &url).await;
+                (idx, aggregator.name, result)
+            }
+        }))
+        .await
+    }
+
     async fn fetch_adsb_merged(&self, endpoint: AdsbEndpoint<'_>) -> Result<AdsbAircraftResponse> {
         if self.adsb_aggregators.is_empty() {
             return Err(eyre::eyre!("No ADS-B aggregators configured"));
         }
 
-        let live = self.live_backend_indices();
-        if live.is_empty() {
+        let mut live = self.live_backend_indices();
+        live.retain(|&idx| self.adsb_aggregators[idx].backup_interval.is_none());
+        let mut results = self.fetch_from(&live, endpoint).await;
+        let found = results
+            .iter()
+            .any(|(_, _, result)| result.as_ref().is_ok_and(|resp| !resp.aircraft.is_empty()));
+        if !found {
+            results.extend(self.fetch_from(&self.claim_backups(), endpoint).await);
+        }
+        if results.is_empty() {
             let configured_backends = self.adsb_aggregators.len();
             let parked_backends = self.parked_backend_count();
             self.log_aggregate_adsb_outage(endpoint.kind(), parked_backends, Some("all_parked"));
@@ -295,16 +362,6 @@ impl AviationClient {
                 parked_backends
             ));
         }
-
-        let futures = live.iter().map(|&idx| {
-            let aggregator = &self.adsb_aggregators[idx];
-            let url = endpoint.url(aggregator);
-            async move {
-                let result = self.fetch_adsb_response_once(aggregator, &url).await;
-                (idx, aggregator.name, result)
-            }
-        });
-        let results = futures_util::future::join_all(futures).await;
 
         let mut per_backend: Vec<Vec<NearbyAircraft>> = Vec::new();
         let mut last_error: Option<eyre::Report> = None;
@@ -339,8 +396,8 @@ impl AviationClient {
                     last_provider_outcome = Some(format!("{name}:rate_limited:429"));
                     last_error = Some(eyre::eyre!("{name} returned 429"));
                 }
-                Err(AdsbFetchError::ProviderRefused { status }) if status == 403 => {
-                    let should_warn = self.park_backend(idx, "forbidden_403");
+                Err(AdsbFetchError::ProviderRefused { status }) if matches!(status, 401 | 403) => {
+                    let should_warn = self.park_backend(idx, &format!("refused_{status}"));
                     if should_warn {
                         warn!(
                             provider = name,
@@ -352,7 +409,7 @@ impl AviationClient {
                             status, "ADS-B aggregator refused request; parking"
                         );
                     }
-                    last_provider_outcome = Some(format!("{name}:forbidden_parked:403"));
+                    last_provider_outcome = Some(format!("{name}:refused_parked:{status}"));
                     last_error = Some(eyre::eyre!("{name} returned {status}"));
                 }
                 Err(AdsbFetchError::ProviderRefused { status }) => {
@@ -360,7 +417,7 @@ impl AviationClient {
                         provider = name,
                         status, "ADS-B aggregator returned client response"
                     );
-                    // Non-403 4xx still feeds the error streak so a backend
+                    // Any other 4xx still feeds the error streak so a backend
                     // persistently refusing requests eventually parks.
                     self.record_retryable_error(idx);
                     last_provider_outcome = Some(format!("{name}:client_response:{status}"));
@@ -435,29 +492,34 @@ impl AviationClient {
         &self,
         aggregator: &AdsbAggregator,
         url: &str,
-    ) -> std::result::Result<AdsbAircraftResponse, AdsbFetchError> {
-        let resp = self
-            .http
-            .get(url)
-            .timeout(self.adsb_aggregator_timeout)
-            .send_traced()
-            .await
-            .map_err(|e| {
-                let error = eyre::eyre!("Failed to send request to {}: {e}", aggregator.name);
-                if e.is_timeout() {
-                    AdsbFetchError::Timeout(error)
-                } else if e.is_connect() {
-                    AdsbFetchError::Retryable(error)
-                } else {
-                    // Only known-retryable transport failures (timeout, connect) get
-                    // retried; all other send errors are treated as fatal.
-                    AdsbFetchError::Fatal(error)
-                }
-            })?;
+    ) -> AdsbFetchResult {
+        let mut request = self.http.get(url).timeout(self.adsb_aggregator_timeout);
+        if let Some(api_key) = &aggregator.api_key {
+            request = request.header("X-Api-Key", api_key.expose_secret());
+        }
+        let resp = request.send_traced().await.map_err(|e| {
+            let error = eyre::eyre!("Failed to send request to {}: {e}", aggregator.name);
+            if e.is_timeout() {
+                AdsbFetchError::Timeout(error)
+            } else if e.is_connect() {
+                AdsbFetchError::Retryable(error)
+            } else {
+                // Only known-retryable transport failures (timeout, connect) get
+                // retried; all other send errors are treated as fatal.
+                AdsbFetchError::Fatal(error)
+            }
+        })?;
 
         let status = resp.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(AdsbFetchError::RateLimited);
+        }
+        // FlyItalyADSB, the one with a key, documents 404 for an aircraft it
+        // does not see now.
+        if status == reqwest::StatusCode::NOT_FOUND && aggregator.api_key.is_some() {
+            return Ok(AdsbAircraftResponse {
+                aircraft: Vec::new(),
+            });
         }
         if status.is_client_error() {
             return Err(AdsbFetchError::ProviderRefused {
@@ -809,8 +871,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn merged_query_parks_backend_on_429_and_403() {
-        for status in [429, 403] {
+    async fn merged_query_parks_backend_on_429_401_and_403() {
+        for status in [429, 401, 403] {
             let (a, b) = tokio::join!(MockServer::start(), MockServer::start());
             Mock::given(method("GET"))
                 .and(path("/hex/3c6589"))
@@ -838,6 +900,39 @@ mod tests {
                 "{status}: A parked"
             );
             assert_eq!(b.received_requests().await.unwrap().len(), 2);
+        }
+    }
+
+    /// adsb.lol allows 500 requests a day.
+    #[tokio::test]
+    async fn backup_is_asked_only_on_a_primary_miss_and_once_per_interval() {
+        let (primary, backup) = tokio::join!(MockServer::start(), MockServer::start());
+        for hex in ["3c6589", "aaa111"] {
+            Mock::given(method("GET"))
+                .and(path(format!("/hex/{hex}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(aircraft_response("DLH1")))
+                .mount(if hex == "3c6589" { &primary } else { &backup })
+                .await;
+        }
+        // Keyed: any other aircraft is a 404, which is a miss.
+        let client = test_client_with_aggregators(vec![
+            AdsbAggregator::readsb_v2("primary", primary.uri())
+                .with_api_key(SecretString::new("key".into())),
+            AdsbAggregator::readsb_v2("backup", backup.uri()).into_backup(Duration::from_secs(60)),
+        ]);
+        for (hex, found, backup_requests) in [
+            ("3c6589", true, 0),
+            ("aaa111", true, 1),
+            ("aaa111", false, 1),
+            ("3c6589", true, 1),
+        ] {
+            let aircraft = client.get_aircraft_by_hex(hex).await.unwrap();
+            assert_eq!(aircraft.is_some(), found, "{hex}");
+            assert_eq!(
+                backup.received_requests().await.unwrap().len(),
+                backup_requests,
+                "{hex}"
+            );
         }
     }
 
