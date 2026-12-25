@@ -296,7 +296,12 @@ async fn prepare(
     // `api_key` remains in config.toml as a secret and is not dashboard-managed.
     let aviation_client = {
         let av_settings = settings_handle.load().aviationstack.clone();
-        build_aviation_client(config.aviationstack.as_ref(), &av_settings)
+        build_aviation_client(config.aviationstack.as_ref(), &av_settings).map(|client| {
+            match &config.flyitalyadsb {
+                Some(flyitalyadsb) => client.with_flyitalyadsb(flyitalyadsb.api_key.clone()),
+                None => client,
+            }
+        })
     };
 
     // AMP: same invariant as DHL below, log and disable, never abort startup.

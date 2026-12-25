@@ -45,6 +45,13 @@ client_secret = "your_client_secret"
 # [aviationstack]
 # api_key = "your_aviationstack_api_key_here"
 
+# Optional: FlyItalyADSB, a second radar source for flight lookups and !track
+# beside adsb.fi. The api_key is a secret and the entire config surface.
+# Get a free key at https://flyitalyadsb.com/data/api/ (30 requests/min,
+# 300,000/month). Adding or removing the section needs a restart.
+# [flyitalyadsb]
+# api_key = "your_flyitalyadsb_api_key_here"
+
 # Optional: DHL Shipment Tracking - Unified API, backing Aurora's
 # track_shipment tool. The api_key is a secret and is the entire config
 # surface — its presence enables the tool, its absence hides the tool

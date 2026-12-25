@@ -2,7 +2,7 @@
 //! tables, flight tracking, and the flight commands.
 //!
 //! Submodules:
-//! - `client`: HTTP clients (adsb.lol, adsbdb, Aviationstack).
+//! - `client`: HTTP clients (ADS-B aggregators, adsbdb, Aviationstack).
 //! - `commands`: command handlers (`random_flight`, `track`, etc).
 //! - `location`: embedded data tables + IATA/ICAO predicates.
 //! - `tracker`: long-running flight tracker task.

@@ -14,6 +14,7 @@ use crate::aviation::{AdsbProvider, NearbyAircraft};
 
 use super::FlightIdentifier;
 use super::HexSource;
+use super::POLL_SPACING;
 use super::POLL_TIMEOUT;
 use super::ROUTE_FETCH_TIMEOUT;
 use super::TrackedFlight;
@@ -41,6 +42,22 @@ pub(crate) enum AdsbLookup {
     },
     /// No hex plan and no callsign candidates — Observation is a Miss.
     None,
+}
+
+impl AdsbLookup {
+    /// Most requests to one aggregator this lookup can make, [`POLL_SPACING`]
+    /// apart.
+    pub(crate) fn max_requests(&self) -> u32 {
+        match self {
+            Self::Hex { .. } => 1,
+            Self::Callsigns {
+                candidates,
+                hex_fallback,
+                ..
+            } => candidates.len() as u32 + u32::from(hex_fallback.is_some()),
+            Self::None => 0,
+        }
+    }
 }
 
 /// Plan the ADS-B lookup for a Due Tracked Flight (O1: Poll Cycle owns this).
@@ -115,6 +132,7 @@ pub(crate) async fn fetch_observation<P: AdsbProvider>(
                 Ok(Err(_)) | Err(_) => hex_fallback_on_error,
             };
             if retry_hex && let Some(hex) = hex_fallback {
+                tokio::time::sleep(POLL_SPACING).await;
                 let hex_result =
                     tokio::time::timeout(POLL_TIMEOUT, provider.get_aircraft_by_hex(&hex)).await;
                 Observation {
@@ -216,7 +234,10 @@ pub(crate) async fn poll_aircraft_by_callsign_aliases<P: AdsbProvider>(
     preferred_hex: Option<&str>,
 ) -> Result<Result<Option<NearbyAircraft>, eyre::Report>, tokio::time::error::Elapsed> {
     let mut last = Ok(Ok(None));
-    for callsign in candidates {
+    for (i, callsign) in candidates.iter().enumerate() {
+        if i > 0 {
+            tokio::time::sleep(POLL_SPACING).await;
+        }
         let result = tokio::time::timeout(
             POLL_TIMEOUT,
             provider.get_aircraft_by_callsign(callsign, preferred_hex),

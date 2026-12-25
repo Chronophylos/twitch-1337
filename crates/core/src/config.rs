@@ -58,6 +58,13 @@ pub struct AviationstackBootstrap {
     pub api_key: SecretString,
 }
 
+/// Bootstrap-only FlyItalyADSB configuration. The api_key is the whole
+/// surface: its presence adds the network to the flight tracker's sources.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FlyItalyAdsbBootstrap {
+    pub api_key: SecretString,
+}
+
 /// Bootstrap-only DHL configuration. The api_key is the whole surface:
 /// its presence is the enable switch. Unlike aviationstack there is no
 /// settings-store section — AI tools have no per-tool dashboard toggles.
@@ -195,6 +202,8 @@ pub struct Configuration {
     #[serde(default)]
     pub aviationstack: Option<AviationstackBootstrap>,
     #[serde(default)]
+    pub flyitalyadsb: Option<FlyItalyAdsbBootstrap>,
+    #[serde(default)]
     pub dhl: Option<DhlBootstrap>,
     #[serde(default)]
     pub ipinfo: Option<IpinfoBootstrap>,
@@ -233,6 +242,7 @@ impl Configuration {
                 mouths: Mouths::default(),
             },
             aviationstack: None,
+            flyitalyadsb: None,
             dhl: None,
             ipinfo: None,
             amp: None,
@@ -285,6 +295,14 @@ pub fn validate_config(config: &Configuration) -> Result<()> {
         .is_some_and(|av| av.api_key.expose_secret().trim().is_empty())
     {
         bail!("aviationstack.api_key cannot be empty when aviationstack is configured");
+    }
+
+    if config
+        .flyitalyadsb
+        .as_ref()
+        .is_some_and(|f| f.api_key.expose_secret().trim().is_empty())
+    {
+        bail!("flyitalyadsb.api_key cannot be empty when flyitalyadsb is configured");
     }
 
     if config
@@ -437,12 +455,15 @@ mod tests {
     fn blank_secrets_are_rejected() {
         type SetSecret = fn(&mut Configuration, SecretString);
         let blank = || SecretString::new("   ".into());
-        let cases: [(&str, SetSecret); 7] = [
+        let cases: [(&str, SetSecret); 8] = [
             ("[ai.keys]", |cfg, s| {
                 cfg.ai = Some(AiBootstrap {
                     api_key: None,
                     keys: std::collections::HashMap::from([("openrouter".into(), s)]),
                 });
+            }),
+            ("flyitalyadsb.api_key", |cfg, s| {
+                cfg.flyitalyadsb = Some(FlyItalyAdsbBootstrap { api_key: s });
             }),
             ("dhl.api_key", |cfg, s| {
                 cfg.dhl = Some(DhlBootstrap { api_key: s });

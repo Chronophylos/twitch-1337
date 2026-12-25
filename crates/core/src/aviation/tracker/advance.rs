@@ -341,6 +341,7 @@ pub(super) fn seed_from_observation(
     // The assigned aircraft is visible on ADS-B (any confirmation kind); anchor
     // the tracking-lost timer, separate from `last_seen`.
     flight.last_visible_at = Some(now);
+    flight.absent_secs = 0;
 
     let direct_target_confirmed = raw_confirmation.is_target_confirmed();
     let sticky_confirmation =
@@ -485,7 +486,7 @@ pub(crate) fn advance_flight(
 ) -> FlightUpdate {
     let mut update = FlightUpdate::default();
     let was_pending = is_pending_adsb(flight);
-    flight.last_adsb_poll_at = Some(now);
+    let previous_poll_at = flight.last_adsb_poll_at.replace(now);
 
     let removal_threshold =
         SignedDuration::try_from(TRACKING_LOST_REMOVAL).unwrap_or(SignedDuration::ZERO);
@@ -518,9 +519,13 @@ pub(crate) fn advance_flight(
                 flight.polls_since_change = flight.polls_since_change.saturating_add(1);
             } else if let Some(last_visible_at) = flight.last_visible_at {
                 let lost_duration = now.duration_since(last_visible_at);
-                if now >= removal_at(flight, last_visible_at) {
+                // Capped, so an outage or restart counts as one short absence.
+                let since_poll = now.duration_since(previous_poll_at.unwrap_or(last_visible_at));
+                flight.absent_secs += since_poll.min(lost_threshold).as_secs();
+                let absent = SignedDuration::from_secs(flight.absent_secs) >= removal_threshold;
+                if absent && now >= removal_at(flight, last_visible_at) {
                     push_tracking_lost(&mut update, flight, lost_duration.as_secs());
-                } else if lost_duration >= removal_threshold
+                } else if absent
                     && !flight.signal_gap
                     && flight.expected_arrival_at.is_none_or(|at| now < at)
                 {
@@ -1005,20 +1010,37 @@ mod tests {
     }
 
     #[test]
-    fn miss_removes_flight_only_after_removal_threshold() {
-        let mut f = pending_flight();
-        f.last_visible_at = Some(dt("2026-04-18T12:00:00Z"));
-        // 5 min: past the lost threshold (300 s) but under removal (1800 s).
-        let upd = advance_flight(&mut f, &miss(true), dt("2026-04-18T12:05:00Z"));
-        assert_eq!(upd.removal, None);
-        assert!(upd.emits.is_empty());
-
-        let upd = advance_flight(&mut f, &miss(true), dt("2026-04-18T12:31:00Z"));
-        assert_eq!(
-            upd.removal,
-            Some(RemovalReason::TrackingLost { secs: 31 * 60 })
-        );
-        assert_eq!(upd.emits, vec![Emit::TrackingLost]);
+    fn flight_is_removed_after_half_an_hour_of_misses_outages_excluded() {
+        // (minutes without an answer from ADS-B, whether each poll in them
+        // failed or none ran, minute of the removal). An outage counts as at
+        // most one 5-minute absence.
+        for (outage, polls_fail, removed_at) in
+            [(0..0, false, 30), (1..60, true, 89), (1..60, false, 85)]
+        {
+            let mut f = pending_flight();
+            let start = dt("2026-04-18T12:00:00Z");
+            f.last_visible_at = Some(start);
+            f.last_adsb_poll_at = Some(start);
+            let mut removed = None;
+            for min in 1..120 {
+                let obs = match (outage.contains(&min), polls_fail) {
+                    (true, false) => continue,
+                    (true, true) => Observation {
+                        used_hex: true,
+                        outcome: PollOutcome::Error,
+                    },
+                    (false, _) => miss(true),
+                };
+                let upd = advance_flight(&mut f, &obs, start + SignedDuration::from_mins(min));
+                if upd.removal.is_some() {
+                    assert_eq!(upd.emits, vec![Emit::TrackingLost]);
+                    removed = Some(min);
+                    break;
+                }
+                assert!(upd.emits.is_empty());
+            }
+            assert_eq!(removed, Some(removed_at), "{outage:?} {polls_fail}");
+        }
     }
 
     /// Seen at noon, `nm` north of Munich at 450 kt, then once more without a
@@ -1080,8 +1102,11 @@ mod tests {
             (vec!["", "DLH1929"], true),
         ] {
             let mut f = flight_leaving_coverage(1_800.0);
-            let mut now = dt("2026-04-18T12:31:00Z");
-            advance_flight(&mut f, &miss(true), now);
+            let mut now = dt("2026-04-18T12:00:00Z");
+            for _ in 0..31 {
+                now += SignedDuration::from_mins(1);
+                advance_flight(&mut f, &miss(true), now);
+            }
             assert!(f.signal_gap);
 
             let mut upd = FlightUpdate::default();
