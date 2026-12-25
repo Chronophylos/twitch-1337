@@ -209,7 +209,10 @@ where
             reply(err(ReplyEmoteCategory::Unavailable, msg::DISABLED)).await;
             return Ok(());
         }
-        if let Err(remaining) = self.cooldown.try_acquire(&ctx.privmsg.sender.login).await {
+        if let Err(remaining) = ctx
+            .try_acquire_cooldown(&self.cooldown, &ctx.privmsg.sender.login)
+            .await
+        {
             reply(cooldown_reply(&self.settings, remaining)).await;
             return Ok(());
         }

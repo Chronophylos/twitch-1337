@@ -15,6 +15,7 @@ use crate::ai::emote_stats_tool::EmoteStatsTool;
 use crate::ai::emote_tool::SearchEmotesTool;
 use crate::ai::external_commands::{Catalogs, SearchExternalCommandsTool};
 use crate::ai::flight_tool::PlanFlightTool;
+use crate::ai::flight_tracking_tool::{TrackFlightTool, UntrackFlightTool};
 use crate::ai::network_tool::LookupNetworkTool;
 use crate::ai::packages_tool::SearchPackagesTool;
 use crate::ai::reminder_tool::SetReminderTool;
@@ -59,6 +60,10 @@ pub(super) fn ai_tools(
         primary_channel: services.channel.clone(),
     });
     toolbox.add(RunCommandTool);
+    if services.aviation_tracker_tx.is_some() {
+        toolbox.add(TrackFlightTool);
+        toolbox.add(UntrackFlightTool);
+    }
     if let Some(dhl) = &services.dhl {
         toolbox.add(ShipmentTool(dhl.clone()));
     }

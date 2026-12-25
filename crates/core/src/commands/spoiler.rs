@@ -151,7 +151,7 @@ where
 
         // Charge before any request goes out, in the same lock as the check,
         // so a burst of concurrent invocations admits only one.
-        if let Err(remaining) = self.cooldown.try_acquire(user).await {
+        if let Err(remaining) = ctx.try_acquire_cooldown(&self.cooldown, user).await {
             debug!(user = %user, remaining_secs = remaining.as_secs(), "Spoiler command on cooldown");
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&self.settings, remaining))

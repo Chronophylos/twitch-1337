@@ -432,6 +432,8 @@ async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
             "run_bash",
             "set_reminder",
             "run_command",
+            "track_flight",
+            "untrack_flight",
             "track_shipment",
             "lookup_stock",
             "web_search",

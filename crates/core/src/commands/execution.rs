@@ -17,6 +17,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 use std::task::{Poll, Waker};
+use std::time::{Duration, Instant};
 
 use eyre::Result;
 use parking_lot::Mutex;
@@ -31,6 +32,7 @@ use super::{
     Command, CommandId, CommandRegistry, ExecutionClass, normalize_username,
     reply_emotes::{ReplyEmoteCategory, error_reply},
 };
+use crate::cooldown::PerUserCooldown;
 use crate::settings::{CommandExecutionSettings, SettingsHandle};
 use crate::twitch::ChatSender;
 
@@ -197,6 +199,20 @@ where
                     .twitch
                     .hidden_admins
                     .contains(&self.privmsg.sender.id))
+    }
+
+    /// Check and charge a per-user `cooldown`. A delegated run is free: a Turn
+    /// may need several commands or a second try, and the `!ai` cooldown and
+    /// the tools' call limits already bound it (ADR-0026).
+    pub async fn try_acquire_cooldown(
+        &self,
+        cooldown: &PerUserCooldown,
+        user: &str,
+    ) -> std::result::Result<Instant, Duration> {
+        if self.delegated {
+            return Ok(Instant::now());
+        }
+        cooldown.try_acquire(user).await
     }
 }
 

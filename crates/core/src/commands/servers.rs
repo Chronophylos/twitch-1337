@@ -163,7 +163,7 @@ where
         let user = &ctx.privmsg.sender.login;
         // Charge before the AMP request so concurrent invocations can't all
         // slip past; a free answer (ambiguous, not found) refunds it.
-        let stamp = match self.cooldown.try_acquire(user).await {
+        let stamp = match ctx.try_acquire_cooldown(&self.cooldown, user).await {
             Ok(stamp) => stamp,
             Err(remaining) => {
                 ctx.sender

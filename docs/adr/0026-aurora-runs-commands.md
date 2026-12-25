@@ -26,8 +26,11 @@ make it run a command the viewer never asked for.
 ## Decision
 
 Option 2. `run_command` takes a chat line and resolves its trigger like the
-dispatcher does. Cooldowns, limits and ownership are those of the viewer who
-started the Turn, so they can stop tracking their own flight.
+dispatcher does. Limits and ownership are those of the viewer who started the
+Turn, so they can stop tracking their own flight. Per-user cooldowns do not
+apply (`CommandContext::try_acquire_cooldown`): one request can need several
+commands. The `!ai` cooldown and the limit per Turn bound it instead. A Ping
+keeps its cooldown, because that protects the people it mentions.
 
 - **Rights.** Permission in the catalog is per command, but some open commands
   have mod-only subcommands or let mods change other people's things. Every
@@ -35,7 +38,8 @@ started the Turn, so they can stop tracking their own flight.
   always false in a delegated run. That covers hidden admins, who are matched
   by user id and have no badge. Commands marked mod-only are refused outright.
 - **No nesting.** `!ai` and `@grok` are refused, and so are suspended and
-  disabled commands. A Turn runs at most three commands.
+  disabled commands. A Turn runs at most six commands, so a refused one can be
+  corrected and run again.
 - **Output.** Replies go to the model instead of chat, also when another task
   such as the flight tracker answers. A line meant for the channel, such as a
   ping's mentions, is still posted. The tool result says which of these
