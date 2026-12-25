@@ -51,6 +51,8 @@ fn pending_flight(tracked_at: Timestamp) -> TrackedFlight {
         schedule_checked_at: None,
         ping_owner: false,
         arrival_announced: false,
+        expected_arrival_at: None,
+        signal_gap: false,
         divert: Default::default(),
         dest_lat: None,
         dest_lon: None,

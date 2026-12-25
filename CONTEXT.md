@@ -79,9 +79,16 @@ The stage of flight inferred from telemetry — Ground, Takeoff, Climb, Cruise,
 Descent, Approach, Landing (or Unknown).
 _Avoid_: stage, state (reserve "state" for the persisted record).
 
+**Signal Gap**:
+The time in which a Tracked Flight that is still expected to be in the air has no
+ADS-B signal, such as over an ocean. It is announced once and lasts at most until
+some time after the expected arrival.
+_Avoid_: blackout, outage (reserve "outage" for an unreachable ADS-B source).
+
 **Tracking Lost**:
 A Tracked Flight removed because its assigned aircraft stopped appearing on ADS-B
-for longer than the grace window.
+for longer than the grace window or Signal Gap allows, or came back from a Signal
+Gap on another flight.
 _Avoid_: dropped, timed out.
 
 **Pending Expired**:

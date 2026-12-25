@@ -113,7 +113,9 @@ fn schedule_lookup_readiness(flight: &TrackedFlight, date: Date, now: Timestamp)
 }
 
 pub(crate) fn live_poll_interval(flight: &TrackedFlight) -> Duration {
-    if flight.polls_since_change < 5
+    if flight.signal_gap {
+        POLL_SLOW
+    } else if flight.polls_since_change < 5
         || matches!(
             flight.phase,
             FlightPhase::Takeoff | FlightPhase::Approach | FlightPhase::Landing

@@ -51,8 +51,14 @@ pub const MAX_PENDING_UNKNOWN_PER_USER: usize = 1;
 
 /// No data threshold before declaring tracking lost.
 pub const TRACKING_LOST_THRESHOLD: Duration = Duration::from_secs(300);
-/// Time after tracking lost before auto-removing.
+/// Time without a signal before a flight is removed, or enters a Signal Gap if
+/// it is still expected to be in the air.
 pub const TRACKING_LOST_REMOVAL: Duration = Duration::from_secs(1800);
+/// Longest Signal Gap of a cruising flight whose arrival cannot be estimated.
+pub(crate) const SIGNAL_GAP_MAX_UNKNOWN: SignedDuration = SignedDuration::from_hours(6);
+/// Slowest ground speed used to estimate the arrival, so a sample from the
+/// takeoff does not stretch it by many hours.
+pub(crate) const MIN_ARRIVAL_ESTIMATE_SPEED_KTS: f64 = 250.0;
 
 pub const POLL_FAST: Duration = Duration::from_secs(30);
 pub const POLL_NORMAL: Duration = Duration::from_secs(60);
@@ -288,6 +294,13 @@ pub struct TrackedFlight {
     /// Descent, approach or landing was already announced.
     #[serde(default)]
     pub arrival_announced: bool,
+    /// Earliest arrival by distance and speed at the last confirmed airborne
+    /// position; bounds how long a Signal Gap may last.
+    #[serde(default)]
+    pub expected_arrival_at: Option<Timestamp>,
+    /// In a Signal Gap: announced, and no confirmed sighting since.
+    #[serde(default)]
+    pub signal_gap: bool,
 
     /// Divert Watch state. Not persisted: a restart starts the watch fresh,
     /// so it can never cause an alert.

@@ -13,7 +13,7 @@ use super::decision_event::{
 use super::divert::{DivertWatch, landed_elsewhere};
 use super::format::{
     msg_adsb_visible, msg_approach, msg_cruise, msg_descent, msg_landing, msg_pending_expired,
-    msg_possible_divert, msg_squawk_emergency, msg_takeoff, msg_tracking_lost,
+    msg_possible_divert, msg_signal_gap, msg_squawk_emergency, msg_takeoff, msg_tracking_lost,
 };
 use super::metadata::{add_alias_callsign, aircraft_callsign, set_hex_if_consistent, set_route};
 use super::phase::{
@@ -21,8 +21,9 @@ use super::phase::{
 };
 use super::schedule::is_pending_adsb;
 use super::{
-    FlightIdentifier, FlightPhase, HexSource, ROUTE_RETRY_INTERVAL, TRACKING_LOST_REMOVAL,
-    TRACKING_LOST_THRESHOLD, TargetConfirmation, TrackedFlight,
+    FlightIdentifier, FlightPhase, HexSource, MIN_ARRIVAL_ESTIMATE_SPEED_KTS, ROUTE_RETRY_INTERVAL,
+    SIGNAL_GAP_MAX_UNKNOWN, TRACKING_LOST_REMOVAL, TRACKING_LOST_THRESHOLD, TargetConfirmation,
+    TrackedFlight,
 };
 use crate::aviation::types::NearbyAircraft;
 
@@ -58,6 +59,7 @@ pub(crate) enum Emit {
         meaning: String,
     },
     PossibleDivert,
+    SignalGap,
     TrackingLost,
     PendingExpired,
 }
@@ -125,6 +127,7 @@ pub(crate) fn format_emit(flight: &TrackedFlight, emit: &Emit, now: Timestamp) -
         } => msg_landing(flight, *takeoff_at, elsewhere.as_deref(), now),
         Emit::SquawkEmergency { code, meaning } => msg_squawk_emergency(flight, code, meaning),
         Emit::PossibleDivert => msg_possible_divert(flight),
+        Emit::SignalGap => msg_signal_gap(flight),
         Emit::TrackingLost => msg_tracking_lost(flight),
         Emit::PendingExpired => msg_pending_expired(flight),
     }
@@ -424,6 +427,54 @@ pub(super) fn seed_from_observation(
     })
 }
 
+/// Earliest arrival, flying straight on at the current speed. `None` without a
+/// destination, position or speed.
+fn estimate_arrival(flight: &TrackedFlight, now: Timestamp) -> Option<Timestamp> {
+    let distance_nm = random_flight::geo::haversine_distance_nm(
+        flight.lat?,
+        flight.lon?,
+        flight.dest_lat?,
+        flight.dest_lon?,
+    );
+    let speed_kts = flight.ground_speed_kts?.max(MIN_ARRIVAL_ESTIMATE_SPEED_KTS);
+    Some(now + SignedDuration::from_secs((distance_nm / speed_kts * 3600.0) as i64))
+}
+
+/// When a flight last visible at `last_visible_at` is given up. One that may
+/// still be in the air gets until its expected arrival, plus a third of the
+/// remaining time for detours and headwind.
+fn removal_at(flight: &TrackedFlight, last_visible_at: Timestamp) -> Timestamp {
+    let grace = SignedDuration::try_from(TRACKING_LOST_REMOVAL).unwrap_or(SignedDuration::ZERO);
+    match flight.expected_arrival_at {
+        Some(arrival) if arrival > last_visible_at => {
+            arrival + arrival.duration_since(last_visible_at) / 3 + grace
+        }
+        None if flight.phase == FlightPhase::Cruise => last_visible_at + SIGNAL_GAP_MAX_UNKNOWN,
+        _ => last_visible_at + grace,
+    }
+}
+
+/// Whether the aircraft came back from a Signal Gap on another flight, so the
+/// tracked one landed unseen.
+fn flies_another_flight(flight: &TrackedFlight, ac: &NearbyAircraft) -> bool {
+    flight.signal_gap
+        && !matches!(&flight.identifier, FlightIdentifier::Hex(_))
+        && aircraft_callsign(ac).is_some_and(|callsign| {
+            is_commercial_flight_number_shape(callsign)
+                && !flight_matches_callsign(flight, callsign)
+        })
+}
+
+fn push_tracking_lost(update: &mut FlightUpdate, flight: &TrackedFlight, secs: i64) {
+    update.debug.push(FlightTrackerDebugEvent::tracking_removal(
+        flight,
+        "tracking_lost",
+        Some(secs),
+    ));
+    update.emits.push(Emit::TrackingLost);
+    update.removal = Some(RemovalReason::TrackingLost { secs });
+}
+
 /// The pure per-`Observation` transition. Mutates `flight` in place and
 /// returns the side effects (chat emits, decision events, route
 /// followups, removal) for the poll loop to perform. No I/O.
@@ -467,16 +518,14 @@ pub(crate) fn advance_flight(
                 flight.polls_since_change = flight.polls_since_change.saturating_add(1);
             } else if let Some(last_visible_at) = flight.last_visible_at {
                 let lost_duration = now.duration_since(last_visible_at);
-                if lost_duration >= removal_threshold {
-                    update.debug.push(FlightTrackerDebugEvent::tracking_removal(
-                        flight,
-                        "tracking_lost",
-                        Some(lost_duration.as_secs()),
-                    ));
-                    update.emits.push(Emit::TrackingLost);
-                    update.removal = Some(RemovalReason::TrackingLost {
-                        secs: lost_duration.as_secs(),
-                    });
+                if now >= removal_at(flight, last_visible_at) {
+                    push_tracking_lost(&mut update, flight, lost_duration.as_secs());
+                } else if lost_duration >= removal_threshold
+                    && !flight.signal_gap
+                    && flight.expected_arrival_at.is_none_or(|at| now < at)
+                {
+                    flight.signal_gap = true;
+                    update.emits.push(Emit::SignalGap);
                 } else if lost_duration >= lost_threshold {
                     debug!(
                         identifier = %flight.identifier,
@@ -518,6 +567,12 @@ pub(crate) fn advance_flight(
             return update;
         }
     };
+
+    if flies_another_flight(flight, ac) {
+        let secs = last_seen_age_secs(flight, now).unwrap_or_default();
+        push_tracking_lost(&mut update, flight, secs);
+        return update;
+    }
 
     // Capture pre-observation telemetry the per-cycle squawk decision compares
     // against, before the Seed's apply overwrites it.
@@ -601,6 +656,14 @@ pub(crate) fn advance_flight(
             ));
         } else {
             flight.polls_since_change += 1;
+        }
+
+        flight.signal_gap = false;
+        if flight.phase == FlightPhase::Ground {
+            flight.expected_arrival_at = None;
+        } else if let Some(arrival) = estimate_arrival(flight, now) {
+            // A sample at the edge of coverage often lacks the position.
+            flight.expected_arrival_at = Some(arrival);
         }
     }
 
@@ -956,6 +1019,81 @@ mod tests {
             Some(RemovalReason::TrackingLost { secs: 31 * 60 })
         );
         assert_eq!(upd.emits, vec![Emit::TrackingLost]);
+    }
+
+    /// Seen at noon, `nm` north of Munich at 450 kt, then once more without a
+    /// position, as at the edge of coverage.
+    fn flight_leaving_coverage(nm: f64) -> TrackedFlight {
+        let mut f = flight_bound_for_munich(FlightPhase::Cruise);
+        let noon = dt("2026-04-18T12:00:00Z");
+        for (lat, gs, secs) in [(Some(48.35 + nm / 60.0), Some(450.0), 0), (None, None, 30)] {
+            let mut ac = descending_at(0.0, 35_000);
+            (ac.lat, ac.gs, ac.baro_rate) = (lat, gs, Some(0));
+            let upd = advance_flight(
+                &mut f,
+                &hit(ac, true),
+                noon + SignedDuration::from_secs(secs),
+            );
+            assert_eq!(upd.removal, None);
+        }
+        f
+    }
+
+    #[test]
+    fn signal_gap_lasts_until_after_the_expected_arrival() {
+        let unknown_destination = {
+            let mut f = flight_leaving_coverage(1_800.0);
+            (f.dest_lat, f.dest_lon, f.expected_arrival_at) = (None, None, None);
+            f
+        };
+        // (flight, minutes after noon of the gap line and of the removal).
+        // Remaining time plus a third of it plus 30 min: 4 h, and 12 min.
+        for (case, mut f, gap_at, lost_at) in [
+            ("ocean", flight_leaving_coverage(1_800.0), Some(31), 351),
+            ("near arrival", flight_leaving_coverage(90.0), None, 46),
+            ("no destination", unknown_destination, Some(31), 361),
+        ] {
+            let mut gaps = Vec::new();
+            let mut lost = None;
+            for min in 1..600 {
+                let now = dt("2026-04-18T12:00:00Z") + SignedDuration::from_mins(min);
+                let upd = advance_flight(&mut f, &miss(true), now);
+                if upd.emits.contains(&Emit::SignalGap) {
+                    gaps.push(min);
+                }
+                if upd.removal.is_some() {
+                    lost = Some(min);
+                    break;
+                }
+            }
+            assert_eq!(gaps, Vec::from_iter(gap_at), "{case}");
+            assert_eq!(lost, Some(lost_at), "{case}");
+        }
+    }
+
+    #[test]
+    fn aircraft_back_from_signal_gap_ends_tracking_only_on_another_flight() {
+        for (callsigns, removed) in [
+            (vec!["DLH1234"], false),
+            // The callsign can follow some polls after the position.
+            (vec!["", "DLH1234"], false),
+            (vec!["", "DLH1929"], true),
+        ] {
+            let mut f = flight_leaving_coverage(1_800.0);
+            let mut now = dt("2026-04-18T12:31:00Z");
+            advance_flight(&mut f, &miss(true), now);
+            assert!(f.signal_gap);
+
+            let mut upd = FlightUpdate::default();
+            for callsign in &callsigns {
+                now += SignedDuration::from_mins(60);
+                let mut ac = descending_at(49.0, 35_000);
+                ac.flight = Some((*callsign).to_string());
+                upd = advance_flight(&mut f, &hit(ac, true), now);
+            }
+            assert_eq!(upd.removal.is_some(), removed, "{callsigns:?}");
+            assert_eq!(f.signal_gap, removed, "{callsigns:?}");
+        }
     }
 
     #[test]
