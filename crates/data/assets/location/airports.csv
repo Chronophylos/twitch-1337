@@ -2321,7 +2321,7 @@
 23D,,Karlstad Municipal Airport,48.57737,-96.541348
 23DE,,Full Throttle Farm Airport,39.312567,-75.728983
 23FA,,Doral Ocean Beach Resort Heliport,25.824588,-80.12246
-23FL,,Gyro Town Usa STOLport,27.68440055847168,-82.24420166015625
+23FL,,Gyro Town USA Airport,27.683965,-82.233278
 23GA,,Hartrampf Heliport,33.989498138427734,-84.33209991455078
 23GE,,Lt Landing Airport,32.383056,-83.1
 23IA,,Shenandoah Hospital Heliport,40.75279998779297,-95.368896484375
@@ -12273,7 +12273,7 @@ AYLT,LNC,Lengbati Airport,-6.384611111110001,147.368638889
 AYLU,LMI,Lumi Airport,-3.47683951134,142.041292191
 AYLX,LSJ,Long Island Airport,-5.3604,147.0177
 AYLY,,Myola Airstrip,-9.151573,147.762322
-AYLZ,,Slai Airstrip,-4.0322,143.1831
+AYLZ,,Slai Airstrip,-4.032647,143.185238
 AYM,AYM,Yas Island Seaplane Base,24.467,54.6103
 AYMA,MRM,Manari Airport,-9.1908,147.6219
 AYMB,OBM,Morobe Airport,-7.74,147.59
@@ -12308,6 +12308,7 @@ AYNG,MFO,Manguna Airport,-5.577778,151.792333
 AYNH,,Nahu Airstrip,-5.842728,146.112601
 AYNI,NUG,Nuguria Airstrip,-3.4075,154.7383
 AYNJ,NDI,Namudi Airport,-9.47375,148.329416667
+AYNK,,Nomaneneng Airstrip,-6.416309,147.324785
 AYNM,KSB,Kasonombe Airport,-6.3819,146.9859
 AYNN,KDP,Kandep Airport,-5.84061111111,143.507222222
 AYNO,NMN,Nomane Airport,-6.32183,145.070667
@@ -12350,7 +12351,7 @@ AYPJ,PMP,Pimaga Airport,-6.49916666667,143.510277778
 AYPO,MPF,Mapoda Airport,-7.979,143.1694
 AYPQ,PMN,Pumani Airport,-9.7469,149.4766
 AYPS,,Maposi Airstrip,-4.545971,142.221074
-AYPU,WLU,Walluanda Airport,-6.475161,143.987222
+AYPU,,Walluanda Airport,-6.475161,143.987222
 AYPW,,Panakawa Airport,-7.67205555556,143.124722222
 AYPY,POM,Port Moresby Jacksons International Airport,-9.443380355834961,147.22000122070312
 AYQA,KRJ,Karawari Airstrip,-4.59666666667,143.5225
@@ -12375,8 +12376,10 @@ AYRL,,Maralina Airstrip,-6.9015,146.3698
 AYRM,MWI,Maramuni Airport,-5.13,143.4829
 AYRN,,Norambi Airstrip.,-6.9125,145.6731
 AYRO,KOR,Kakoro(Koroko) Airstrip,-7.8346666666700004,146.5335
+AYRQ,,Rum Airstrip,-5.378165,143.999495
 AYRR,,Tiri Airstrip,-6.6815,144.1842
 AYRT,,Kirinbit Airstrip,-4.2839,143.1512
+AYRU,,Noru Airstrip,-6.599076,144.643462
 AYRV,MRH,May River Airstrip,-4.3615,141.785
 AYRX,,Mount Boregoro Helicopter Landing  Site,-9.8944,148.1069
 AYSA,SBE,Suabi Airport,-6.10444444444,142.278333333
@@ -12509,6 +12512,7 @@ AYYT,,Mount Tauwa Airstrip,-6.7293,144.303
 AYYU,,Mui Airstrip,-4.7912,144.3113
 AYYV,,Yawa Airstrip,-4.1003,142.1351
 AYYW,,Yawan Airstrip,-6.1339,146.8438
+AYYX,,Yalum Airstrip,-5.272275,143.281847
 AYYZ,,Yambaitok,-4.995345,143.96143
 AYZA,ZEN,Zenag Airport,-6.9522222222200005,146.61625
 AYZB,,Sibilanga Airstrip,-3.4458,142.501
@@ -12790,7 +12794,7 @@ BE-0087,,Keerbergen Airfield,51.00672,4.67558
 BE-0088,,Blakenberg Airfield,50.94458,5.05254
 BE-0089,,ERQUELINNES DZ,50.292177,4.151947
 BE-0090,,[Duplicate] ERQUELINNES DZ,50.292177,4.151947
-BE-0091,,EBVT,49.543,5.5732
+BE-0091,,Virton,49.543,5.5732
 BF-0001,,Peta Barabe Airfield,14.366389,0.086944
 BF-0002,,Loumana Airport,10.567,-5.35
 BG-0001,,Livada Airport,42.456284,27.197334
@@ -18135,7 +18139,7 @@ CA-1408,,Lonely Island Lighthouse Helipad,45.573704,-81.468553
 CA-1409,,Gereaux Island Lightstation Helipad,45.743344,-80.658638
 CA-1410,,Flowerpot Island Lightstation Helipad,45.30644,-81.617276
 CA-1411,,Red Rock Light Tower Helipad,45.360088,-80.40797
-CA-1412,,Red Rock Light Tower Helipad,45.360088,-80.40797
+CA-1412,,(Duplicate)Red Rock Light Tower Helipad,45.360088,-80.40797
 CA-1413,,Western Islands Lightstation Helipad,45.036788,-80.353827
 CA-1414,,Pelee Passage Lighthouse Helipad,41.850131,-82.556076
 CA-1415,,Southeast Shoal Lighthouse Helipad,41.825583,-82.462692
@@ -23361,7 +23365,7 @@ DTTD,,Remada Air Base,32.306198,10.3821
 DTTF,GAF,Gafsa Ksar International Airport,34.422001,8.8225
 DTTG,GAE,Gabès Matmata International Airport,33.733691,9.91941
 DTTI,,Borj El Amri Airport,36.721298,9.94315
-DTTJ,DJE,Djerba Zarzis International Airport,33.873719,10.7773
+DTTJ,DJE,Djerba Zarzis International Airport,33.875495,10.777084
 DTTR,EBM,El Borma Airport,31.7043,9.25462
 DTTX,SFA,Sfax Thyna International Airport,34.717999,10.691
 DTTZ,TOE,Tozeur Nefta International Airport,33.939701080322266,8.110560417175293
@@ -23431,6 +23435,8 @@ DZ-0054,,Skikda Airport,36.8641,6.9516
 DZ-0055,,Tinzaouten North Airport,20.056657,3.026991
 DZ-0056,,1st November University Hospital Heliport,35.701086,-0.582824
 DZ-0057,,Dr. Amir Mohamed Benaissa Military Hospital Heliport,35.670321,-0.670802
+DZ-0058,,Djanet Heliport,24.507385,9.498468
+DZ-0059,,Blida Military Hospital Heliport,36.465593,2.797227
 E07,,Tatum Airport,33.2611999512,-103.277000427
 E20,,Lake Berryessa Seaplane Base,38.550979,-122.227682
 E32,,Lindrith Airpark,36.29140090942383,-107.05599975585938
@@ -23481,7 +23487,7 @@ EBEN,,Engels Heliport,51.211858,4.581093
 EBEU,,Antwerp University Hospital Heliport,51.155894,4.409841
 EBFN,,Koksijde Air Base,51.090302,2.65278
 EBFR,,Francorchamps Heliport,50.456121,5.953796
-EBFS,,Florennes Air Base,50.2433013916,4.64583015442
+EBFS,,Florennes Air Base,50.243301,4.64583
 EBGA,,UZ Leuven Hospital Heliport,50.877291,4.672821
 EBGB,,Grimbergen Airfield,50.948546,4.39181
 EBGE,,Gervinnes Heliport,50.375769,4.486277
@@ -27098,7 +27104,7 @@ FR-0142,,Jacques Monod Hospital Heliport,48.74947,-0.53896
 FR-0143,,Crossma Heliport,49.685123443603516,-1.9099539518356323
 FR-0144,,Donville-Les-Bains Heliport,48.8663330078125,-1.5757219791412354
 FR-0145,,Flamanville Heliport,49.533355712890625,-1.8817059993743896
-FR-0146,,Hôpital de Saint-Lo Heliport,49.10527801513672,-1.1061110496520996
+FR-0146,,Saint-Lô Hospital Heliport,49.104642,-1.107429
 FR-0147,,La Ferme Saint Siméon Heliport,49.424686431884766,0.22359499335289001
 FR-0148,,Casino Heliport,49.599998474121094,1.5333329439163208
 FR-0149,,Center Parc Heliport,48.724998474121094,0.8361110091209412
@@ -28355,38 +28361,40 @@ FVAB,,Aberdeen Airport,-18.195092,32.675326
 FVAE,,Braebourne Airport,-16.66699981689453,31.232999801635742
 FVBB,,Beitbridge Airport,-22.197617,30.012774
 FVBI,,Binga Airport,-17.647513,27.316859
-FVBL,,Mabalauta Airport,-21.91699981689453,31.466999053955078
+FVBL,,Mabalauta Airport,-21.917986,31.457104
 FVBM,BZH,Bumi Hills Airport,-16.816485,28.344786
 FVBO,,Bosbury Airport,-18.216999053955078,30.132999420166016
 FVBU,BUQ,Joshua Mqabuko Nkomo International Airport,-20.016284,28.622897
 FVCC,,C.C. Strip,-17.433000564575195,30.299999237060547
 FVCD,,Chirundu Airport,-15.998082,28.899056
-FVCE,,Celina Airport,-17.517000198364258,30.850000381469727
+FVCE,,Celina Airport,-17.517,30.85
 FVCH,CHJ,Chipinge Airport,-20.206699,32.6283
 FVCM,,Cam+Motor Airport,-18.299999,29.979444
 FVCN,,Centenary Airport,-16.7341,31.122
 FVCP,,Charles Prince Airport,-17.7516,30.9247
-FVCR,,Chizarira Airport,-17.683000564575195,27.899999618530273
-FVCV,,Chivu Airport,-19.033000946044922,30.899999618530273
+FVCR,,Chizarira Airport,-17.682989,27.865226
+FVCV,,Chivu Airport,-19.033001,30.9
 FVCZ,BFO,Buffalo Range Airport,-21.008101,31.5786
 FVDA,,Dawsons Airport,-17.0049,30.8961
 FVDE,,Deka Airport,-18.093208,26.714038
-FVDU,,Dudley Airport,-18.283000946044922,31.482999801635742
-FVED,,Eduan Airport,-18.767000198364258,29.783000946044922
+FVDU,,Dudley Airport,-18.283001,31.483
+FVED,,Eduan Airport,-18.77009,29.78766
+FVEF,,Wakefield Airstrip,-18.439698,31.932229
 FVFA,VFA,Victoria Falls International Airport,-18.097437,25.836867
 FVFG,,Fothergill Airport,-16.704523,28.660112
 FVFI,,Filabusi Airport,-20.535814,29.256185
 FVGB,,Gombera Airport,-16.958341,30.358828
-FVGD,,Gwanda Airport,-20.899999618530273,29
+FVGD,,Gwanda Airport,-20.899244,29.000733
 FVGG,,Gachegache Airport,-16.748077,28.930312
 FVGO,,Gokwe Airport,-18.238705,28.96625
 FVGR,,Grand Reef Airport,-18.9775,32.450802
-FVGT,,Gaths Mine Airport,-19.982999801635742,30.5
+FVGT,,Gaths Mine Airport,-19.994775,30.502185
 FVGW,,Gweru Airport,-19.549362,29.735388
 FVHA,HRE,Robert Gabriel Mugabe International Airport,-17.931801,31.0928
-FVHP,,Home Park Airport,-18.200000762939453,31.732999801635742
-FVHY,,Hippo Valley Airport,-21.049999237060547,31.66699981689453
+FVHP,,Home Park Airport,-18.193337,31.735724
+FVHY,,Hippo Valley Airport,-21.049489,31.65789
 FVIN,,RAF Induna,-20.100491,28.700978
+FVIO,,Inkomo Airport,-17.674238,30.742022
 FVIP,,Impinge Airport,-16.9071,30.8003
 FVIT,,Itafa Airport,-18.299999237060547,29.882999420166016
 FVKB,KAB,Kariba Airport,-16.5198,28.885
@@ -30517,6 +30525,7 @@ GL-0017,,Grønnedal Heliport,61.237704,-48.105526
 GL-0018,,Paamiut Heliport,61.992199,-49.662498
 GL-0019,,Moriusaq Heliport,76.753492,-69.845055
 GL-0020,,Dundas Airport,76.523062,-68.811836
+GL-0021,XXX,North Pole Santa Airport,90,0
 GL-QCU,QCU,Akunnaaq Heliport,68.744273,-52.340369
 GL-QFI,,[Duplicate] Iginniarfik Heliport,68.1458,-53.1693
 GLBU,UCN,Buchanan Airport,5.905503,-10.058262
@@ -30861,7 +30870,7 @@ HAMM,ETE,Metema Airport,12.932999610899998,36.1669998169
 HAMN,NDM,Mendi Airport,9.767,35.099998
 HAMR,MUJ,Mui River Airport,5.8646,35.7485
 HAMT,MTF,Mizan Teferi Airport,6.9571,35.5547
-HANG,EGL,Negele Airport,5.2897,39.7023
+HANG,EGL,Negele Borena Geda Airport,5.2897,39.7023
 HANJ,NEJ,Nejjo Airport,9.55,35.466995
 HANK,NEK,Nekemte Airport,9.034333,36.613154
 HAPW,PWI,Beles Airport,11.3126,36.4164
@@ -45627,6 +45636,8 @@ LY-0018,,Athadi Airport,29.62058,19.64761
 LY-0019,,Tripoli International Airport,32.663502,13.159
 LY-0020,,Former Sidra Airport,30.632622,18.322921
 LY-0021,,RAF Marble Arch,30.458143,18.573589
+LY-0022,,Martuba Heliport,32.568828,22.764527
+LY-0023,,Martuba Heliport,32.568828,22.764527
 LY-BCQ,BCQ,Brak Airport,27.653,14.272
 LY-DNF,DNF,Martuba Air Base,32.542,22.745001
 LY87,,Kovin Airstrip,44.7743,20.9613
@@ -50605,6 +50616,7 @@ NG-0024,,Bacita Airstrip,9.0421,4.9188
 NG-0025,,Forçados Terminal Heliport,5.35986,5.35239
 NG-0027,,Banana Island Helipad,6.455749,3.460081
 NG-0028,,Pan African Towers Helipad,6.428839,3.413901
+NG-0029,,National Defence Academy Heliport,10.613992,7.365102
 NG-BCU,,Bauchi Airport,10.294402,9.816672
 NGAB,ABF,Abaiang Airport,1.79861,173.041
 NGBR,BEZ,Beru Airport,-1.35472,176.007004
@@ -53377,11 +53389,11 @@ PG-0125,,Dumpu Airport,-5.858,145.705
 PG-0126,,Kelanoa Airport,-6.01,147.49
 PG-0127,,Gnarowein Airport,-6.555,146.248
 PG-0128,,Kamiraba Airport,-3.1995,151.9077
-PG-0129,,Kunua Airport,-5.7828,154.74
+PG-0129,KTK,Kunua Airport [CLOSED],-5.7828,154.74
 PG-0130,,Dios Airport,-5.5609,154.9616
 PG-0131,,Inus Airport,-5.7568,155.1498
 PG-0132,,Loani Airport,-10.5815,150.5931
-PG-0133,,Omkalai Airport,-6.179,144.96
+PG-0133,,Omkalai Airport [CLOSED],-6.179,144.96
 PG-0134,,Kiwai Airport,-8.6883,143.618
 PG-0135,KSG,Kisengam Airport [CLOSED],-6.362,146.709999
 PG-0136,,Ileg Airport,-5.4917,145.8022
@@ -53402,10 +53414,10 @@ PG-0150,,Tauta Airport,-5.8335,145.9341
 PG-0151,,Tabibuga Airport,-5.5766,144.6508
 PG-0152,,Wagau Airport,-6.8519,146.8022
 PG-0153,,Pureni Airport,-5.8429,142.8279
-PG-0154,,Usino Airport,-5.5276,145.371
-PG-0155,,Garuahi Airport,-10.225149,150.487667
+PG-0154,USO,Usino Airport [CLOSED],-5.5276,145.371
+PG-0155,GRH,Garuahi Airport [CLOSED],-10.225149,150.487667
 PG-0156,ABW,Abau Airport [CLOSED],-10.1956,148.7389
-PG-0157,,Lehu Airport,-6.527493,155.712442
+PG-0157,LHP,Lehu Airport [CLOSED],-6.527493,155.712442
 PG-0158,,Amboin Airstrip,-4.605642,143.485308
 PG-0159,,Nutuve Airport,-5.35485,151.6695
 PG-0160,,Ningerum Airstrip,-5.669808,141.143214
@@ -55793,6 +55805,7 @@ RO-0178,,Chitila Airfield,44.505011,25.959589
 RO-0179,,Vama Veche Airfield,43.782944,28.500222
 RO-0180,,Cornu Airfield,44.22809,23.2676
 RO-0181,,Poienarii Burchii Aerodrome,44.776436,25.97794
+RO-0182,,Holbina Trei Bibani Helipad,44.87642,29.101927
 RO02,,Lester Helo Pad Nº 2,26.3172222222,127.764444444
 RO04,,White Beach Helipad CFAO,26.301666666699997,127.910277778
 ROAH,OKA,Naha International Airport,26.192437,127.639804
@@ -56177,7 +56190,7 @@ RU-0217,,Sormovo Airfield,56.32,43.799999
 RU-0218,,Bolshoye Gryzlovo Airfield,54.785,37.645
 RU-0219,,Drakino Airfield,54.873,37.267
 RU-0220,,Volosovo Airfield,55.068,37.454
-RU-0221,,Sonino Airstrip,55.295953419899995,37.79211044309999
+RU-0221,,Sonino Airstrip,55.295953,37.79211
 RU-0222,,Lobanovo Airstrip,55.286851,37.941628
 RU-0223,,Malino Heliport,55.085,38.145
 RU-0224,,Pakhomovo Airfield,54.625,37.575
@@ -57253,7 +57266,7 @@ RU-2844,,Dzhida Air Base,50.677425,106.138573
 RU-3095,,Shadrinsk Air Base,56.039207,63.681995
 RU-3106,,Tiksi North Air Base,72.0383,128.472
 RU-3288,,Umbozero Air Base,67.513427,34.30687
-RU-3463,,Poduzhemye Air Base,64.91829681396484,34.26499938964844
+RU-3463,,Poduzhemye Air Base,64.918297,34.264999
 RU-3540,,Luostari Air Base,69.400002,30.9883
 RU-3686,,Oreshkovo Airfield,54.467731,36.073685
 RU-3693,,Letneozerskiy Air Base,63.389999,40.3983
@@ -58909,7 +58922,7 @@ SDIQ,,Goettems Heliport,-23.048798,-44.195854
 SDIS,,The Eagle's Nest Heliport,-23.247539,-49.024055
 SDIT,,Itaú NPD Paulista Heliport,-23.576396,-46.65782
 SDIV,,Ituverava Airport,-20.374843,-47.769066
-SDIW,,Edifício São Paulo Trade Building Heliport,-23.593876,-46.688449
+SDIW,,Edifício São Paulo Trade Building Heliport,-23.594263,-46.6894
 SDIX,,Iporanga - Guarujá Heliport,-23.888478,-46.172066
 SDIY,FEC,João Durval Carneiro Airport,-12.200694,-38.906164
 SDJ2,,Aero Agrícola Céu Azul Airport,-12.734734,-60.199102
@@ -59185,7 +59198,7 @@ SDTE,,Fazenda Tapijara Airport,-23.220197,-49.075844
 SDTF,,Tatuí Airport,-23.3319,-47.8783
 SDTG,,Edifício Atrium IV Heliport,-23.592936,-46.686546
 SDTI,,Tupi Paulista Airport,-21.392141,-51.59959
-SDTJ,,Edifício Atrium V Heliport,-23.595833,-46.684444
+SDTJ,,Edifício Atrium V Heliport,-23.594814,-46.684935
 SDTK,JPY,Paraty Airport,-23.224044,-44.7234
 SDTM,,Crystal Tower Heliport,-23.493318,-46.852739
 SDTN,,Usina Açucareira Santo Antônio Airport,-21.121212,-47.947913
@@ -65965,6 +65978,7 @@ TN-0008,,A1 El Djem Heliport,35.31021,10.64913
 TN-0009,,Carthage Presidential Palace Heliport,36.854364,10.337341
 TN-0010,,A1 Turki Heliport,36.56764,10.51647
 TN-0011,,A1 Utique Heliport,37.05679,9.99858
+TN-0012,,Soliman Airstrip,36.708977,10.448756
 TN00,,Northcrest Medical Center Heliport,36.477500915527344,-86.88500213623047
 TN01,,Ray Airport,35.347171,-89.819658
 TN02,,TVA Watts Bar Nuclear Plant Heliport,35.60091,-84.796171
@@ -66921,7 +66935,7 @@ UA-0015,,Perekop Airfield,46.15800094604492,33.71699905395508
 UA-0016,,Yukharina Balka Airfield,44.549003,33.488613
 UA-0017,,Genichesk Air Base,46.209,34.764999
 UA-0018,,Sevastopol Kozachya Bay Aerodrome / Khersones Air Base,44.579478,33.395899
-UA-0019,,Bagerovo Air Base,45.407001,36.244999
+UA-0019,,Bagerovo Air Base,45.408871,36.246065
 UA-0020,,Melitopol Air Base,46.880001,35.305
 UA-0021,,Skadovsk Airfield,46.131888,32.902506
 UA-0022,,Kacha Air Base,44.779764,33.572245
@@ -67151,6 +67165,12 @@ UA-9894,,Kislichevataya Airfield,47.910194,34.693203
 UA-9895,,Sholokhovo Airfield,47.732399,34.057682
 UA-9896,,Sokolinoye Airfield,50.999994,34.607166
 UA-9897,,Novouspenovka Airfield,47.039338,35.040228
+UA-9898,,Khlystunivka Airfield,49.218889,31.40695
+UA-9899,,Bohdanivka Airfield,48.285254,35.919782
+UA-9900,,Ukrainske Airfield,48.51903,36.567101
+UA-9901,,Alchevsk Heliport,48.459256,38.855291
+UA-9902,,Aleksandrovka Airfield,46.10429,33.502068
+UA-9903,,Bakhmut/Artemivsk Airfield,48.568172,37.945233
 UA30,,Batken Airport,40.042899,70.83784
 UA34,,Chardara Airport,41.2765007019043,67.97100067138672
 UA36,,Lugovoy Airport,42.972565,72.728051
@@ -67495,6 +67515,7 @@ UKKK,IEV,Igor Sikorsky Kyiv International Airport (Zhuliany),50.40194,30.45194
 UKKM,,Hostomel Airport,50.6035,30.1919
 UKKO,,Ozerne Air Base,50.158298,28.7383
 UKKV,ZTR,Zhytomyr Airport,50.270556,28.738611
+UKKY,,Aleksandriya Airfield,48.707797,33.116876
 UKLC,UCK,Lutsk Airport,50.678404,25.487165
 UKLH,HMJ,Khmelnytskyi Airport,49.359699,26.933399
 UKLI,IFO,Ivano-Frankivsk International Airport,48.884201,24.6861
@@ -67635,6 +67656,7 @@ UOOO,NSK,Alykel International Airport,69.307951,87.325906
 UOOW,,Valek Airport,69.398057,88.352315
 UOTT,THX,Turukhansk Airport,65.797203,87.935303
 UOTU,,Tutonchany Airport,64.210168,93.792455
+UPKM,,Yakymivka Airfield,46.709717,35.145302
 UPTS,,Truskavets – Rixos Heliport,49.267747,23.496729
 URKA,AAQ,Anapa Vityazevo Airport,45.002102,37.347301
 URKG,GDZ,Gelendzhik Airport,44.5820926295,38.0124807358
@@ -69978,7 +70000,7 @@ US-11197,,Hill Airport,39.6208,-102.74325
 US-11198,,Bulk Mail Center Heliport,39.800301,-104.901001
 US-11199,,Granby Sports Park Ultralightport,40.048599,-105.938004
 US-1120,,TK Farms Airport,36.0575,-86.3955
-US-11200,,Heli-Support Heliport,40.583604,-105.035182
+US-11200,,Heli-Support Heliport,40.583648,-105.035187
 US-11201,,Decker Farms Airport,39.706902,-103.351997
 US-11202,,Bowen Farms Number 1 Airport,39.549999,-105.033997
 US-11203,,Denver ARTCC Heliport,40.1882,-105.12652
@@ -72059,6 +72081,8 @@ US-13098,,Nehasane Lake Airstrip,43.982247,-74.784654
 US-13099,,Beaver River Airport,43.931671,-74.871059
 US-1310,,75E Airport,33.63726,-113.34238
 US-13100,,Krome Airstrip,25.544436,-80.470058
+US-13102,,Aztec Landing Field,25.353518,-80.527736
+US-13103,,Aztec Landing Field,25.353518,-80.527736
 US-1311,,Gringo Pass Airfield,31.88181,-112.812
 US-1312,,US Border Patrol Ajo Station Helipad,32.27764,-112.73965
 US-1313,,Glendale Galleria Emergency Helipad,34.146228,-118.256723
@@ -86519,6 +86543,8 @@ ZW-0071,,RAF Heany,-20.13267,28.76564
 ZW-0072,,Induna Aerodrome,-20.082609,28.708134
 ZW-0073,,Belvedere Airport,-17.83837,31.015649
 ZW-0074,,Pamuzinda Safari Lodge Airstrip,-18.12903,30.37428
+ZW-0075,,Karunga Airstrip,-16.120207,30.733461
+ZW-0076,,Nembudziya Airstrip,-17.689968,29.024453
 ZWAK,AKU,Aksu Hongqipo Airport,41.262501,80.291702
 ZWAL,ACF,Aral Tarim Airport,40.434748,81.26206
 ZWAT,AAT,Altay Xuedu Airport,47.749886,88.085808
