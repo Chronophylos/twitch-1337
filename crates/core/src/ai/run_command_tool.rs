@@ -27,6 +27,11 @@ pub mod msg {
 
 pub const RUN_COMMAND_TOOL_NAME: &str = "run_command";
 
+/// Name of the limit of every tool that runs a chat command.
+pub const COMMAND_LIMIT: &str = "run_command/track_flight/untrack_flight";
+/// Room to retry a refused command, but one request cannot flood the channel with pings or walk through the command list.
+pub(crate) const MAX_COMMANDS_PER_TURN: usize = 6;
+
 pub(crate) struct RunCommandTool;
 
 #[async_trait]
@@ -39,9 +44,7 @@ impl AiTool for RunCommandTool {
         ToolRules {
             // ADR-0026: Grok must never get this tool.
             audience: Audience::Aurora,
-            // Room to retry a refused command, but one request cannot flood
-            // the channel with pings or walk through the command list.
-            limit: Limit::PerTurn(6),
+            limit: Limit::Shared(COMMAND_LIMIT, MAX_COMMANDS_PER_TURN),
             // A command may write. It gets the cancellation and stops itself.
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {
@@ -135,6 +138,7 @@ const fn error_code(error: DelegateError) -> &'static str {
         DelegateError::AiCommand => "ai_command_not_allowed",
         DelegateError::ModeratorOnly => "moderator_only",
         DelegateError::Suspended => "command_suspended",
+        DelegateError::TrackLimit => "track_limit",
         DelegateError::Failed => "command_failed",
         DelegateError::Cancelled => "cancelled",
     }

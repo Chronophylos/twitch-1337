@@ -9,6 +9,7 @@ use std::time::Duration;
 use llm::{ToolCall, ToolChatCompletionResponse};
 use secrecy::SecretString;
 use serde_json::{Value, json};
+use twitch_1337_core::ai::run_command_tool::COMMAND_LIMIT;
 use twitch_1337_core::ai::toolbox;
 use twitch_1337_core::aviation::tracker::commands::msg as tracker_msg;
 use twitch_1337_core::commands::{ping_admin, reply_emotes};
@@ -218,18 +219,34 @@ async fn refused_lines_run_nothing_and_name_the_reason() {
     bot.shutdown().await;
 }
 
+/// All tools that run a chat command share one limit, and `!track` has a lower one of its own.
 #[tokio::test]
 async fn commands_past_the_turn_budget_are_not_run() {
     let mut bot = TestBotBuilder::new().with_ai().spawn().await;
-    let mut lines = vec!["!v"; 6];
-    lines.push("!remind me in 5m nicht speichern");
-    script(&bot, &lines);
+    let command = |line: &str| ("run_command", json!({ "command": line }));
+    push_round(
+        &bot,
+        &[
+            ("track_flight", json!({ "flight": "3C6581" })),
+            ("track_flight", json!({ "flight": "3C6582" })),
+            command("!track 3C6583"),
+            command("!track 3C6584"),
+            ("untrack_flight", json!({ "flight": "3C6581" })),
+            command("!v"),
+            command("!remind me in 5m nicht speichern"),
+        ],
+    );
+    bot.llm.push_tool_message(DONE);
     bot.send_privmsg_as("alice", "5001", "!ai mach alles").await;
     assert_eq!(bot.expect_reply(WAIT).await, DONE);
 
     let results = results(&bot);
+    for ran in &results[..3] {
+        reply(ran);
+    }
+    assert_eq!(parse(&results[3]), json!({ "error": "track_limit" }));
     assert!(reply(&results[5]).contains(&version_line()));
-    assert_eq!(results[6], toolbox::msg::call_limit_reached("run_command"));
+    assert_eq!(results[6], toolbox::msg::call_limit_reached(COMMAND_LIMIT));
     assert!(bot.reminders.list("5001").await.is_empty());
 
     bot.shutdown().await;

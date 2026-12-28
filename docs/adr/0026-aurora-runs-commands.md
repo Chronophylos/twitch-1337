@@ -38,8 +38,9 @@ keeps its cooldown, because that protects the people it mentions.
   always false in a delegated run. That covers hidden admins, who are matched
   by user id and have no badge. Commands marked mod-only are refused outright.
 - **No nesting.** `!ai` and `@grok` are refused, and so are suspended and
-  disabled commands. A Turn runs at most six commands, so a refused one can be
-  corrected and run again.
+  disabled commands. A Turn runs at most six commands, whichever tool asks for
+  them, so a refused one can be corrected and run again. At most three of them
+  may be `!track`, because each can cost an Aviationstack request.
 - **Output.** Replies go to the model instead of chat, also when another task
   such as the flight tracker answers. A line meant for the channel, such as a
   ping's mentions, is still posted. The tool result says which of these
@@ -58,8 +59,11 @@ Dedicated tools stay: their typed arguments and results serve the model better.
 - Accepted cost: mods have to type mod commands themselves.
 - Accepted cost: a command must use `CommandContext::is_admin` for admin checks
   and `ChatSender` for answers. One that answers another way has to report it.
+- Accepted cost: without its cooldown, `!track` through Aurora can use up the
+  Aviationstack free plan (100 requests a month) faster than typing it. The
+  limit of three per Turn slows that down but does not prevent it.
 
 ## Amendments
 
 - 2026-12-24 (#1057): `!news` is gone, and with it the only command that answered by whisper; the tool result no longer has a note for that.
-- 2026-12-25 (#1062): a delegated run skips the viewer's per-user cooldowns and a Turn may run six commands instead of three, because one request can need several commands or a second try. `track_flight` and `untrack_flight` run their commands the same way. `set_flight_ping` has no chat command to run, so it asks the tracker directly; only the flight's owner can change the ping, not a mod.
+- 2026-12-25 (#1062): a delegated run skips the viewer's per-user cooldowns and a Turn may run six commands instead of three, because one request can need several commands or a second try. `track_flight` and `untrack_flight` run their commands the same way and count towards the six; at most three may be `!track`. `set_flight_ping` has no chat command to run, so it asks the tracker directly; only the flight's owner can change the ping, not a mod.

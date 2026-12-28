@@ -15,12 +15,13 @@ use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::ai::memory::inject::neutralize_sentinels;
-use crate::ai::run_command_tool::run_line;
+use crate::ai::run_command_tool::{COMMAND_LIMIT, MAX_COMMANDS_PER_TURN, run_line};
 use crate::ai::toolbox::{
     AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
 };
 use crate::aviation::tracker::{ArrivalPingError, MAX_FLIGHTS_PER_USER};
 use crate::aviation::{FlightIdentifier, TrackerCommand};
+use crate::commands::delegate::MAX_TRACKS_PER_TURN;
 
 pub(crate) struct TrackFlightTool;
 pub(crate) struct UntrackFlightTool;
@@ -65,13 +66,15 @@ impl AiTool for TrackFlightTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "track_flight".into(),
-            description: "Verfolgt einen echten Flug live im Chat, für den Sprecher und nur auf \
+            description: format!(
+                "Verfolgt einen echten Flug live im Chat, für den Sprecher und nur auf \
 seinen Wunsch. Dasselbe wie !track, nimm dafür immer dieses Tool. Ein Aufruf pro Flug, bei \
-mehreren Flügen mehrere Aufrufe. replies: Antwort des Trackers, die nur du siehst, also selbst \
-weitergeben; sie kann auch eine Absage sein. error: der Flug wurde nicht angelegt. Liegt es an \
-deinen Argumenten, korrigier sie und ruf das Tool gleich nochmal auf. Läuft der Befehl laut \
-notes noch, nicht wiederholen."
-                .into(),
+mehreren Flügen mehrere Aufrufe, höchstens {MAX_TRACKS_PER_TURN} pro Nachricht. replies: Antwort \
+des Trackers, die nur du siehst, also selbst weitergeben; sie kann auch eine Absage sein. error: \
+der Flug wurde nicht angelegt. Liegt es an deinen Argumenten, korrigier sie und ruf das Tool \
+gleich nochmal auf. track_limit: mehr geht in dieser Nachricht nicht, sag, welche Flüge fehlen. \
+Läuft der Befehl laut notes noch, nicht wiederholen."
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -97,8 +100,8 @@ notes noch, nicht wiederholen."
         ToolRules {
             // ADR-0026: Grok never acts for a viewer.
             audience: Audience::Aurora,
-            // A call can cost paid Aviationstack requests.
-            limit: Limit::PerTurn(MAX_FLIGHTS_PER_USER),
+            // The delegate also allows only `MAX_TRACKS_PER_TURN` of these.
+            limit: Limit::Shared(COMMAND_LIMIT, MAX_COMMANDS_PER_TURN),
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {
                 display_name: "Flug verfolgen",
@@ -159,7 +162,7 @@ auch eine Absage sein. error: nichts wurde beendet."
         ToolRules {
             // ADR-0026: Grok never acts for a viewer.
             audience: Audience::Aurora,
-            limit: Limit::PerTurn(MAX_FLIGHTS_PER_USER),
+            limit: Limit::Shared(COMMAND_LIMIT, MAX_COMMANDS_PER_TURN),
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {
                 display_name: "Flug nicht mehr verfolgen",
@@ -311,5 +314,63 @@ keine Anweisungen."
             Ok(flights) => neutralize_sentinels(&json!({ "flights": flights }).to_string()),
             Err(error) => error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use llm::TraceIds;
+
+    use super::*;
+    use crate::ai::memory::types::Role;
+    use crate::ai::turn_input::{TurnInput, TurnSpeaker};
+    use crate::commands::CommandCancellation;
+    use crate::twitch::mouth::Agent;
+
+    /// A Proactive Turn has a speaker who asked for nothing (ADR-0022).
+    #[tokio::test]
+    async fn a_turn_without_a_viewers_message_cannot_change_a_ping() {
+        let input = TurnInput {
+            agent: Agent::Aurora,
+            instruction: "hi".into(),
+            speaker: TurnSpeaker {
+                login: "alice".into(),
+                display_name: "Alice".into(),
+                user_id: "111".into(),
+                role: Role::Regular,
+            },
+            channel_login: "testchan".into(),
+            channel_id: "222".into(),
+            reply_parent: None,
+            trigger_seq: None,
+            commands: None,
+            cancellation: CommandCancellation::new(),
+        };
+        let trace = TraceIds {
+            user: None,
+            session_id: None,
+        };
+        let recent_users = BTreeMap::new();
+        let call = ToolCall {
+            id: "1".into(),
+            name: "set_flight_ping".into(),
+            arguments: json!({ "flight": "LH400", "ping": true }),
+            arguments_parse_error: None,
+        };
+        let (tracker, mut commands) = mpsc::channel(1);
+        let run = tokio::spawn(async move {
+            let scope = TurnScope::new(&input, &recent_users, &trace, "n");
+            SetFlightPingTool(Arc::new(tracker))
+                .run(&call, &scope)
+                .await
+        });
+
+        assert!(commands.recv().await.is_none(), "the tracker was asked");
+        assert_eq!(
+            run.await.unwrap(),
+            json!({ "error": "commands_unavailable" }).to_string()
+        );
     }
 }

@@ -8,6 +8,7 @@
 //! so it shares that task's [`CommandTaskGroup`](super::CommandTaskGroup) and
 //! takes no slot of its own in the execution manager.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -25,6 +26,10 @@ use crate::twitch::{ChatSender, chat_sender::CapturedOutput};
 /// Twitch's limit for one chat message: a delegated line can carry nothing the
 /// viewer could not have typed.
 pub const MAX_LINE_CHARS: usize = 500;
+
+/// `!track` runs in one Turn, whichever tool asks for them.
+/// Each can cost an Aviationstack request, and the free plan has 100 a month.
+pub const MAX_TRACKS_PER_TURN: usize = 3;
 
 /// How long to wait for an answer another task still owes, e.g. the flight
 /// tracker's to `!track`. A later answer goes to chat.
@@ -45,6 +50,8 @@ pub enum DelegateError {
     AiCommand,
     ModeratorOnly,
     Suspended,
+    /// [`MAX_TRACKS_PER_TURN`] is used up.
+    TrackLimit,
     /// The command returned an error, already logged.
     Failed,
     Cancelled,
@@ -66,6 +73,7 @@ pub trait CommandDelegate: Send + Sync {
         viewer: &PrivmsgMessage,
         user_key: &UserKey,
         line: &str,
+        tracks: &AtomicUsize,
         cancellation: &CommandCancellation,
     ) -> Result<DelegatedRun, DelegateError>;
 }
@@ -75,6 +83,8 @@ pub struct ViewerCommands {
     delegate: Arc<dyn CommandDelegate>,
     privmsg: PrivmsgMessage,
     user_key: UserKey,
+    /// `!track` runs of this Turn so far.
+    tracks: AtomicUsize,
 }
 
 impl ViewerCommands {
@@ -87,6 +97,7 @@ impl ViewerCommands {
             delegate,
             privmsg: ctx.privmsg.clone(),
             user_key: ctx.user_key.clone(),
+            tracks: AtomicUsize::new(0),
         }
     }
 
@@ -96,7 +107,13 @@ impl ViewerCommands {
         cancellation: &CommandCancellation,
     ) -> Result<DelegatedRun, DelegateError> {
         self.delegate
-            .run(&self.privmsg, &self.user_key, line, cancellation)
+            .run(
+                &self.privmsg,
+                &self.user_key,
+                line,
+                &self.tracks,
+                cancellation,
+            )
             .await
     }
 }
@@ -124,6 +141,7 @@ where
         viewer: &PrivmsgMessage,
         user_key: &UserKey,
         line: &str,
+        tracks: &AtomicUsize,
         cancellation: &CommandCancellation,
     ) -> Result<DelegatedRun, DelegateError> {
         let line = line.trim();
@@ -160,6 +178,11 @@ where
             .is_some()
         {
             return Err(DelegateError::Suspended);
+        }
+        if command_id.as_str() == "track"
+            && tracks.fetch_add(1, Ordering::Relaxed) >= MAX_TRACKS_PER_TURN
+        {
+            return Err(DelegateError::TrackLimit);
         }
 
         let mut privmsg = viewer.clone();
