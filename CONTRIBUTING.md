@@ -11,7 +11,7 @@ English dashboard text, and the boundary between interface wording and agent voi
 PRs are welcome, from forks or otherwise. For larger changes, opening an issue first to agree on the approach saves rework. Bug reports and feature requests go in issues; a PR description is not a substitute for one.
 
 1. Fork (or branch from `main`), commit, push.
-2. Open a PR against `main` with a Conventional Commit title (squash merge uses it as the commit subject), a **Summary**, and a **Test plan**.
+2. Open a PR against `main` with a Conventional Commit title (squash merge uses it as the commit subject), a **Summary**, and a **Test plan**. Keep the template's **After merge** section when the change needs a manual step or changes config, settings or state files.
 3. Workflow runs on PRs from outside contributors wait for maintainer approval before they start. Fork runs get a read-only token and no repository secrets.
 4. All required status checks must pass (see § CI and releases). The `strict` policy means the branch must be up to date with `main`; rebase or use **Update branch** when it falls behind.
 5. The maintainer merges with squash.
@@ -120,6 +120,8 @@ fix(chat): bestie the websocket literally ate shit and died 💀
 The handler assumed every inbound message included a user ID. Anonymous
 viewer messages omitted the field and caused a panic. Guard the optional
 field and skip processing when absent.
+
+Assisted-by: <tool> (<model>)
 ```
 
 Human contributors can use plain subjects; the gen-z bit is for agents only.
