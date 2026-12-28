@@ -721,12 +721,6 @@ impl LlmClient for CancellableClient<'_> {
     }
 }
 
-/// Build the user-message instruction block when the viewer's `!ai` / `@grok`
-/// turn includes a Twitch reply parent.
-///
-/// Utility parents stay on the viewer path (`parent_agent == None` after
-/// filtering `Agent::Utility`). Mouth parents use the agent's settings
-/// persona in the author label, not the Mouth login.
 fn recap_profile_is_set(recap_profile: Option<&str>) -> bool {
     recap_profile.is_some_and(|m| !m.trim().is_empty())
 }
@@ -735,12 +729,6 @@ fn recap_enabled_for_profile(recap_profile: Option<&str>, parked: bool) -> bool 
     recap_profile_is_set(recap_profile) && !parked
 }
 
-/// Stable system-message appendix naming both agents' Twitch accounts.
-///
-/// Logins come from [`crate::twitch::mouth::MouthRouter::login_for`]; when
-/// `None`, the copy states that replies currently go through the utility bot
-/// login without denying the agent has an account. `Agent::Utility` in the
-/// match arm folds into Aurora's German copy only for exhaustiveness.
 /// Map a provider-side LLM failure to a short German chat reply.
 ///
 /// 5xx and decode/transport errors stay silent — they are already logged at
