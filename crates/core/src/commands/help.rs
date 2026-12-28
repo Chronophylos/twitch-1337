@@ -159,7 +159,10 @@ where
     }
 
     async fn execute(&self, ctx: CommandContext<T, L>) -> Result<()> {
-        if let Err(remaining) = self.cooldown.try_acquire(&ctx.privmsg.sender.login).await {
+        if let Err(remaining) = ctx
+            .try_acquire_cooldown(&self.cooldown, &ctx.privmsg.sender.login)
+            .await
+        {
             ctx.sender
                 .reply(&ctx.privmsg, cooldown_reply(&ctx.settings, remaining))
                 .await;

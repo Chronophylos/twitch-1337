@@ -230,7 +230,7 @@ field syntax needs literals, so spans and logs rely on this table).
 |`aviation.flight.phase`|Flight Phase: `unknown`, `ground`, `takeoff`, `climb`, `cruise`, `descent`, `approach`, `landing`|yes|
 |`aviation.provider`|ADS-B / Aviationstack source|yes|
 |`aviation.tracker.flights`|Tracked Flights at the start of a poll cycle|no (value)|
-|`aviation.tracker.command`|flight tracker command kind (`track`, `untrack`, `status`, `info`, `snapshot`, `delete_from_web`)|yes|
+|`aviation.tracker.command`|flight tracker command kind (`track`, `untrack`, `status`, `info`, `snapshot`, `delete_from_web`, `set_arrival_ping`)|yes|
 |`aviation.flight.identifier`|identifier a Tracked Flight was requested by (callsign or hex)|**no**|
 |`aviation.flight.hex`|Tracked Flight ICAO 24-bit hex|**no**|
 |`aviation.flight.target_confirmation`|Target Confirmation of a Tracked Flight|yes|
