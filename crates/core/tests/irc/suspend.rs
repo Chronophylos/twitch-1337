@@ -12,13 +12,6 @@ use twitch_1337::commands::suspend::msg;
 use twitch_1337::suspend::ParseDurationError;
 use twitch_1337::twitch::announce::version_line;
 
-/// twitch-irc's default rate limiter allows 5 msgs / 150 ms per connection.
-/// When a test crosses that threshold the client opens a second connection,
-/// but FakeTransport's `install()` slot has already been drained — the
-/// second connect hangs. Tests that cross the boundary pause long enough
-/// for the earlier sends to age out of the rate window.
-const RATE_LIMIT_DRAIN_DELAY: Duration = Duration::from_millis(800);
-
 const INVALID_EMOTE: &str = "TestInvalid";
 const DENIED_EMOTE: &str = "TestDenied";
 
@@ -269,8 +262,6 @@ async fn ping_can_be_suspended() {
         "expected ping trigger to mention bob, got: {before}"
     );
 
-    tokio::time::sleep(RATE_LIMIT_DRAIN_DELAY).await;
-
     // Suspend the ping by name. Broadcaster-gated admin command.
     bot.send_as_broadcaster("broadcaster", "!suspend hi 1m")
         .await;
@@ -278,8 +269,6 @@ async fn ping_can_be_suspended() {
     assert!(confirm.ends_with(&msg::suspended("hi", "1m")), "{confirm}");
 
     assert_suspended(&mut bot, "bob", "!hi").await;
-
-    tokio::time::sleep(RATE_LIMIT_DRAIN_DELAY).await;
 
     // Unsuspend.
     bot.send_as_broadcaster("broadcaster", "!unsuspend hi")
@@ -292,7 +281,6 @@ async fn ping_can_be_suspended() {
     // trigger through the handler (replying with cooldown message) instead
     // of silently dropping it, which proves the ping is no longer
     // suspended.
-    tokio::time::sleep(RATE_LIMIT_DRAIN_DELAY).await;
     bot.send_privmsg_as("bob", "200", "!hi").await;
     let after = bot.expect_say(Duration::from_secs(2)).await;
     assert!(

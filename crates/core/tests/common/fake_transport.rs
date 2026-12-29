@@ -38,7 +38,7 @@ use twitch_irc::transport::Transport;
 
 thread_local! {
     // ponytail: one slot per thread, so one IRC connection per test. A client
-    // that reconnects (rate-limit second connection) finds it empty.
+    // that reconnects finds it empty.
     static SLOT: RefCell<Option<(DuplexStream, Arc<SendGate>)>> = const { RefCell::new(None) };
 }
 

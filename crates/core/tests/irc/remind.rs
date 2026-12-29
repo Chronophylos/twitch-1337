@@ -41,8 +41,6 @@ fn reminder(due_at: Timestamp, text: &str) -> Reminder {
     }
 }
 async fn reply(bot: &mut TestBot, user: &str, id: &str, text: &str) -> String {
-    // Keep every output outside twitch-irc's five-message burst window.
-    tokio::time::sleep(Duration::from_millis(180)).await;
     bot.send_privmsg_as(user, id, text).await;
     bot.expect_reply(WAIT).await
 }
