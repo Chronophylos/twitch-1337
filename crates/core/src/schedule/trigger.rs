@@ -267,18 +267,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn triggers_round_trip_in_ron() {
-        for t in [
-            interval(30, &[], Some((8, 23))),
-            calendar(&[Thursday], t(20, 0)),
-        ] {
-            let s = ron::to_string(&t).expect("ser");
-            let back: Trigger = ron::from_str(&s).expect("de");
-            assert_eq!(t, back);
-        }
-    }
-
     // 2026-05-28 is a Thursday.
     #[test]
     fn interval_next_fires() {

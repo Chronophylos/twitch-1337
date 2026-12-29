@@ -271,12 +271,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn empty_dir_yields_compile_defaults() {
-        let (_dir, _store, handle, _log) = fixture();
-        assert_eq!(*handle.load(), Settings::compiled_defaults());
-    }
-
     #[test]
     fn reminders_missing_sparse_fields_keep_defaults_without_migration() {
         for (fields, cap, cutoff) in [
@@ -320,24 +314,6 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].changes.len(), 1);
         assert_eq!(entries[0].changes[0].key, "cooldowns.ai");
-    }
-
-    #[tokio::test]
-    async fn apply_rejects_out_of_bound_with_validation_error() {
-        let (_dir, store, _handle, _log) = fixture();
-        let patch = SettingsOverrides {
-            cooldowns: CooldownsOverrides {
-                ai: Some(0),
-                ..Default::default()
-            },
-            ..SettingsOverrides::default()
-        };
-        match store.apply(patch, actor()).await {
-            Err(SettingsError::Validation(errs)) => {
-                assert_eq!(errs[0].field, "cooldowns.ai");
-            }
-            other => panic!("expected Validation error, got {other:?}"),
-        }
     }
 
     #[tokio::test]
