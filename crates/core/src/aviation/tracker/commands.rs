@@ -686,12 +686,15 @@ async fn handle_track<T, L>(
             cache_changed: false,
         }
     };
+    let AviationstackLookup {
+        checked: aviationstack_checked,
+        metadata,
+        cache_changed,
+    } = aviationstack_lookup;
     // Saved here because the flight may still be refused: the plan has 100 requests a month.
-    if aviationstack_lookup.cache_changed {
+    if cache_changed {
         save_tracker_state(data_dir, state).await;
     }
-    let metadata = aviationstack_lookup.metadata;
-    let aviationstack_checked = aviationstack_lookup.checked;
     let mut aviationstack_info = metadata
         .as_ref()
         .map(|metadata| msg_aviationstack_info(metadata, now));
