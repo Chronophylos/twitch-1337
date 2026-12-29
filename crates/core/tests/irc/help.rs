@@ -1,10 +1,5 @@
 //! `!help` (`!commands`, `!hilfe`) against the production registry, so the
 //! visibility rules under test are the real ones.
-//!
-//! Each bot is held to four replies: twitch-irc's rate limiter (about five
-//! sends per 150 ms per connection, JOIN included) opens a second connection
-//! past that, which `FakeTransport` cannot serve. See
-//! `RATE_LIMIT_DRAIN_DELAY` in `suspend.rs`.
 
 use super::common;
 

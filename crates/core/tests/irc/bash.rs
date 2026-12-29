@@ -4,10 +4,6 @@
 //! Every test injects a distinct `user-id`: the shared `UserKey` behind
 //! admission and the cooldown is the immutable Twitch id, and the fake
 //! transport's default id is the same for every login.
-//!
-//! Reply counts per bot stay under twitch-irc's 5-messages-per-150 ms rate
-//! window; the multi-reply tests space their sends with real work between
-//! them (see `RATE_LIMIT_DRAIN_DELAY` in `suspend.rs`).
 
 use super::common;
 

@@ -197,11 +197,6 @@ async fn admin_add_and_remove_resolve_logins() {
     let out = bot.expect_reply(Duration::from_secs(2)).await;
     assert_eq!(out, msg::member_added("carol", "hi"));
 
-    // The bot's JOIN plus five lines in a row would cross twitch-irc's
-    // 5-per-150 ms limiter, which the fake transport cannot follow onto a
-    // second connection.
-    tokio::time::sleep(Duration::from_millis(800)).await;
-
     // Alice joined herself, then renamed away: Helix no longer knows "alice".
     bot.send_privmsg_as("alice", ALICE_ID, "!p join hi").await;
     let _ = bot.expect_say(Duration::from_secs(1)).await;

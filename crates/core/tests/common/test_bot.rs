@@ -500,10 +500,13 @@ impl TestBotBuilder {
 
             let transport = fake_transport::install().await;
 
-            let client_cfg = ClientConfig::new_simple(StaticLoginCredentials::new(
+            let mut client_cfg = ClientConfig::new_simple(StaticLoginCredentials::new(
                 "bot".to_owned(),
                 Some("test-token".to_owned()),
             ));
+            // By default five sends within 150 ms open a second connection, which `FakeTransport` cannot serve.
+            // The sixth message would be lost.
+            client_cfg.time_per_message = Duration::ZERO;
             let (incoming, client) =
                 TwitchIRCClient::<FakeTransport, StaticLoginCredentials>::new(client_cfg);
             let client = Arc::new(client);
