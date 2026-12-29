@@ -2322,7 +2322,7 @@
 8936,"23D","small_airport","Karlstad Municipal Airport",48.57737,-96.541348,1025,"NA","US","US-MN","Karlstad","no",,,"23D","23D",,,
 45342,"23DE","small_airport","Full Throttle Farm Airport",39.312567,-75.728983,81,"NA","US","US-DE","Clayton","no",,,"23DE","23DE",,,
 8937,"23FA","heliport","Doral Ocean Beach Resort Heliport",25.824588,-80.12246,3,"NA","US","US-FL","Miami Beach","no",,,"23FA","23FA",,,
-8939,"23FL","small_airport","Gyro Town Usa STOLport",27.68440055847168,-82.24420166015625,65,"NA","US","US-FL","Wimauma","no",,,"23FL","23FL",,,
+8939,"23FL","small_airport","Gyro Town USA Airport",27.683965,-82.233278,65,"NA","US","US-FL","Wimauma","no",,,"23FL","23FL",,,"STOLport"
 8940,"23GA","heliport","Hartrampf Heliport",33.989498138427734,-84.33209991455078,1038,"NA","US","US-GA","Roswell","no",,,"23GA","23GA",,,
 45371,"23GE","small_airport","Lt Landing Airport",32.383056,-83.1,286,"NA","US","US-GA","Dublin","no",,,"23GE","23GE",,,
 8941,"23IA","heliport","Shenandoah Hospital Heliport",40.75279998779297,-95.368896484375,1039,"NA","US","US-IA","Shenandoah","no",,,"23IA","23IA",,,
@@ -12273,19 +12273,19 @@
 302388,"AYLT","small_airport","Lengbati Airport",-6.384611111110001,147.368638889,5750,"OC","PG","PG-MPL",,"no","AYLT","LNC","AYLT","LNG",,,
 42762,"AYLU","small_airport","Lumi Airport",-3.47683951134,142.041292191,1750,"OC","PG","PG-SAN","Lumi","no","AYLU","LMI","AYLU","LUMI",,,
 313946,"AYLX","small_airport","Long Island Airport",-5.3604,147.0177,116,"OC","PG","PG-MPM","Long Island","no","AYLX","LSJ","AYLX","LIS",,,
-535852,"AYLY","small_airport","Myola Airstrip",-9.151573,147.762322,6735,"OC","PG","PG-NPP","Myola","no",,,"AYLY","MYA",,,
-312120,"AYLZ","small_airport","Slai Airstrip",-4.0322,143.1831,77,"OC","PG","PG-ESW","Slai","no",,,"AYLZ","SLAI",,,
+535852,"AYLY","small_airport","Myola Airstrip",-9.151573,147.762322,6735,"OC","PG","PG-NPP","Myola","no","AYLY",,"AYLY","MYA",,,
+312120,"AYLZ","small_airport","Slai Airstrip",-4.032647,143.185238,77,"OC","PG","PG-ESW","Slai","no","AYLZ",,"AYLZ","SLAI",,,
 317271,"AYM","seaplane_base","Yas Island Seaplane Base",24.467,54.6103,0,"AS","AE","AE-AZ","Abu Dhabi","no",,"AYM",,,,,
 314134,"AYMA","small_airport","Manari Airport",-9.1908,147.6219,2630,"OC","PG","PG-CPM","Manari","no","AYMA","MRM","AYMA","MRI",,,"Manare"
 312797,"AYMB","small_airport","Morobe Airport",-7.74,147.59,8,"OC","PG","PG-MPL","Morobe","no","AYMB","OBM","AYMB","MBE",,,
 306956,"AYMC","small_airport","Menyamya Airport",-7.21166666667,146.019361111,3880,"OC","PG","PG-MPL","Menyamya","no","AYMC","MYX","AYMC","MYY",,,
 62,"AYMD","medium_airport","Madang Airport",-5.20707988739,145.789001465,20,"OC","PG","PG-MPM","Madang","yes","AYMD","MAG","AYMD",,,"https://en.wikipedia.org/wiki/Madang_Airport",
-535795,"AYMF","small_airport","Maimafu Airstrip",-6.503221,145.03266,5213,"OC","PG","PG-EHG","Runakuma","no",,,"AYMF","MFU",,,
-535840,"AYMG","small_airport","Magleri Airstrip",-4.052061,141.986281,100,"OC","PG","PG-SAN","Magleri","no",,,"AYMG","MAG",,,
+535795,"AYMF","small_airport","Maimafu Airstrip",-6.503221,145.03266,5213,"OC","PG","PG-EHG","Runakuma","no","AYMF",,"AYMF","MFU",,,
+535840,"AYMG","small_airport","Magleri Airstrip",-4.052061,141.986281,100,"OC","PG","PG-SAN","Magleri","no","AYMG",,"AYMG","MAG",,,
 63,"AYMH","medium_airport","Mount Hagen Kagamuga Airport",-5.828212,144.299412,5388,"OC","PG","PG-WHM","Mount Hagen","yes","AYMH","HGU","AYMH",,,"https://en.wikipedia.org/wiki/Mount_Hagen_Airport",
 306955,"AYMI","small_airport","Mindik Airport",-6.47166666667,147.441138889,4200,"OC","PG","PG-MPL","Mindik","no","AYMI","MXK","AYMI","MIK",,,
 302532,"AYMJ","small_airport","Makini Airport",-6.532222222220001,147.651166667,2530,"OC","PG","PG-MPL","Makini","no","AYMJ","MPG","AYMJ","MAK",,,
-308189,"AYMK","small_airport","Mok Airport",-5.730238,149.056583,1050,"OC","PG","PG-WBK","Mok","no",,,"AYMK","MOK",,,
+308189,"AYMK","small_airport","Mok Airport",-5.730238,149.056583,1050,"OC","PG","PG-WBK","Mok","no","AYMK",,"AYMK","MOK",,,
 308188,"AYML","small_airport","Mougulu Airport",-6.280859,142.420775,825,"OC","PG","PG-WPD","Mougulu","no","AYML","GUV","AYML","MGU",,,
 64,"AYMN","medium_airport","Mendi Airport",-6.14774,143.656998,5680,"OC","PG","PG-SHM","Mendi","yes","AYMN","MDU","AYMN",,,"https://en.wikipedia.org/wiki/Mendi_Airport",
 65,"AYMO","medium_airport","Momote Airport",-2.06189,147.423996,12,"OC","PG","PG-MRL","Manus Island","yes","AYMO","MAS","AYMO",,,"https://en.wikipedia.org/wiki/Momote_Airport",
@@ -12309,6 +12309,7 @@
 356252,"AYNH","small_airport","Nahu Airstrip",-5.842728,146.112601,6520,"OC","PG","PG-MPM","Gumbarami","no",,,"AYNH","NAHU",,,
 308517,"AYNI","small_airport","Nuguria Airstrip",-3.4075,154.7383,30,"OC","PG","PG-NSB","Nuguria Island","no","AYNI","NUG","AYNI","NGA",,,
 306967,"AYNJ","small_airport","Namudi Airport",-9.47375,148.329416667,1044,"OC","PG","PG-NPP","Namudi","no","AYNJ","NDI","AYNJ","NAM",,,
+613717,"AYNK","small_airport","Nomaneneng Airstrip",-6.416309,147.324785,1697,"OC","PG","PG-MPL","Nomaneneng","no","AYNK",,"AYNK","NON",,,
 311620,"AYNM","small_airport","Kasonombe Airport",-6.3819,146.9859,5800,"OC","PG","PG-MPL","Kasonombe","no","AYNM","KSB","AYNM","KNB",,,
 307562,"AYNN","small_airport","Kandep Airport",-5.84061111111,143.507222222,7710,"OC","PG","PG-EPW","Kandep","no","AYNN","KDP","AYNN","KDP",,,
 308583,"AYNO","small_airport","Nomane Airport",-6.32183,145.070667,6032,"OC","PG","PG-CPK","Namane","no","AYNO","NMN","AYNO","NOM",,,
@@ -12351,7 +12352,7 @@
 312804,"AYPO","small_airport","Mapoda Airport",-7.979,143.1694,45,"OC","PG","PG-WPD","Mapoda","no","AYPO","MPF","AYPO","MPO",,,"Mapodo"
 312000,"AYPQ","small_airport","Pumani Airport",-9.7469,149.4766,427,"OC","PG","PG-MBA","Pumani","no","AYPQ","PMN","AYPQ","PMN",,,
 535844,"AYPS","small_airport","Maposi Airstrip",-4.545971,142.221074,104,"OC","PG","PG-ESW","Maposi","no",,,"AYPS","MPI",,,
-307113,"AYPU","small_airport","Walluanda Airport",-6.475161,143.987222,6050,"OC","PG","PG-SHM","Puri","no",,"WLU","AYWZ",,,,"AYPU, Puri Airport"
+307113,"AYPU","small_airport","Walluanda Airport",-6.475161,143.987222,6050,"OC","PG","PG-SHM","Puri","no",,,"AYWZ",,,,"AYPU, Puri Airport, WLU"
 306998,"AYPW","small_airport","Panakawa Airport",-7.67205555556,143.124722222,42,"OC","PG","PG-WPD",,"no",,,"AYPW",,,,
 67,"AYPY","large_airport","Port Moresby Jacksons International Airport",-9.443380355834961,147.22000122070312,146,"OC","PG","PG-NCD","Port Moresby","yes","AYPY","POM","AYPY",,,"https://en.wikipedia.org/wiki/Jacksons_International_Airport",
 301757,"AYQA","small_airport","Karawari Airstrip",-4.59666666667,143.5225,70,"OC","PG","PG-ESW","Amboin","no","AYQA","KRJ","AYQA","KRR",,,"AMG, Amboin Airport"
@@ -12376,8 +12377,10 @@
 313207,"AYRM","small_airport","Maramuni Airport",-5.13,143.4829,5160,"OC","PG","PG-EPW","Maramuni","no","AYRM","MWI","AYRM","MAR",,,
 313206,"AYRN","small_airport","Norambi Airstrip.",-6.9125,145.6731,5100,"OC","PG","PG-EHG","Norambi","no",,,"AYRN","NMB",,,
 307559,"AYRO","small_airport","Kakoro(Koroko) Airstrip",-7.8346666666700004,146.5335,230,"OC","PG","PG-GPK","Kakoro","no","AYRO","KOR","AYRO","KKO",,,
+613718,"AYRQ","small_airport","Rum Airstrip",-5.378165,143.999495,3847,"OC","PG","PG-EPW","Rum","no","AYRQ",,"AYRQ","RUM",,,
 312297,"AYRR","small_airport","Tiri Airstrip",-6.6815,144.1842,4545,"OC","PG","PG-SHM","Tiri","no",,,"AYRR","TIRI",,,
 311699,"AYRT","small_airport","Kirinbit Airstrip",-4.2839,143.1512,60,"OC","PG","PG-ESW","Kirinbit","no",,,"AYRT","KBT",,,"Kilimbit"
+613706,"AYRU","small_airport","Noru Airstrip",-6.599076,144.643462,3690,"OC","PG","PG-CPK","Noru","no","AYRU",,"AYRU","NORU",,,
 311745,"AYRV","small_airport","May River Airstrip",-4.3615,141.785,107,"OC","PG","PG-ESW","May River","no",,"MRH","AYRV","MRV",,,
 313858,"AYRX","heliport","Mount Boregoro Helicopter Landing  Site",-9.8944,148.1069,898,"OC","PG","PG-CPM","Mount Boregoro","no",,,"AYRX",,,,
 307595,"AYSA","small_airport","Suabi Airport",-6.10444444444,142.278333333,465,"OC","PG","PG-WPD",,"no","AYSA","SBE","AYSA","SUA",,,
@@ -12510,6 +12513,7 @@
 313175,"AYYU","small_airport","Mui Airstrip",-4.7912,144.3113,132,"OC","PG","PG-MPM","Mui","no",,,"AYYU","MUI",,,
 312480,"AYYV","small_airport","Yawa Airstrip",-4.1003,142.1351,120,"OC","PG","PG-ESW","Yawa","no",,,"AYYV","YAWA",,,
 312486,"AYYW","small_airport","Yawan Airstrip",-6.1339,146.8438,4870,"OC","PG","PG-MPL","Yawan","no",,,"AYYW","YWN",,,
+613719,"AYYX","small_airport","Yalum Airstrip",-5.272275,143.281847,5755,"OC","PG","PG-EPW","Yalum","no","AYYX",,"AYYX","YAL",,,
 354428,"AYYZ","small_airport","Yambaitok",-4.995345,143.96143,637,"OC","PG","PG-ESW","Yambaitok","no",,,"AYYZ","YTK",,,
 307352,"AYZA","small_airport","Zenag Airport",-6.9522222222200005,146.61625,3200,"OC","PG","PG-MPL","Zenag","no","AYZA","ZEN","AYZA","ZEN",,,"Zenang,"
 312053,"AYZB","small_airport","Sibilanga Airstrip",-3.4458,142.501,2330,"OC","PG","PG-SAN","Sibilanga Mission","no",,,"AYZB","SIB",,,
@@ -12791,7 +12795,7 @@
 594431,"BE-0088","closed","Blakenberg Airfield",50.94458,5.05254,,"EU","BE","BE-VLI","Halen","no",,,,,,,
 600039,"BE-0089","heliport","ERQUELINNES DZ",50.292177,4.151947,488,"EU","BE","BE-WHT","Erquelinnes","no",,,,,,,
 600040,"BE-0090","heliport","[Duplicate] ERQUELINNES DZ",50.292177,4.151947,,"EU","BE","BE-U-A","Erquelinnes","no",,,,,,,
-613654,"BE-0091","closed","EBVT",49.543,5.5732,,"EU","BE","BE-WLX","Virton","no",,,,,,,
+613654,"BE-0091","closed","Virton",49.543,5.5732,,"EU","BE","BE-WLX","Virton","no",,,,,,,"EBVT"
 309346,"BF-0001","small_airport","Peta Barabe Airfield",14.366389,0.086944,910,"AF","BF","BF-OUD","Essakane Gold Mine","no",,,"DFEN",,,,"I Am Gold, Essakane"
 30906,"BF-0002","closed","Loumana Airport",10.567,-5.35,1148,"AF","BF","BF-COM","Loumana","no",,,,,,,"DFOL, DFOL"
 43886,"BG-0001","closed","Livada Airport",42.456284,27.197334,58,"EU","BG","BG-02","Kameno","no",,,,,,,"Rusokastro"
@@ -18136,7 +18140,7 @@
 613622,"CA-1409","heliport","Gereaux Island Lightstation Helipad",45.743344,-80.658638,,"NA","CA","CA-ON",,"no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_fhbro_eng.aspx?id=4437",,
 613623,"CA-1410","heliport","Flowerpot Island Lightstation Helipad",45.30644,-81.617276,,"NA","CA","CA-ON","Tobermory","no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_hl_eng.aspx?id=14792",,
 613624,"CA-1411","heliport","Red Rock Light Tower Helipad",45.360088,-80.40797,,"NA","CA","CA-ON",,"no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_fhbro_eng.aspx?id=11331",,
-613625,"CA-1412","heliport","Red Rock Light Tower Helipad",45.360088,-80.40797,,"NA","CA","CA-ON",,"no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_fhbro_eng.aspx?id=11331",,
+613625,"CA-1412","heliport","(Duplicate)Red Rock Light Tower Helipad",45.360088,-80.40797,,"NA","CA","CA-ON",,"no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_fhbro_eng.aspx?id=11331",,
 613626,"CA-1413","heliport","Western Islands Lightstation Helipad",45.036788,-80.353827,,"NA","CA","CA-ON",,"no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_fhbro_eng.aspx?id=12751&i=63671",,
 613627,"CA-1414","heliport","Pelee Passage Lighthouse Helipad",41.850131,-82.556076,,"NA","CA","CA-ON",,"no",,,,,,,
 613628,"CA-1415","heliport","Southeast Shoal Lighthouse Helipad",41.825583,-82.462692,,"NA","CA","CA-ON","Point Pelee","no",,,,,"https://www.pc.gc.ca/apps/dfhd/page_fhbro_eng.aspx?id=3376",,
@@ -23362,7 +23366,7 @@
 2136,"DTTF","medium_airport","Gafsa Ksar International Airport",34.422001,8.8225,1060,"AF","TN","TN-71","Gafsa","no","DTTF","GAF","DTTF",,,"https://en.wikipedia.org/wiki/Gafsa_-_Ksar_International_Airport",
 2137,"DTTG","medium_airport","Gabès Matmata International Airport",33.733691,9.91941,407,"AF","TN","TN-81","Gabès","no","DTTG","GAE","DTTG",,,"https://en.wikipedia.org/wiki/Gab%C3%A8s_-_Matmata_International_Airport",
 2138,"DTTI","small_airport","Borj El Amri Airport",36.721298,9.94315,110,"AF","TN","TN-13","Burj al Hafsiyah","no","DTTI",,"DTTI",,,"https://en.wikipedia.org/wiki/Bordj_El_Amri_Airport",
-2139,"DTTJ","large_airport","Djerba Zarzis International Airport",33.873719,10.7773,19,"AF","TN","TN-82","Mellita","yes","DTTJ","DJE","DTTJ",,"http://www.aeroport-de-djerba-zarzis.com/","https://en.wikipedia.org/wiki/Djerba-Zarzis_Airport",
+2139,"DTTJ","large_airport","Djerba Zarzis International Airport",33.875495,10.777084,19,"AF","TN","TN-82","Mellita","yes","DTTJ","DJE","DTTJ",,"http://www.aeroport-de-djerba-zarzis.com/","https://en.wikipedia.org/wiki/Djerba-Zarzis_Airport",
 2140,"DTTR","medium_airport","El Borma Airport",31.7043,9.25462,827,"AF","TN","TN-83","El Borma","no","DTTR","EBM","DTTR",,,"https://en.wikipedia.org/wiki/El_Borma_Airport",
 2141,"DTTX","medium_airport","Sfax Thyna International Airport",34.717999,10.691,85,"AF","TN","TN-61","Sfax","yes","DTTX","SFA","DTTX",,,"https://en.wikipedia.org/wiki/Thyna_Airport",
 2142,"DTTZ","medium_airport","Tozeur Nefta International Airport",33.939701080322266,8.110560417175293,287,"AF","TN","TN-72","Tozeur","yes","DTTZ","TOE","DTTZ",,,"https://en.wikipedia.org/wiki/Nefta_Airport",
@@ -23432,6 +23436,8 @@
 602984,"DZ-0055","small_airport","Tinzaouten North Airport",20.056657,3.026991,,"AF","DZ","DZ-58",,"no",,,,"DATZ",,,
 608119,"DZ-0056","heliport","1st November University Hospital Heliport",35.701086,-0.582824,459,"AF","DZ","DZ-31","Oran","no",,,,,"http://www.ehuoran.dz/",,
 613522,"DZ-0057","heliport","Dr. Amir Mohamed Benaissa Military Hospital Heliport",35.670321,-0.670802,430,"AF","DZ","DZ-31",,"no",,,,,,,
+613700,"DZ-0058","heliport","Djanet Heliport",24.507385,9.498468,3339,"AF","DZ","DZ-56","Djanet","no",,,,,,,
+613702,"DZ-0059","heliport","Blida Military Hospital Heliport",36.465593,2.797227,616,"AF","DZ","DZ-09","Blida","no",,,,,,,
 17156,"E07","small_airport","Tatum Airport",33.2611999512,-103.277000427,3986,"NA","US","US-NM","Tatum","no",,,"18T","18T",,"https://en.wikipedia.org/wiki/Tatum_Airport","NM18, E07"
 17157,"E20","seaplane_base","Lake Berryessa Seaplane Base",38.550979,-122.227682,440,"NA","US","US-CA","Napa","no",,,,"E20",,,
 17159,"E32","small_airport","Lindrith Airpark",36.29140090942383,-107.05599975585938,7202,"NA","US","US-NM","Lindrith","no",,,"E32","E32",,,
@@ -23481,18 +23487,18 @@
 43721,"EBEN","heliport","Engels Heliport",51.211858,4.581093,33,"EU","BE","BE-VAN","Ranst","no","EBEN",,"EBEN",,,,
 43727,"EBEU","heliport","Antwerp University Hospital Heliport",51.155894,4.409841,46,"EU","BE","BE-VAN","Edegem","no","EBEU",,"EBEU",,,,"UZA"
 2159,"EBFN","medium_airport","Koksijde Air Base",51.090302,2.65278,20,"EU","BE","BE-VWV","Koksijde","no","EBFN",,"EBFN",,,"https://en.wikipedia.org/wiki/Koksijde_Air_Base","Coxyde"
-43756,"EBFR","heliport","Francorchamps Heliport",50.456121,5.953796,1575,"EU","BE","BE-WLG","Stavelot","no",,,"EBFR",,,,
-2160,"EBFS","medium_airport","Florennes Air Base",50.2433013916,4.64583015442,935,"EU","BE","BE-WNA","Florennes","no",,,"EBFS",,,"https://en.wikipedia.org/wiki/Florennes_Air_Base",
+43756,"EBFR","heliport","Francorchamps Heliport",50.456121,5.953796,1575,"EU","BE","BE-WLG","Stavelot","no","EBFR",,"EBFR",,,,
+2160,"EBFS","medium_airport","Florennes Air Base",50.243301,4.64583,935,"EU","BE","BE-WNA","Florennes","no","EBFS",,"EBFS",,,"https://en.wikipedia.org/wiki/Florennes_Air_Base",
 323958,"EBGA","heliport","UZ Leuven Hospital Heliport",50.877291,4.672821,,"EU","BE","BE-VBR","Leuven","no",,,"EBGA",,,,
 28478,"EBGB","small_airport","Grimbergen Airfield",50.948546,4.39181,70,"EU","BE","BE-VBR","Grimbergen","no","EBGB",,"EBGB",,,"https://en.wikipedia.org/wiki/Grimbergen_Airfield",
 323959,"EBGE","heliport","Gervinnes Heliport",50.375769,4.486277,633,"EU","BE","BE-WHT","Loverval","no",,,"EBGE",,,,"Charleroi Grand Hospital IMTR Heliport, Grand Hôpital de Charleroi (GHDC Asbl) Heliport"
 29033,"EBGG","small_airport","Overboelare Airfield",50.7556,3.86389,56,"EU","BE","BE-VOV","Geraardsbergen","no","EBGG",,"EBGG",,,"https://en.wikipedia.org/wiki/Overboelare_Airfield",
-29034,"EBGT","heliport","Ghent/Industry Zone Heliport",51.020551,3.730341,26,"EU","BE","BE-VOV","Gent","no",,"GNE","EBGT",,,"https://en.wikipedia.org/wiki/Ghent/Industry_Zone_Heliport",
+29034,"EBGT","heliport","Ghent/Industry Zone Heliport",51.020551,3.730341,26,"EU","BE","BE-VOV","Gent","no","EBGT","GNE","EBGT",,,"https://en.wikipedia.org/wiki/Ghent/Industry_Zone_Heliport",
 342118,"EBGU","heliport","Nevele Heliport",51.046686,3.520469,26,"EU","BE","BE-VOV","Deinze","no",,,"EBGU",,,,
-43736,"EBHA","heliport","Ham Heliport",51.079179,5.108932,98,"EU","BE","BE-VLI","Ham","no",,,"EBHA",,,,
+43736,"EBHA","heliport","Ham Heliport",51.079179,5.108932,98,"EU","BE","BE-VLI","Ham","no","EBHA",,"EBHA",,,,
 593892,"EBHC","heliport","Hof Van Cleve Heliport",50.903791,3.509388,193,"EU","BE","BE-VOV","Kruisem","no",,,"EBHC",,,,
 337611,"EBHF","heliport","Kallo - De Perel Heliport",51.268889,4.295833,30,"EU","BE","BE-VOV","Beveren","no",,,"EBHF",,,,
-43735,"EBHL","heliport","Halen Heliport",50.930274,5.080558,121,"EU","BE","BE-VLI","Halen","no",,,"EBHL",,,,
+43735,"EBHL","heliport","Halen Heliport",50.930274,5.080558,121,"EU","BE","BE-VLI","Halen","no","EBHL",,"EBHL",,,,
 43740,"EBHM","heliport","Maasland Heliport",50.909815,5.349017,164,"EU","BE","BE-VLI","Hasselt","no",,,"EBHM",,,,
 29954,"EBHN","small_airport","Hoevenen Airfield",51.306099,4.38722,10,"EU","BE","BE-VAN","Hoevenen","no","EBHN",,"EBHN",,,"https://en.wikipedia.org/wiki/Hoevenen_Airfield",
 43730,"EBHO","heliport","Holsbeek heliport",50.919676,4.768925,82,"EU","BE","BE-VBR","Holsbeek","no",,,"EBHO",,,,
@@ -24368,7 +24374,7 @@
 29113,"EGBV","heliport","Silverstone Heliport",52.070172,-1.012675,502,"EU","GB","GB-ENG","Silverstone, Buckinghamshire","no","EGBV",,"EGBV",,"http://www.flysilverstone.co.uk//","https://en.wikipedia.org/wiki/Silverstone_Heliport","RAF Silverstone, British Grand Prix"
 2397,"EGBW","small_airport","Wellesbourne Mountford Airfield",52.189353,-1.614089,159,"EU","GB","GB-ENG","Warwick, Warwickshire","no",,,"EGBW",,"http://www.wellesbourneairfield.com/","https://en.wikipedia.org/wiki/Wellesbourne_Mountford_Airfield","RAF Wellesbourne Mountford"
 314577,"EGCA","small_airport","Coal Aston Airfield",53.304809,-1.42886,750,"EU","GB","GB-ENG","Dronfield, Derbyshire","no",,,,,,"https://en.wikipedia.org/wiki/Coal_Aston_Airfield","EGCA, EG22"
-29114,"EGCB","small_airport","Manchester Barton Aerodrome",53.471699,-2.38972,73,"EU","GB","GB-ENG","Manchester, Greater Manchester","no",,,"EGCB",,"http://www.cityairportmanchester.com/","https://en.wikipedia.org/wiki/City_Airport_Manchester","Barton Aerodrome, City Airport Manchester, Barton upon Irwell"
+29114,"EGCB","small_airport","Manchester Barton Aerodrome",53.471699,-2.38972,73,"EU","GB","GB-ENG","Manchester, Greater Manchester","no","EGCB",,,,"https://www.bartonaerodrome.co.uk","https://en.wikipedia.org/wiki/Manchester_Barton_Aerodrome","Barton Aerodrome, City Airport Manchester, Barton, Barton-upon-Irwell"
 2398,"EGCC","large_airport","Manchester Airport",53.349375,-2.279521,257,"EU","GB","GB-ENG","Manchester, Greater Manchester","yes","EGCC","MAN","EGCC",,"http://www.manchesterairport.co.uk/","https://en.wikipedia.org/wiki/Manchester_Airport","Ringway Airport, RAF Ringway"
 29115,"EGCF","small_airport","Sandtoft Airfield",53.559358,-0.859043,11,"EU","GB","GB-ENG","Doncaster, South Yorkshire","no",,,"EGCF",,"http://www.newsandtoftaviation.co.uk/","https://en.wikipedia.org/wiki/Sandtoft_Airfield",
 307765,"EGCG","small_airport","Strubby Airfield",53.310956,0.173017,45,"EU","GB","GB-ENG","Alford, Lincolnshire","no","EGCG",,"EGCG",,"http://www.strubbyairfield.co.uk/",,"Strubby"
@@ -27099,7 +27105,7 @@
 43483,"FR-0143","heliport","Crossma Heliport",49.685123443603516,-1.9099539518356323,482,"EU","FR","FR-NOR","Jobourg","no",,,,,,,
 43484,"FR-0144","heliport","Donville-Les-Bains Heliport",48.8663330078125,-1.5757219791412354,33,"EU","FR","FR-NOR","Donville-Les-Bains","no",,,,,,,
 43485,"FR-0145","heliport","Flamanville Heliport",49.533355712890625,-1.8817059993743896,269,"EU","FR","FR-NOR","Flamanville","no",,,,,,,
-43486,"FR-0146","heliport","Hôpital de Saint-Lo Heliport",49.10527801513672,-1.1061110496520996,131,"EU","FR","FR-NOR","Saint-Lo","no",,,,,,,
+43486,"FR-0146","heliport","Saint-Lô Hospital Heliport",49.104642,-1.107429,131,"EU","FR","FR-NOR","Saint-Lô, Manche","no",,,,,,,
 43487,"FR-0147","heliport","La Ferme Saint Siméon Heliport",49.424686431884766,0.22359499335289001,102,"EU","FR","FR-NOR","Honfleur","no",,,,,,,
 43488,"FR-0148","heliport","Casino Heliport",49.599998474121094,1.5333329439163208,492,"EU","FR","FR-NOR","Forges Les Eaux","no",,,,,,,
 43489,"FR-0149","heliport","Center Parc Heliport",48.724998474121094,0.8361110091209412,643,"EU","FR","FR-NOR","Verneuil","no",,,,,,,
@@ -28351,44 +28357,46 @@
 31214,"FTTZ","small_airport","Bardai Zougra Airport",21.448426,17.053271,3524,"AF","TD","TD-TI","Bardai Zougra","no","FTTZ",,"FTTZ",,,"https://en.wikipedia.org/wiki/Barda%C3%AF-Zougra_Airport",
 312835,"FUB","small_airport","Fulleborn Airport",-6.1518,150.6264,36,"OC","PG","PG-WBK","Fulleborn","no",,"FUB",,"FUL",,,
 27232,"FV76","small_airport","Kwekwe East Airport",-19.010799,30.0252,4025,"AF","ZW","ZW-MI","Kwekwe","no",,,"FV76","FV76",,,
-27233,"FV77","small_airport","Mhangura Airport",-16.910101,30.2423,4078,"AF","ZW","ZW-MW",,"no",,,"FVGM",,,"https://en.wikipedia.org/wiki/Mhangura_Airport","FV77, Mangula"
-31216,"FVAB","small_airport","Aberdeen Airport",-18.195092,32.675326,4495,"AF","ZW","ZW-MA","Aberdeen","no",,,"FVAB",,,,
+27233,"FV77","small_airport","Mhangura Airport",-16.910101,30.2423,4078,"AF","ZW","ZW-MW",,"no","FVGM",,"FVGM",,,"https://en.wikipedia.org/wiki/Mhangura_Airport","FV77, Mangula"
+31216,"FVAB","small_airport","Aberdeen Airport",-18.195092,32.675326,4495,"AF","ZW","ZW-MA","Aberdeen","no","FVAB",,"FVAB",,,,
 31217,"FVAE","small_airport","Braebourne Airport",-16.66699981689453,31.232999801635742,3600,"AF","ZW","ZW-MC","Braebourne","no",,,"FVAE",,,,
-29690,"FVBB","small_airport","Beitbridge Airport",-22.197617,30.012774,1509,"AF","ZW","ZW-MS","Beitbridge","no",,,"FVBB",,,,
-31218,"FVBI","small_airport","Binga Airport",-17.647513,27.316859,1950,"AF","ZW","ZW-MN","Binga","no",,,"FVBI",,,,
-31219,"FVBL","small_airport","Mabalauta Airport",-21.91699981689453,31.466999053955078,950,"AF","ZW","ZW-MV","Mabalauta","no",,,"FVBL",,,,
+29690,"FVBB","small_airport","Beitbridge Airport",-22.197617,30.012774,1509,"AF","ZW","ZW-MS","Beitbridge","no","FVBB",,"FVBB",,,,
+31218,"FVBI","small_airport","Binga Airport",-17.647513,27.316859,1950,"AF","ZW","ZW-MN","Binga","no","FVBI",,"FVBI",,,,
+31219,"FVBL","small_airport","Mabalauta Airport",-21.917986,31.457104,950,"AF","ZW","ZW-MV","Mabalauta","no","FVBL",,"FVBL",,,,
 31220,"FVBM","small_airport","Bumi Hills Airport",-16.816485,28.344786,1650,"AF","ZW","ZW-MW","Bumi","no",,"BZH","FVBM",,,,
 31221,"FVBO","small_airport","Bosbury Airport",-18.216999053955078,30.132999420166016,3940,"AF","ZW","ZW-MW","Bosbury","no",,,"FVBO",,,,
 3000,"FVBU","large_airport","Joshua Mqabuko Nkomo International Airport",-20.016284,28.622897,4359,"AF","ZW","ZW-BU","Bulawayo","yes","FVJN","BUQ","FVJN",,"https://www.acz.co.zw/airports/tour/joshua-mqabuko-nkomo-international-airport","https://en.wikipedia.org/wiki/Joshua_Mqabuko_Nkomo_International_Airport","FVBU"
 31222,"FVCC","small_airport","C.C. Strip",-17.433000564575195,30.299999237060547,4050,"AF","ZW","ZW-MW","C.C. Strip","no",,,"FVCC",,,,
 31223,"FVCD","small_airport","Chirundu Airport",-15.998082,28.899056,1310,"AF","ZW","ZW-MW","Chirundu","no","FVCD",,"FVCD",,,,
-31224,"FVCE","small_airport","Celina Airport",-17.517000198364258,30.850000381469727,4058,"AF","ZW","ZW-MC","Celina","no",,,"FVCE",,,,
+31224,"FVCE","small_airport","Celina Airport",-17.517,30.85,4058,"AF","ZW","ZW-MC","Celina","no","FVCE",,"FVCE",,,,
 30828,"FVCH","small_airport","Chipinge Airport",-20.206699,32.6283,3720,"AF","ZW","ZW-MA","Chipinge","no","FVCH","CHJ","FVCH",,,"https://en.wikipedia.org/wiki/Chipinge_Airport",
-31225,"FVCM","small_airport","Cam+Motor Airport",-18.299999,29.979444,3720,"AF","ZW","ZW-MW","Cam+Motor","no",,,"FVCM",,,,
+31225,"FVCM","small_airport","Cam+Motor Airport",-18.299999,29.979444,3720,"AF","ZW","ZW-MW","Cam+Motor","no","FVCM",,"FVCM",,,,
 3001,"FVCN","small_airport","Centenary Airport",-16.7341,31.122,4058,"AF","ZW","ZW-MC",,"no","FVCN",,"FVCN",,,"https://en.wikipedia.org/wiki/Centenary_Airport",
 3002,"FVCP","small_airport","Charles Prince Airport",-17.7516,30.9247,4845,"AF","ZW","ZW-HA","Harare","no","FVCP",,"FVCP",,,"https://en.wikipedia.org/wiki/Charles_Prince_Airport",
-31226,"FVCR","small_airport","Chizarira Airport",-17.683000564575195,27.899999618530273,3280,"AF","ZW","ZW-MN","Chizarira","no",,,"FVCR",,,,
-31227,"FVCV","small_airport","Chivu Airport",-19.033000946044922,30.899999618530273,4790,"AF","ZW","ZW-MI","Chivu","no",,,"FVCV",,,,
+31226,"FVCR","small_airport","Chizarira Airport",-17.682989,27.865226,3280,"AF","ZW","ZW-MN","Chizarira","no","FVCR",,"FVCR",,,,
+31227,"FVCV","small_airport","Chivu Airport",-19.033001,30.9,4790,"AF","ZW","ZW-MI","Chivu","no","FVCV",,"FVCV",,,,
 3003,"FVCZ","medium_airport","Buffalo Range Airport",-21.008101,31.5786,1421,"AF","ZW","ZW-MV","Chiredzi","no","FVCZ","BFO","FVCZ",,"https://www.caaz.co.zw/buffalo-range-airport","https://en.wikipedia.org/wiki/Buffalo_Range_Airport",
 31228,"FVDA","small_airport","Dawsons Airport",-17.0049,30.8961,4762,"AF","ZW","ZW-MC","Mvurwi","no",,,"FVDA",,,,
-31229,"FVDE","small_airport","Deka Airport",-18.093208,26.714038,1750,"AF","ZW","ZW-MN","Deka","no",,,"FVDE",,,,
-31230,"FVDU","small_airport","Dudley Airport",-18.283000946044922,31.482999801635742,4986,"AF","ZW","ZW-ME","Dudley","no",,,"FVDU",,,,
-31231,"FVED","small_airport","Eduan Airport",-18.767000198364258,29.783000946044922,3900,"AF","ZW","ZW-MI","Eduan","no",,,"FVED",,,,
+31229,"FVDE","small_airport","Deka Airport",-18.093208,26.714038,1750,"AF","ZW","ZW-MN","Deka","no","FVDE",,"FVDE",,,,
+31230,"FVDU","small_airport","Dudley Airport",-18.283001,31.483,4986,"AF","ZW","ZW-ME","Dudley","no","FVDU",,"FVDU",,,,
+31231,"FVED","closed","Eduan Airport",-18.77009,29.78766,3900,"AF","ZW","ZW-MI","Eduan","no",,,,,,,"FVED"
+613689,"FVEF","small_airport","Wakefield Airstrip",-18.439698,31.932229,4708,"AF","ZW","ZW-MA","Wakefield","no","FVEF",,"FVEF",,,,
 3004,"FVFA","large_airport","Victoria Falls International Airport",-18.097437,25.836867,3490,"AF","ZW","ZW-MN","Victoria Falls","yes","FVFA","VFA","FVFA",,"https://www.acz.co.zw/airports/tour/victoria-falls-international-airport","https://en.wikipedia.org/wiki/Victoria_Falls_Airport",
 31232,"FVFG","small_airport","Fothergill Airport",-16.704523,28.660112,1630,"AF","ZW","ZW-MW","Fothergill Island","no","FVFG",,"FVFG",,,,
-31233,"FVFI","small_airport","Filabusi Airport",-20.535814,29.256185,3525,"AF","ZW","ZW-MS","Filabusi","no",,,"FVFI",,,,
-317037,"FVGB","small_airport","Gombera Airport",-16.958341,30.358828,3294,"AF","ZW","ZW-MW","Gombera Ranch","no",,,"FVGB",,,,
-31234,"FVGD","small_airport","Gwanda Airport",-20.899999618530273,29,3328,"AF","ZW","ZW-MS","Gwanda","no",,,"FVGD",,,,
+31233,"FVFI","closed","Filabusi Airport",-20.535814,29.256185,3525,"AF","ZW","ZW-MS","Filabusi","no",,,,,,,"FVFI"
+317037,"FVGB","small_airport","Gombera Airport",-16.958341,30.358828,3294,"AF","ZW","ZW-MW","Gombera Ranch","no","FVGB",,"FVGB",,,,
+31234,"FVGD","small_airport","Gwanda Airport",-20.899244,29.000733,3328,"AF","ZW","ZW-MS","Gwanda","no","FVGD",,"FVGD",,,,
 329803,"FVGG","small_airport","Gachegache Airport",-16.748077,28.930312,1665,"AF","ZW","ZW-MW","Gache Gache","no","FVGG",,"FVGG",,,,
-29900,"FVGO","small_airport","Gokwe Airport",-18.238705,28.96625,4199,"AF","ZW","ZW-MI","Gokwe","no",,,"FVGO",,,,
+29900,"FVGO","small_airport","Gokwe Airport",-18.238705,28.96625,4199,"AF","ZW","ZW-MI","Gokwe","no","FVGO",,"FVGO",,,,
 30176,"FVGR","small_airport","Grand Reef Airport",-18.9775,32.450802,3333,"AF","ZW","ZW-MA","Mutare","no","FVGR",,"FVGR",,,"https://en.wikipedia.org/wiki/Grand_Reef_Airport",
-31235,"FVGT","small_airport","Gaths Mine Airport",-19.982999801635742,30.5,3454,"AF","ZW","ZW-MV","Gaths Mine","no",,,"FVGT",,,,
-31236,"FVGW","small_airport","Gweru Airport",-19.549362,29.735388,4660,"AF","ZW","ZW-MI","Gweru","no",,,"FVGW",,,,
+31235,"FVGT","small_airport","Gaths Mine Airport",-19.994775,30.502185,3454,"AF","ZW","ZW-MV","Gaths Mine","no","FVGT",,"FVGT",,,,
+31236,"FVGW","small_airport","Gweru Airport",-19.549362,29.735388,4660,"AF","ZW","ZW-MI","Gweru","no","FVGW",,"FVGW",,,,
 3005,"FVHA","large_airport","Robert Gabriel Mugabe International Airport",-17.931801,31.0928,4887,"AF","ZW","ZW-HA","Harare","yes","FVRG","HRE","FVRG",,,"https://en.wikipedia.org/wiki/Harare_International_Airport","FVHA, Harare"
-31237,"FVHP","small_airport","Home Park Airport",-18.200000762939453,31.732999801635742,5150,"AF","ZW","ZW-ME","Home Park","no",,,"FVHP",,,,
-31238,"FVHY","small_airport","Hippo Valley Airport",-21.049999237060547,31.66699981689453,1420,"AF","ZW","ZW-MV","Chiredzi","no",,,"FVHY",,,,
+31237,"FVHP","small_airport","Home Park Airport",-18.193337,31.735724,5150,"AF","ZW","ZW-ME","Home Park","no","FVHP",,"FVHP",,,,
+31238,"FVHY","small_airport","Hippo Valley Airport",-21.049489,31.65789,1420,"AF","ZW","ZW-MV","Chiredzi","no","FVHY",,"FVHY",,,,
 31239,"FVIN","closed","RAF Induna",-20.100491,28.700978,4489,"AF","ZW","ZW-MN","Induna","no",,,,,,"https://en.wikipedia.org/wiki/RAF_Induna","FVIN"
-317019,"FVIP","small_airport","Impinge Airport",-16.9071,30.8003,4800,"AF","ZW","ZW-MC","Impinge Ranch","no",,,"FVIP",,,,
+613690,"FVIO","small_airport","Inkomo Airport",-17.674238,30.742022,4770,"AF","ZW","ZW-MW","Nkomo Garrison","no","FVIO",,"FVIO",,,,
+317019,"FVIP","small_airport","Impinge Airport",-16.9071,30.8003,4800,"AF","ZW","ZW-MC","Impinge Ranch","no","FVIP",,"FVIP",,,,
 31240,"FVIT","small_airport","Itafa Airport",-18.299999237060547,29.882999420166016,3800,"AF","ZW","ZW-MW","Itafa","no",,,"FVIT",,,,
 3006,"FVKB","medium_airport","Kariba Airport",-16.5198,28.885,1706,"AF","ZW","ZW-MW","Kariba","yes","FVKB","KAB","FVKB",,"https://www.caaz.co.zw/kariba-airport","https://en.wikipedia.org/wiki/Kariba_Airport",
 31241,"FVKK","small_airport","Kwekwe Aerodrome",-18.932806,29.841432,4000,"AF","ZW","ZW-MI","Kwekwe","no","FVKK",,"FVKK",,,"https://en.wikipedia.org/wiki/Kwekwe_East_Airport",
@@ -30518,6 +30526,7 @@
 35297,"GL-0018","closed","Paamiut Heliport",61.992199,-49.662498,63,"NA","GL","GL-SE","Paamiut","no",,,,,,,"JFR, BGFH, Frederikshåb"
 299107,"GL-0019","closed","Moriusaq Heliport",76.753492,-69.845055,44,"NA","GL","GL-AV","Moriusaq","no",,,,,,"https://en.wikipedia.org/wiki/Moriusaq_Heliport","BGMO, MOR"
 312829,"GL-0020","closed","Dundas Airport",76.523062,-68.811836,200,"NA","GL","GL-AV","Pituffik","no",,,,,,,"BGDU, DUN"
+613725,"GL-0021","large_airport","North Pole Santa Airport",90,0,,"NA","GL","GL-U-A","North Pole","yes","XXXX","XXX",,,,"https://en.wikipedia.org/wiki/Christmas","Christmas, Santa, Santa Claus"
 35284,"GL-QCU","heliport","Akunnaaq Heliport",68.744273,-52.340369,59,"NA","GL","GL-QK","Akunnaaq","yes",,"QCU","BGAK",,,"https://en.wikipedia.org/wiki/Akunnaaq_Heliport","Akúnâk"
 35288,"GL-QFI","heliport","[Duplicate] Iginniarfik Heliport",68.1458,-53.1693,,"NA","GL","GL-QK","Iginniarfik","no",,,,,,,
 31533,"GLBU","small_airport","Buchanan Airport",5.905503,-10.058262,41,"AF","LR","LR-GB","Buchanan","no","GLBU","UCN","GLBU",,,"https://en.wikipedia.org/wiki/Buchanan_Airport",
@@ -30862,7 +30871,7 @@
 32017,"HAMN","small_airport","Mendi Airport",9.767,35.099998,5500,"AF","ET","ET-OR","Mendi","no","HAMN","NDM","HAMN",,,,
 313177,"HAMR","small_airport","Mui River Airport",5.8646,35.7485,1834,"AF","ET","ET-SW","Omo National Park","no","HAMR","MUJ","HAMR",,,"https://en.wikipedia.org/wiki/Mui_Airport",
 31960,"HAMT","small_airport","Mizan Teferi Airport",6.9571,35.5547,4396,"AF","ET","ET-SW","Mizan Teferi","yes","HAMT","MTF","HAMT",,,"https://en.wikipedia.org/wiki/Mizan_Teferi_Airport",
-312841,"HANG","small_airport","Negele Airport",5.2897,39.7023,5230,"AF","ET","ET-OR","Negele Borana","no","HANG","EGL","HANG",,,"https://en.wikipedia.org/wiki/Neghelle_Airport","Neghelle"
+312841,"HANG","medium_airport","Negele Borena Geda Airport",5.2897,39.7023,5230,"AF","ET","ET-OR","Negele Borana","no","HANG","EGL","HANG",,,"https://en.wikipedia.org/wiki/Negele Borena Geda_Airport","Negele Borena, Negele Borena Geda- Airport"
 32021,"HANJ","small_airport","Nejjo Airport",9.55,35.466995,6150,"AF","ET","ET-OR","Nejo","no","HANJ","NEJ","HANJ",,,"https://en.wikipedia.org/wiki/Nejjo_Airport",
 32022,"HANK","small_airport","Nekemte Airport",9.034333,36.613154,6500,"AF","ET","ET-OR","Nekemte","no","HANK","NEK","HANK",,,"https://en.wikipedia.org/wiki/Nekemte_Airport",
 316689,"HAPW","small_airport","Beles Airport",11.3126,36.4164,3695,"AF","ET","ET-BE","Pawe","no","HAPW","PWI","HAPW",,,,"Pawi"
@@ -40953,7 +40962,7 @@
 3671,"KMDH","medium_airport","Southern Illinois Airport",37.778099,-89.251999,411,"NA","US","US-IL","Murphysboro","no","KMDH","MDH","KMDH","MDH",,"https://en.wikipedia.org/wiki/Southern_Illinois_Airport","Carbondale"
 20488,"KMDQ","small_airport","Madison County Executive Airport-Tom Sharp Jr Field",34.8614006,-86.55750275,756,"NA","US","US-AL","Huntsville","no",,,"KMDQ","MDQ",,"https://en.wikipedia.org/wiki/Madison_County_Executive_Airport","M82"
 20489,"KMDS","small_airport","Madison Municipal Airport",44.01599884,-97.08589935,1718,"NA","US","US-SD","Madison","no","KMDS","XMD","KMDS","MDS",,"https://en.wikipedia.org/wiki/Madison_Municipal_Airport_(South_Dakota)",
-3672,"KMDT","medium_airport","Harrisburg International Airport",40.192838,-76.762333,310,"NA","US","US-PA","Harrisburg","yes","KMDT","MDT","KMDT","MDT","http://www.flyhia.com/","https://en.wikipedia.org/wiki/Harrisburg_International_Airport","Harrisburg, Lancaster, York, HIA, Middletown"
+3672,"KMDT","large_airport","Harrisburg International Airport",40.192838,-76.762333,310,"NA","US","US-PA","Harrisburg","yes","KMDT","MDT","KMDT","MDT","https://www.flyhia.com/","https://en.wikipedia.org/wiki/Harrisburg_International_Airport","Harrisburg, Lancaster, York, HIA, Middletown"
 3673,"KMDW","large_airport","Chicago Midway International Airport",41.785999,-87.752403,620,"NA","US","US-IL","Chicago","yes","KMDW","MDW","KMDW","MDW","https://www.flychicago.com/midway/home/pages/default.aspx","https://en.wikipedia.org/wiki/Midway_International_Airport","CHI"
 20490,"KMDZ","small_airport","Taylor County Airport",45.10100174,-90.30329895,1478,"NA","US","US-WI","Medford","no","KMDZ","MDF","KMDZ","MDZ","http://www.co.taylor.wi.us/departments/a-e/airport/","https://en.wikipedia.org/wiki/Taylor_County_Airport_(Wisconsin)",
 20491,"KMEB","small_airport","Laurinburg Maxton Airport",34.791901,-79.365799,216,"NA","US","US-NC","Maxton","no","KMEB","MXE","KMEB","MEB",,"https://en.wikipedia.org/wiki/Laurinburg-Maxton_Airport",
@@ -45006,7 +45015,7 @@
 29451,"LOGK","small_airport","Kapfenberg Airfield",47.457544,15.331125,1719,"EU","AT","AT-6","Kapfenberg","no","LOGK",,"LOGK",,,"https://en.wikipedia.org/wiki/Kapfenberg_Airport",
 29452,"LOGL","small_airport","Lanzen-Turnau Airfield",47.556155,15.320327,2575,"EU","AT","AT-6","Göriach","no","LOGL",,"LOGL",,,"https://en.wikipedia.org/wiki/Lanzen-Turnau_Airport",
 29453,"LOGM","small_airport","Mariazell Airfield",47.789733,15.300333,2822,"EU","AT","AT-6","Mariazell","no","LOGM",,"LOGM",,,"https://en.wikipedia.org/wiki/Mariazell_Airport","Flugfeld Mariazell, Flugplatz Mariazell"
-29454,"LOGO","small_airport","Niederöblarn Airfield",47.478742,14.007101,2142,"EU","AT","AT-6","Niederöblarn","no","LOGO",,"LOGO",,,"https://de.wikipedia.org/wiki/Flugplatz_Nieder%C3%B6blarn",
+29454,"LOGO","small_airport","Niederöblarn Airfield",47.478742,14.007101,2142,"EU","AT","AT-6","Niederöblarn","no","LOGO",,"LOGO",,"https://www.alpenfluschule.at","https://de.wikipedia.org/wiki/Flugplatz_Nieder%C3%B6blarn",
 29455,"LOGP","small_airport","Pinkafeld Airfield",47.386667,16.112778,1332,"EU","AT","AT-1","Pinkafeld","no","LOGP",,"LOGP",,,"https://en.wikipedia.org/wiki/Pinkafeld_Airport",
 29456,"LOGT","small_airport","Leoben/Timmersdorf Airfield",47.379648,14.964044,2060,"EU","AT","AT-6","Timmersdorf","no","LOGT",,"LOGT",,,"https://en.wikipedia.org/wiki/Leoben/Timmersdorf_Airfield",
 29457,"LOGW","small_airport","Weiz-Unterfladnitz Airfield",47.170293,15.664468,1296,"EU","AT","AT-6","Weiz","no","LOGW",,"LOGW",,"https://www.logw.at/","https://en.wikipedia.org/wiki/Weiz-Unterfladnitz_Airport","Thalerhof"
@@ -45628,6 +45637,8 @@
 3227,"LY-0019","closed","Tripoli International Airport",32.663502,13.159,263,"AF","LY","LY-TB","Tripoli","no",,,,,,"https://en.wikipedia.org/wiki/Tripoli_International_Airport","Tripoli-Castel Benito Airport, RAF Castel Benito, RAF Idris, HLLT, TIP"
 29859,"LY-0020","closed","Former Sidra Airport",30.632622,18.322921,20,"AF","LY","LY-SR","Sidra","no",,,,,,,"Essider, HLSD"
 602664,"LY-0021","closed","RAF Marble Arch",30.458143,18.573589,,"AF","LY","LY-SR",,"no",,,,,,"https://en.wikipedia.org/wiki/RAF_Marble_Arch",
+613703,"LY-0022","heliport","Martuba Heliport",32.568828,22.764527,1050,"AF","LY","LY-DR","Martuba","no",,,,,,,
+613704,"LY-0023","heliport","Martuba Heliport",32.568828,22.764527,1050,"AF","LY","LY-DR","Martuba","no",,,,,,,
 30688,"LY-BCQ","medium_airport","Brak Airport",27.653,14.272,1056,"AF","LY","LY-SH","Brak","no",,"BCQ",,,,"https://en.wikipedia.org/wiki/Brak_Airport","Brach"
 30928,"LY-DNF","small_airport","Martuba Air Base",32.542,22.745001,1235,"AF","LY","LY-DR","Martuba","no",,"DNF",,,,"https://en.wikipedia.org/wiki/Martuba_Airbase","Martuba Airfield, Martubah Airport"
 1648,"LY87","small_airport","Kovin Airstrip",44.7743,20.9613,280,"EU","RS","RS-04","Kovin","no",,,,,,,
@@ -50606,6 +50617,7 @@
 352638,"NG-0025","heliport","Forçados Terminal Heliport",5.35986,5.35239,11,"AF","NG","NG-DE","Forçados","no",,,,,,,
 601201,"NG-0027","heliport","Banana Island Helipad",6.455749,3.460081,10,"AF","NG","NG-LA","Lagos","no",,,,,,,
 601202,"NG-0028","heliport","Pan African Towers Helipad",6.428839,3.413901,85,"AF","NG","NG-LA","Victoria Island, Lagos","no",,,,,,,"Danmole"
+613701,"NG-0029","heliport","National Defence Academy Heliport",10.613992,7.365102,2101,"AF","NG","NG-KD","Kaduna","no",,,,,,,
 30689,"NG-BCU","small_airport","Bauchi Airport",10.294402,9.816672,1998,"AF","NG","NG-BA","Bauchi","no","DNBA",,"DNBA",,"http://www.faannigeria.org/nigeria-airport.php?airport=26","https://en.wikipedia.org/wiki/Bauchi_Airport","BCU"
 30611,"NGAB","small_airport","Abaiang Airport",1.79861,173.041,26,"OC","KI","KI-G","Abaiang","no","NGAB","ABF","NGAB",,,"https://en.wikipedia.org/wiki/Abaiang_Airport",
 30696,"NGBR","small_airport","Beru Airport",-1.35472,176.007004,6,"OC","KI","KI-G","Beru","no","NGBR","BEZ","NGBR",,,"https://en.wikipedia.org/wiki/Beru_Airport",
@@ -53378,11 +53390,11 @@
 312856,"PG-0126","closed","Kelanoa Airport",-6.01,147.49,40,"OC","PG","PG-MPL","Kelanoa","no",,,,,,,"KNL, KNL"
 312857,"PG-0127","closed","Gnarowein Airport",-6.555,146.248,525,"OC","PG","PG-MPL","Gnarowein","no",,,,,,,"GWN, GWN"
 312915,"PG-0128","closed","Kamiraba Airport",-3.1995,151.9077,40,"OC","PG","PG-NIK","Kamiraba","no",,,,,,,"KJU, KJU"
-312959,"PG-0129","closed","Kunua Airport",-5.7828,154.74,60,"OC","PG","PG-NSB","Kunua","no",,,,,,,"Kanua, Konua, KTK"
+312959,"PG-0129","small_airport","Kunua Airport [CLOSED]",-5.7828,154.74,60,"OC","PG","PG-NSB","Kunua","no",,"KTK",,,,,"Kanua, Konua"
 312960,"PG-0130","closed","Dios Airport",-5.5609,154.9616,335,"OC","PG","PG-NSB","Dios","no",,,,,,,"DOS, DOS"
 312962,"PG-0131","closed","Inus Airport",-5.7568,155.1498,50,"OC","PG","PG-NSB","Inus","no",,,,,,,"IUS, IUS"
 312995,"PG-0132","closed","Loani Airport",-10.5815,150.5931,150,"OC","PG","PG-MBA","Loani","no",,,,,,,"LNQ, LNQ"
-313132,"PG-0133","closed","Omkalai Airport",-6.179,144.96,5700,"OC","PG","PG-CPK","Omkalai","no",,,,,,,"OML, OML"
+313132,"PG-0133","closed","Omkalai Airport [CLOSED]",-6.179,144.96,5700,"OC","PG","PG-CPK","Omkalai","no",,,,,,,"OML"
 313225,"PG-0134","closed","Kiwai Airport",-8.6883,143.618,30,"OC","PG","PG-WPD","Kiwai Island","no",,,,,,,"Sanguane, KWX"
 313226,"PG-0135","small_airport","Kisengam Airport [CLOSED]",-6.362,146.709999,3700,"OC","PG","PG-MPL","Kisenden","no",,"KSG",,,,,"Kisengang, Kesengen"
 313285,"PG-0136","closed","Ileg Airport",-5.4917,145.8022,60,"OC","PG","PG-MPM","Ileg","no",,,,,,,"ILX, ILX"
@@ -53403,10 +53415,10 @@
 316418,"PG-0151","closed","Tabibuga Airport",-5.5766,144.6508,4400,"OC","PG","PG-JWK","Tabibuga","no",,,,,,,"TBA, TBA"
 316477,"PG-0152","closed","Wagau Airport",-6.8519,146.8022,3853,"OC","PG","PG-MPL","Wagau","no",,,,,,,"WGU, WGU"
 316676,"PG-0153","closed","Pureni Airport",-5.8429,142.8279,5512,"OC","PG","PG-HLA","Pureni","no",,,,,,,"PUI, PUI"
-316934,"PG-0154","closed","Usino Airport",-5.5276,145.371,430,"OC","PG","PG-MPM","Usino","no",,,,,,,"Usini, USO"
-319725,"PG-0155","closed","Garuahi Airport",-10.225149,150.487667,50,"OC","PG","PG-MBA","Garuahi","no",,,,,,,"Taupota Mission, GRH"
+316934,"PG-0154","small_airport","Usino Airport [CLOSED]",-5.5276,145.371,430,"OC","PG","PG-MPM","Usino","no",,"USO",,,,,"Usini"
+319725,"PG-0155","small_airport","Garuahi Airport [CLOSED]",-10.225149,150.487667,50,"OC","PG","PG-MBA","Garuahi","no",,"GRH",,,,,"Taupota Mission"
 321987,"PG-0156","small_airport","Abau Airport [CLOSED]",-10.1956,148.7389,10,"OC","PG","PG-CPM","Abau","no",,"ABW",,,,"https://en.wikipedia.org/wiki/Abau_Airport",
-325366,"PG-0157","closed","Lehu Airport",-6.527493,155.712442,1770,"OC","PG","PG-NSB","Lehu","no",,,,,,,"LHP, LHP, LEHU"
+325366,"PG-0157","small_airport","Lehu Airport [CLOSED]",-6.527493,155.712442,1770,"OC","PG","PG-NSB","Lehu","no",,"LHP",,"LEHU",,,"LHP, LEHU"
 343858,"PG-0158","closed","Amboin Airstrip",-4.605642,143.485308,87,"OC","PG","PG-ESW","Amboin","no",,,,,,,"AMG, AMG"
 355167,"PG-0159","closed","Nutuve Airport",-5.35485,151.6695,1100,"OC","PG","PG-EBR","Parakaman","no",,,,,,,"Nuiuve, NUT"
 356247,"PG-0160","closed","Ningerum Airstrip",-5.669808,141.143214,299,"OC","PG","PG-WPD","Ningerum","no",,,,,,,"NGR, NGR, NIN"
@@ -55794,6 +55806,7 @@
 611113,"RO-0179","small_airport","Vama Veche Airfield",43.782944,28.500222,190,"EU","RO","RO-CT","Vama Veche","no",,,,,"https://aerodromvamaveche.ro/",,
 611326,"RO-0180","small_airport","Cornu Airfield",44.22809,23.2676,,"EU","RO","RO-DJ",,"no",,,,,,,
 613648,"RO-0181","small_airport","Poienarii Burchii Aerodrome",44.776436,25.97794,390,"EU","RO","RO-PH","Poienarii Burchii","no",,,,,,,
+613728,"RO-0182","heliport","Holbina Trei Bibani Helipad",44.87642,29.101927,,"EU","RO","RO-TL","Murughiol","no",,,,,,,
 300121,"RO02","heliport","Lester Helo Pad Nº 2",26.3172222222,127.764444444,26,"AS","JP","JP-47",,"no",,,"RO02",,,,
 300122,"RO04","heliport","White Beach Helipad CFAO",26.301666666699997,127.910277778,31,"AS","JP","JP-47",,"no",,,"RO04",,,,
 5671,"ROAH","large_airport","Naha International Airport",26.192437,127.639804,12,"AS","JP","JP-47","Naha","yes","ROAH","OKA","ROAH",,"http://www.naha-airport.co.jp/","https://en.wikipedia.org/wiki/Naha_Airport","那覇空港, Naha Kūkō?, AHA, Naha AFB"
@@ -56178,7 +56191,7 @@
 44912,"RU-0218","small_airport","Bolshoye Gryzlovo Airfield",54.785,37.645,797,"EU","RU","RU-MOS","Pushchino","no",,,"UUDG","UUDG","https://web.archive.org/web/20190919145712/http://finam.aero/ostore/aerodrom_bg.html",,"Bolshoe Gryzlovo Airfield, Pushchino Airfield, Puschino Airfield, Аэродром Большое Грызлово, Аэродром Пущино, УУДГ"
 44913,"RU-0219","small_airport","Drakino Airfield",54.873,37.267,410,"EU","RU","RU-MOS","Serpukhov","no",,,,,,,"Аэродром Дракино"
 44914,"RU-0220","small_airport","Volosovo Airfield",55.068,37.454,,"EU","RU","RU-MOS","Volosovo","no",,,,,"http://www.volosovo.ru/",,"Аэродром Волосово"
-44915,"RU-0221","closed","Sonino Airstrip",55.295953419899995,37.79211044309999,,"EU","RU","RU-MOS","Sonino","no",,,,,,,"ВПП Сонино"
+44915,"RU-0221","closed","Sonino Airstrip",55.295953,37.79211,591,"EU","RU","RU-MOS","Sonino","no",,,,,,,"ZAG2, ЗАГ2, ВПП Сонино"
 44916,"RU-0222","closed","Lobanovo Airstrip",55.286851,37.941628,,"EU","RU","RU-MOS","Barybino","no",,,,,,,"ВПП Лобаново"
 44917,"RU-0223","heliport","Malino Heliport",55.085,38.145,604,"EU","RU","RU-MOS","Malino","no",,,,,,,"Вертодром Малино"
 44918,"RU-0224","small_airport","Pakhomovo Airfield",54.625,37.575,,"EU","RU","RU-TUL","Pakhomovo","no",,,,,"http://aeroclub.msk.ru/",,"Аэродром Пахомово"
@@ -56373,7 +56386,7 @@
 46338,"RU-0413","closed","Negoditsy Airstrip",59.55807,29.217968,486,"EU","RU","RU-LEN","Begunitsy","no",,,,,,,"ВПП Негодицы, ЗЦ3Е, ZC3E"
 46339,"RU-0414","closed","Borshchovo Airstrip",58.8422192647,30.378742218,,"EU","RU","RU-LEN","Oredezh","no",,,,,,,"Borschovo Airstrip, ВПП Борщово"
 46340,"RU-0415","closed","Smychkovo Airfield",58.679526,30.041597,214,"EU","RU","RU-LEN","Dzerzhinskogo","no",,,,,,,"Аэродром Смычково, Luga Southeast, , ZA7F, ЗА7Ф, Дзержинского"
-46341,"RU-0416","small_airport","Lyubytino Airstrip",58.802629,33.373418,,"EU","RU","RU-NGR","Lyubytino","no",,,"ULNL",,,,"ВПП Любытино"
+46341,"RU-0416","small_airport","Lyubytino Airstrip",58.802629,33.373418,243,"EU","RU","RU-NGR","Lyubytino","no",,,"ULNL",,,,"УЛНЛ, ВПП Любытино"
 46342,"RU-0417","closed","Okulovka Airport",58.3744706694,33.3122205734,,"EU","RU","RU-NGR","Okulovka","no",,,,,,,"Аэропорт Окуловка"
 46343,"RU-0418","closed","Ozyorny Heliport",57.865483923,33.6708641052,,"EU","RU","RU-TVE","Ozyorny","no",,,,,,,"Ozerny Heliport, Вертодром Озёрный, Вертодром Озерный"
 46344,"RU-0419","closed","Maksatikha Airport",57.7728697983,35.8950805664,,"EU","RU","RU-TVE","Maksatikha","no",,,,,,,"Maxatikha Airport, Аэропорт Максатиха"
@@ -57254,7 +57267,7 @@
 35077,"RU-3095","closed","Shadrinsk Air Base",56.039207,63.681995,459,"EU","RU","RU-KGN","Shadrinsk","no",,,,,,"https://en.wikipedia.org/wiki/Shadrinsk_(air_base)","XSCD, ЬСЦД, Ша́дринск"
 35096,"RU-3106","closed","Tiksi North Air Base",72.0383,128.472,66,"AS","RU","RU-SA","Tiksi","no",,,,,,"https://en.wikipedia.org/wiki/Tiksi_North","ZC8L, ЗЦ8Л, Ти́кси"
 35105,"RU-3288","closed","Umbozero Air Base",67.513427,34.30687,518,"EU","RU","RU-MUR","Umbozero","no",,,,,,"https://en.wikipedia.org/wiki/Umbozero_(air_base)","XLMU"
-35056,"RU-3463","closed","Poduzhemye Air Base",64.91829681396484,34.26499938964844,157,"EU","RU","RU-KR",,"no",,,,,,"https://en.wikipedia.org/wiki/Poduzhemye","Kem/Uzhmana, Uzhmana"
+35056,"RU-3463","closed","Poduzhemye Air Base",64.918297,34.264999,157,"EU","RU","RU-KR",,"no",,,,,,"https://en.wikipedia.org/wiki/Poduzhemye","XLPU, ЬЛПУ, Подужемье, Kem/Uzhmana, Uzhmana"
 35027,"RU-3540","closed","Luostari Air Base",69.400002,30.9883,249,"EU","RU","RU-MUR","Zapolyarnyj","no",,,,,,"https://en.wikipedia.org/wiki/Luostari/Pechenga_(air_base)","Pechenga, Korzunovo Air Base, Аэродром Луостари, Аэродром Корзуново, XLML"
 35116,"RU-3686","medium_airport","Oreshkovo Airfield",54.467731,36.073685,545,"EU","RU","RU-KLU","Kaluga","no",,,"UUFO",,,"https://en.wikipedia.org/wiki/Vorotynsk_(air_base)","УУФО, Oreshkovo Air Base, Аэродром Воротынск, Аэродром Орешково"
 35020,"RU-3693","closed","Letneozerskiy Air Base",63.389999,40.3983,325,"EU","RU","RU-ARK","Obozerskiy","no",,,,,,"https://en.wikipedia.org/wiki/Letneozerskiy","Obozerskiy Southeast, Letneozersky, XLAB, ЬЛАБ, Летнеозерский"
@@ -58757,7 +58770,7 @@
 35464,"SDCU","small_airport","Brigadeiro Francisco Pinto de Moura Airport",-22.557248,-42.114451,20,"SA","BR","BR-RJ","Casemiro de Abreu","no",,,"SDCU","RJ0013",,,
 35465,"SDCV","heliport","Citibank Helipad",-23.564956,-46.65348,3005,"SA","BR","BR-SP","São Paulo","no",,,"SDCV","SP0306",,,
 35466,"SDCW","small_airport","Fazenda Paloma Airport",-20.321423,-48.833504,1709,"SA","BR","BR-SP","Colômbia","no",,,"SDCW","SP0085",,,
-35468,"SDCY","heliport","Camargo Corrêa Heliport",-23.591726,-46.687818,2835,"SA","BR","BR-SP","São Paulo","no",,,"SDCY","SP0307",,,
+35468,"SDCY","heliport","Camargo Corrêa Heliport",-23.591726,-46.687818,2835,"SA","BR","BR-SP","São Paulo","no",,,"SDCY","SP0307",,"https://octis.com.br/edificios/sao-paulo-corporate-towers",
 35469,"SDCZ","small_airport","Fazenda Bom Jardim Airport",-22.935009,-44.091702,13,"SA","BR","BR-RJ","Mangaratiba","no",,,"SDCZ","RJ0014",,,
 606670,"SDD1","heliport","Marquespan Helistop",-23.331452,-47.850945,2142,"SA","BR","BR-SP","Tatuí","no",,,"SDD1","SP1502",,,
 347577,"SDD2","heliport","Dolce Vita Praia Morro de São Paulo Heliport",-13.412222,-38.914167,26,"SA","BR","BR-BA","Cairu","no",,,"SDD2","BA0375",,,
@@ -58910,7 +58923,7 @@
 35572,"SDIS","heliport","The Eagle's Nest Heliport",-23.247539,-49.024055,1867,"SA","BR","BR-SP","Arandu","no",,,"SDIS","SP0356",,,
 35573,"SDIT","heliport","Itaú NPD Paulista Heliport",-23.576396,-46.65782,2558,"SA","BR","BR-SP","São Paulo","no",,,"SDIT","SP0357",,,
 171,"SDIV","small_airport","Ituverava Airport",-20.374843,-47.769066,2044,"SA","BR","BR-SP","Ituverava","no",,,"SDIV","SP0056",,,
-35575,"SDIW","heliport","Edifício São Paulo Trade Building Heliport",-23.593876,-46.688449,2618,"SA","BR","BR-SP","São Paulo","no",,,"SDIW","SP0358",,,
+35575,"SDIW","heliport","Edifício São Paulo Trade Building Heliport",-23.594263,-46.6894,2618,"SA","BR","BR-SP","São Paulo","no",,,"SDIW","SP0358",,,
 35576,"SDIX","heliport","Iporanga - Guarujá Heliport",-23.888478,-46.172066,20,"SA","BR","BR-SP","Guarujá","no",,,"SJNN","SP0635",,,"SDIX"
 329,"SDIY","medium_airport","João Durval Carneiro Airport",-12.200694,-38.906164,781,"SA","BR","BR-BA","Feira de Santana","no","SDIY","FEC","SDIY","BA0013","https://www.feiradesantana.ba.gov.br/servicos.asp?s=a&link=secom/webtv.asp&idv=31900","https://en.wikipedia.org/wiki/Feira_de_Santana_Airport","SNJD, SBFE"
 348238,"SDJ2","small_airport","Aero Agrícola Céu Azul Airport",-12.734734,-60.199102,1827,"SA","BR","BR-RO","Vilhena","no",,,"SDJ2","RO0069",,,
@@ -59186,7 +59199,7 @@
 203,"SDTF","small_airport","Tatuí Airport",-23.3319,-47.8783,2083,"SA","BR","BR-SP","Tatuí","no",,,"SDTF","SP0050",,"https://pt.wikipedia.org/wiki/Aer%C3%B3dromo_de_Tatu%C3%AD",
 35739,"SDTG","heliport","Edifício Atrium IV Heliport",-23.592936,-46.686546,2608,"SA","BR","BR-SP","São Paulo","no",,,"SDTG","SP0423",,,
 35741,"SDTI","small_airport","Tupi Paulista Airport",-21.392141,-51.59959,1198,"SA","BR","BR-SP","Tupi Paulista","no",,,"SDTI","SP0073",,,
-35742,"SDTJ","heliport","Edifício Atrium V Heliport",-23.595833,-46.684444,2594,"SA","BR","BR-SP","São Paulo","no",,,"SDTJ","SP0424",,,
+35742,"SDTJ","heliport","Edifício Atrium V Heliport",-23.594814,-46.684935,2594,"SA","BR","BR-SP","São Paulo","no",,,"SDTJ","SP0424",,,
 30240,"SDTK","small_airport","Paraty Airport",-23.224044,-44.7234,10,"SA","BR","BR-RJ","Paraty","no","SDTK","JPY","SDTK","RJ0011",,"https://en.wikipedia.org/wiki/Paraty_Airport",
 35744,"SDTM","heliport","Crystal Tower Heliport",-23.493318,-46.852739,2838,"SA","BR","BR-SP","Barueri","no",,,"SDTM","SP0425",,,
 35745,"SDTN","small_airport","Usina Açucareira Santo Antônio Airport",-21.121212,-47.947913,1969,"SA","BR","BR-SP","Sertãozinho","no",,,"SWAS","SP0270",,"https://pt.wikipedia.org/wiki/Aer%C3%B3dromo_Usina_A%C3%A7ucareira_Santo_Ant%C3%B4nio","SDTN"
@@ -61225,7 +61238,7 @@
 509715,"SJE8","small_airport","Redex Aeroagrícola Airport",-12.635379,-52.188379,1240,"SA","BR","BR-MT","Querência","no",,,"SJE8","MT0901",,,
 509718,"SJE9","heliport","Condomínio Global Tech Heliport",-22.811187,-47.048887,2031,"SA","BR","BR-SP","Campinas","no",,,"SJE9","SP1457",,,
 36499,"SJEA","small_airport","Cadete 56-147 Santana Airport",-12.850863,-48.226832,985,"SA","BR","BR-TO","Palmeirópolis","no",,,"SJEA","TO0025",,,
-36500,"SJEB","heliport","Milennium Office Park Helipad",-23.592965,-46.689636,2484,"SA","BR","BR-SP","São Paulo","no",,,"SJEB","SP0612",,,
+36500,"SJEB","heliport","Milennium Office Park Helipad",-23.592965,-46.689636,2484,"SA","BR","BR-SP","São Paulo","no",,,"SJEB","SP0612",,"https://octis.com.br/edificios/millenium-office-park",
 336259,"SJEC","small_airport","Eduardo Cordeiro de Araújo Airport",-31.686676,-52.467703,151,"SA","BR","BR-RS","Pelotas","no",,,"SJEC","RS0075",,,
 36503,"SJEF","small_airport","Fazenda Costa Rica Airport",-19.747751,-56.042912,342,"SA","BR","BR-MS","Aquidauana","no",,,"SJEF","MS0158",,,
 36504,"SJEG","small_airport","Estância Esmeralda Airport",-20.159584,-57.158804,433,"SA","BR","BR-MS","Corumbá","no",,,"SJEG","MS0159",,,
@@ -65966,6 +65979,7 @@
 352131,"TN-0009","heliport","Carthage Presidential Palace Heliport",36.854364,10.337341,3,"AF","TN","TN-11","Carthage","no",,,,,,,
 352132,"TN-0010","heliport","A1 Turki Heliport",36.56764,10.51647,187,"AF","TN","TN-21","Turki","no",,,,,,,
 352133,"TN-0011","heliport","A1 Utique Heliport",37.05679,9.99858,62,"AF","TN","TN-23","Utique","no",,,,,,,
+613691,"TN-0012","small_airport","Soliman Airstrip",36.708977,10.448756,4,"AF","TN","TN-21","Soliman","no",,,,,,,
 24916,"TN00","heliport","Northcrest Medical Center Heliport",36.477500915527344,-86.88500213623047,689,"NA","US","US-TN","Springfield","no",,,"TN00","TN00",,,
 24917,"TN01","small_airport","Ray Airport",35.347171,-89.819658,305,"NA","US","US-TN","Rosemark","no",,,"TN01","TN01",,,
 24918,"TN02","heliport","TVA Watts Bar Nuclear Plant Heliport",35.60091,-84.796171,737,"NA","US","US-TN","Dayton","no",,,"TN02",,,,"TN02"
@@ -66922,10 +66936,10 @@
 44307,"UA-0016","small_airport","Yukharina Balka Airfield",44.549003,33.488613,335,"EU","UA","UA-40","Sevastopol","no","UKFP",,"UKFP",,,,"Аэродром Юхарина Балка"
 44308,"UA-0017","closed","Genichesk Air Base",46.209,34.764999,,"EU","UA","UA-65","Genichesk","no",,,,,,,"Аэродром Геническ"
 44309,"UA-0018","small_airport","Sevastopol Kozachya Bay Aerodrome / Khersones Air Base",44.579478,33.395899,46,"EU","UA","UA-40","Sevastopol","no",,,"UKFH",,,"https://en.wikipedia.org/wiki/Khersones_air_base","УКФХ, Hersones Air Base, Аэродром Херсонес, Kozachya Bukhta"
-44310,"UA-0019","closed","Bagerovo Air Base",45.407001,36.244999,,"EU","UA","UA-43","Bagerovo","no",,,,,,"https://en.wikipedia.org/wiki/Baherove_(air_base)","Аэродром Багерово, Bagarovo, Baherove"
+44310,"UA-0019","closed","Bagerovo Air Base",45.408871,36.246065,344,"EU","UA","UA-43","Bagerovo","no",,,,,,"https://en.wikipedia.org/wiki/Baherove_(air_base)","UKFR, УКФР, Аэродром Багерово, Bagarovo, Baherove"
 44311,"UA-0020","medium_airport","Melitopol Air Base",46.880001,35.305,,"EU","UA","UA-23","Melitopol","no",,,"UKDM",,,"https://en.wikipedia.org/wiki/Melitopol_Air_Base","Аэродром Мелитополь"
 44312,"UA-0021","small_airport","Skadovsk Airfield",46.131888,32.902506,7,"EU","UA","UA-65","Skadovsk","no",,,,,,,"Аэродром Скадовск"
-44313,"UA-0022","medium_airport","Kacha Air Base",44.779764,33.572245,403,"EU","UA","UA-43","Kacha","no","UKKA",,"UKKA",,,"https://en.m.wikipedia.org/wiki/Kacha,_Sevastopol#Military_outpost","Аэродром Кача, URFA, XRFA"
+44313,"UA-0022","medium_airport","Kacha Air Base",44.779764,33.572245,403,"EU","UA","UA-43","Kacha","no",,,,,,"https://en.m.wikipedia.org/wiki/Kacha,_Sevastopol#Military_outpost","Аэродром Кача, URFA, XRFA"
 44314,"UA-0023","closed","Chkalovskiy Airfield",45.073002,35.202999,,"EU","UA","UA-43","Pervomaiske","no",,,,,,,"Chkalovsky Airfield, Аэродром Чкаловский"
 44332,"UA-0024","closed","Askaniya-Nova Airport",46.419998,33.724998,,"EU","UA","UA-65","Khrestivka","no",,,,,,,"Askania-Nova Airport, Аэропорт Аскания-Нова"
 44343,"UA-0025","medium_airport","Bila Tserkva Air Base",49.795228,30.024435,584,"EU","UA","UA-32","Bila Tserkva","no",,,"UKBC",,,"https://en.wikipedia.org/wiki/Bila_Tserkva_Air_Base","Belaya Tserkov Airfield, Аэродром Белая Церковь"
@@ -67152,6 +67166,12 @@
 610874,"UA-9895","closed","Sholokhovo Airfield",47.732399,34.057682,228,"EU","UA","UA-12","Sholokhovo","no",,,,,,,"ZB9X, ЗБ9Ь, Шолохове, Гірницьке, Hirnytske"
 610883,"UA-9896","closed","Sokolinoye Airfield",50.999994,34.607166,650,"EU","UA","UA-59","Sokolinoye","no",,,,,,,"ZC10, ЗЦ10, Соколине"
 610889,"UA-9897","closed","Novouspenovka Airfield",47.039338,35.040228,254,"EU","UA","UA-23","Novouspenovka","no",,,,,,,"ZBB6, ЗББ6, Новоуспенівка"
+613732,"UA-9898","closed","Khlystunivka Airfield",49.218889,31.40695,648,"EU","UA","UA-71","Khlystunivka","no",,,,,,,"ZB9K, ЗБ9К, Хлистунівка"
+613733,"UA-9899","closed","Bohdanivka Airfield",48.285254,35.919782,395,"EU","UA","UA-12","Bohdanivka","no",,,,,,,"ZBT7, ЗБТ7, Богданiвка"
+613736,"UA-9900","closed","Ukrainske Airfield",48.51903,36.567101,521,"EU","UA","UA-12","Ukrainske","no",,,,,,,"ZBU1, ЗБУ1, Українське"
+613739,"UA-9901","closed","Alchevsk Heliport",48.459256,38.855291,786,"EU","UA","UA-09","Alchevsk","no",,,,,,,"HE6M, ХЕ6М, Алчевськ"
+613741,"UA-9902","closed","Aleksandrovka Airfield",46.10429,33.502068,11,"EU","UA","UA-65","Aleksandrovka","no",,,,,,,"ZDM4, ЗДМ4, Олексанврiвка"
+613742,"UA-9903","closed","Bakhmut/Artemivsk Airfield",48.568172,37.945233,637,"EU","UA","UA-14","Bakhmut","no",,,,,,,"ZC0Q, ЗЦ0Я, Бахмут, Артемівськ"
 3549,"UA30","medium_airport","Batken Airport",40.042899,70.83784,3602,"AS","KG","KG-B","Batken","yes","UCFB",,"UCFB",,"http://www.airport.kg/index.php?option=com_content&view=article&id=4&Itemid=6","https://en.wikipedia.org/wiki/Batken_Airport","UAFB, Баткен"
 3964,"UA34","small_airport","Chardara Airport",41.2765007019043,67.97100067138672,709,"AS","KZ","KZ-YUZ","Shardara","no",,,"UA34","UA34",,,
 3966,"UA36","small_airport","Lugovoy Airport",42.972565,72.728051,2130,"AS","KZ","KZ-ZHA","Lugovoy","no",,,"UA36","XAAL",,,
@@ -67496,6 +67516,7 @@
 6479,"UKKM","medium_airport","Hostomel Airport",50.6035,30.1919,517,"EU","UA","UA-32","Kiev","no",,,"UKKM",,,"https://en.wikipedia.org/wiki/Hostomel_Airport","Antonov International Airport, Аеропорт „Антонов”, Gostomel Airport"
 44432,"UKKO","medium_airport","Ozerne Air Base",50.158298,28.7383,761,"EU","UA","UA-18","Zhytomyr","no",,,"UKKO",,,"https://en.wikipedia.org/wiki/Ozerne_(air_base)","Zhitomyr Ozernoye, Oziernoye, Ozernoe, Ozernoye, Ozyornoye, Ozerne, Ozernyy, Ozyornaya"
 302309,"UKKV","medium_airport","Zhytomyr Airport",50.270556,28.738611,,"EU","UA","UA-18","Zhytomyr","no","UKKV","ZTR","UKKV",,,"https://en.wikipedia.org/wiki/Zhytomyr_Airport",
+613740,"UKKY","closed","Aleksandriya Airfield",48.707797,33.116876,497,"EU","UA","UA-35","Aleksandriya","no",,,,,,,"UKKY, УККЫ, Олександрія"
 28146,"UKLC","small_airport","Lutsk Airport",50.678404,25.487165,774,"EU","UA","UA-07","Lutsk","no","UKLC","UCK","UKLC",,,"https://en.wikipedia.org/wiki/Lutsk_Airport",
 6420,"UKLH","medium_airport","Khmelnytskyi Airport",49.359699,26.933399,1150,"EU","UA","UA-68","Khmelnytskyi","no","UKLH","HMJ","UKLH",,,"https://en.wikipedia.org/wiki/Khmelnytskyi_Ruzhichnaya_Airport","Khmelnitskiy, Khmelnytskyi Ruzhichnaya"
 6480,"UKLI","medium_airport","Ivano-Frankivsk International Airport",48.884201,24.6861,919,"EU","UA","UA-26","Ivano-Frankivsk","no","UKLI","IFO","UKLI",,"http://www.aeroportifua.ifrastudio.com/index.php?area=2","https://en.wikipedia.org/wiki/Ivano-Frankivsk_International_Airport","Міжнародний аеропорт Івано-Франківськ"
@@ -67636,6 +67657,7 @@
 42959,"UOOW","heliport","Valek Airport",69.398057,88.352315,108,"AS","RU","RU-KYA","Valek","no",,,"UOOW",,,"https://en.wikipedia.org/wiki/Valek_Airport","Аэропорт Валек, УООВ, Valyok, Валёк"
 32547,"UOTT","small_airport","Turukhansk Airport",65.797203,87.935303,128,"AS","RU","RU-KYA","Turukhansk","yes","UOTT","THX","UOTT",,,"https://en.wikipedia.org/wiki/Turukhansk_Airport",
 315497,"UOTU","small_airport","Tutonchany Airport",64.210168,93.792455,900,"EU","RU","RU-KYA","Tutonchany","no",,,"UOTU","UOTU",,,"УОТУ, Тутончаны"
+613738,"UPKM","closed","Yakymivka Airfield",46.709717,35.145302,69,"EU","UA","UA-23","Yakymivka","no",,,,,,,"UPKM, УПКМ, Якимівка, Akimovka"
 532685,"UPTS","heliport","Truskavets – Rixos Heliport",49.267747,23.496729,1328,"EU","UA","UA-46","Truskavets","no",,,"UPTS",,"https://rixos.ua/",,"УПТС, Трускавець"
 6511,"URKA","medium_airport","Anapa Vityazevo Airport",45.002102,37.347301,174,"EU","RU","RU-KDA","Krasnyi Kurgan","no","URKA","AAQ","URKA","XRKA","https://www.aaqaero.ru/en/","https://en.wikipedia.org/wiki/Anapa_Airport","УРКА, ЬРКА, Vityazevo Airport, Анапа / Витязево"
 31522,"URKG","medium_airport","Gelendzhik Airport",44.5820926295,38.0124807358,98,"EU","RU","RU-KDA","Gelendzhik","yes","URKG","GDZ","URKG",,"http://basel.aero/en/gelendjik/","https://en.wikipedia.org/wiki/Gelendzhik_Airport","Аэропорт Геленджик"
@@ -69979,7 +70001,7 @@
 16936,"US-11198","closed","Bulk Mail Center Heliport",39.800301,-104.901001,5290,"NA","US","US-CO","Commerce City","no",,,,,,,"CO83"
 16939,"US-11199","closed","Granby Sports Park Ultralightport",40.048599,-105.938004,8110,"NA","US","US-CO","Granby","no",,,,,,,"CO86"
 331205,"US-1120","small_airport","TK Farms Airport",36.0575,-86.3955,556,"NA","US","US-TN","Lebanon","no",,,"TN26","TN26",,,
-16944,"US-11200","closed","Heli-Support Heliport",40.583604,-105.035182,4935,"NA","US","US-CO","Fort Collins","no",,,,,,,"CO91"
+16944,"US-11200","closed","Heli-Support Heliport",40.583648,-105.035187,4935,"NA","US","US-CO","Fort Collins","no",,,,,,,"CO91"
 16947,"US-11201","closed","Decker Farms Airport",39.706902,-103.351997,5050,"NA","US","US-CO","Lindon","no",,,,,,,"CO94"
 16951,"US-11202","closed","Bowen Farms Number 1 Airport",39.549999,-105.033997,5450,"NA","US","US-CO","Littleton","no",,,,,,,"CO98"
 16952,"US-11203","closed","Denver ARTCC Heliport",40.1882,-105.12652,5057,"NA","US","US-CO","Longmont","no",,,,,,,"CO99"
@@ -72060,6 +72082,8 @@
 613605,"US-13099","closed","Beaver River Airport",43.931671,-74.871059,,"NA","US","US-NY","Beaver River","no",,,,,,,
 334446,"US-1310","small_airport","75E Airport",33.63726,-113.34238,,"NA","US","US-AZ","Salome","no",,,,,,,
 613658,"US-13100","closed","Krome Airstrip",25.544436,-80.470058,,"NA","US","US-FL","Miami","no",,,,,,,
+613694,"US-13102","closed","Aztec Landing Field",25.353518,-80.527736,,"NA","US","US-FL","Miami","no",,,,,,,
+613695,"US-13103","closed","Aztec Landing Field",25.353518,-80.527736,,"NA","US","US-FL","Miami","no",,,,,,,
 334450,"US-1311","closed","Gringo Pass Airfield",31.88181,-112.812,,"NA","US","US-AZ","Lukeville","no",,,,,,,"lukeville, gringo pass"
 334453,"US-1312","heliport","US Border Patrol Ajo Station Helipad",32.27764,-112.73965,,"NA","US","US-AZ","Why","no",,,,,,,
 334454,"US-1313","heliport","Glendale Galleria Emergency Helipad",34.146228,-118.256723,,"NA","US","US-CA","Glendale","no",,,,,,,
@@ -86423,7 +86447,7 @@
 327351,"ZULB","small_airport","Libo Airport",25.4525,107.961667,,"AS","CN","CN-52","Qiannan (Libo)","yes","ZULB","LLB","ZULB",,,"https://en.wikipedia.org/wiki/Libo_Airport",
 31819,"ZULP","small_airport","Liangping Airport",30.679399,107.786003,,"AS","CN","CN-50","Liangping","no","ZULP","LIA","ZULP",,,"https://en.wikipedia.org/wiki/Liangping_Airport",
 31867,"ZULS","large_airport","Lhasa Gonggar International Airport",29.298001,90.911951,11713,"AS","CN","CN-54","Shannan (Gonggar)","yes","ZULS","LXA","ZULS",,,"https://en.wikipedia.org/wiki/Lhasa_Gonggar_Airport",
-336114,"ZULZ","medium_airport","Luzhou Yunlong Airport",29.030357,105.468407,,"AS","CN","CN-51","Luzhou (Yunlong)","yes","ZULZ","LZO","ZULZ",,,"https://en.wikipedia.org/wiki/Luzhou_Yunlong_Airport",
+336114,"ZULZ","medium_airport","Luzhou Yunlong Airport",29.030357,105.468407,1067,"AS","CN","CN-51","Luzhou (Yunlong)","yes","ZULZ","LZO","ZULZ",,,"https://en.wikipedia.org/wiki/Luzhou_Yunlong_Airport",
 327355,"ZUMT","medium_airport","Zunyi Maotai Airport",27.961837,106.435416,4068,"AS","CN","CN-52","Zunyi","yes","ZUMT","WMT","ZUMT",,,"https://en.wikipedia.org/wiki/Zunyi_Maotai_Airport",
 31908,"ZUMY","medium_airport","Mianyang Nanjiao Airport",31.428101,104.740997,7874,"AS","CN","CN-51","Mianyang (Fucheng)","yes","ZUMY","MIG","ZUMY",,,"https://en.wikipedia.org/wiki/Mianyang_Airport",
 32003,"ZUNC","small_airport","Nanchong Gaoping Airport",30.798104,106.16415,1145,"AS","CN","CN-51","Nanchong (Gaoping)","yes","ZUNC","NAO","ZUNC",,,"https://en.wikipedia.org/wiki/Nanchong_Airport",
@@ -86520,6 +86544,8 @@
 604657,"ZW-0072","closed","Induna Aerodrome",-20.082609,28.708134,,"AF","ZW","ZW-MN","Induna","no",,,,,,,
 604659,"ZW-0073","closed","Belvedere Airport",-17.83837,31.015649,,"AF","ZW","ZW-HA","Harare","no",,,,,,"https://en.wikipedia.org/wiki/Belvedere_Airport",
 607161,"ZW-0074","small_airport","Pamuzinda Safari Lodge Airstrip",-18.12903,30.37428,3980,"AF","ZW","ZW-MW","Ngezi Turf","no",,,,,,,
+613685,"ZW-0075","small_airport","Karunga Airstrip",-16.120207,30.733461,,"AF","ZW","ZW-MC",,"no",,,,,,,
+613688,"ZW-0076","closed","Nembudziya Airstrip",-17.689968,29.024453,2857,"AF","ZW","ZW-MI","Nembudziya, Gokwe North","no",,,,,,,"FVDZ"
 30635,"ZWAK","medium_airport","Aksu Hongqipo Airport",41.262501,80.291702,3816,"AS","CN","CN-65","Aksu (Onsu)","yes","ZWAK","AKU","ZWAK",,,"https://en.wikipedia.org/wiki/Aksu_Hongqipo_Airport","Ak-su, Akshu, Aqsu, Bharuka, Po-lu-chia, Aksu Wensu Air Base, Onsu"
 354654,"ZWAL","small_airport","Aral Tarim Airport",40.434748,81.26206,,"AS","CN","CN-65","Aral","yes","ZWAL","ACF","ZWAL",,,"https://en.wikipedia.org/wiki/Aral_Talim_Airport",
 44191,"ZWAT","medium_airport","Altay Xuedu Airport",47.749886,88.085808,2460,"AS","CN","CN-65","Altay","yes","ZWAT","AAT","ZWAT",,,"https://en.wikipedia.org/wiki/Altay_Xuedu_Airport","Altay Air Base"
