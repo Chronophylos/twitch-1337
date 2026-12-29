@@ -10,8 +10,9 @@ on:
     - cron: '0 5 * * 1'  # Mondays 05:00 UTC
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  # Only supersede PR runs; every main push keeps its own result.
+  # A newer commit on a PR cancels that PR's older run. Every push to main gets its own group:
+  # a shared one drops all but the newest waiting run, and releases need each result.
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -20,7 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      # A changed ci.yml runs every job, because releases need a result from the current jobs.
+      code: ${{ steps.filter.outputs.code == 'true' || steps.filter.outputs.ci == 'true' }}
     permissions:
       contents: read
     steps:
