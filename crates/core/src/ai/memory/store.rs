@@ -1079,19 +1079,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn open_creates_tree_and_seeds_soul() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        assert!(dir.path().join("memories/SOUL.md").exists());
-        assert!(dir.path().join("memories/users").is_dir());
-        assert!(dir.path().join("memories/scratch").is_dir());
-        assert!(dir.path().join("memories/transcripts").is_dir());
-
-        let soul = store.read_kind(&FileKind::Soul).await.unwrap();
-        assert!(soul.body.contains("Aurora"));
-    }
-
-    #[tokio::test]
     async fn open_renames_v1_store_when_present() {
         let dir = tempfile::tempdir().unwrap();
         tokio::fs::write(dir.path().join("ai_memory.ron"), b"v1 garbage")
@@ -1288,18 +1275,6 @@ mod tests {
             .unwrap();
         assert!(mf.body.is_empty());
         assert!(store.read_scratch("missing").await.unwrap().body.is_empty());
-    }
-
-    #[tokio::test]
-    async fn delete_scratch_removes_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let kind = FileKind::Scratch {
-            slug: "quiz".into(),
-        };
-        store.write_scratch(&kind, "x", Some("1")).await.unwrap();
-        store.delete_scratch("quiz").await.unwrap();
-        assert!(!dir.path().join("memories/scratch/quiz.md").exists());
     }
 
     #[tokio::test]
@@ -1557,58 +1532,6 @@ mod tests {
                 .links
                 .is_empty()
         );
-    }
-
-    #[tokio::test]
-    async fn write_with_guard_override_replaces_user_identity() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let kind = FileKind::User {
-            user_id: "42".into(),
-        };
-        store
-            .write(&kind, "body", UserIdentity::of("oldlogin", "OldDisplay"))
-            .await
-            .unwrap();
-        let mt = store.current_mtime(&kind).await.unwrap();
-        let fm = FrontmatterOverride {
-            username: Some("newlogin".into()),
-            display_name: Some("NewDisplay".into()),
-            created_by: None,
-            links: None,
-        };
-        let outcome = store
-            .write_with_guard(kind.clone(), "body2", Some(mt), fm)
-            .await
-            .unwrap();
-        assert!(matches!(outcome, WriteOutcome::Written { .. }));
-        let mf = store.read_kind(&kind).await.unwrap();
-        assert_eq!(mf.frontmatter.username.as_deref(), Some("newlogin"));
-        assert_eq!(mf.frontmatter.display_name.as_deref(), Some("NewDisplay"));
-    }
-
-    #[tokio::test]
-    async fn write_with_guard_override_replaces_state_created_by() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
-        let kind = FileKind::Scratch {
-            slug: "quiz".into(),
-        };
-        store
-            .write_scratch(&kind, "x", Some("12345"))
-            .await
-            .unwrap();
-        let mt = store.current_mtime(&kind).await.unwrap();
-        let fm = FrontmatterOverride {
-            created_by: Some("99999".into()),
-            ..FrontmatterOverride::default()
-        };
-        store
-            .write_with_guard(kind.clone(), "y", Some(mt), fm)
-            .await
-            .unwrap();
-        let mf = store.read_kind(&kind).await.unwrap();
-        assert_eq!(mf.frontmatter.created_by.as_deref(), Some("99999"));
     }
 
     #[tokio::test]

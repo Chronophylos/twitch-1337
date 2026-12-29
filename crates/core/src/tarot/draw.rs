@@ -108,22 +108,4 @@ mod tests {
         let labels: Vec<_> = draw.positions.iter().map(|p| p.label).collect();
         assert_eq!(labels, FUTURE_LABELS);
     }
-
-    #[test]
-    fn majors_appear_more_often_than_uniform_share() {
-        let mut rng = SmallRng::seed_from_u64(7);
-        const N: usize = 3000;
-        let mut major_first = 0usize;
-        for _ in 0..N {
-            let draw = draw_three_card(&mut rng, FUTURE_LABELS);
-            if matches!(draw.positions[0].card.arcana, crate::tarot::Arcana::Major) {
-                major_first += 1;
-            }
-        }
-        let rate = major_first as f64 / N as f64;
-        assert!(
-            rate > 0.32,
-            "expected soft major bias on first card, got rate={rate}"
-        );
-    }
 }

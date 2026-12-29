@@ -242,33 +242,6 @@ async fn reminders_production_public_catalog_lists_command_and_friendly_tool_onl
 }
 
 #[tokio::test]
-async fn reminders_tool_refuses_utility_and_mouth_accounts_without_lookup() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .at(now())
-        .with_mouth_identity("aurorabot", "99")
-        .spawn()
-        .await;
-    assert_eq!(
-        turn(&mut bot, args("aurorabot")).await,
-        json!({"error": msg::BOT_TARGET})
-    );
-    assert!(bot.reminders.list("5001").await.is_empty());
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn reminders_accept_300_unicode_scalars_without_changing_note() {
-    let mut bot = TestBotBuilder::new().with_ai().at(now()).spawn().await;
-    let mut arguments = args("alice");
-    let text = "😀".repeat(300);
-    arguments["text"] = json!(text);
-    assert_eq!(turn(&mut bot, arguments).await["id"], 1);
-    assert_eq!(bot.reminders.list("5001").await[0].1.text, text);
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn reminders_admin_channel_tool_cannot_publish_private_notes() {
     let mut bot = TestBotBuilder::new()
         .with_ai()

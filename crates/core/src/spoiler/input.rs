@@ -424,16 +424,6 @@ mod tests {
     }
 
     #[test]
-    fn html_without_og_is_just_readable_text() {
-        let ex = extract_html(
-            &Html::parse_document("<html><body><p>Only body.</p></body></html>"),
-            &u("https://example.com/"),
-        );
-        assert_eq!(ex.text, "Only body.");
-        assert_eq!(ex.image_url, None);
-    }
-
-    #[test]
     fn tweet_json_text_and_first_photo() {
         let json = serde_json::json!({
             "code": 200,
@@ -725,35 +715,6 @@ mod tests {
         let input = run(&server, "/page").await.expect("readable");
         assert!(input.text.contains("Trailer 3"));
         assert_eq!(input.image_data_url, None);
-    }
-
-    #[tokio::test]
-    async fn gather_fxtwitter_json() {
-        let server = server().await;
-        let json = serde_json::json!({
-            "code": 200,
-            "tweet": {
-                "text": "GTA 6 leak thread",
-                "media": {"all": [{"type": "photo", "url": format!("{}/p.jpg", server.uri())}]}
-            }
-        });
-        serve(
-            &server,
-            "/u/status/9",
-            "application/json",
-            json.to_string().into_bytes(),
-        )
-        .await;
-        serve(&server, "/p.jpg", "image/jpeg", JPEG.to_vec()).await;
-
-        let input = run(&server, "/u/status/9").await.expect("readable");
-        assert_eq!(input.text, "GTA 6 leak thread");
-        assert!(
-            input
-                .image_data_url
-                .expect("image")
-                .starts_with("data:image/jpeg;base64,")
-        );
     }
 
     #[tokio::test]

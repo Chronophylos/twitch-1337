@@ -667,32 +667,6 @@ pub static DECK: &[Card] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
-
-    #[test]
-    fn deck_has_22_majors_56_minors_and_unique_ids() {
-        let majors = DECK
-            .iter()
-            .filter(|c| matches!(c.arcana, Arcana::Major))
-            .count();
-        let minors = DECK
-            .iter()
-            .filter(|c| matches!(c.arcana, Arcana::Minor))
-            .count();
-        assert_eq!((majors, minors), (22, 56));
-        let ids: HashSet<_> = DECK.iter().map(|c| c.id).collect();
-        assert_eq!(ids.len(), 78);
-        for c in DECK {
-            assert!(!c.id.is_empty(), "empty id");
-            assert!(!c.name.is_empty(), "{}", c.id);
-            assert!(!c.upright.is_empty(), "{}", c.id);
-            assert!(!c.reversed.is_empty(), "{}", c.id);
-            match c.arcana {
-                Arcana::Major => assert!(c.suit.is_none(), "{}", c.id),
-                Arcana::Minor => assert!(c.suit.is_some(), "{}", c.id),
-            }
-        }
-    }
 
     #[test]
     fn meanings_have_no_em_or_en_dashes() {

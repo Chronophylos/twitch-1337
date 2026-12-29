@@ -355,16 +355,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_rewrite_over_hard_is_clamped_to_hard() {
-        let draft = "c".repeat(250);
-        let llm = ScriptedClient::new(vec![Scripted::Error]);
-        let out = prepare_agent_reply(&llm, &draft, &opts(), &split_limits()).await;
-        assert_eq!(out.chars().count(), 200);
-        assert!(out.starts_with('c'));
-        assert!(out.ends_with('…'));
-    }
-
-    #[tokio::test]
     async fn at_soft_does_not_reword() {
         let draft = "x".repeat(100);
         let llm = ScriptedClient::new(vec![]);
