@@ -1143,6 +1143,10 @@ async fn ambiguous_input_waits_only_for_a_flight_that_is_not_over() {
             ),
         }
         assert_eq!(request_count(&bot, "/flights").await, lookups, "{label}");
+        // The answer is kept across a restart, also after a refusal.
+        let cached = bot.data_dir.path().join("flights.ron").exists()
+            && !persisted(&bot).await.flight_info_cache.is_empty();
+        assert_eq!(cached, label != "outage", "{label}");
 
         bot.shutdown().await;
     }

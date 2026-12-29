@@ -686,7 +686,10 @@ async fn handle_track<T, L>(
             cache_changed: false,
         }
     };
-    let aviationstack_cache_changed = aviationstack_lookup.cache_changed;
+    // Saved here because the flight may still be refused: the plan has 100 requests a month.
+    if aviationstack_lookup.cache_changed {
+        save_tracker_state(data_dir, state).await;
+    }
     let metadata = aviationstack_lookup.metadata;
     let aviationstack_checked = aviationstack_lookup.checked;
     let mut aviationstack_info = metadata
@@ -790,9 +793,6 @@ async fn handle_track<T, L>(
         flight.callsign.as_deref(),
         flight.hex.as_deref(),
     ) {
-        if aviationstack_cache_changed {
-            save_tracker_state(data_dir, state).await;
-        }
         let reply = error_reply(
             settings,
             ReplyEmoteCategory::Invalid,
