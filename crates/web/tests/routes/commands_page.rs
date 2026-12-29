@@ -175,7 +175,7 @@ async fn commands_page_lists_every_published_aurora_tool_once() {
         description: "Tut etwas",
         example: "!ai Beispiel",
     });
-    state.aurora_tools.initialize(tools.to_vec());
+    state.aurora_tools.initialize(move || tools.to_vec());
     let html = body(app.oneshot(get("/commands")).await.unwrap()).await;
 
     assert_eq!(

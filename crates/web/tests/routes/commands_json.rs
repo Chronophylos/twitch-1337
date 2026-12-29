@@ -40,11 +40,13 @@ async fn commands_json_is_public_and_503_until_catalog_is_set() {
     }))
     .await;
     let cell = state.command_catalog.clone();
-    state.aurora_tools.initialize(vec![ViewerToolInfo {
-        display_name: "Werkzeug",
-        description: "Beschreibung",
-        example: "!ai Beispiel",
-    }]);
+    state.aurora_tools.initialize(|| {
+        vec![ViewerToolInfo {
+            display_name: "Werkzeug",
+            description: "Beschreibung",
+            example: "!ai Beispiel",
+        }]
+    });
     let app = build_router(state);
 
     let res = app.clone().oneshot(get()).await.unwrap();

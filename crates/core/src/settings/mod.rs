@@ -45,8 +45,8 @@ pub use ai::{
     AiAurora, AiAuroraOverrides, AiChatLogs, AiChatLogsOverrides, AiDreamer, AiDreamerOverrides,
     AiEmotes, AiEmotesAgent, AiEmotesAgentOverrides, AiEmotesOverrides, AiGrok, AiGrokOverrides,
     AiHistory, AiHistoryOverrides, AiMedia, AiMediaOverrides, AiMemory, AiMemoryOverrides,
-    AiOverrides, AiProfile, AiRecap, AiRecapOverrides, AiSettings, AiWeb, AiWebOverrides,
-    ProfileKind,
+    AiOverrides, AiPaste, AiPasteOverrides, AiProfile, AiRecap, AiRecapOverrides, AiSettings,
+    AiWeb, AiWebOverrides, ProfileKind,
 };
 pub use alerts::{
     AlertsOverrides, AlertsSettings, CmeAlerts, CmeAlertsOverrides, F1Alerts, F1AlertsOverrides,

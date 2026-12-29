@@ -85,6 +85,7 @@ const NAV: &[NavGroup] = &[
             item("ai_memory", "Memory"),
             item("ai_emotes", "Emotes"),
             item("ai_web", "Web"),
+            item("ai_paste", "Paste"),
         ],
     },
     NavGroup {

@@ -9,6 +9,7 @@ use crate::ai::bash_tool::RunBashTool;
 use crate::ai::chat_log_tool::{ChatArchive, SearchChatArchiveTool, SearchChatTool};
 use crate::ai::commands_tool::ListCommandsTool;
 use crate::ai::content::ContentToolExecutor;
+use crate::ai::content::client::public_service_client;
 use crate::ai::content::tools::{ReadUrlTool, WebSearchTool};
 use crate::ai::dhl_tool::ShipmentTool;
 use crate::ai::emote_stats_tool::EmoteStatsTool;
@@ -20,6 +21,7 @@ use crate::ai::flight_tracking_tool::{
 };
 use crate::ai::network_tool::LookupNetworkTool;
 use crate::ai::packages_tool::SearchPackagesTool;
+use crate::ai::paste_tool::CreatePasteTool;
 use crate::ai::reminder_tool::SetReminderTool;
 use crate::ai::run_command_tool::RunCommandTool;
 use crate::ai::stock_tool::StockTool;
@@ -62,6 +64,10 @@ pub(super) fn ai_tools(
         primary_channel: services.channel.clone(),
     });
     toolbox.add(RunCommandTool);
+    toolbox.add(CreatePasteTool {
+        http: public_service_client().wrap_err("build paste HTTP client for AI tools")?,
+        settings: services.settings.clone(),
+    });
     if let Some(tracker) = &services.aviation_tracker_tx {
         toolbox.add(TrackFlightTool);
         toolbox.add(UntrackFlightTool);

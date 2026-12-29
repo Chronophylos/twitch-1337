@@ -2,7 +2,8 @@
 //! own clients and states its own [`ToolRules`].
 //!
 //! The [`Toolbox`] is built once per process. [`Toolbox::definitions`] picks
-//! the tools for one Turn, and [`TurnTools`] runs every call through the same
+//! the tools for one Turn, without those a live setting switched off
+//! ([`AiTool::enabled`]), and [`TurnTools`] runs every call through the same
 //! checks: not cancelled, offered this Turn, within its limit. A refused call
 //! never reaches the tool. The order of [`Toolbox::add`] calls is the order in
 //! the model request, which is part of the prompt-cache prefix.
@@ -45,6 +46,11 @@ pub trait AiTool: Send + Sync {
     /// Model-facing name, description and argument schema. Read once, when the
     /// tool is added.
     fn definition(&self) -> ToolDefinition;
+    /// Whether the tool is offered at all, for one with a live on/off setting.
+    /// Read on every Turn and every `/commands` view.
+    fn enabled(&self) -> bool {
+        true
+    }
     /// Read on every Turn, so a limit can follow a live setting.
     fn rules(&self) -> ToolRules;
     /// Run one call and return the result text for the model.
@@ -178,6 +184,7 @@ impl Toolbox {
     pub fn public_infos(&self) -> impl Iterator<Item = ViewerToolInfo> {
         self.tools
             .iter()
+            .filter(|entry| entry.tool.enabled())
             .filter_map(|entry| entry.tool.rules().public)
     }
 
@@ -188,7 +195,7 @@ impl Toolbox {
         definitions.extend(
             self.tools
                 .iter()
-                .filter(|entry| entry.tool.rules().audience.includes(agent))
+                .filter(|entry| entry.tool.enabled() && entry.tool.rules().audience.includes(agent))
                 .map(|entry| entry.definition.clone()),
         );
         definitions

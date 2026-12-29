@@ -238,14 +238,15 @@ fn build_ssrf_safe_client(trusted: TrustedHost) -> Result<reqwest::Client> {
 
 fn ssrf_safe_builder(trusted: TrustedHost) -> reqwest::ClientBuilder {
     let trusted = Arc::new(trusted);
+    ssrf_resolving_builder(Arc::clone(&trusted)).redirect(ssrf_safe_redirect_policy(trusted))
+}
+
+fn ssrf_resolving_builder(trusted: Arc<TrustedHost>) -> reqwest::ClientBuilder {
     twitch_1337_outbound::client()
         // An env proxy (HTTP_PROXY etc.) would resolve target hosts itself
         // and bypass SsrfSafeResolver.
         .no_proxy()
-        .dns_resolver(Arc::new(SsrfSafeResolver {
-            trusted: Arc::clone(&trusted),
-        }))
-        .redirect(ssrf_safe_redirect_policy(trusted))
+        .dns_resolver(Arc::new(SsrfSafeResolver { trusted }))
 }
 
 /// Enable the SSRF bypass for integration tests pointing at loopback
@@ -259,6 +260,16 @@ pub fn ssrf_bypass_for_tests(enabled: bool) {
 /// as `read_url`, no trusted host.
 pub fn fetch_client() -> Result<reqwest::Client> {
     build_ssrf_safe_client(TrustedHost::default())
+}
+
+/// HTTP client for a service whose address comes from settings and must be
+/// public. A name that resolves to an internal address is refused, and so are
+/// redirects. IP literals skip the resolver, so settings validation must
+/// refuse those with [`is_blocked_host_literal`].
+pub fn public_service_client() -> Result<reqwest::Client> {
+    ssrf_resolving_builder(Arc::default())
+        .build()
+        .wrap_err("Failed to build public-service HTTP client")
 }
 
 /// Body bytes of a capped GET, untouched, plus the post-redirect URL.
@@ -1122,6 +1133,16 @@ mod tests {
         let err = fetch_raw(&http, url, 16, Duration::from_secs(2))
             .await
             .expect_err("blocked");
+        assert!(matches!(err, FetchError::Blocked { .. }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn public_service_client_refuses_an_internal_address() {
+        crate::install_crypto_provider();
+        ssrf_bypass_for_tests(false);
+        let http = public_service_client().expect("client");
+        let sent = http.post("http://localhost.:1/").send().await;
+        let err = FetchError::from(sent.expect_err("blocked"));
         assert!(matches!(err, FetchError::Blocked { .. }), "{err:?}");
     }
 

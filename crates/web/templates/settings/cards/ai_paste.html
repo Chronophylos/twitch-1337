@@ -1,0 +1,46 @@
+{# crates/web/templates/settings/cards/ai_paste.html #}
+{% import "settings/_macros.html" as m %}
+
+<section id="sec-ai_paste" class="settings-card{% if !current.ai.paste.enabled %} is-card-off{% endif %}" data-section="ai_paste">
+  <header class="settings-card-head">
+    <div>
+      <h2>AI · Paste</h2>
+      <p>Lets Aurora upload a text that doesn't fit into chat and post the link. The bot encrypts the text first, so the service can't read it. Anyone with the link can. Changes apply from the next turn.</p>
+    </div>
+    <div class="settings-card-tag"><span class="card-dirty" hidden>0 modified</span></div>
+  </header>
+  {# Sentinel: the card was rendered, so an absent checkbox means "off". #}
+  <input type="hidden" name="ai.paste.__shown" value="1">
+  <div class="settings-rows">
+    <div class="settings-row" data-section="ai_paste">
+      {% call m::row_head("enabled", "Offer Aurora the paste tool and list it on /commands.", "ai.paste.enabled") %}{% endcall %}
+      <div class="row-control-cell">
+        <label class="toggle">
+          <input type="checkbox" id="ai.paste.enabled" name="ai.paste.enabled" data-card-toggle value="1" role="switch"
+                 data-key="ai.paste.enabled"
+                 {% if current.ai.paste.enabled %}checked{% endif %}>
+          <span class="toggle-thumb" aria-hidden="true"></span>
+        </label>
+      </div>
+      <div class="row-right">{% call m::restart_badge(self.knob("ai.paste.enabled")) %}{% endcall %}</div>
+    </div>
+    {% call m::text_row("ai_paste", self.knob("ai.paste.base_url"),
+       "Any PrivateBin service that accepts uploads from bots. paste.to does not.",
+       current.ai.paste.base_url, defaults.ai.paste.base_url, defaults.ai.paste.base_url, "ai.paste.enabled") %}{% endcall %}
+    <div class="settings-row" data-section="ai_paste" data-card-enabled-by="ai.paste.enabled">
+      {% call m::row_head(self.knob("ai.paste.expires").label(), "When the service deletes a paste. Not every service offers every option; it may then use its own default.", "ai.paste.expires") %}{% endcall %}
+      <div class="row-control-cell">
+        <select id="ai.paste.expires" name="ai.paste.expires" data-key="ai.paste.expires" data-default="{{ defaults.ai.paste.expires }}">
+          {% for key in twitch_1337_core::settings::ai::PASTE_EXPIRES %}
+          <option value="{{ key }}"{% if current.ai.paste.expires == **key %} selected{% endif %}>{{ key }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="row-right">
+        {% call m::restart_badge(self.knob("ai.paste.expires")) %}{% endcall %}
+        {% call m::row_reset("ai.paste.expires") %}{% endcall %}
+        <span class="row-default">default <span class="mono">{{ defaults.ai.paste.expires }}</span></span>
+      </div>
+    </div>
+  </div>
+</section>

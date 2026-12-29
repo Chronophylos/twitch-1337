@@ -78,7 +78,7 @@ pub async fn prepare_agent_reply(
     let mut tail_messages = Vec::with_capacity(2);
     tail_messages.push(Message::assistant(cleaned.clone()));
     tail_messages.push(Message::user(format!(
-        "Your reply is {} characters, over the {} character limit. Shorten it to at most {} characters in the same voice, language, and formatting rules (including emote spacing). Reply with only the shortened single-line message.",
+        "Your reply is {} characters, over the {} character limit. Shorten it to at most {} characters in the same voice, language, and formatting rules (including emote spacing). Copy any link unchanged. Reply with only the shortened single-line message.",
         cleaned.chars().count(),
         limits.soft,
         limits.soft
@@ -154,6 +154,10 @@ fn clean_user_facing_ai_response(text: &str) -> &str {
     text
 }
 
+/// Cut `text` to `max_chars` with an ellipsis. If the cut would damage or drop
+/// the last link, the text before the link is cut instead: half a link is
+/// useless. Not for a link that would take most of the reply, and not if that
+/// cut would hit another link.
 fn clamp_chars(text: &str, max_chars: usize) -> String {
     if max_chars == 0 {
         return String::new();
@@ -163,6 +167,23 @@ fn clamp_chars(text: &str, max_chars: usize) -> String {
     }
     const ELLIPSIS: char = '…';
     let keep = max_chars.saturating_sub(1);
+    if let Some(at) = text.rfind("https://") {
+        let start = text[..at].rfind(' ').map_or(0, |space| space + 1);
+        let end = text[at..].find(' ').map_or(text.len(), |len| at + len);
+        let link = &text[start..end];
+        let link_chars = link.chars().count();
+        if text[..end].chars().count() >= keep && link_chars <= max_chars / 2 {
+            let before: String = text.chars().take(max_chars - link_chars - 2).collect();
+            let word = before.rfind(' ').map_or(0, |space| space + 1);
+            let cuts_a_link = text[word..]
+                .split(' ')
+                .next()
+                .is_some_and(|word| word.contains("https://"));
+            if !cuts_a_link {
+                return format!("{before}{ELLIPSIS} {link}");
+            }
+        }
+    }
     let mut out: String = text.chars().take(keep).collect();
     out.push(ELLIPSIS);
     out
@@ -282,6 +303,40 @@ mod tests {
         assert!(out.starts_with('t'));
         assert_eq!(out.chars().count(), ReplyLimits::GROK.hard);
         assert!(out.ends_with('…'));
+    }
+
+    /// The fragment of a paste link is its key, so one lost character makes
+    /// the link useless.
+    #[tokio::test]
+    async fn a_link_survives_sanitizing_and_the_clamp() {
+        let link = "https://paste.example/bin/?f487e5fcb6dd7283#4kRt9mWc2XhVbN7sQzPq8LdYgJf3TaUe6BwHrC5xKoMi";
+        let hard = ReplyLimits::GROK.hard;
+        let long = "ä ".repeat(hard);
+        let source = "https://source.example/article/about/cheese";
+        let before_489 = "a".repeat(hard - 2 - link.len());
+        for (draft, clamped) in [
+            (format!("kurz gesagt:\n{link} PepeLa"), false),
+            (format!("{long}{link}"), true),
+            (format!("{} {link} und mehr", "a".repeat(hard - 20)), true),
+            (format!("{link} {long}"), true),
+            (format!("{before_489} {link} und mehr"), true),
+            (format!("{} {link} {source}", "a".repeat(380)), true),
+        ] {
+            let llm = ScriptedClient::new(vec![Scripted::Error]);
+            let out = prepare_agent_reply(&llm, &draft, &opts(), &ReplyLimits::GROK).await;
+            assert!(out.split(' ').any(|word| word == link), "{out}");
+            assert!(out.chars().count() <= hard, "{out}");
+            assert_eq!(out.contains('…'), clamped, "{out}");
+        }
+
+        // Keeping a very long link would leave little or nothing of the answer.
+        for len in [300, 488] {
+            let url = format!("https://{}", "x".repeat(len - "https://".len()));
+            let draft = format!("{} {url}", "a".repeat(400));
+            let llm = ScriptedClient::new(vec![Scripted::Error]);
+            let out = prepare_agent_reply(&llm, &draft, &opts(), &ReplyLimits::GROK).await;
+            assert_eq!(out, format!("{}…", &draft[..hard - 1]), "{len}");
+        }
     }
 
     /// Cleaning runs before the length check and never costs a rewrite.
