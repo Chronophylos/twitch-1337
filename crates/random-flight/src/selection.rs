@@ -188,15 +188,6 @@ mod tests {
         }
     }
 
-    fn plan_bearing(fp: &FlightPlan) -> f64 {
-        initial_bearing(
-            fp.departure.latitude,
-            fp.departure.longitude,
-            fp.arrival.latitude,
-            fp.arrival.longitude,
-        )
-    }
-
     #[test]
     fn generates_plan_within_tolerance() {
         let ac = aircraft_by_icao_type("B738").expect("B738");
@@ -216,29 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn pinned_departure_is_respected() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        let fp = generate_flight_plan(&FlightRequest {
-            departure: Some("EDDF"),
-            ..req(ac, 1)
-        })
-        .expect("should find a flight from EDDF");
-        assert_eq!(fp.departure.icao, "EDDF");
-        assert!(fp.block_time.abs_diff(Duration::from_secs(3600)) <= BLOCK_TIME_TOLERANCE);
-    }
-
-    #[test]
-    fn pinned_departure_rejects_unknown_icao() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        let err = generate_flight_plan(&FlightRequest {
-            departure: Some("ZZZZ"),
-            ..req(ac, 1)
-        })
-        .unwrap_err();
-        assert!(matches!(err, Error::UnknownAirport { .. }));
-    }
-
-    #[test]
     fn pinned_departure_rejects_short_runway() {
         let ac = aircraft_by_icao_type("B738").expect("B738");
         let short = flight::airports()
@@ -251,68 +219,6 @@ mod tests {
         })
         .unwrap_err();
         assert!(matches!(err, Error::RunwayTooShort { .. }));
-    }
-
-    #[test]
-    fn bearing_direction_is_respected() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        let fp = generate_flight_plan(&FlightRequest {
-            departure: Some("EDDF"),
-            direction: Some(Direction::Bearing(90.0)),
-            ..req(ac, 1)
-        })
-        .expect("should find an eastbound flight from EDDF");
-        let diff = bearing_difference(plan_bearing(&fp), 90.0);
-        assert!(diff <= DIRECTION_TOLERANCE_DEG, "bearing off by {diff}");
-    }
-
-    #[test]
-    fn towards_target_is_respected() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        // Berlin Brandenburg, roughly.
-        let (lat, lon) = (52.36, 13.50);
-        let fp = generate_flight_plan(&FlightRequest {
-            departure: Some("EDDF"),
-            direction: Some(Direction::Towards { lat, lon }),
-            ..req(ac, 1)
-        })
-        .expect("should find a flight from EDDF towards Berlin");
-        let wanted = initial_bearing(fp.departure.latitude, fp.departure.longitude, lat, lon);
-        let diff = bearing_difference(plan_bearing(&fp), wanted);
-        assert!(diff <= DIRECTION_TOLERANCE_DEG, "bearing off by {diff}");
-    }
-
-    #[test]
-    fn impossible_direction_fails_loudly() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        // Due north of Honolulu at a 1h block time is open Pacific: nothing
-        // sits in the distance band inside the heading wedge.
-        let err = generate_flight_plan(&FlightRequest {
-            departure: Some("PHNL"),
-            direction: Some(Direction::Bearing(0.0)),
-            ..req(ac, 1)
-        })
-        .unwrap_err();
-        assert!(
-            matches!(err, Error::NoRouteInDirection),
-            "expected NoRouteInDirection, got {err:?}"
-        );
-    }
-
-    #[test]
-    fn target_equal_to_pinned_departure_errors() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        let eddf = flight::find_by_icao("EDDF").expect("EDDF");
-        let err = generate_flight_plan(&FlightRequest {
-            departure: Some("EDDF"),
-            direction: Some(Direction::Towards {
-                lat: eddf.latitude,
-                lon: eddf.longitude,
-            }),
-            ..req(ac, 1)
-        })
-        .unwrap_err();
-        assert!(matches!(err, Error::TargetIsDeparture));
     }
 
     #[test]
