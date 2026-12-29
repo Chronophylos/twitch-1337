@@ -460,11 +460,12 @@ pub enum TrackerCommand {
         reply: tokio::sync::oneshot::Sender<Option<String>>,
     },
     /// Switch the Arrival Ping of a flight `requested_by_id` owns.
+    /// The answer names that flight: `identifier`, unless only its aircraft transmits it.
     SetArrivalPing {
         identifier: String,
         requested_by_id: String,
         ping: bool,
-        reply: tokio::sync::oneshot::Sender<Result<(), ArrivalPingError>>,
+        reply: tokio::sync::oneshot::Sender<Result<String, ArrivalPingError>>,
     },
 }
 
@@ -755,6 +756,10 @@ mod tests {
             ..flight("AF1234", "KLM1234", None)
         };
         let seen_as_dlh9999 = || flight("DLH1929", "DLH1929", Some("DLH9999"));
+        let with_hex = || TrackedFlight {
+            hex: Some("4691C1".to_string()),
+            ..flight("AEE1234", "AEE1234", None)
+        };
         // LH123 is listed first and flies on the aircraft of DLH456.
         let swapped = || {
             vec![
@@ -765,6 +770,7 @@ mod tests {
         for (flights, query, expected) in [
             (vec![codeshare()], "afr1234", Some(0)),
             (vec![flight("CFG1513", "CFG1513", None)], "DE1513", Some(0)),
+            (vec![with_hex()], "4691c1", Some(0)),
             (vec![seen_as_dlh9999()], "dlh9999", Some(0)),
             (vec![seen_as_dlh9999()], "LH9999", Some(0)),
             (vec![seen_as_dlh9999()], "DLH8888", None),
