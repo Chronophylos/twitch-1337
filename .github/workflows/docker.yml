@@ -218,8 +218,26 @@ jobs:
           trap 'echo "- Verification exit $? after ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           python3 scripts/docker/candidate.py check | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # After the build, so a superseded run never waits for CI and nothing polls while the image builds.
+  ci:
+    needs: build
+    if: needs.build.outputs.digest != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require passing CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/docker/ci.py
+
   release:
-    needs: [build, verify, scan]
+    needs: [build, verify, scan, ci]
     concurrency:
       group: ghcr-artifacts
       queue: max
@@ -247,7 +265,7 @@ jobs:
         run: python3 scripts/docker/candidate.py release | tee -a "$GITHUB_STEP_SUMMARY"
 
   gates:
-    needs: [changes, build, sign, scan, verify, release]
+    needs: [changes, build, sign, scan, verify, ci, release]
     if: always() && needs.changes.outputs.code == 'true' && needs.build.outputs.stale != 'true'
     runs-on: ubuntu-latest
     permissions: {}
