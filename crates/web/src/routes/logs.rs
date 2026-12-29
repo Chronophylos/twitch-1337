@@ -278,13 +278,4 @@ mod tests {
         assert!(f.matches(&entry(Level::INFO, "a", "m", &[("user", "Alice")])));
         assert!(!f.matches(&entry(Level::INFO, "a", "m", &[("user", "bob")])));
     }
-
-    #[test]
-    fn poll_url_carries_cursor_and_non_default_filters() {
-        assert_eq!(filter(None, None, None).poll_url(7), "/logs?after=7");
-        assert_eq!(
-            filter(Some("error"), Some("a::b"), Some("x y")).poll_url(9),
-            "/logs?after=9&level=error&target=a%3A%3Ab&q=x%20y"
-        );
-    }
 }

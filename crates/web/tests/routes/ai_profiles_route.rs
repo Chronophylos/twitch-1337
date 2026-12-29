@@ -1075,181 +1075,116 @@ fn assert_summary_has_no_storage_paths(summary: &str) {
     assert!(!summary.contains("form."), "no raw form paths: {summary}");
 }
 
-/// Store validation flags the appended row (`ai.profiles[1].name`); that is
-/// the create form's row, so the error belongs beside its Name input.
+/// A rejected profile form shows its error beside the right control, keeps
+/// what was typed and saves nothing.
 #[tokio::test]
-async fn add_duplicate_name_is_flagged_beside_the_name_input() {
+async fn rejected_field_is_flagged_beside_its_control() {
+    struct Case {
+        /// Stored profiles; the first one is active.
+        seed: &'static [&'static str],
+        uri: &'static str,
+        body: &'static str,
+        control: &'static str,
+        error_id: &'static str,
+        /// Typed value or form target that must survive the re-render.
+        kept: &'static str,
+        advanced_open: bool,
+    }
+    let cases = [
+        // Store validation flags the appended row (`ai.profiles[1].name`);
+        // that is the create form's row.
+        Case {
+            seed: &["a"],
+            uri: "/ai-profiles/add",
+            body: "name=a&provider=open_router&model=kept-model&timeout=30&key=k",
+            control: "name=\"name\"",
+            error_id: "profile-new-name-error",
+            kept: "value=\"kept-model\"",
+            advanced_open: false,
+        },
+        // Renaming onto an existing name is flagged on the *other* row (the
+        // later duplicate); the fix still belongs in this form's Name input.
+        Case {
+            seed: &["a", "b"],
+            uri: "/ai-profiles/a/edit",
+            body: "name=b&provider=open_router&model=m&timeout=30&key=k",
+            control: "name=\"name\"",
+            error_id: "profile-edit-name-error",
+            kept: "action=\"/ai-profiles/a/edit\"",
+            advanced_open: true,
+        },
+        // `ProfileForm::to_profile` rejects a non-numeric timeout
+        // (`form.timeout`) before the store runs.
+        Case {
+            seed: &["a"],
+            uri: "/ai-profiles/add",
+            body: "name=fresh&provider=open_router&model=m&timeout=soon&key=k",
+            control: "name=\"timeout\"",
+            error_id: "profile-new-timeout-error",
+            kept: "value=\"soon\"",
+            advanced_open: true,
+        },
+        // Every provider group ships a tier select; only the active one is
+        // flagged.
+        Case {
+            seed: &["other", "a"],
+            uri: "/ai-profiles/a/edit",
+            body: "name=a&provider=open_router&model=m&timeout=30&key=k&service_tier=turbo",
+            control: "name=\"service_tier\"",
+            error_id: "profile-edit-service_tier-error",
+            kept: "action=\"/ai-profiles/a/edit\"",
+            advanced_open: true,
+        },
+        // The connection-test route re-renders through the same path; the
+        // edit form keeps its original target.
+        Case {
+            seed: &["a"],
+            uri: "/ai-profiles/test",
+            body: "_edit_target=a&name=a&provider=open_ai&model=gpt-5&timeout=30",
+            control: "name=\"key\"",
+            error_id: "profile-edit-key-error",
+            kept: "action=\"/ai-profiles/a/edit\"",
+            advanced_open: true,
+        },
+    ];
     install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!(
-        "_csrf={}&name=a&provider=open_router&model=kept-model&timeout=30&key=k",
-        urlencoding::encode(&csrf)
-    );
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/add",
-        body,
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
+    for case in cases {
+        let label = format!("{} {}", case.uri, case.body);
+        let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+        let seed = case.seed.iter().map(|name| profile(name)).collect();
+        Box::pin(seed_profiles(&state, seed, case.seed[0])).await;
+        let before = state.settings.load().ai.profiles.clone();
+        let (sid, cc, csrf) =
+            insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+        let res = post_form(
+            build_router(state.clone()),
+            &sid,
+            &cc,
+            case.uri,
+            format!("_csrf={}&{}", urlencoding::encode(&csrf), case.body),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK, "{label}");
+        let html = body_string(res).await;
 
-    assert_invalid_control(&html, "name=\"name\"", "profile-new-name-error");
-    error_element(&html, "profile-new-name-error");
-    assert!(
-        html.contains("value=\"kept-model\""),
-        "rejected values stay"
-    );
-    let summary = error_summary(&html);
-    assert!(
-        !summary.contains("<li>"),
-        "inline errors are not repeated: {summary}"
-    );
-    assert_summary_has_no_storage_paths(summary);
-    assert_eq!(state.settings.load().ai.profiles.len(), 1);
-}
-
-/// An invalid tier on the edited row lands on the active provider group's
-/// tier select, inside an open Advanced section.
-#[tokio::test]
-async fn edit_invalid_service_tier_is_flagged_beside_the_tier_select() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(
-        &state,
-        vec![profile("other"), profile("a")],
-        "other",
-    ))
-    .await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!(
-        "_csrf={}&name=a&provider=open_router&model=m&timeout=30&key=k&service_tier=turbo",
-        urlencoding::encode(&csrf)
-    );
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/a/edit",
-        body,
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-
-    // Every provider group ships a tier select; only the active one is
-    // flagged.
-    assert_invalid_control(
-        &html,
-        "name=\"service_tier\"",
-        "profile-edit-service_tier-error",
-    );
-    error_element(&html, "profile-edit-service_tier-error");
-    let details = tags_containing(&html, "class=\"profile-advanced\"");
-    assert_eq!(details.len(), 1, "{html}");
-    assert!(details[0].contains("open"), "Advanced must render open");
-    assert!(html.contains("action=\"/ai-profiles/a/edit\""), "{html}");
-    assert_summary_has_no_storage_paths(error_summary(&html));
-    assert_eq!(state.settings.load().ai.profiles[1].service_tier, None);
-}
-
-/// Renaming onto an existing name is flagged on the *other* row (the later
-/// duplicate); the fix still belongs in this form's Name input.
-#[tokio::test]
-async fn edit_rename_onto_an_existing_name_is_flagged_beside_the_name_input() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(&state, vec![profile("a"), profile("b")], "a")).await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!(
-        "_csrf={}&name=b&provider=open_router&model=m&timeout=30&key=k",
-        urlencoding::encode(&csrf)
-    );
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/a/edit",
-        body,
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-
-    assert_invalid_control(&html, "name=\"name\"", "profile-edit-name-error");
-    assert!(html.contains("action=\"/ai-profiles/a/edit\""), "{html}");
-    let summary = error_summary(&html);
-    assert!(!summary.contains("<li>"), "{summary}");
-    assert_summary_has_no_storage_paths(summary);
-}
-
-/// `ProfileForm::to_profile` rejects a non-numeric timeout (`form.timeout`)
-/// before the store runs; it still renders beside the Timeout input.
-#[tokio::test]
-async fn add_non_numeric_timeout_is_flagged_beside_the_timeout_input() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!(
-        "_csrf={}&name=fresh&provider=open_router&model=m&timeout=soon&key=k",
-        urlencoding::encode(&csrf)
-    );
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/add",
-        body,
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-
-    assert_invalid_control(&html, "name=\"timeout\"", "profile-new-timeout-error");
-    error_element(&html, "profile-new-timeout-error");
-    assert!(html.contains("value=\"soon\""), "rejected values stay");
-    let details = tags_containing(&html, "class=\"profile-advanced\"");
-    assert!(details[0].contains("open"), "Advanced must render open");
-    assert_summary_has_no_storage_paths(error_summary(&html));
-    assert_eq!(state.settings.load().ai.profiles.len(), 1);
-}
-
-/// The connection-test route re-renders through the same path: a form-parse
-/// error shows inline on the edit form, which keeps its original target.
-#[tokio::test]
-async fn test_connection_form_error_is_flagged_inline() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!(
-        "_csrf={}&_edit_target=a&name=a&provider=open_ai&model=gpt-5&timeout=30",
-        urlencoding::encode(&csrf)
-    );
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/test",
-        body,
-    )
-    .await;
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-
-    assert_invalid_control(&html, "name=\"key\"", "profile-edit-key-error");
-    assert!(html.contains("action=\"/ai-profiles/a/edit\""), "{html}");
-    assert_summary_has_no_storage_paths(error_summary(&html));
+        assert_invalid_control(&html, case.control, case.error_id);
+        error_element(&html, case.error_id);
+        assert!(html.contains(case.kept), "{label}: {html}");
+        let details = tags_containing(&html, "class=\"profile-advanced\"");
+        assert_eq!(details.len(), 1, "{label}: {html}");
+        assert_eq!(
+            details[0].contains("open"),
+            case.advanced_open,
+            "{label}: Advanced section open"
+        );
+        let summary = error_summary(&html);
+        assert!(
+            !summary.contains("<li>"),
+            "{label}: inline errors are not repeated: {summary}"
+        );
+        assert_summary_has_no_storage_paths(summary);
+        assert_eq!(state.settings.load().ai.profiles, before, "{label}");
+    }
 }
 
 /// An error for a control the selected provider does not render (OpenAI has
