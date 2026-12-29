@@ -147,6 +147,25 @@ fn duplicate_tracking_exists(
     })
 }
 
+/// Reply to a `!track` whose ADS-B lookup did not find the flight.
+fn adsb_discard_reply(
+    settings: &SettingsHandle,
+    identifier: &FlightIdentifier,
+    outcome: &PollOutcome,
+) -> String {
+    match outcome {
+        PollOutcome::Hit(_) | PollOutcome::Miss => error_reply(
+            settings,
+            ReplyEmoteCategory::Invalid,
+            msg::not_found_in_adsb(identifier),
+        ),
+        PollOutcome::Error => error_reply(settings, ReplyEmoteCategory::Failure, msg::ADSB_FAILED),
+        PollOutcome::Timeout => {
+            error_reply(settings, ReplyEmoteCategory::Timeout, msg::ADSB_TIMEOUT)
+        }
+    }
+}
+
 fn track_started_response(
     flight: &TrackedFlight,
     aviationstack_info: Option<&str>,
@@ -545,7 +564,7 @@ pub(crate) async fn process_command<T, L>(
     reason = "command handler threads tracker state, client, and reply context"
 )]
 async fn handle_track<T, L>(
-    identifier: FlightIdentifier,
+    mut identifier: FlightIdentifier,
     date: Option<Date>,
     ping: bool,
     requested_by: &str,
@@ -562,6 +581,10 @@ async fn handle_track<T, L>(
     L: LoginCredentials,
 {
     if date.is_some() {
+        // A date only fits a flight number.
+        if let Some(flight) = identifier.flight_reading() {
+            identifier = flight;
+        }
         let refusal = if matches!(&identifier, FlightIdentifier::Hex(_)) {
             Some(msg::DATE_NEEDS_FLIGHT_NUMBER)
         } else if !aviation_client.aviationstack_enabled() {
@@ -601,6 +624,29 @@ async fn handle_track<T, L>(
         );
         sender.reply(reply_to, reply).await;
         return;
+    }
+
+    // The input may be both a hex and a flight number.
+    // It is the aircraft if that is in the air now, otherwise the flight.
+    let mut hex_observation = None;
+    let mut from_hex = false;
+    if let Some(flight) = identifier.flight_reading() {
+        let plan = AdsbLookup::Hex {
+            hex: identifier.as_str().to_owned(),
+        };
+        let observation = fetch_observation(plan, aviation_client).await;
+        match &observation.outcome {
+            PollOutcome::Hit(_) => hex_observation = Some(observation),
+            PollOutcome::Miss => {
+                identifier = flight;
+                from_hex = true;
+            }
+            outcome @ (PollOutcome::Error | PollOutcome::Timeout) => {
+                let reply = adsb_discard_reply(settings, &identifier, outcome);
+                sender.reply(reply_to, reply).await;
+                return;
+            }
+        }
     }
 
     let resolved_callsign = match &identifier {
@@ -756,31 +802,42 @@ async fn handle_track<T, L>(
         return;
     }
 
+    // Neither ADS-B nor a current record shows that this flight exists.
+    let refuse_unseen = from_hex
+        && !metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.is_ahead_or_under_way(now));
     let keep_pending = matches!(&identifier, FlightIdentifier::Callsign(_))
-        && aviation_client.aviationstack_enabled();
+        && aviation_client.aviationstack_enabled()
+        && !refuse_unseen;
 
     let mut first_cycle: Option<FlightUpdate> = None;
     match poll_readiness(&flight, now) {
+        PollReadiness::NotDue(_) if refuse_unseen => {
+            let reply = adsb_discard_reply(settings, &identifier, &PollOutcome::Miss);
+            sender.reply(reply_to, reply).await;
+            return;
+        }
         PollReadiness::NotDue(_) => {}
         PollReadiness::Due | PollReadiness::Expired => {
-            let plan = plan_adsb_lookup(&flight);
-            let observation = fetch_observation(plan, aviation_client).await;
-            let discard_reply = match &observation.outcome {
-                PollOutcome::Hit(_) | PollOutcome::Miss => error_reply(
-                    settings,
-                    ReplyEmoteCategory::Invalid,
-                    msg::not_found_in_adsb(&identifier),
-                ),
-                PollOutcome::Error => {
-                    error_reply(settings, ReplyEmoteCategory::Failure, msg::ADSB_FAILED)
-                }
-                PollOutcome::Timeout => {
-                    error_reply(settings, ReplyEmoteCategory::Timeout, msg::ADSB_TIMEOUT)
+            let observation = match hex_observation {
+                Some(observation) => observation,
+                None => {
+                    if from_hex {
+                        tokio::time::sleep(POLL_SPACING).await;
+                    }
+                    fetch_observation(plan_adsb_lookup(&flight), aviation_client).await
                 }
             };
+            let discard_reply = adsb_discard_reply(settings, &identifier, &observation.outcome);
             match complete_poll_cycle(&mut flight, observation, now, aviation_client).await {
                 Some(update) => {
-                    let seed_applied = flight.last_visible_at.is_some();
+                    // An old record's aircraft may fly as another flight now.
+                    let seed_applied = if refuse_unseen {
+                        flight.target_confirmation == TargetConfirmation::ConfirmedByCallsign
+                    } else {
+                        flight.last_visible_at.is_some()
+                    };
                     if !seed_applied && !keep_pending {
                         sender.reply(reply_to, discard_reply).await;
                         return;

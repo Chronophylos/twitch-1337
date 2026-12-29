@@ -12,8 +12,6 @@ use tracing::trace;
 use twitch_1337_data::location::{LookupAirport, lookup_airports};
 use twitch_1337_data::raw::AIRLINES_CSV;
 
-use super::FlightIdentifier;
-
 // --- Airport Lookup ---
 
 struct AirportData {
@@ -100,7 +98,7 @@ pub(crate) fn nearest_airport(lat: f64, lon: f64) -> Option<NearestAirport> {
 const AIRLINE_DATA: &str = AIRLINES_CSV;
 
 /// Returns the static IATA→ICAO airline code table (lazy-initialized).
-pub(super) fn airline_table() -> &'static HashMap<&'static str, &'static str> {
+fn airline_table() -> &'static HashMap<&'static str, &'static str> {
     static TABLE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     TABLE.get_or_init(|| {
         trace!("Initializing airline IATA→ICAO lookup table from CSV data");
@@ -123,9 +121,10 @@ pub(super) fn airline_table() -> &'static HashMap<&'static str, &'static str> {
 /// plus 1-4 digits. Any two letters count as a code; a code with a digit (`U2`,
 /// `3U`) counts only when it is in [`airline_table`].
 ///
-/// Two ambiguous digit-code shapes are not flight numbers: a string that is
-/// also a valid ICAO24 hex (`B61234`), and `N` + digit (`N4123`), which may be
-/// a US registration.
+/// The input may also be a valid ICAO24 hex (`B61234`);
+/// `FlightIdentifier::parse` decides what such input is.
+/// `N` + 1-9 (`N4123`) is not a flight number, it may be a US registration.
+/// Those never have a 0 there.
 pub(super) fn is_iata_flight_number(s: &str) -> bool {
     let bytes = s.as_bytes();
     if bytes.len() < 3 || bytes.len() > 6 || !bytes[2..].iter().all(u8::is_ascii_digit) {
@@ -133,12 +132,22 @@ pub(super) fn is_iata_flight_number(s: &str) -> bool {
     }
     match (bytes[0], bytes[1]) {
         (b'A'..=b'Z', b'A'..=b'Z') => true,
-        (b'N', b'0'..=b'9') => false,
+        (b'N', b'1'..=b'9') => false,
         (b'A'..=b'Z', b'0'..=b'9') | (b'0'..=b'9', b'A'..=b'Z') => {
-            airline_table().contains_key(&s[..2]) && !FlightIdentifier::is_valid_icao24_hex(s)
+            airline_table().contains_key(&s[..2])
         }
         _ => false,
     }
+}
+
+/// ICAO callsign of an IATA flight number whose airline is in [`airline_table`].
+pub(super) fn icao_callsign(s: &str) -> Option<String> {
+    if !is_iata_flight_number(s) {
+        return None;
+    }
+    let (airline, number) = s.split_at(2);
+    let icao = airline_table().get(airline)?;
+    Some(format!("{icao}{number}"))
 }
 
 pub(super) fn is_icao_flight_number(s: &str) -> bool {
@@ -157,14 +166,16 @@ mod tests {
 
     #[test]
     fn flight_number_patterns() {
-        for s in ["TP247", "LH5765", "BA12", "AA1", "EI1234", "B6123"] {
+        for s in [
+            "TP247", "LH5765", "BA12", "AA1", "EI1234", "B6123", "B61234", "A31234", "N0123",
+        ] {
             assert!(is_iata_flight_number(s), "{s}");
         }
         for s in ["TAP247", "DLH5765", "", "TP", "12345", "ABCDEF", "TP12345"] {
             assert!(!is_iata_flight_number(s), "{s}");
         }
-        // Q1 is no airline code, B61234 is also hex, N4123 may be a registration.
-        for s in ["Q1234", "B61234", "N4123"] {
+        // Q1 is no airline code, N4123 may be a registration.
+        for s in ["Q1234", "N4123"] {
             assert!(!is_iata_flight_number(s), "{s}");
         }
         for s in ["DLH1", "TAP247", "DLH5765", "BAW1234"] {

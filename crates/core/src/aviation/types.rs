@@ -283,6 +283,27 @@ impl AviationstackFlightMetadata {
 
         raw
     }
+
+    /// Whether this record describes a flight that is still to come or under way.
+    /// Aviationstack also returns earlier days' records for the same number.
+    pub fn is_ahead_or_under_way(&self, now: Timestamp) -> bool {
+        let status = self.flight_status.as_deref().unwrap_or_default().trim();
+        ["", "scheduled", "active"]
+            .iter()
+            .any(|open| status.eq_ignore_ascii_case(open))
+            && self.arrival_actual.is_none()
+            && self.departure_scheduled.is_some()
+            // Any of them: a delay often updates only one.
+            && [
+                self.departure_scheduled,
+                self.departure_estimated,
+                self.arrival_scheduled,
+                self.arrival_estimated,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|time| now < time)
+    }
 }
 
 impl From<AviationstackFlight> for AviationstackFlightMetadata {
@@ -495,6 +516,74 @@ mod tests {
                 metadata(status).effective_flight_status(utc(now)),
                 Some(expected),
                 "{status} at {now}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_record_of_an_unfinished_flight_is_ahead_or_under_way() {
+        // Departure 10:00Z, arrival 12:00Z, plus `extra` times.
+        let record = |status: Option<&str>, extra: &[(&str, &str, &str)]| {
+            let mut record = serde_json::json!({
+                "flight_date": "2026-04-18",
+                "flight_status": status,
+                "departure": { "scheduled": "2026-04-18T10:00:00Z" },
+                "arrival": { "scheduled": "2026-04-18T12:00:00Z" }
+            });
+            for (end, field, time) in extra {
+                record[end][field] = format!("2026-04-18T{time}:00Z").into();
+            }
+            record
+        };
+        let without = |ends: &[&str]| {
+            let mut record = record(Some("scheduled"), &[]);
+            for end in ends {
+                record[end] = serde_json::Value::Null;
+            }
+            record
+        };
+        let today = |time: &str| format!("2026-04-18T{time}:00Z");
+        for (record, now, expected) in [
+            (record(Some("scheduled"), &[]), today("08:00"), true),
+            (record(Some("scheduled"), &[]), today("11:00"), true),
+            (record(Some(" Active "), &[]), today("11:00"), true),
+            (record(None, &[]), today("11:00"), true),
+            (record(Some(" "), &[]), today("11:00"), true),
+            (record(Some("scheduled"), &[]), today("12:00"), false),
+            // An old record stuck on `active`.
+            (
+                record(Some("active"), &[]),
+                "2026-04-19T10:00:00Z".to_owned(),
+                false,
+            ),
+            (
+                record(Some("scheduled"), &[("arrival", "estimated", "14:00")]),
+                today("13:00"),
+                true,
+            ),
+            (
+                record(Some("scheduled"), &[("departure", "estimated", "13:30")]),
+                today("13:00"),
+                true,
+            ),
+            (record(Some("landed"), &[]), today("08:00"), false),
+            (record(Some("cancelled"), &[]), today("08:00"), false),
+            (record(Some("diverted"), &[]), today("08:00"), false),
+            (record(Some("incident"), &[]), today("08:00"), false),
+            (record(Some("foo"), &[]), today("08:00"), false),
+            (
+                record(Some("active"), &[("arrival", "actual", "11:30")]),
+                today("11:45"),
+                false,
+            ),
+            (without(&["departure", "arrival"]), today("08:00"), false),
+            (without(&["departure"]), today("08:00"), false),
+        ] {
+            let metadata = metadata_from_json(record.clone());
+            assert_eq!(
+                metadata.is_ahead_or_under_way(utc(&now)),
+                expected,
+                "{record} at {now}"
             );
         }
     }

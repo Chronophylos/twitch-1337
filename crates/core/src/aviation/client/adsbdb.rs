@@ -7,7 +7,7 @@ use eyre::{Result, WrapErr as _};
 use tracing::{debug, warn};
 
 use crate::aviation::FlightIdentifier;
-use crate::aviation::location::{airline_table, is_iata_flight_number};
+use crate::aviation::location::{icao_callsign, is_iata_flight_number};
 use crate::aviation::types::{AdsbDbAirlineResponse, AdsbDbResponse, FlightRoute};
 use twitch_1337_outbound::SendTraced as _;
 
@@ -57,17 +57,16 @@ impl AviationClient {
 
     /// Resolve a potential IATA flight number to an ICAO callsign.
     pub async fn resolve_callsign(&self, input: &str) -> String {
+        // Try static CSV lookup first
+        if let Some(callsign) = icao_callsign(input) {
+            debug!(input, callsign, "Resolved flight number via CSV");
+            return callsign;
+        }
         if !is_iata_flight_number(input) {
             return input.to_string();
         }
 
         let (airline_iata, flight_num) = input.split_at(2);
-
-        // Try static CSV lookup first
-        if let Some(&icao) = airline_table().get(airline_iata) {
-            debug!(iata = %airline_iata, icao = %icao, "Resolved airline code via CSV");
-            return format!("{icao}{flight_num}");
-        }
 
         // Fallback: query adsbdb airline API
         debug!(iata = %airline_iata, "Airline not in CSV, trying adsbdb API");
@@ -154,6 +153,8 @@ mod tests {
             ("LH5765", "DLH5765"),
             ("U21234", "EZY1234"),
             ("3U8888", "CSC8888"),
+            ("A31234", "AEE1234"),
+            ("N0123", "NBT123"),
             // May be a US registration, although N4 is an airline code.
             ("N4123", "N4123"),
             ("TAP247", "TAP247"),

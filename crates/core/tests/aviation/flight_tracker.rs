@@ -9,8 +9,9 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use twitch_1337::aviation::AviationClient;
 use twitch_1337::aviation::tracker::{
-    FlightPhase, FlightTrackerState, HexSource, TargetConfirmation, TrackedFlight, TrackerCommand,
-    commands::msg as tracker_msg, format::msg as format_msg, run_flight_tracker,
+    FlightIdentifier, FlightPhase, FlightTrackerState, HexSource, TargetConfirmation,
+    TrackedFlight, TrackerCommand, commands::msg as tracker_msg, format::msg as format_msg,
+    run_flight_tracker,
 };
 use twitch_1337::commands::reply_emotes::msg as reply_msg;
 use twitch_1337::config::AviationstackBootstrap;
@@ -108,6 +109,14 @@ async fn persisted_flight(bot: &TestBot) -> TrackedFlight {
         .into_iter()
         .next()
         .expect("persisted flight")
+}
+
+/// The tracked flight, `None` when nothing was ever saved.
+async fn tracked_flight(bot: &TestBot) -> Option<TrackedFlight> {
+    if !bot.data_dir.path().join("flights.ron").exists() {
+        return None;
+    }
+    persisted(bot).await.flights.into_iter().next()
 }
 
 async fn request_count(bot: &TestBot, p: &str) -> usize {
@@ -973,6 +982,186 @@ async fn track_iata_flight_number_resolves_to_icao_callsign_on_adsb() {
         "{reply}"
     );
     assert_eq!(request_count(&bot, "/hex/AA1234").await, 0);
+
+    bot.shutdown().await;
+}
+
+/// ADS-B knows neither a hex nor a callsign, unless a mock with a higher
+/// priority says otherwise.
+async fn mount_empty_adsb(bot: &TestBot) {
+    Mock::given(method("GET"))
+        .and(path_regex("^/(hex|callsign)/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(adsb(&[])))
+        .with_priority(10)
+        .mount(&bot.adsb_mock)
+        .await;
+}
+
+/// `A31234` is a hex and also Aegean 1234, which flies as `AEE1234`.
+#[tokio::test]
+async fn ambiguous_input_is_the_aircraft_only_while_adsb_sees_it() {
+    let hex = || FlightIdentifier::Hex("A31234".to_owned());
+    let flight = || FlightIdentifier::Callsign("A31234".to_owned());
+    let failed = || tracker_msg::ADSB_FAILED.to_owned();
+    for (hex_answer, in_reply, tracked, callsign_polls) in [
+        (
+            ResponseTemplate::new(200).set_body_json(adsb(&[cruising("A31234", "N76543")])),
+            "N76543".to_owned(),
+            Some(hex()),
+            0,
+        ),
+        // One ADS-B lookup and one route lookup, which share the path.
+        (
+            ResponseTemplate::new(200).set_body_json(adsb(&[])),
+            "AEE1234".to_owned(),
+            Some(flight()),
+            2,
+        ),
+        (ResponseTemplate::new(503), failed(), None, 0),
+    ] {
+        let mut bot = TestBotBuilder::new().spawn().await;
+        mount_empty_adsb(&bot).await;
+        Mock::given(path("/hex/A31234"))
+            .respond_with(hex_answer)
+            .mount(&bot.adsb_mock)
+            .await;
+        get("/callsign/AEE1234", adsb(&[cruising("4691C1", "AEE1234")]))
+            .mount(&bot.adsb_mock)
+            .await;
+
+        bot.send("alice", "!track A31234").await;
+        let reply = bot.expect_say(Duration::from_secs(10)).await;
+        assert!(reply.contains(&in_reply), "{reply}");
+        assert_eq!(request_count(&bot, "/hex/A31234").await, 1, "{reply}");
+        assert_eq!(
+            request_count(&bot, "/callsign/AEE1234").await,
+            callsign_polls,
+            "{reply}"
+        );
+        assert_eq!(tracked_flight(&bot).await.map(|f| f.identifier), tracked);
+
+        bot.shutdown().await;
+    }
+}
+
+/// Aviationstack also returns old records. One must not keep a flight that
+/// ADS-B does not see.
+#[tokio::test]
+async fn ambiguous_input_waits_only_for_a_flight_that_is_not_over() {
+    let record = |departure: &str, arrival: &str, status: &str, icao24: Option<&str>| {
+        ResponseTemplate::new(200).set_body_json(json!({ "data": [{
+            "flight_status": status,
+            "flight": { "iata": "A31234", "icao": "AEE1234" },
+            "departure": { "iata": "ATH", "scheduled": departure },
+            "arrival": { "iata": "MUC", "scheduled": arrival },
+            "aircraft": { "icao24": icao24 }
+        }] }))
+    };
+    let yesterday = |icao24| {
+        record(
+            "2026-04-17T12:00:00Z",
+            "2026-04-17T14:00:00Z",
+            "scheduled",
+            icao24,
+        )
+    };
+    // The bot clock is 11:00Z on 2026-04-18.
+    for (label, aviationstack, on_adsb, expected, lookups) in [
+        (
+            "departs in an hour",
+            record(
+                "2026-04-18T12:00:00Z",
+                "2026-04-18T14:00:00Z",
+                "scheduled",
+                None,
+            ),
+            None,
+            Some(TargetConfirmation::Pending),
+            1,
+        ),
+        ("old record", yesterday(None), None, None, 1),
+        (
+            "old record, its aircraft flies as another flight",
+            yesterday(Some("3c6497")),
+            Some(("/hex/3C6497", cruising("3C6497", "DLH9999"))),
+            None,
+            1,
+        ),
+        (
+            "old record, flight on ADS-B",
+            yesterday(None),
+            Some(("/callsign/AEE1234", cruising("4691C1", "AEE1234"))),
+            Some(TargetConfirmation::ConfirmedByCallsign),
+            1,
+        ),
+        (
+            "cancelled, not polled yet",
+            record(
+                "2026-04-18T18:00:00Z",
+                "2026-04-18T20:00:00Z",
+                "cancelled",
+                None,
+            ),
+            None,
+            None,
+            1,
+        ),
+        // Without a record both numbers are asked for.
+        (
+            "no record",
+            ResponseTemplate::new(200).set_body_json(json!({ "data": [] })),
+            None,
+            None,
+            2,
+        ),
+        ("over quota", ResponseTemplate::new(429), None, None, 2),
+        ("outage", ResponseTemplate::new(503), None, None, 2),
+    ] {
+        let mut bot = aviationstack_bot().await;
+        mount_empty_adsb(&bot).await;
+        Mock::given(path("/flights"))
+            .respond_with(aviationstack)
+            .mount(&bot.adsb_mock)
+            .await;
+        if let Some((p, ac)) = on_adsb {
+            get(p, adsb(&[ac])).mount(&bot.adsb_mock).await;
+        }
+
+        bot.send("alice", "!track A31234").await;
+        let reply = bot.expect_say(Duration::from_secs(10)).await;
+        let flight = tracked_flight(&bot).await;
+        assert_eq!(
+            flight.as_ref().map(|f| f.target_confirmation),
+            expected,
+            "{label}: {reply}"
+        );
+        match flight {
+            Some(flight) => assert_eq!(flight.callsign.as_deref(), Some("AEE1234"), "{label}"),
+            None => assert!(
+                reply.contains(&tracker_msg::not_found_in_adsb("A31234")),
+                "{label}: {reply}"
+            ),
+        }
+        assert_eq!(request_count(&bot, "/flights").await, lookups, "{label}");
+
+        bot.shutdown().await;
+    }
+}
+
+/// A date only fits a flight number, so ADS-B is not asked about the hex.
+#[tokio::test]
+async fn ambiguous_input_with_a_date_is_the_flight() {
+    let mut bot = aviationstack_bot().await;
+
+    bot.send("alice", "!track A31234 2026-04-25").await;
+    let ack = bot.expect_say(Duration::from_secs(5)).await;
+    let date = "2026-04-25".parse().unwrap();
+    assert!(ack.contains(&tracker_msg::awaiting_schedule(date)), "{ack}");
+    assert_eq!(
+        persisted_flight(&bot).await.callsign.as_deref(),
+        Some("AEE1234")
+    );
+    assert_eq!(request_count(&bot, "/hex/A31234").await, 0);
 
     bot.shutdown().await;
 }
