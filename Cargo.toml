@@ -6,6 +6,7 @@ members = [
     "crates/llm",
     "crates/outbound",
     "crates/random-flight",
+    "crates/replay",
     "crates/settings-derive",
     "crates/twitch-1337",
     "crates/web",

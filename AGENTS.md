@@ -50,6 +50,7 @@ The command catalog is the single source for `!help`, `/commands`, `/commands.js
 | `crates/llm` | LLM backends, agent loop, tool calling |
 | `crates/outbound` (`twitch-1337-outbound`) | Rules for every outbound HTTP request: timeout, redirects, client span, body limit |
 | `crates/web` | Axum dashboard, routes, templates, auth |
+| `crates/replay` | `aurora-replay`, a developer CLI that judges old Transcripts for proactive Aurora; never in the image |
 | `crates/twitch-1337` | Binary entrypoint, builds `Services`, calls `run_bot`; holds `config.toml.example` |
 
 Shared state flows through `Services` (`crates/core/src/lib.rs`); no ad-hoc globals across crates.

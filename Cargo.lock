@@ -158,6 +158,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "aurora-replay"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "clap",
+ "eyre",
+ "futures-util",
+ "hex",
+ "jiff",
+ "llm",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "twitch-1337-core",
+ "twitch-1337-outbound",
+ "wiremock",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
