@@ -10,7 +10,7 @@ on:
     - cron: '0 5 * * 1'  # Mondays 05:00 UTC
 
 concurrency:
-  # A newer push supersedes a PR run. Every push to main gets its own group:
+  # A newer commit on a PR cancels that PR's older run. Every push to main gets its own group:
   # a shared one drops all but the newest waiting run, and releases need each result.
   group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
