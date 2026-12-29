@@ -7,3 +7,8 @@ paths:
   .github/workflows/{docker,docker-deploy,docker-manual-deploy}.yml:
     ignore:
       - 'reusable workflow call "\$/\.github/workflows/[^"@]+" at "uses" is not following the format'
+  # Background steps (June 2026) are newer than actionlint 1.7.12.
+  .github/workflows/ci.yml:
+    ignore:
+      - 'unexpected key "background" for step to execute action'
+      - 'step must run script with "run" section or run action with "uses" section'

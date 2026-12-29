@@ -300,6 +300,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # Installs while the tests compile; its outputs exist only after `wait`.
+      # install-chromedriver: true guarantees the chromedriver matches whatever chrome resolves to
+      - id: chrome
+        uses: browser-actions/setup-chrome@v2.2.0
+        background: true
+        with:
+          chrome-version: '156'
+          install-chromedriver: true
+          install-dependencies: true
+
       # rustup installs the channel + components pinned in rust-toolchain.toml.
       - name: Install Rust toolchain
         run: rustup toolchain install
@@ -311,13 +321,11 @@ jobs:
         with:
           tool: nextest
 
-      # install-chromedriver: true guarantees the chromedriver matches whatever chrome resolves to
-      - id: chrome
-        uses: browser-actions/setup-chrome@v2.2.0
-        with:
-          chrome-version: '156'
-          install-chromedriver: true
-          install-dependencies: true
+      - name: Compile e2e tests
+        run: cargo nextest run --no-run -p twitch-1337-web --features e2e -E 'binary(e2e)'
+
+      - name: Wait for Chrome
+        wait: chrome
 
       - name: Start chromedriver
         env:
