@@ -921,8 +921,8 @@ async fn changing_a_restart_knob_flashes_its_path() {
 }
 
 #[tokio::test]
-async fn link_correction_checkboxes_round_trip_both_directions() {
-    let (state, _dirs) = owner_state().await;
+async fn link_correction_round_trips_both_directions() {
+    let (state, (_p, _m, settings_dir)) = owner_state().await;
 
     // Sentinel posted; only reddit ticked; cap 4. The other two checkboxes
     // are omitted, so they must save as false.
@@ -931,6 +931,7 @@ async fn link_correction_checkboxes_round_trip_both_directions() {
         &[
             ("link_correction.__shown", "1"),
             ("link_correction.reddit", "1"),
+            ("link_correction.xnotme_referral", " abc "),
             ("link_correction.max_links", "4"),
         ],
     )
@@ -940,16 +941,18 @@ async fn link_correction_checkboxes_round_trip_both_directions() {
     assert!(!lc.mydealz);
     assert!(lc.reddit);
     assert!(!lc.x_twitter);
+    assert_eq!(lc.xnotme_referral, "abc");
     assert_eq!(lc.max_links, 4);
 
     // Second form flips membership: mydealz + x_twitter ticked, reddit
-    // omitted, cap back to 2.
+    // omitted, referral code emptied, cap back to 2.
     let res = post_raw(
         &state,
         &[
             ("link_correction.__shown", "1"),
             ("link_correction.mydealz", "1"),
             ("link_correction.x_twitter", "1"),
+            ("link_correction.xnotme_referral", ""),
             ("link_correction.max_links", "2"),
         ],
     )
@@ -967,6 +970,15 @@ async fn link_correction_checkboxes_round_trip_both_directions() {
     let lc = &state.settings.load().link_correction;
     assert!(lc.mydealz && lc.x_twitter && !lc.reddit);
     assert_eq!(lc.max_links, 3);
+
+    // The emptied code survives a restart instead of becoming the default.
+    let (_, reopened) = twitch_1337_core::settings::SettingsStore::open(
+        settings_dir.path(),
+        Arc::new(twitch_1337_core::settings::MemoryAuditLog::new()),
+        "test_chan",
+    )
+    .expect("reopen settings");
+    assert_eq!(reopened.load().link_correction.xnotme_referral, "");
 }
 
 /// Every row is labelled with the knob's short name, never its dotted path.

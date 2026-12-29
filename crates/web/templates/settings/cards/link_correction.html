@@ -17,6 +17,7 @@
     {% call m::toggle_row("link_correction", self.knob("link_correction.mydealz"), "Unshorten and de-track mydealz.de links.", current.link_correction.mydealz, defaults.link_correction.mydealz) %}{% endcall %}
     {% call m::toggle_row("link_correction", self.knob("link_correction.reddit"), "Resolve reddit.com /r/<sub>/s/<id> share links to their canonical post permalink.", current.link_correction.reddit, defaults.link_correction.reddit) %}{% endcall %}
     {% call m::toggle_row("link_correction", self.knob("link_correction.x_twitter"), "Rewrite public x.com / twitter.com profile and status links to xnotme.com.", current.link_correction.x_twitter, defaults.link_correction.x_twitter) %}{% endcall %}
+    {% call m::text_row("link_correction", self.knob("link_correction.xnotme_referral"), "Referral code the bot adds to every xnotme.com link it posts, as ?r=code. Enter only the code: letters, digits, - and _ (max 64). Empty adds nothing.", current.link_correction.xnotme_referral, defaults.link_correction.xnotme_referral, "(none)") %}{% endcall %}
     {% call m::num_row("link_correction", self.knob("link_correction.max_links"), "Maximum number of links processed per message.", current.link_correction.max_links, defaults.link_correction.max_links, "") %}{% endcall %}
   </div>
 </section>

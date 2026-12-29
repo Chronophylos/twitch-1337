@@ -18,12 +18,17 @@ fn actor() -> Actor {
     }
 }
 
+/// No referral code, so the expected links stay bare.
+fn bot() -> TestBotBuilder {
+    TestBotBuilder::new().with_settings(|o| o.link_correction.xnotme_referral = Some(String::new()))
+}
+
 /// `!spoiler (x.com/Alice/status/123/photo/1),` — the spoiler command is not
 /// configured, so its own reply may or may not appear first; collect output
 /// until the X correction shows up rather than assuming task order.
 #[tokio::test]
 async fn spoiler_prefix_message_still_gets_x_correction() {
-    let mut bot = TestBotBuilder::new().spawn().await;
+    let mut bot = bot().spawn().await;
     bot.send_privmsg_as("viewer", "7", "!spoiler (x.com/Alice/status/123/photo/1),")
         .await;
     let deadline = tokio::time::Instant::now() + TIMEOUT;
@@ -54,7 +59,7 @@ async fn spoiler_prefix_message_still_gets_x_correction() {
 /// disabling `x_twitter` another X link is silent.
 #[tokio::test]
 async fn cap_and_toggle_apply_live() {
-    let mut bot = TestBotBuilder::new().spawn().await;
+    let mut bot = bot().spawn().await;
     bot.send_privmsg_as("viewer", "6", "x.com/Alice x.com/Bob")
         .await;
     assert_eq!(
@@ -115,10 +120,7 @@ async fn cap_and_toggle_apply_live() {
 /// correction, not even when the mouth posts a link.
 #[tokio::test]
 async fn mouth_identity_is_silent() {
-    let mut bot = TestBotBuilder::new()
-        .with_mouth_identity("aurora_bot", "42")
-        .spawn()
-        .await;
+    let mut bot = bot().with_mouth_identity("aurora_bot", "42").spawn().await;
     bot.send_privmsg_as("aurora_bot", "42", "look x.com/Alice")
         .await;
     // The handler runs messages in order: the first correction is the viewer's.
