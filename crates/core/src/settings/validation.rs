@@ -899,6 +899,31 @@ mod tests {
             ("ai.profiles[0].service_tier", |s| {
                 s.ai.profiles[0].service_tier = Some("turbo".into());
             }),
+            ("ai.profiles[0].name", |s| {
+                s.ai.profiles[0].name = "   ".into();
+            }),
+            ("ai.profiles[1].name", |s| {
+                let same = s.ai.profiles[0].clone();
+                s.ai.profiles.push(same);
+            }),
+            ("ai.profiles[1].provider", |s| {
+                s.ai.profiles.push(AiProfile {
+                    provider: AiProvider::OpenAi,
+                    ..decision_profile()
+                });
+            }),
+            ("ai.profiles[1].reasoning_effort", |s| {
+                s.ai.profiles.push(AiProfile {
+                    reasoning_effort: Some("high".into()),
+                    ..decision_profile()
+                });
+            }),
+            ("ai.profiles[1].service_tier", |s| {
+                s.ai.profiles.push(AiProfile {
+                    service_tier: Some("flex".into()),
+                    ..decision_profile()
+                });
+            }),
             ("twitch.emote_usage_deny_list[1]", |s| {
                 s.twitch.emote_usage_deny_list = vec!["ok".into(), "  ".into()];
             }),
@@ -1148,34 +1173,6 @@ mod tests {
     }
 
     #[test]
-    fn decision_profile_rejects_non_openrouter_provider() {
-        let mut d = decision_profile();
-        d.provider = AiProvider::OpenAi;
-        let errs = with_profiles(vec![profile(AiProvider::OpenRouter), d], "p")
-            .validate(&ctx())
-            .expect_err("must fail");
-        assert!(errs.iter().any(|e| e.field == "ai.profiles[1].provider"));
-    }
-
-    #[test]
-    fn decision_profile_rejects_effort_and_tier() {
-        let mut d = decision_profile();
-        d.reasoning_effort = Some("high".into());
-        d.service_tier = Some("flex".into());
-        let errs = with_profiles(vec![profile(AiProvider::OpenRouter), d], "p")
-            .validate(&ctx())
-            .expect_err("must fail");
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.profiles[1].reasoning_effort")
-        );
-        assert!(
-            errs.iter()
-                .any(|e| e.field == "ai.profiles[1].service_tier")
-        );
-    }
-
-    #[test]
     fn profile_fields_follow_provider_caps() {
         let cases = [
             (
@@ -1204,25 +1201,6 @@ mod tests {
             let errs = field_errors(&with_profiles(vec![p], "p"));
             assert!(errs.iter().any(|e| e.field == field), "{field}: {errs:?}");
         }
-    }
-
-    #[test]
-    fn rejects_duplicate_and_blank_names() {
-        let mut a = profile(AiProvider::OpenAi);
-        a.name = "dup".into();
-        let mut b = profile(AiProvider::OpenAi);
-        b.name = "dup".into();
-        let errs = with_profiles(vec![a, b], "dup")
-            .validate(&ctx())
-            .unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.profiles[1].name"));
-
-        let mut blank = profile(AiProvider::OpenAi);
-        blank.name = "   ".into();
-        let errs = with_profiles(vec![blank], "   ")
-            .validate(&ctx())
-            .unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "ai.profiles[0].name"));
     }
 
     /// Schedule names end up in dashboard URL paths and form values.

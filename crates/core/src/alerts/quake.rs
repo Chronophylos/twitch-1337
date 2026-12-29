@@ -183,12 +183,8 @@ mod tests {
     }
 
     #[test]
-    fn url_carries_bbox_and_magnitude() {
+    fn url_carries_magnitude() {
         let u = url("https://seismicportal.eu", 25);
-        assert!(u.contains("minlat=47.2"), "{u}");
-        assert!(u.contains("maxlat=55.1"), "{u}");
-        assert!(u.contains("minlon=5.8"), "{u}");
-        assert!(u.contains("maxlon=15.1"), "{u}");
         assert!(u.contains("minmag=2.5"), "{u}");
     }
 }

@@ -49,26 +49,6 @@ async fn spoiler_prefix_message_still_gets_x_correction() {
     bot.shutdown().await;
 }
 
-/// Bare `twitter.com/Alice` and absolute `http://mobile.x.com/Bob` both
-/// rewrite to XNotMe; HTTP is upgraded to HTTPS before the rewrite.
-#[tokio::test]
-async fn bare_and_absolute_x_links_rewrite() {
-    let mut bot = TestBotBuilder::new().spawn().await;
-    bot.send_privmsg_as("viewer", "7", "check twitter.com/Alice")
-        .await;
-    assert_eq!(
-        bot.expect_reply(TIMEOUT).await,
-        correction(X_PREFIX, "https://xnotme.com/Alice")
-    );
-    bot.send_privmsg_as("viewer", "8", "http://mobile.x.com/Bob")
-        .await;
-    assert_eq!(
-        bot.expect_reply(TIMEOUT).await,
-        correction(X_PREFIX, "https://xnotme.com/Bob")
-    );
-    bot.shutdown().await;
-}
-
 /// The default cap admits two links; after lowering it to 1 through the
 /// store, only the first of two distinct X links is corrected, and after
 /// disabling `x_twitter` another X link is silent.

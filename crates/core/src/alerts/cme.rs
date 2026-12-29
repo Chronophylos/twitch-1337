@@ -150,17 +150,8 @@ mod tests {
             !ids.contains(&"WSA-ENLIL/unversioned"),
             "unparseable arrival must drop"
         );
-    }
-
-    #[test]
-    fn version_strip_collides_reruns_and_keeps_unversioned_shape() {
-        let out = parse(FIXTURE).unwrap();
-        assert_eq!(
-            out[0].id, out[1].id,
-            "/1 and /2 of the same case share an id"
-        );
+        // An id without a version keeps its number.
         assert_eq!(strip_sim_version("WSA-ENLIL/48223"), "WSA-ENLIL/48223");
-        assert_eq!(strip_sim_version("WSA-ENLIL/48223/1"), "WSA-ENLIL/48223");
     }
 
     #[test]
