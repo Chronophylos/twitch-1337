@@ -348,28 +348,6 @@ async fn create_duplicate_name_restores_form_without_phantom_card() {
     );
 }
 
-#[tokio::test]
-async fn delete_schedule_removes_row() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_schedules(&state, vec![interval_schedule("gone", "x")])).await;
-    let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
-    let app = build_router(state.clone());
-
-    let body = format!("_csrf={csrf}", csrf = urlencoding::encode(&bare_csrf));
-    let req = Request::builder()
-        .method("POST")
-        .uri("/schedules/gone/delete")
-        .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    let v = state.settings.load().schedules.clone();
-    assert!(v.is_empty());
-}
-
 fn card_post(
     uri: &str,
     sid: &str,

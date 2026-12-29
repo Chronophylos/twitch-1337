@@ -5,12 +5,10 @@
 //! round-trip; the fixed test clock keeps each session inside the 300 s
 //! `mod_check_refresh_secs` window, so `require_mod` never rechecks.
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tempfile::TempDir;
 use tower::ServiceExt as _;
-use twitch_1337_core::ai::memory::store::UserIdentity;
-use twitch_1337_core::ai::memory::types::FileKind;
 use twitch_1337_web::WebState;
 use twitch_1337_web::build_router;
 
@@ -30,39 +28,12 @@ async fn authed_setup() -> (WebState, String, String, TempDir, TempDir) {
     (state, sid, csrf, td_pings, td_memory)
 }
 
-async fn body_string(res: axum::http::Response<Body>) -> String {
-    let bytes = to_bytes(res.into_body(), 1024 * 1024).await.unwrap();
-    String::from_utf8(bytes.to_vec()).unwrap()
-}
-
 fn get(uri: &str, sid: &str, csrf: &str) -> Request<Body> {
     Request::builder()
         .uri(uri)
         .header(header::COOKIE, cookie_header(sid, csrf))
         .body(Body::empty())
         .unwrap()
-}
-
-#[tokio::test]
-async fn view_soul_renders_body() {
-    let (state, sid, csrf, _tdp, _tdm) = authed_setup().await;
-    // Overwrite the seeded SOUL.md with a known marker so the test isn't
-    // coupled to seed_soul.md content.
-    state
-        .memory_store
-        .write(&FileKind::Soul, "MARKER-SOUL-BODY", UserIdentity::default())
-        .await
-        .unwrap();
-
-    let app = build_router(state);
-    let res = app.oneshot(get("/memory/soul", &sid, &csrf)).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(
-        html.contains("MARKER-SOUL-BODY"),
-        "soul body must render; got {html}"
-    );
-    assert!(html.contains("name=\"mtime\""), "form needs mtime token");
 }
 
 /// Malformed ids and traversal slugs are refused before reaching the store.

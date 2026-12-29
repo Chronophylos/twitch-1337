@@ -480,69 +480,51 @@ async fn save_state_oversized_renders_editor_with_draft() {
 }
 
 #[tokio::test]
-async fn save_error_writes_audit_line() {
-    let (state, sid, csrf, bare_csrf, _tdp, td_memory) = authed_setup().await;
-    let mtime = state
-        .memory_store
-        .current_mtime(&FileKind::Soul)
-        .await
-        .unwrap();
-    // soul_bytes cap is 4096 (full file incl. frontmatter); 5000 over-caps and
-    // the store returns WriteError::Full, driving save_kind's Err arm.
-    let huge = "x".repeat(5000);
-    let body = format!(
-        "_csrf={csrf}&mtime={mtime}&body={huge}",
-        csrf = urlencoding::encode(&bare_csrf),
-    );
-    let app = build_router(state.clone());
-    let res = app
-        .oneshot(post_form("/memory/soul", &sid, &csrf, body))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+async fn failed_save_and_create_write_an_audit_line() {
+    // Both bodies are over their cap (soul_bytes 4096 incl. frontmatter,
+    // scratch_bytes 2048), so the store returns WriteError::Full.
+    for (op, uri, kind, id, body_len) in [
+        ("write", "/memory/soul", "soul", "", 5000),
+        ("create", "/memory/scratch", "scratch", "toobig", 3000),
+    ] {
+        let (state, sid, csrf, bare_csrf, _tdp, td_memory) = authed_setup().await;
+        let mtime = state
+            .memory_store
+            .current_mtime(&FileKind::Soul)
+            .await
+            .unwrap();
+        let target = if op == "write" {
+            format!("mtime={mtime}")
+        } else {
+            format!("slug={id}")
+        };
+        let body = format!(
+            "_csrf={csrf}&{target}&body={huge}",
+            csrf = urlencoding::encode(&bare_csrf),
+            huge = "x".repeat(body_len),
+        );
+        let app = build_router(state.clone());
+        let res = app
+            .oneshot(post_form(uri, &sid, &csrf, body))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{op}");
 
-    let lines = read_audit_lines(&td_memory);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["op"], "write");
-    assert_eq!(lines[0]["kind"], "soul");
-    assert!(
-        lines[0]["result"].as_str().unwrap().starts_with("error:"),
-        "{}",
-        lines[0]
-    );
-    assert!(
-        lines[0].get("body_bytes").is_none(),
-        "errored write persisted nothing, so body_bytes must be omitted"
-    );
-}
-
-#[tokio::test]
-async fn create_error_writes_audit_line() {
-    let (state, sid, csrf, bare_csrf, _tdp, td_memory) = authed_setup().await;
-    // Valid slug (passes validation, so we reach write_scratch) + an over-cap
-    // body (scratch_bytes cap is 2048) → WriteError::Full → create_scratch Err arm.
-    let huge = "x".repeat(3000);
-    let body = format!(
-        "_csrf={csrf}&slug=toobig&body={huge}",
-        csrf = urlencoding::encode(&bare_csrf),
-    );
-    let app = build_router(state.clone());
-    let res = app
-        .oneshot(post_form("/memory/scratch", &sid, &csrf, body))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-
-    let lines = read_audit_lines(&td_memory);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["op"], "create");
-    assert_eq!(lines[0]["kind"], "scratch");
-    assert_eq!(lines[0]["id"], "toobig");
-    assert!(
-        lines[0]["result"].as_str().unwrap().starts_with("error:"),
-        "{}",
-        lines[0]
-    );
+        let lines = read_audit_lines(&td_memory);
+        assert_eq!(lines.len(), 1, "{op}: {lines:?}");
+        assert_eq!(lines[0]["op"], op);
+        assert_eq!(lines[0]["kind"], kind, "{op}");
+        assert_eq!(lines[0]["id"], id, "{op}");
+        assert!(
+            lines[0]["result"].as_str().unwrap().starts_with("error:"),
+            "{op}: {}",
+            lines[0]
+        );
+        assert!(
+            lines[0].get("body_bytes").is_none(),
+            "{op}: nothing was persisted, so body_bytes must be omitted"
+        );
+    }
 }
 
 async fn seed_sheet(state: &WebState, user_id: &str, display: &str) {

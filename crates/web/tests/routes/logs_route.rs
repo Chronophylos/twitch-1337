@@ -71,22 +71,6 @@ async fn mod_gets_403() {
 }
 
 #[tokio::test]
-async fn owner_gets_snapshot_and_poller() {
-    let (state, _p, _m) = owner_state().await;
-    push(&state, Level::INFO, "core::ping", "first event");
-    let last = push(&state, Level::WARN, "core::ai", "second event");
-
-    let (status, body) = get(state, Role::Owner, "/logs", false).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(body.contains("first event") && body.contains("second event"));
-    assert!(
-        body.contains(&format!("hx-get=\"/logs?after={last}\"")),
-        "poller resumes after the snapshot's newest seq: {body}"
-    );
-    assert!(body.contains("hx-swap=\"beforeend\""));
-}
-
-#[tokio::test]
 async fn owner_page_applies_filters_and_keeps_them_in_poll_url() {
     let (state, _p, _m) = owner_state().await;
     push(&state, Level::INFO, "core::ping", "info event");

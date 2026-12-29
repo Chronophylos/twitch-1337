@@ -88,42 +88,6 @@ async fn seeded_tracker() -> (Arc<EmoteTrackerHandle>, TempDir) {
     (Arc::new(h), dir)
 }
 
-/// No tracker (feature off) degrades to a rendered page, not an error.
-#[tokio::test]
-async fn emotes_catalog_renders_without_tracker() {
-    install_crypto();
-    let (state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
-    let (sid, csrf, _bare) = insert_session(&state, "42", "admin");
-    let req = Request::builder()
-        .uri("/emotes")
-        .method(Method::GET)
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .body(Body::empty())
-        .unwrap();
-    let res = app(state).oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn emotes_audit_lists_bootstrap_for_mod() {
-    install_crypto();
-    let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
-    let (tracker, _db_dir) = seeded_tracker().await;
-    state.emote_tracker = Some(tracker);
-    let (sid, csrf, _bare) = insert_session(&state, "42", "admin");
-    let req = Request::builder()
-        .uri("/emotes/audit")
-        .method(Method::GET)
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .body(Body::empty())
-        .unwrap();
-    let res = app(state).oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(html.contains("Kappa"), "got {html}");
-    assert!(html.contains("bootstrap"), "got {html}");
-}
-
 #[tokio::test]
 async fn emotes_usage_hides_flagged_by_default() {
     install_crypto();

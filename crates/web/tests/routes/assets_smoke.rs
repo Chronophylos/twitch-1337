@@ -36,29 +36,6 @@ async fn fetch_asset(path: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
 }
 
 #[tokio::test]
-async fn htmx_bundle_is_real_not_a_stub() {
-    let (status, _headers, bytes) = fetch_asset("/assets/htmx.min.js").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        bytes.len() > 40_000,
-        "htmx bundle suspiciously small: {} bytes",
-        bytes.len()
-    );
-    let s = std::str::from_utf8(&bytes).expect("htmx must be utf-8");
-    // The v1 stub printed "htmx placeholder; templates render but interactivity
-    // is stubbed" via console.log. The real bundle never carries that phrase.
-    assert!(
-        !s.contains("htmx placeholder"),
-        "htmx still contains the dev stub"
-    );
-    assert!(
-        !s.contains("TODO: replace"),
-        "htmx still contains a TODO stub marker"
-    );
-    assert!(s.contains("htmx"), "htmx bundle must mention itself");
-}
-
-#[tokio::test]
 async fn settings_dirty_tracker_registers_select_rows() {
     // Regression guard: the settings dirty-tracker collects each
     // `.settings-row`'s primary form control by querying

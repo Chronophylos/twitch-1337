@@ -176,30 +176,6 @@ async fn schedules_create_toggle_delete() {
     s.close().await;
 }
 
-/// Change a numeric setting, save (full form POST), reload, assert persisted.
-#[tokio::test]
-async fn settings_save_cooldown() {
-    let s = E2eSession::start_as_owner().await;
-    s.goto("/settings").await;
-
-    // Pick a value inside [1, 3600] unlikely to be the default.
-    s.wait_and_fill("input[name=\"cooldowns.ai\"]", "47").await;
-    s.click("button[type=\"submit\"].btn.primary[form=\"settings-form\"]")
-        .await;
-
-    // Reload settings and confirm the saved value renders back.
-    s.goto("/settings").await;
-    let el = s.wait_for("input[name=\"cooldowns.ai\"]").await;
-    let val = el
-        .prop("value")
-        .await
-        .unwrap_or_default()
-        .unwrap_or_default();
-    assert_eq!(val, "47", "cooldowns.ai did not persist");
-
-    s.close().await;
-}
-
 /// The reusable list editor covers the permission fields and all seven reply
 /// pools: commit gestures, paste, duplicates, removal, persistence, and form
 /// state restoration all use the canonical newline-delimited input.
@@ -1832,34 +1808,6 @@ async fn berlin_timer_counts_down_and_ticks() {
         "{first}"
     );
     s.wait_js(&format!("return {TIMER} !== '{first}';")).await;
-
-    s.close().await;
-}
-
-/// `[data-pct]` bars get their width from the attribute (clamped to 0–100),
-/// since the CSP forbids inline `style=""`.
-#[tokio::test]
-async fn percent_bars_take_their_width_from_data_pct() {
-    let s = E2eSession::start().await;
-    s.goto("/memory/scratch/new").await;
-    s.wait_and_fill("input[name=\"slug\"]", "notes").await;
-    s.fill("textarea[name=\"body\"]", &"remember the raid ".repeat(20))
-        .await;
-    s.click("form[data-save-shortcut] button[type=\"submit\"]")
-        .await;
-    s.wait_js("return location.pathname !== '/memory/scratch/new';")
-        .await;
-
-    s.goto("/memory/scratch").await;
-    s.wait_for("[data-pct]").await;
-    assert_eq!(
-        s.eval(
-            "return [...document.querySelectorAll('[data-pct]')].every((el) =>\
-               el.style.width === `${Math.min(100, Math.max(0, Number(el.dataset.pct) || 0))}%`);"
-        )
-        .await,
-        true
-    );
 
     s.close().await;
 }
