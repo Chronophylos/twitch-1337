@@ -135,8 +135,55 @@ jobs:
       - name: cargo machete (unused deps)
         run: cargo machete
 
+  # Unit tests of the library crates. `integration tests` runs all others.
   test:
     name: test
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      checks: write
+      contents: read
+    env:
+      NEXTEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup installs the channel + components pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          # `integration tests` needs every dependency this job does, so it saves for both.
+          shared-key: nextest
+          save-if: false
+
+      - name: Install nextest
+        uses: taiki-e/install-action@v2.91.3
+        with:
+          tool: nextest
+
+      - name: cargo nextest (unit tests)
+        run: cargo nextest run --locked --workspace --lib
+
+      - name: Test report
+        if: (success() || failure()) && hashFiles('target/nextest/ci/junit.xml') != ''
+        uses: mikepenz/action-junit-report@v6.7.1
+        with:
+          report_paths: target/nextest/ci/junit.xml
+          job_name: test
+          update_check: true
+          annotate_only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+          detailed_summary: true
+          failed_summary_logs: true
+          fail_on_failure: false
+
+  integration:
+    name: integration tests
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
@@ -164,15 +211,17 @@ jobs:
         with:
           tool: nextest
 
-      - name: cargo nextest
-        run: cargo nextest run --locked --workspace
+      # The glob matches every test target but `e2e`, which needs its feature and
+      # browser. It would also skip any other name with a 2 as second character.
+      - name: cargo nextest (integration tests)
+        run: cargo nextest run --locked --workspace --bins --test '?[!2]*'
 
       - name: Test report
         if: (success() || failure()) && hashFiles('target/nextest/ci/junit.xml') != ''
         uses: mikepenz/action-junit-report@v6.7.1
         with:
           report_paths: target/nextest/ci/junit.xml
-          job_name: test
+          job_name: integration tests
           update_check: true
           annotate_only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
           detailed_summary: true

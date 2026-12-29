@@ -173,7 +173,8 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 |---|---|---|
 | `fmt` | ci.yml | `cargo fmt --check` |
 | `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo check -p twitch-1337` (production features, without test-only APIs), `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
-| `test` | ci.yml | `cargo nextest run --workspace` |
+| `test` | ci.yml | Unit tests of the library crates (`cargo nextest run --workspace --lib`) |
+| `integration tests` | ci.yml | All other tests except e2e: `tests/` targets and the binary's unit tests |
 | `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
 | `cargo deny` | ci.yml | `deny.toml`: banned crates (ring), license allow list, allowed sources, RustSec advisories. PRs check advisories only when `Cargo.lock` or `deny.toml` changes; code pushes to `main` and a weekly run always do |
 | `container checks` | docker-pr.yml | Compose validation and offline AMD64 image smoke tests on relevant PRs |
