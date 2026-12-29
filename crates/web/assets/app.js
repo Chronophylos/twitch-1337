@@ -1048,6 +1048,7 @@ for (const form of document.querySelectorAll('form.profile-form')) {
       el.hidden = !match;
       el.disabled = !match;
     }
+    for (const row of form.querySelectorAll('[data-chat-only]')) row.hidden = decision;
     for (const help of form.querySelectorAll('[data-kind-help]')) {
       help.hidden = help.dataset.kindHelp !== (decision ? 'decision' : 'chat');
     }

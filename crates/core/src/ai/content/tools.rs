@@ -1,5 +1,10 @@
 //! `web_search` and `read_url`, shared by Aurora and Grok. Both run on one
 //! [`ContentToolExecutor`] and share one limit, `ai.web.max_rounds`.
+//!
+//! `read_url` shows an image to the agent's own model when its Profile says the
+//! model can view images. Everything else gets a description from the model in
+//! `ai.media.profile`: other media and web pages, an animation, an image over
+//! the Turn's limit, and one the provider refused.
 
 use std::sync::Arc;
 
@@ -67,7 +72,16 @@ impl AiTool for ReadUrlTool {
     }
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
-        self.0.read_url(call, turn.trace).await
+        let (result, image) = self.0.read_url(call, turn.trace, turn.image_room()).await;
+        if let Some(image) = image {
+            turn.show_image(image);
+        }
+        result
+    }
+
+    /// Fetches the image again: it is not kept for this rare case.
+    async fn image_refused(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        self.0.read_url(call, turn.trace, 0).await.0
     }
 }
 

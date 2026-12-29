@@ -206,7 +206,7 @@ field syntax needs literals, so spans and logs rely on this table).
 |`gen_ai.usage.input_tokens` / `output_tokens`|token counts|no (value)|
 |`gen_ai.usage.cost`|billed USD of a `chat` call when the provider reports it (OpenRouter); OTel attribute only|no (value)|
 |`gen_ai.prompt` / `gen_ai.completion`|`chat` input messages (JSON `[{role, content}]`) and output (text, or JSON `[{name, arguments}]` of the tool calls); OTel attributes only, never on stdout or the ring, set only when the span is exported|**no**|
-|`gen_ai.tool.call.arguments` / `gen_ai.tool.call.result`|`execute_tool` input (the call's JSON arguments) and output (the result text), set by `llm::execute_tool`; OTel attributes only, set only when the span is exported|**no**|
+|`gen_ai.tool.call.arguments` / `gen_ai.tool.call.result`|`execute_tool` input (the call's JSON arguments) and output (the result text; never an image the tool showed to the model), set by `llm::execute_tool`; OTel attributes only, set only when the span is exported|**no**|
 |`gen_ai.token.type`|token direction of an `llm.tokens` count: `input`, `output`|yes|
 |`http.request.method`, `http.response.status_code`, `http.route`|HTTP, client and server|yes (`url.full` no)|
 |`server.address`|upstream host; `dynamic` for a URL a viewer or the model supplied (`read_url`, link resolution)|yes|

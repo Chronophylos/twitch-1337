@@ -267,6 +267,7 @@ struct CardView {
     key: Option<String>,
     reasoning_effort: Option<String>,
     service_tier: Option<String>,
+    view_images: bool,
     timeout: u64,
     assignments: Vec<AssignmentView>,
     assignment_names: String,
@@ -332,6 +333,7 @@ struct FormState {
     timeout: String,
     reasoning_effort: String,
     service_tier: String,
+    view_images: bool,
 }
 
 impl FormState {
@@ -406,6 +408,9 @@ struct ProfileForm {
     reasoning_effort: String,
     #[serde(default)]
     service_tier: String,
+    /// A checkbox: absent when it is off.
+    #[serde(default)]
+    view_images: bool,
 }
 
 impl ProfileForm {
@@ -467,6 +472,8 @@ impl ProfileForm {
             reasoning_effort: non_empty(&self.reasoning_effort),
             service_tier: non_empty(&self.service_tier),
             kind,
+            // Only a Turn reads it, and a Turn runs on a Chat profile.
+            view_images: self.view_images && kind == ProfileKind::Chat,
         })
     }
 }
@@ -601,6 +608,7 @@ fn card_view(p: &AiProfile, settings: &Settings) -> CardView {
         key: p.key.clone(),
         reasoning_effort: p.reasoning_effort.clone(),
         service_tier: p.service_tier.clone(),
+        view_images: p.view_images,
         timeout: p.timeout,
         assignments,
         assignment_names,
@@ -618,6 +626,7 @@ fn form_state_from_profile(p: &AiProfile) -> FormState {
         timeout: p.timeout.to_string(),
         reasoning_effort: p.reasoning_effort.clone().unwrap_or_default(),
         service_tier: p.service_tier.clone().unwrap_or_default(),
+        view_images: p.view_images,
     }
 }
 
@@ -632,6 +641,7 @@ fn form_state_from_form(form: &ProfileForm) -> FormState {
         timeout: form.timeout.clone(),
         reasoning_effort: form.reasoning_effort.clone(),
         service_tier: form.service_tier.clone(),
+        view_images: form.view_images,
     }
 }
 

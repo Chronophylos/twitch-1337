@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use tracing::{Instrument as _, debug, info_span, instrument, warn};
 
 use crate::client::LlmClient;
-use crate::error::Result;
+use crate::error::{LlmError, Result};
 use crate::types::{
     ToolCall, ToolCallRound, ToolChatCompletionRequest, ToolChatCompletionResponse, ToolDefinition,
     ToolResultMessage,
@@ -26,6 +26,12 @@ use crate::util::{record_tool_arguments, record_tool_result};
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage;
+
+    /// The provider failed a request that carried the image of this call's
+    /// result. The returned text replaces that result for the rest of the run.
+    async fn image_refused(&self, _call: &ToolCall) -> String {
+        IMAGE_REFUSED.to_owned()
+    }
 
     /// Called once all results are ready for the next model request.
     fn round_finished(&self, _round: &ToolCallRound) {}
@@ -55,6 +61,10 @@ pub struct AgentOpts {
 /// Tool result for a call skipped by [`AgentOpts::max_calls_per_round`].
 pub const TOOL_BUDGET_EXHAUSTED: &str =
     "tool_budget_exhausted: too many tool calls in one round; this call was not run";
+
+/// Tool result for an image the provider refused, when the tool has no other
+/// answer.
+pub const IMAGE_REFUSED: &str = "image_refused: the image could not be shown to you";
 
 /// Run one tool call inside its `execute_tool` span. [`run_agent`] runs every
 /// call through it; callers that execute a tool outside the agent loop use it
@@ -90,6 +100,31 @@ fn registered_tool_name<'a>(tools: &[ToolDefinition], name: &'a str) -> &'a str 
     }
 }
 
+/// Whether `error` may be about the images in the request. Hosts answer with
+/// anything from 400 to 500 when they do not take one, so only the account
+/// problems are left out.
+fn may_refuse_images(error: &LlmError) -> bool {
+    matches!(error, LlmError::Provider { status, .. } if !matches!(status, 401 | 402 | 429))
+}
+
+/// Replace every image in `rounds` with the executor's text for it. Returns
+/// whether there was one.
+async fn replace_images<E: ToolExecutor + ?Sized>(
+    rounds: &mut [ToolCallRound],
+    executor: &E,
+) -> bool {
+    let mut replaced = false;
+    for ToolCallRound { calls, results, .. } in rounds {
+        for (call, result) in calls.iter().zip(results) {
+            if result.image.take().is_some() {
+                result.content = executor.image_refused(call).await;
+                replaced = true;
+            }
+        }
+    }
+    replaced
+}
+
 /// Terminal state of [`run_agent`].
 #[derive(Debug)]
 pub enum AgentOutcome {
@@ -118,24 +153,41 @@ pub async fn run_agent<E: ToolExecutor + ?Sized>(
 ) -> Result<AgentOutcome> {
     let deadline = opts.deadline.map(|d| Instant::now() + d);
     for round in 0..opts.max_rounds {
-        let remaining = match deadline {
-            Some(at) => match at.checked_duration_since(Instant::now()) {
-                Some(left) if !left.is_zero() => Some(left),
-                _ => return Ok(AgentOutcome::DeadlineExceeded { round }),
-            },
-            None => None,
-        };
-        // The deadline is the binding limit when it leaves less time than
-        // the per-round timeout; report which one fired.
-        let (timeout, deadline_bound) = match (opts.per_round_timeout, remaining) {
-            (Some(per), Some(left)) if left < per => (Some(left), true),
-            (Some(per), _) => (Some(per), false),
-            (None, left) => (left, left.is_some()),
-        };
-        let response = match call_with_optional_timeout(client, &request, timeout).await {
-            Ok(r) => r?,
-            Err(_) if deadline_bound => return Ok(AgentOutcome::DeadlineExceeded { round }),
-            Err(_) => return Ok(AgentOutcome::Timeout { round }),
+        // Repeats once at most: the second request has no images left.
+        let response = loop {
+            let remaining = match deadline {
+                Some(at) => match at.checked_duration_since(Instant::now()) {
+                    Some(left) if !left.is_zero() => Some(left),
+                    _ => return Ok(AgentOutcome::DeadlineExceeded { round }),
+                },
+                None => None,
+            };
+            // The deadline is the binding limit when it leaves less time than
+            // the per-round timeout; report which one fired.
+            let (timeout, deadline_bound) = match (opts.per_round_timeout, remaining) {
+                (Some(per), Some(left)) if left < per => (Some(left), true),
+                (Some(per), _) => (Some(per), false),
+                (None, left) => (left, left.is_some()),
+            };
+            match call_with_optional_timeout(client, &request, timeout).await {
+                Ok(Ok(response)) => break response,
+                Ok(Err(error)) => {
+                    if !may_refuse_images(&error)
+                        || !replace_images(&mut request.prior_rounds, executor).await
+                    {
+                        return Err(error);
+                    }
+                    warn!(
+                        round,
+                        ?error,
+                        "request with images failed, retrying without them"
+                    );
+                }
+                Err(_) if deadline_bound => {
+                    return Ok(AgentOutcome::DeadlineExceeded { round });
+                }
+                Err(_) => return Ok(AgentOutcome::Timeout { round }),
+            }
         };
 
         match response {

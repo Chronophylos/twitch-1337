@@ -113,6 +113,16 @@
     {% if let Some(msg) = form_errors.model %}<p class="field-error" id="{{ form_id }}-model-error">{{ msg }}</p>{% endif %}
   </div>
 
+  <div class="row" data-chat-only {% if form.kind == "decision" %}hidden{% endif %}>
+    <label>
+      <input type="checkbox" name="view_images" value="true"
+        aria-describedby="{{ form_id }}-view_images-help"
+        {% if form.view_images %}checked{% endif %}>
+      Model can view images
+    </label>
+    <small class="muted" id="{{ form_id }}-view_images-help">Aurora and Grok then look at a linked image themselves. When off, or when the provider refuses an image, the Media profile describes it. For OpenRouter, Load models marks these models with “image input”.</small>
+  </div>
+
   </fieldset>
 
   <details class="profile-advanced"

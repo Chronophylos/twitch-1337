@@ -277,7 +277,8 @@ _Avoid_: chat command, command, feature
 
 **Profile**:
 A named provider configuration — provider, base URL, model, timeout, and
-for chat profiles reasoning effort and service tier. Has a Profile Kind.
+for chat profiles reasoning effort, service tier and whether the model can
+view images. Has a Profile Kind.
 Switching or editing one applies immediately, never a restart.
 _Avoid_: connection, backend, config.
 

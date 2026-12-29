@@ -16,7 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use llm::{ToolCall, ToolCallRound, ToolDefinition, ToolExecutor, ToolResultMessage, TraceIds};
+use llm::{
+    ToolCall, ToolCallRound, ToolDefinition, ToolExecutor, ToolImage, ToolResultMessage, TraceIds,
+};
 use parking_lot::Mutex;
 use tracing::warn;
 
@@ -39,6 +41,11 @@ pub mod msg {
     }
 }
 
+/// Bytes of base64 image data one Turn may show to its model. Every later
+/// round sends them again, and `nano-gpt.com` takes only 4.5 MB per request,
+/// the least of the providers in use.
+const MAX_IMAGE_BYTES_PER_TURN: usize = 4 * 1024 * 1024;
+
 /// One tool the model can call.
 #[async_trait]
 pub trait AiTool: Send + Sync {
@@ -49,6 +56,11 @@ pub trait AiTool: Send + Sync {
     fn rules(&self) -> ToolRules;
     /// Run one call and return the result text for the model.
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String;
+    /// The provider refused the image this call showed. Return a text result to
+    /// use instead. Not counted against the limit.
+    async fn image_refused(&self, _call: &ToolCall, _turn: &TurnScope<'_>) -> String {
+        llm::IMAGE_REFUSED.to_owned()
+    }
 }
 
 /// What the Turn must enforce for a tool. No `Default`: every tool decides
@@ -118,6 +130,7 @@ pub struct TurnScope<'a> {
     /// Fence nonce for viewer-written text in tool results.
     pub nonce: &'a str,
     ran: Mutex<RanTools>,
+    images: Mutex<TurnImages>,
 }
 
 impl<'a> TurnScope<'a> {
@@ -133,7 +146,29 @@ impl<'a> TurnScope<'a> {
             trace,
             nonce,
             ran: Mutex::default(),
+            images: Mutex::default(),
         }
+    }
+
+    /// Whether this Turn's model can view images. Without this call it cannot.
+    pub fn with_images(self, view_images: bool) -> Self {
+        if view_images {
+            self.images.lock().room = MAX_IMAGE_BYTES_PER_TURN;
+        }
+        self
+    }
+
+    /// Bytes of base64 a tool may still pass to [`Self::show_image`]; 0 when
+    /// the model cannot view images.
+    pub fn image_room(&self) -> usize {
+        self.images.lock().room
+    }
+
+    /// Show the model an image together with the result of the running call.
+    pub fn show_image(&self, image: ToolImage) {
+        let mut images = self.images.lock();
+        images.room = images.room.saturating_sub(image.data_url().len());
+        images.pending = Some(image);
     }
 
     /// Whether the model has already read a result this [`AiTool`] gave: it ran
@@ -151,6 +186,13 @@ struct RanTools {
     round: usize,
     /// The round each tool first ran to its end in, by name.
     first: HashMap<String, usize>,
+}
+
+#[derive(Default)]
+struct TurnImages {
+    room: usize,
+    /// Shown by the running call. Calls of one Turn run one after the other.
+    pending: Option<ToolImage>,
 }
 
 /// Every [`AiTool`] of this process, in request order.
@@ -297,6 +339,21 @@ impl ToolExecutor for TurnTools<'_> {
         self.scope.ran.lock().round += 1;
     }
 
+    async fn image_refused(&self, call: &ToolCall) -> String {
+        let Some(offered) = self.offered.get(call.name.as_str()) else {
+            return llm::IMAGE_REFUSED.to_owned();
+        };
+        // The provider will not take the next one either.
+        self.scope.images.lock().room = 0;
+        let run = offered.tool.image_refused(call, &self.scope);
+        self.scope
+            .input
+            .cancellation
+            .race(run)
+            .await
+            .unwrap_or_else(|CommandCancelled| msg::CANCELLED.to_owned())
+    }
+
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
         let cancellation = &self.scope.input.cancellation;
         if cancellation.is_cancelled() {
@@ -325,7 +382,10 @@ impl ToolExecutor for TurnTools<'_> {
         let mut ran = self.scope.ran.lock();
         let round = ran.round;
         ran.first.entry(call.name.clone()).or_insert(round);
-        ToolResultMessage::for_call(call, content)
+        ToolResultMessage {
+            image: self.scope.images.lock().pending.take(),
+            ..ToolResultMessage::for_call(call, content)
+        }
     }
 }
 

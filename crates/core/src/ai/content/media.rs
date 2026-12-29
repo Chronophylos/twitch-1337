@@ -1,10 +1,9 @@
 //! Multimodal sub-agent client for `read_url`. Posts an OpenAI-compatible
 //! chat completion with content parts; returns the assistant's text answer.
 //!
-//! Why isolated here: the multimodal request schema (content parts, image_url
-//! data URLs) is provider-coupled. Keeping it out of the shared `llm` trait
-//! avoids forcing every provider implementation to grow content-part variants
-//! for a feature only this consumer needs.
+//! Why isolated here: the `llm` crate only shows a model the images its own
+//! tools returned (`llm::ToolImage`). PDFs, audio, video, and images for an
+//! agent whose model cannot view them need this one-shot request instead.
 
 use std::time::Duration;
 
@@ -62,6 +61,24 @@ impl MediaError {
 const SYSTEM_PROMPT: &str = "Du analysierst URLs für einen Twitch-Chatbot. \
 Beantworte die Anweisung ausschließlich aus dem gelieferten Inhalt. Fass dich kurz. \
 Ohne Anweisung beschreibst du den Inhalt. Antworte auf Deutsch.";
+
+pub(super) fn data_url(content_type: &str, bytes: &[u8]) -> String {
+    let prefix = "data:";
+    let mid = ";base64,";
+    let mut data_url = String::with_capacity(
+        prefix.len() + content_type.len() + mid.len() + base64_len(bytes.len()),
+    );
+    data_url.push_str(prefix);
+    data_url.push_str(content_type);
+    data_url.push_str(mid);
+    BASE64.encode_string(bytes, &mut data_url);
+    data_url
+}
+
+/// Length of `bytes` bytes as padded base64.
+pub(super) fn base64_len(bytes: usize) -> usize {
+    bytes.div_ceil(3) * 4
+}
 
 pub struct MediaClient {
     http: reqwest::Client,
@@ -247,16 +264,7 @@ impl MediaClient {
         let media_part = match payload {
             Payload::Text(t) => json!({ "type": "text", "text": t }),
             Payload::Bytes(b) => {
-                let prefix = "data:";
-                let mid = ";base64,";
-                let mut data_url = String::with_capacity(
-                    prefix.len() + content_type.len() + mid.len() + (b.len() * 4 / 3) + 4,
-                );
-                data_url.push_str(prefix);
-                data_url.push_str(content_type);
-                data_url.push_str(mid);
-                BASE64.encode_string(b, &mut data_url);
-                json!({ "type": "image_url", "image_url": { "url": data_url } })
+                json!({ "type": "image_url", "image_url": { "url": data_url(content_type, b) } })
             }
         };
 
