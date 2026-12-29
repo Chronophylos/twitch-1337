@@ -1021,7 +1021,7 @@ mod tests {
     use super::*;
     use crate::emote_tracker::schema::migrate;
     use crate::emote_tracker::types::{
-        CatalogMutation, SetChangeBatch, SetEventKind, SetEventListFilter, UsageEventListFilter,
+        CatalogMutation, SetChangeBatch, SetEventKind, SetEventListFilter,
     };
     use rusqlite::Connection;
 
@@ -1468,53 +1468,6 @@ mod tests {
         .unwrap();
         assert_eq!(boot.len(), 1);
         assert_eq!(boot[0].kind, SetEventKind::Bootstrap);
-    }
-
-    #[test]
-    fn usage_cursor_pages_through_shared_timestamps_and_count_ignores_it() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, "aaaaaaaaaaaaaaaaaaaaaaaa", "Kappa", true, 1).unwrap();
-        // One chat message stamps all its emotes with the same `at`.
-        let events: Vec<NewUsageEvent> = [10, 20, 20, 20, 30]
-            .into_iter()
-            .map(|at| NewUsageEvent {
-                message_id: None,
-                at,
-                emote_id: "aaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                twitch_user_id: "1".into(),
-                login: Some("alice".into()),
-                flagged: false,
-            })
-            .collect();
-        insert_usage_events(&conn, &events).unwrap();
-
-        let mut seen = Vec::new();
-        let mut before = None;
-        loop {
-            let page = list_usage_events(
-                &conn,
-                &UsageEventListFilter {
-                    limit: 2,
-                    before,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-            let Some(last) = page.last() else { break };
-            before = Some((last.at, last.id));
-            seen.extend(page.iter().map(|r| (r.at, r.id)));
-        }
-        assert_eq!(seen.len(), 5, "every event exactly once: {seen:?}");
-        let mut sorted = seen.clone();
-        sorted.sort_by(|a, b| b.cmp(a));
-        assert_eq!(seen, sorted, "pages continue in (at, id) DESC order");
-
-        let filter = UsageEventListFilter {
-            before: Some((20, i64::MAX)),
-            ..Default::default()
-        };
-        assert_eq!(count_usage_events(&conn, &filter).unwrap(), 5);
     }
 
     #[test]

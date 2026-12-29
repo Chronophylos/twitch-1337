@@ -1243,17 +1243,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn usage_counts_mark_removed_emotes_inactive() {
-        let (h, _dir) = seed_usage_fixture().await;
-        h.deactivate_emote("e2", 20).await.unwrap();
-        let top = h.top_usage_events(None, 20).await.unwrap();
-        assert!(top.iter().find(|r| r.name == "KEKW").unwrap().active);
-        assert!(!top.iter().find(|r| r.name == "Pepe").unwrap().active);
-        let (_, per_emote) = h.usage_count_by_user("u1", None, 20).await.unwrap();
-        assert!(!per_emote.iter().find(|r| r.name == "Pepe").unwrap().active);
-    }
-
-    #[tokio::test]
     async fn set_events_filter_lifecycle_and_user() {
         let (h, _dir) = seed_usage_fixture().await;
         for ev in [

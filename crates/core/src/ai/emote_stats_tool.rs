@@ -727,19 +727,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn zero_day_window_is_labelled_as_all_time() {
-        let (tracker, _dir) = tracker().await;
-        let text = content(
-            execute_emote_stats(
-                tracker,
-                &call(serde_json::json!({"kind": "top", "window_days": 0})),
-            )
-            .await,
-        );
-        assert!(text.contains(msg::WINDOW_ALL), "{text}");
-    }
-
-    #[tokio::test]
     async fn top_limit_caps_lines() {
         let (h, _dir) = tracker().await;
         let out = content(
@@ -756,7 +743,8 @@ mod tests {
                 h,
                 &call(serde_json::json!({
                     "kind": "usage_by_user",
-                    "user": "ALICE"
+                    "user": "ALICE",
+                    "window_days": 0
                 })),
             )
             .await,
@@ -987,11 +975,19 @@ mod tests {
             .await
             .unwrap();
         h.deactivate_emote("e1", 20).await.unwrap();
-        let out = content(execute_emote_stats(h, &call(serde_json::json!({"kind": "top"}))).await);
-        assert!(
-            out.contains(&format!("KEKW{} — 4x", msg::REMOVED_MARKER)),
-            "{out}"
-        );
+        for (query, count) in [
+            (serde_json::json!({"kind": "top"}), 4),
+            (
+                serde_json::json!({"kind": "usage_by_user", "user": "alice"}),
+                3,
+            ),
+        ] {
+            let out = content(execute_emote_stats(h.clone(), &call(query)).await);
+            assert!(
+                out.contains(&format!("KEKW{} — {count}x", msg::REMOVED_MARKER)),
+                "{out}"
+            );
+        }
     }
 
     #[tokio::test]
