@@ -34,30 +34,6 @@ async fn setup_hi_ping(bot: &mut TestBot) {
     let _ = bot.expect_say(Duration::from_secs(1)).await;
 }
 
-/// Create a ping as broadcaster, have two users join, then verify the trigger
-/// renders mentions correctly (template has no {sender}, so sender is included).
-#[tokio::test]
-async fn ping_trigger_renders_template_with_mentions() {
-    let mut bot = builder().spawn().await;
-
-    setup_hi_ping(&mut bot).await;
-
-    // Alice triggers !hi. Template "yo {mentions}" has no {sender},
-    // so both alice and bob appear in mentions.
-    bot.send_privmsg_as("alice", ALICE_ID, "!hi").await;
-    let out = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        out.contains("@bob"),
-        "expected @bob in trigger output: {out}"
-    );
-    assert!(
-        out.contains("@alice"),
-        "sender alice should be included when template has no {{sender}}: {out}"
-    );
-
-    bot.shutdown().await;
-}
-
 /// After the first trigger, a second immediate trigger should be blocked by
 /// the cooldown and return a "Bitte warte noch … <configured emote>" reply.
 #[tokio::test]

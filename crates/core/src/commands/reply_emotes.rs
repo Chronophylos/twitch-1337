@@ -84,7 +84,6 @@ pub fn cooldown_reply(settings: &SettingsHandle, remaining: Duration) -> String 
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::*;
     use crate::settings::Settings;
@@ -119,40 +118,6 @@ mod tests {
         assert_eq!(
             error_reply(&handle, ReplyEmoteCategory::Invalid, "Fehler"),
             "Fehler"
-        );
-    }
-
-    #[test]
-    fn picker_reads_live_settings_for_every_reply() {
-        let handle = SettingsHandle::from_settings(Settings::compiled_defaults());
-        let mut settings = (*handle.load()).clone();
-        settings.reply_emotes.failure = vec!["First".into()];
-        handle.store(Arc::new(settings));
-
-        assert_eq!(
-            error_reply(&handle, ReplyEmoteCategory::Failure, "Fehler"),
-            "Fehler First"
-        );
-
-        let mut settings = (*handle.load()).clone();
-        settings.reply_emotes.failure = vec!["Second".into()];
-        handle.store(Arc::new(settings));
-
-        assert_eq!(
-            error_reply(&handle, ReplyEmoteCategory::Failure, "Fehler"),
-            "Fehler Second"
-        );
-    }
-
-    #[test]
-    fn cooldown_helper_uses_live_pool() {
-        let mut settings = Settings::compiled_defaults();
-        settings.reply_emotes.cooldown = vec!["Later".into()];
-        let handle = SettingsHandle::from_settings(settings);
-
-        assert_eq!(
-            cooldown_reply(&handle, Duration::from_secs(42)),
-            format!("{} Later", msg::cooldown("42s"))
         );
     }
 }

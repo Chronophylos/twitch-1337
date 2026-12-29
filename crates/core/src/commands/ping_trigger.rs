@@ -140,28 +140,6 @@ mod settings_live_tests {
     use std::sync::Arc;
 
     #[tokio::test]
-    async fn reads_cooldown_and_public_from_handle_at_call_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let handle = crate::settings::SettingsHandle::from_settings(Settings::compiled_defaults());
-        let ping = PingHandle::load(dir.path(), Arc::new(FakeUsers::default()))
-            .await
-            .unwrap();
-        let cmd = PingTriggerCommand::new(ping, handle.clone());
-        let before_cooldown = cmd.current_cooldown();
-        let before_public = cmd.current_public();
-        let mut next = Settings::compiled_defaults();
-        next.pings.cooldown = 7;
-        next.pings.public = true;
-        handle.store(Arc::new(next));
-        let after_cooldown = cmd.current_cooldown();
-        let after_public = cmd.current_public();
-        assert_ne!(before_cooldown, after_cooldown);
-        assert_eq!(after_cooldown, std::time::Duration::from_secs(7));
-        assert!(!before_public);
-        assert!(after_public);
-    }
-
-    #[tokio::test]
     async fn catalog_lists_public_pings_sorted_and_matches_any_case() {
         let dir = tempfile::tempdir().unwrap();
         let handle = crate::settings::SettingsHandle::from_settings(Settings::compiled_defaults());

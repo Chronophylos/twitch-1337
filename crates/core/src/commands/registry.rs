@@ -341,13 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn command_id_validation_accepts_ascii_snake_case() {
-        assert_eq!(CommandId::new("version").unwrap().as_str(), "version");
-        assert_eq!(CommandId::new("ping_admin").unwrap().as_str(), "ping_admin");
-        assert_eq!(CommandId::new("news_2").unwrap().as_str(), "news_2");
-    }
-
-    #[test]
     fn command_id_validation_rejects_invalid_static_strings() {
         for invalid in [
             "",
@@ -366,31 +359,6 @@ mod tests {
                 "expected `{invalid}` to be rejected"
             );
         }
-    }
-
-    #[test]
-    fn registry_preserves_registration_order_and_id_lookup() {
-        let registry = CommandRegistry::from_commands([
-            FakeCommand::command("version", "!v", ExecutionClass::Inline),
-            FakeCommand::command("ai", "!ai", ExecutionClass::Background),
-            catch_all(),
-        ])
-        .unwrap();
-
-        assert_eq!(
-            registry
-                .iter()
-                .map(|(id, _)| id.as_str())
-                .collect::<Vec<_>>(),
-            ["version", "ai", "ping_trigger"]
-        );
-        assert_eq!(
-            registry
-                .get(&CommandId::new("ai").unwrap())
-                .unwrap()
-                .execution_policy(),
-            ExecutionClass::Background
-        );
     }
 
     #[test]

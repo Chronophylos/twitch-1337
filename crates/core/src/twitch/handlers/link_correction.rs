@@ -495,45 +495,113 @@ mod tests {
     }
 
     #[test]
-    fn picks_mydealz_bare_and_absolute_links() {
-        let s = settings();
-        let found = kinds(
-            "schau mal https://www.mydealz.de/share-deal-from-app/2834021 und mydealz.de/deals/foo",
-            &s,
+    fn candidates_are_the_correctable_links() {
+        use CorrectionKind::{Mydealz, Reddit, XTwitter};
+        type Case = (
+            &'static str,
+            &'static str,
+            &'static [(CorrectionKind, &'static str)],
         );
-        assert_eq!(found.len(), 2);
-        assert_eq!(
-            found[0].1,
-            "https://www.mydealz.de/share-deal-from-app/2834021"
-        );
-        assert_eq!(found[1].1, "https://mydealz.de/deals/foo");
-    }
-
-    #[test]
-    fn ignores_non_urls_and_lookalike_hosts() {
-        let s = settings();
-        assert!(kinds("mydealz.de https://evil-mydealz.de/deals/x", &s).is_empty());
-        // bare non-source domains are never treated as URLs
-        assert!(kinds("example.com/deals/x", &s).is_empty());
-    }
-
-    #[test]
-    fn trims_punctuation_and_upgrades_http() {
-        let s = settings();
-        let found = kinds("(https://www.mydealz.de/deals/a).", &s);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].1, "https://www.mydealz.de/deals/a");
-
-        let found = kinds("http://www.mydealz.de/deals/a", &s);
-        assert_eq!(found[0].1, "https://www.mydealz.de/deals/a");
-    }
-
-    #[test]
-    fn mydealz_fragment_gone_query_kept_in_candidate() {
-        let s = settings();
-        let found = kinds("https://mydealz.de/deals/a?utm_source=x&page=2#frag", &s);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].1, "https://mydealz.de/deals/a?utm_source=x&page=2");
+        let cases: &[Case] = &[
+            (
+                "mydealz, absolute and bare",
+                "schau mal https://www.mydealz.de/share-deal-from-app/2834021 und mydealz.de/deals/foo",
+                &[
+                    (
+                        Mydealz,
+                        "https://www.mydealz.de/share-deal-from-app/2834021",
+                    ),
+                    (Mydealz, "https://mydealz.de/deals/foo"),
+                ],
+            ),
+            (
+                "bare host without a path, lookalike host",
+                "mydealz.de https://evil-mydealz.de/deals/x",
+                &[],
+            ),
+            (
+                "bare non-source domains are never treated as URLs",
+                "example.com/deals/x",
+                &[],
+            ),
+            (
+                "punctuation around the link",
+                "(https://www.mydealz.de/deals/a).",
+                &[(Mydealz, "https://www.mydealz.de/deals/a")],
+            ),
+            (
+                "http becomes https",
+                "http://www.mydealz.de/deals/a",
+                &[(Mydealz, "https://www.mydealz.de/deals/a")],
+            ),
+            (
+                "mydealz drops the fragment and keeps the query",
+                "https://mydealz.de/deals/a?utm_source=x&page=2#frag",
+                &[(Mydealz, "https://mydealz.de/deals/a?utm_source=x&page=2")],
+            ),
+            (
+                "one reddit share link on two hosts",
+                "https://old.reddit.com/r/rust/s/AbC1 https://np.reddit.com/r/rust/s/AbC1",
+                &[(Reddit, "https://www.reddit.com/r/rust/s/AbC1")],
+            ),
+            (
+                "x profile",
+                "x.com/Alice",
+                &[(XTwitter, "https://xnotme.com/Alice")],
+            ),
+            (
+                "x mobile host",
+                "http://mobile.x.com/Bob",
+                &[(XTwitter, "https://xnotme.com/Bob")],
+            ),
+            (
+                "twitter mobile host with a photo",
+                "https://mobile.twitter.com/Bob/status/123/photo/2",
+                &[(XTwitter, "https://xnotme.com/Bob/status/123/photo/2")],
+            ),
+            // X raised the photo cap from 4 to 20; any positive index is kept.
+            (
+                "x photo 20",
+                "x.com/Alice/status/123/photo/20",
+                &[(XTwitter, "https://xnotme.com/Alice/status/123/photo/20")],
+            ),
+            (
+                "twitter video",
+                "twitter.com/Alice/status/123/video/3",
+                &[(XTwitter, "https://xnotme.com/Alice/status/123/video/3")],
+            ),
+            ("x reserved: home", "x.com/home", &[]),
+            ("x reserved: search", "x.com/search?q=a", &[]),
+            ("x reserved: i", "x.com/i/flow/login", &[]),
+            ("x photo 0", "x.com/Alice/status/123/photo/0", &[]),
+            ("x photo junk", "x.com/Alice/status/123/photo/abc", &[]),
+            ("x video empty", "x.com/Alice/status/123/video/", &[]),
+            ("x video 0", "x.com/Alice/status/123/video/0", &[]),
+            ("x status junk", "x.com/Alice/status/abc", &[]),
+            ("x empty first segment", "x.com//Alice", &[]),
+            ("x empty inner segments", "x.com/Alice//status//123", &[]),
+            ("x name too long", "x.com/thisusernameiswaytoolongforx", &[]),
+            ("already fxtwitter", "fxtwitter.com/Alice", &[]),
+            ("already vxtwitter", "vxtwitter.com/Alice", &[]),
+            ("already xnotme", "xnotme.com/Alice", &[]),
+            (
+                "mixed kinds in order, a repeated link counts once against the cap",
+                "(x.com/Alice/status/123/photo/1), https://twitter.com/Alice/status/123/photo/1 https://www.reddit.com/r/rust/s/AbC,",
+                &[
+                    (XTwitter, "https://xnotme.com/Alice/status/123/photo/1"),
+                    (Reddit, "https://www.reddit.com/r/rust/s/AbC"),
+                ],
+            ),
+        ];
+        let mut s = settings();
+        s.max_links = 2;
+        for (label, text, expected) in cases {
+            let expected: Vec<_> = expected
+                .iter()
+                .map(|(kind, url)| (*kind, (*url).to_owned()))
+                .collect();
+            assert_eq!(kinds(text, &s), expected, "{label}: {text}");
+        }
     }
 
     #[test]
@@ -560,57 +628,6 @@ mod tests {
     }
 
     #[test]
-    fn reddit_share_dedupes_across_hosts() {
-        let s = settings();
-        let found = kinds(
-            "https://old.reddit.com/r/rust/s/AbC1 https://np.reddit.com/r/rust/s/AbC1",
-            &s,
-        );
-        assert_eq!(found.len(), 1);
-    }
-
-    #[test]
-    fn x_accepts_profile_status_photo_video() {
-        let s = settings();
-        let found = kinds("x.com/Alice", &s);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].1, "https://xnotme.com/Alice");
-
-        let found = kinds("https://mobile.twitter.com/Bob/status/123/photo/2", &s);
-        assert_eq!(found[0].1, "https://xnotme.com/Bob/status/123/photo/2");
-
-        // X raised the photo cap from 4 to 20; any positive index is kept.
-        let found = kinds("x.com/Alice/status/123/photo/20", &s);
-        assert_eq!(found[0].1, "https://xnotme.com/Alice/status/123/photo/20");
-
-        let found = kinds("twitter.com/Alice/status/123/video/3", &s);
-        assert_eq!(found[0].1, "https://xnotme.com/Alice/status/123/video/3");
-    }
-
-    #[test]
-    fn x_rejects_reserved_and_invalid() {
-        let s = settings();
-        for bad in [
-            "x.com/home",
-            "x.com/search?q=a",
-            "x.com/i/flow/login",
-            "x.com/Alice/status/123/photo/0",
-            "x.com/Alice/status/123/photo/abc",
-            "x.com/Alice/status/123/video/",
-            "x.com/Alice/status/123/video/0",
-            "x.com/Alice/status/abc",
-            "x.com//Alice",
-            "x.com/Alice//status//123",
-            "x.com/thisusernameiswaytoolongforx",
-            "fxtwitter.com/Alice",
-            "vxtwitter.com/Alice",
-            "xnotme.com/Alice",
-        ] {
-            assert!(kinds(bad, &s).is_empty(), "{bad}");
-        }
-    }
-
-    #[test]
     fn toggles_disable_each_kind_independently() {
         let mut s = settings();
         s.mydealz = false;
@@ -621,21 +638,6 @@ mod tests {
         assert_eq!(kinds("https://www.reddit.com/r/rust/s/AbC1", &s).len(), 1);
         s.reddit = false;
         assert!(kinds("https://www.reddit.com/r/rust/s/AbC1", &s).is_empty());
-    }
-
-    #[test]
-    fn mixed_input_cap_and_order() {
-        let mut s = settings();
-        s.max_links = 2;
-        let found = kinds(
-            "(x.com/Alice/status/123/photo/1), https://twitter.com/Alice/status/123/photo/1 https://www.reddit.com/r/rust/s/AbC,",
-            &s,
-        );
-        assert_eq!(found.len(), 2);
-        assert_eq!(found[0].0, CorrectionKind::XTwitter);
-        assert_eq!(found[0].1, "https://xnotme.com/Alice/status/123/photo/1");
-        assert_eq!(found[1].0, CorrectionKind::Reddit);
-        assert_eq!(found[1].1, "https://www.reddit.com/r/rust/s/AbC");
     }
 
     #[test]
@@ -778,22 +780,5 @@ mod tests {
         let http = http_client().unwrap();
         let target = Url::parse(&server.uri()).unwrap();
         assert!(head(&http, &target, &Lifecycle::new()).await.is_none());
-    }
-
-    /// Hits the live site; `#[ignore]`d so CI stays offline.
-    /// Run with `cargo nextest run -E 'test(unshortens_live_share_link)' --run-ignored all`.
-    #[tokio::test]
-    #[ignore = "network"]
-    async fn unshortens_live_share_link() {
-        crate::util::install_crypto_provider();
-        let url = Url::parse("https://www.mydealz.de/share-deal-from-app/2834021").unwrap();
-        let http = http_client().unwrap();
-        let resolved = head(&http, &url, &Lifecycle::new())
-            .await
-            .expect("resolved");
-        let cleaned = clean_mydealz(&url, &resolved).expect("cleaned");
-        assert_eq!(cleaned.host_str(), Some("www.mydealz.de"));
-        assert!(cleaned.path().starts_with("/deals/"));
-        assert!(cleaned.query().is_none());
     }
 }

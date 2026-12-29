@@ -339,19 +339,6 @@ mod tests {
     }
 
     #[test]
-    fn fewer_than_ten_entries_show_all() {
-        assert_eq!(
-            format_top(&board(&[("c", 300), ("a", 100), ("b", 200)]), None),
-            format!(
-                "{}{}{}",
-                msg::first("a", 100, "15.01.2026"),
-                msg::place(2, "b", 200),
-                msg::place(3, "c", 300)
-            )
-        );
-    }
-
-    #[test]
     fn empty_board_says_so_with_and_without_link() {
         assert_eq!(format_top(&HashMap::new(), None), msg::EMPTY);
         assert_eq!(

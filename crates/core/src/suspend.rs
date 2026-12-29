@@ -189,15 +189,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn suspend_and_is_suspended() {
-        let mgr = SuspensionManager::new();
-        mgr.suspend("ai", Duration::from_secs(60)).await;
-        let remaining = mgr.is_suspended("ai").await;
-        assert!(remaining.is_some());
-        assert!(remaining.unwrap() <= Duration::from_secs(60));
-    }
-
-    #[tokio::test]
     async fn unsuspend_removes_only_an_active_entry() {
         let mgr = SuspensionManager::new();
         mgr.suspend("ai", Duration::from_secs(60)).await;

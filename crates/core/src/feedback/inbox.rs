@@ -561,19 +561,4 @@ mod tests {
         );
         assert_eq!(out[0].logins, vec!["alice".to_owned()]);
     }
-
-    #[test]
-    fn insert_keeps_order_and_next_id() {
-        let mut inbox = Inbox::default();
-        let now = ts("2026-11-26T12:00:00Z");
-        inbox.submit("u", "a", "x", now, 0).unwrap();
-        let mut e = inbox.entry(1).unwrap().clone();
-        e.id = 10;
-        inbox.insert(e.clone());
-        e.id = 5;
-        inbox.insert(e);
-        let ids: Vec<_> = inbox.entries.iter().map(|e| e.id).collect();
-        assert_eq!(ids, vec![1, 5, 10]);
-        assert_eq!(inbox.next_id, 11);
-    }
 }

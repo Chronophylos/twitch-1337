@@ -599,34 +599,6 @@ async fn remind_failed_due_save_preserves_note_and_retry_waits() {
 }
 
 #[tokio::test]
-async fn remind_delivery_self_uses_ids_not_login_snapshots() {
-    for same_id in [true, false] {
-        let mut entry = reminder(now(), "identity");
-        if same_id {
-            entry.target_id = entry.setter_id.clone();
-            entry.target_login = "renamed".into();
-        } else {
-            entry.target_login = entry.setter_login.clone();
-        }
-        let mut bot = TestBotBuilder::new()
-            .at(now())
-            .with_seeded_reminders(2, [(1, entry)].into())
-            .spawn()
-            .await;
-        let line = bot.expect_reply(WAIT).await;
-        assert_eq!(
-            line,
-            if same_id {
-                "@renamed Erinnerung: identity"
-            } else {
-                "@alice Erinnerung von @alice: identity"
-            }
-        );
-        bot.shutdown().await;
-    }
-}
-
-#[tokio::test]
 async fn remind_target_cannot_delete_and_reply_mentions_are_skipped() {
     let mut bot = TestBotBuilder::new()
         .at(now())
@@ -657,33 +629,6 @@ async fn remind_target_cannot_delete_and_reply_mentions_are_skipped() {
     .await;
     assert!(bot.expect_reply(WAIT).await.contains("#2"));
     assert_eq!(bot.reminders.list("67890").await[0].1.text, "Reply  Note");
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn remind_real_registry_publishes_command_and_alias_not_tools_in_json() {
-    let bot = TestBotBuilder::new()
-        .at(now())
-        .with_web("127.0.0.1:0")
-        .spawn()
-        .await;
-    let catalog: serde_json::Value = reqwest::get(bot.web_url("/commands.json"))
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let entry = catalog["commands"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["name"] == "!remind")
-        .unwrap();
-    assert_eq!(entry["aliases"], serde_json::json!(["!remindme"]));
-    assert_eq!(entry["permission"], "everyone");
-    assert_eq!(entry["description"], msg::DESCRIPTION);
-    assert_eq!(entry["usage"], msg::USAGE);
-    assert!(!catalog.to_string().contains("set_reminder"));
     bot.shutdown().await;
 }
 

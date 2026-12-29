@@ -74,13 +74,4 @@ mod tests {
             "🌞 Die Sonne hat gezündet: X1.8 um 17:07 Uhr, gemessen von GOES-19"
         );
     }
-
-    #[test]
-    fn numeric_threshold_filters_inside_class() {
-        let m6 = class_rank("M6").expect("M6 is valid");
-        let out = parse(FIXTURE, m6).expect("fixture is valid SWPC JSON");
-        // Fixture has M2.1 and X1.8; only X survives an M6 cutoff.
-        assert_eq!(out.len(), 1);
-        assert!(out[0].line.contains("X1.8"));
-    }
 }

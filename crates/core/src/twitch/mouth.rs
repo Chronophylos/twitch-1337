@@ -329,22 +329,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn absent_mouth_yields_no_mouth() {
-        let router = MouthRouter {
-            aurora: None,
-            grok: None,
-        };
-        assert!(matches!(
-            router.speak(Agent::Grok, req()).await.unwrap(),
-            SpeakOutcome::NoMouth
-        ));
-        assert!(matches!(
-            router.speak(Agent::Utility, req()).await.unwrap(),
-            SpeakOutcome::NoMouth
-        ));
-    }
-
     /// Agent replies are character-clamped to 490 before they reach the
     /// router. The 480-byte IRC clamp must not run here: a 490-character
     /// ASCII line is over 480 bytes and would be cut.

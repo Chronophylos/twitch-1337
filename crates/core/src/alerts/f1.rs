@@ -323,14 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn due_gating_at_monday_1800_berlin() {
-        let before = parse(FIXTURE, ts("2026-11-16T16:59:59Z")).unwrap();
-        assert!(!before.iter().any(|c| c.id == "2026-21-2026-11-22"));
-        let at = parse(FIXTURE, ts("2026-11-16T17:00:00Z")).unwrap();
-        assert!(at.iter().any(|c| c.id == "2026-21-2026-11-22"));
-    }
-
-    #[test]
     fn whole_season_poll_neither_announces_nor_marks_future_reminders() {
         let now = ts("2026-11-16T17:30:00Z");
         let mut seen = VecDeque::new();

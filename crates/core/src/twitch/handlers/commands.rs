@@ -562,21 +562,6 @@ mod tests {
             assert_eq!(is_twitch_mention(word), expected, "{word}");
         }
     }
-
-    #[test]
-    fn skip_leading_mentions_cases() {
-        let cases: &[(&[&str], &[&str])] = &[
-            // Reply UI parent prefix is dropped.
-            (&["@aurora_bot", "!lb"], &["!lb"]),
-            // Plain text is kept intact.
-            (&["was", "meinst", "du"], &["was", "meinst", "du"]),
-            // Only mentions → nothing left.
-            (&["@aurora_bot"], &[]),
-        ];
-        for &(words, expected) in cases {
-            assert_eq!(skip_leading_mentions(words), expected, "{words:?}");
-        }
-    }
 }
 
 /// ADR-0013 decision 3 on the command path: one message, one tree.

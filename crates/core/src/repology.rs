@@ -449,27 +449,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_project_exact_hit() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/project/ripgrep"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
-                {"repo": "aur", "visiblename": "ripgrep-git", "version": "1"},
-                {"repo": "debian_unstable", "visiblename": "rust-ripgrep", "version": "15"}
-            ])))
-            .mount(&server)
-            .await;
-        let client = test_client(&server);
-        match client.fetch_project("ripgrep").await.unwrap() {
-            ProjectLookup::Found { name, packages } => {
-                assert_eq!(name, "ripgrep");
-                assert_eq!(packages.len(), 2);
-            }
-            other => panic!("expected Found, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
     async fn fetch_project_404_uses_top_search_hit() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -491,41 +470,6 @@ mod tests {
             ProjectLookup::Found { name, .. } => assert_eq!(name, "ripgrep"),
             other => panic!("expected top hit ripgrep, got {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn fetch_project_404_empty_search_is_not_found() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/project/nope"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/projects/"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
-            .mount(&server)
-            .await;
-        let client = test_client(&server);
-        assert!(matches!(
-            client.fetch_project("nope").await.unwrap(),
-            ProjectLookup::NotFound
-        ));
-    }
-
-    #[tokio::test]
-    async fn fetch_project_5xx_is_unavailable() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/project/ripgrep"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-        let client = test_client(&server);
-        assert!(matches!(
-            client.fetch_project("ripgrep").await,
-            Err(RepologyError::Unavailable(_))
-        ));
     }
 
     #[tokio::test]

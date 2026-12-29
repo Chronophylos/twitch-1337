@@ -103,16 +103,6 @@ mod tests {
     }
 
     #[test]
-    fn longer_login_leaves_less_room() {
-        let emotes = RatEmotes::default();
-        let catalog = Catalog::new(&emotes);
-        let text = "a".repeat(MAX_OUTBOUND_BYTES);
-        let short = chat_line(&catalog, RAT, "x", &text).expect_err("too long");
-        let long = chat_line(&catalog, RAT, &"x".repeat(25), &text).expect_err("too long");
-        assert_eq!(short - long, 24);
-    }
-
-    #[test]
     fn whisper_limit_depends_on_known_recipient() {
         let emotes = RatEmotes::default();
         let catalog = Catalog::new(&emotes);

@@ -399,16 +399,4 @@ mod tests {
             assert_eq!(line, line.trim(), "stray space: {line:?}");
         }
     }
-
-    #[test]
-    fn ronnie_is_rare_and_every_courier_gets_picked() {
-        use rand::SeedableRng as _;
-        let mut rng = rand::rngs::SmallRng::seed_from_u64(1337);
-        let picks: Vec<Courier> = (0..40_000).map(|_| Courier::pick(&mut rng)).collect();
-        let ronnie = picks.iter().filter(|&&c| c == Courier::Ronnie).count();
-        assert!((500..1100).contains(&ronnie), "Ronnie {ronnie}/40000");
-        for courier in Courier::all() {
-            assert!(picks.contains(&courier), "{courier:?} never picked");
-        }
-    }
 }

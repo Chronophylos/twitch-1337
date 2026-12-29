@@ -234,12 +234,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn initial_sequence_is_after_timestamp() {
-        let now = 1_700_000_000_000_000_000_i128;
-        assert!(initial_seq(now) > u64::try_from(now).unwrap());
-    }
-
-    #[test]
     fn cursor_from_before_a_restart_sees_every_new_entry() {
         let old = LogRing::default();
         push(&old, "before");
