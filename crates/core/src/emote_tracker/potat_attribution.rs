@@ -278,53 +278,55 @@ mod tests {
     }
 
     #[test]
-    fn step_b_unique_head_login_wins() {
-        let history = load_fixture("standard");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Add, 17).as_deref(),
-            Some("ringomar")
-        );
-    }
-
-    #[test]
-    fn step_b_undo_remove_aligns() {
-        let history = load_fixture("undo");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Remove, 17).as_deref(),
-            Some("chronophylos")
-        );
-    }
-
-    #[test]
-    fn step_b_alias_rename_aligns() {
-        let history = load_fixture("alias");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Rename, 17).as_deref(),
-            Some("emotefan")
-        );
-        // Wrong EventAPI kind must not pick an ALIAS row.
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Add, 17),
-            None
-        );
-        assert!(mediation_gate_open(None, POTAT_ID, &history, "e1", 17,));
-    }
-
-    #[test]
-    fn step_b_two_distinct_head_logins_null() {
-        let history = load_fixture("ambiguous");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Add, 17),
-            None
-        );
-    }
-
-    #[test]
-    fn step_b_rejects_non_stv_and_external_actor() {
-        let history = load_fixture("non_stv");
-        assert_eq!(
-            resolve_requester_login(&history, "e1", SetEventKind::Add, 17),
-            None
+    fn step_b_reads_the_requester_from_history() {
+        for (label, fixture, kind, expected) in [
+            (
+                "unique head login",
+                "standard",
+                SetEventKind::Add,
+                Some("ringomar"),
+            ),
+            (
+                "undo matches a remove",
+                "undo",
+                SetEventKind::Remove,
+                Some("chronophylos"),
+            ),
+            (
+                "alias matches a rename",
+                "alias",
+                SetEventKind::Rename,
+                Some("emotefan"),
+            ),
+            (
+                "alias does not match an add",
+                "alias",
+                SetEventKind::Add,
+                None,
+            ),
+            (
+                "two distinct head logins",
+                "ambiguous",
+                SetEventKind::Add,
+                None,
+            ),
+            (
+                "other provider and external actor",
+                "non_stv",
+                SetEventKind::Add,
+                None,
+            ),
+        ] {
+            assert_eq!(
+                resolve_requester_login(&load_fixture(fixture), "e1", kind, 17).as_deref(),
+                expected,
+                "{label}"
+            );
+        }
+        let alias = load_fixture("alias");
+        assert!(
+            mediation_gate_open(None, POTAT_ID, &alias, "e1", 17),
+            "an alias row opens the gate"
         );
     }
 

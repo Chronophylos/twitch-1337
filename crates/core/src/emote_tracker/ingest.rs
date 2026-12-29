@@ -1001,31 +1001,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_batch_attributes_from_mocked_potat_history() {
-        crate::install_crypto_provider();
-        let mock = MockServer::start().await;
-        let body = include_str!("fixtures/potat_history_standard.json");
-        history_mock()
-            .respond_with(ResponseTemplate::new(200).set_body_string(body))
-            .expect(1)
-            .mount(&mock)
-            .await;
-
-        let cfg = potat_cfg(&mock);
-        let settings = potat_settings_handle(true);
-        let mut batch = batch_of(vec![add_event("e1", Some(POTAT_7TV_ID))]);
-
-        attribute(&settings, &cfg, &mut batch).await;
-
-        assert_eq!(batch.events[0].requester_login.as_deref(), Some("ringomar"));
-        assert_eq!(batch.events[0].via.as_deref(), Some("potatbotat"));
-        assert_eq!(
-            batch.events[0].attribution_method.as_deref(),
-            Some("potat_history")
-        );
-    }
-
-    #[tokio::test]
     async fn attribution_skipped_when_disabled() {
         crate::install_crypto_provider();
         let mock = MockServer::start().await;

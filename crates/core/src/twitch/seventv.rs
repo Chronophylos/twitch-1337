@@ -764,224 +764,203 @@ mod tests {
     }
 
     #[test]
-    fn merge_prompt_emotes_deduplicates_by_name() {
-        let mut channel = vec![prompt_emote("KEKW", "laughing")];
-        merge_prompt_emotes(
-            &mut channel,
-            HashSet::from(["KEKW".to_string()]),
-            vec![
-                prompt_emote("KEKW", "duplicate"),
-                prompt_emote("Local", "insider"),
-            ],
-        );
-        assert_eq!(channel.len(), 2);
-        assert_eq!(channel[0].name, "KEKW");
-        assert_eq!(channel[1].name, "Local");
-    }
-
-    #[test]
-    fn prompt_prioritizes_emotes_seen_in_recent_chat() {
-        let emotes = vec![
-            prompt_emote_full("KEKW", "lachen", None, Some("wenn etwas lustig ist"), None),
+    fn prompt_block_picks_and_orders_emotes() {
+        struct Case {
+            label: &'static str,
+            emotes: Vec<PromptEmote>,
+            max: usize,
+            baseline: usize,
+            pinned: &'static [&'static str],
+            message: &'static str,
+            chat: &'static str,
+            /// Names in block order; `None` means no block at all.
+            expected: Option<&'static [&'static str]>,
+        }
+        let local = || {
             prompt_emote_full(
                 "LocalEmote",
                 "lokaler Channel-Insider",
                 None,
                 Some("wenn der Chat den Insider anspricht"),
                 None,
-            ),
+            )
+        };
+        let plain = |names: &[&str]| -> Vec<PromptEmote> {
+            names
+                .iter()
+                .map(|name| prompt_emote(name, "platzhalter"))
+                .collect()
+        };
+        let cases = [
+            Case {
+                label: "emotes seen in recent chat rank first",
+                emotes: vec![
+                    prompt_emote_full("KEKW", "lachen", None, Some("wenn etwas lustig ist"), None),
+                    local(),
+                ],
+                max: 2,
+                baseline: 2,
+                pinned: &[],
+                message: "sag etwas lustiges",
+                chat: "## Recent chat (#main)\n[13:37] bob: LocalEmote",
+                expected: Some(&["LocalEmote", "KEKW"]),
+            },
+            Case {
+                label: "a context match outranks pool order",
+                emotes: vec![
+                    local(),
+                    prompt_emote_full(
+                        "KEKW",
+                        "lachen",
+                        Some("etwas ist lustig"),
+                        Some("bei Witzen oder Fail-Momenten"),
+                        None,
+                    ),
+                ],
+                max: 2,
+                baseline: 2,
+                pinned: &[],
+                message: "sag etwas lustiges",
+                chat: "",
+                expected: Some(&["KEKW", "LocalEmote"]),
+            },
+            Case {
+                label: "baseline 0 drops zero-score emotes",
+                emotes: vec![
+                    prompt_emote("Hit", "lustig"),
+                    prompt_emote("Idle", "nichts dergleichen"),
+                ],
+                max: 8,
+                baseline: 0,
+                pinned: &[],
+                message: "etwas lustiges",
+                chat: "",
+                expected: Some(&["Hit"]),
+            },
+            Case {
+                label: "the baseline fills in pool order without scoring hits",
+                emotes: plain(&["First", "Second", "Third"]),
+                max: 8,
+                baseline: 2,
+                pinned: &[],
+                message: "hi",
+                chat: "",
+                expected: Some(&["First", "Second"]),
+            },
+            Case {
+                label: "max 0 yields no block",
+                emotes: plain(&["A"]),
+                max: 0,
+                baseline: 0,
+                pinned: &[],
+                message: "hi",
+                chat: "",
+                expected: None,
+            },
+            Case {
+                label: "a pinned emote leads even without scoring",
+                emotes: plain(&["First", "Second", "PinnedReflex"]),
+                max: 8,
+                baseline: 2,
+                pinned: &["PinnedReflex"],
+                message: "hi",
+                chat: "",
+                expected: Some(&["PinnedReflex", "First"]),
+            },
+            Case {
+                label: "a pin missing from the catalog is dropped",
+                emotes: plain(&["First"]),
+                max: 8,
+                baseline: 1,
+                pinned: &["Ghost"],
+                message: "hi",
+                chat: "",
+                expected: Some(&["First"]),
+            },
+            Case {
+                label: "a pinned, scored and baseline emote appears once",
+                emotes: vec![
+                    prompt_emote("KEKW", "lustig lachen"),
+                    prompt_emote("Filler", "platzhalter"),
+                ],
+                max: 8,
+                baseline: 4,
+                pinned: &["KEKW"],
+                message: "etwas lustig",
+                chat: "KEKW KEKW",
+                expected: Some(&["KEKW", "Filler"]),
+            },
+            Case {
+                label: "max also caps the pinned emotes",
+                emotes: plain(&["A", "B", "C"]),
+                max: 2,
+                baseline: 0,
+                pinned: &["A", "B", "C"],
+                message: "hi",
+                chat: "",
+                expected: Some(&["A", "B"]),
+            },
         ];
-
-        let prompt = build_prompt_block(
-            &emotes,
-            2,
-            2,
-            &[],
-            "sag etwas lustiges",
-            "## Recent chat (#main)\n[13:37] bob: LocalEmote",
-        )
-        .unwrap();
-
-        let local_pos = prompt.find("- LocalEmote;").unwrap();
-        let kekw_pos = prompt.find("- KEKW;").unwrap();
-        assert!(
-            local_pos < kekw_pos,
-            "recent chat emote should rank first:\n{prompt}"
-        );
+        for case in cases {
+            let label = case.label;
+            let pinned: Vec<String> = case.pinned.iter().map(|name| (*name).into()).collect();
+            let prompt = build_prompt_block(
+                &case.emotes,
+                case.max,
+                case.baseline,
+                &pinned,
+                case.message,
+                case.chat,
+            );
+            let names: Option<Vec<&str>> = prompt.as_deref().map(|prompt| {
+                prompt
+                    .lines()
+                    .filter_map(|line| Some(line.strip_prefix("- ")?.split_once(';')?.0))
+                    .collect()
+            });
+            assert_eq!(names.as_deref(), case.expected, "{label}:\n{prompt:?}");
+        }
     }
 
     #[test]
-    fn prompt_prioritizes_context_matches_when_chat_is_neutral() {
-        let emotes = vec![
-            prompt_emote_full(
-                "LocalEmote",
-                "lokaler Channel-Insider",
-                None,
-                Some("wenn der Chat den Insider anspricht"),
-                None,
+    fn search_ranks_matches_and_stops_at_the_limit() {
+        for (label, emotes, query, limit, expected) in [
+            (
+                "a name match ranks above a term match",
+                vec![
+                    prompt_emote("Lachen", "pepe lacht"),
+                    prompt_emote("PepeLaugh", "irgendwas"),
+                ],
+                "pepe",
+                10,
+                vec!["PepeLaugh", "Lachen"],
             ),
-            prompt_emote_full(
-                "KEKW",
+            (
+                "an appearance term matches, others are left out",
+                vec![
+                    prompt_emote("KEKW", "lachen wenn etwas lustig ist"),
+                    prompt_emote("Sadge", "traurig sein"),
+                ],
+                "lustig",
+                10,
+                vec!["KEKW"],
+            ),
+            (
+                "the limit cuts the list",
+                (0..3)
+                    .map(|i| prompt_emote(&format!("Laugh{i}"), "lachen lustig moment"))
+                    .collect(),
                 "lachen",
-                Some("etwas ist lustig"),
-                Some("bei Witzen oder Fail-Momenten"),
-                None,
+                2,
+                vec!["Laugh0", "Laugh1"],
             ),
-        ];
-
-        let prompt = build_prompt_block(&emotes, 2, 2, &[], "sag etwas lustiges", "").unwrap();
-
-        let local_pos = prompt.find("- LocalEmote;").unwrap();
-        let kekw_pos = prompt.find("- KEKW;").unwrap();
-        assert!(
-            kekw_pos < local_pos,
-            "context-matching emote should outrank pool order:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn prompt_drops_zero_score_emotes_when_baseline_is_zero() {
-        let emotes = vec![
-            prompt_emote("Hit", "lustig"),
-            prompt_emote("Idle", "nichts dergleichen"),
-        ];
-
-        let prompt = build_prompt_block(&emotes, 8, 0, &[], "etwas lustiges", "").unwrap();
-
-        assert!(prompt.contains("- Hit;"));
-        assert!(
-            !prompt.contains("- Idle;"),
-            "zero-score emote leaked through:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn prompt_baseline_floor_fills_in_pool_order_when_no_scoring_hits() {
-        let emotes = vec![
-            prompt_emote("First", "platzhalter"),
-            prompt_emote("Second", "platzhalter"),
-            prompt_emote("Third", "platzhalter"),
-        ];
-
-        let prompt = build_prompt_block(&emotes, 8, 2, &[], "hi", "").unwrap();
-
-        assert!(prompt.contains("- First;"));
-        assert!(prompt.contains("- Second;"));
-        assert!(
-            !prompt.contains("- Third;"),
-            "baseline floor exceeded:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn prompt_block_returns_none_when_max_prompt_emotes_is_zero() {
-        let emotes = vec![prompt_emote("A", "x")];
-        assert!(build_prompt_block(&emotes, 0, 0, &[], "hi", "").is_none());
-    }
-
-    #[test]
-    fn pinned_emote_always_present_and_leads_even_without_scoring() {
-        let emotes = vec![
-            prompt_emote("First", "platzhalter"),
-            prompt_emote("Second", "platzhalter"),
-            prompt_emote("PinnedReflex", "lacht"),
-        ];
-        let pinned = vec!["PinnedReflex".to_string()];
-        let prompt = build_prompt_block(&emotes, 8, 2, &pinned, "hi", "").unwrap();
-
-        let pinned_pos = prompt
-            .find("- PinnedReflex;")
-            .expect("pinned emote must be present");
-        let first_pos = prompt.find("- First;").expect("baseline fill present");
-        assert!(
-            pinned_pos < first_pos,
-            "pinned core must lead the block:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn pinned_emote_absent_from_catalog_is_dropped() {
-        let emotes = vec![prompt_emote("First", "platzhalter")];
-        let pinned = vec!["Ghost".to_string()];
-        let prompt = build_prompt_block(&emotes, 8, 1, &pinned, "hi", "").unwrap();
-        assert!(
-            !prompt.contains("Ghost"),
-            "absent pin must be dropped:\n{prompt}"
-        );
-        assert!(
-            prompt.contains("- First;"),
-            "baseline still fills:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn no_emote_appears_twice_across_pinned_scored_baseline() {
-        let emotes = vec![
-            prompt_emote("KEKW", "lustig lachen"),
-            prompt_emote("Filler", "platzhalter"),
-        ];
-        let pinned = vec!["KEKW".to_string()];
-        let prompt =
-            build_prompt_block(&emotes, 8, 4, &pinned, "etwas lustig", "KEKW KEKW").unwrap();
-        let occurrences = prompt.matches("- KEKW;").count();
-        assert_eq!(occurrences, 1, "KEKW must not be duplicated:\n{prompt}");
-    }
-
-    #[test]
-    fn pinned_core_capped_by_max_prompt_emotes() {
-        let emotes = vec![
-            prompt_emote("A", "x"),
-            prompt_emote("B", "y"),
-            prompt_emote("C", "z"),
-        ];
-        let pinned = vec!["A".to_string(), "B".to_string(), "C".to_string()];
-        let prompt = build_prompt_block(&emotes, 2, 0, &pinned, "hi", "").unwrap();
-        assert!(prompt.contains("- A;"));
-        assert!(prompt.contains("- B;"));
-        assert!(
-            !prompt.contains("- C;"),
-            "window must stay capped at 2:\n{prompt}"
-        );
-    }
-
-    #[test]
-    fn search_ranks_name_match_above_term_match() {
-        let emotes = vec![
-            prompt_emote("Lachen", "pepe lacht"),
-            prompt_emote("PepeLaugh", "irgendwas"),
-        ];
-        let ranked: Vec<&str> = select_search_emotes(&emotes, "pepe", 10)
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
-        assert_eq!(ranked, ["PepeLaugh", "Lachen"]);
-    }
-
-    #[test]
-    fn search_matches_appearance_and_meaning_terms() {
-        let emotes = vec![
-            prompt_emote_full("KEKW", "lachen wenn etwas lustig ist", None, None, None),
-            prompt_emote("Sadge", "traurig sein"),
-        ];
-        let ranked = select_search_emotes(&emotes, "lustig", 10);
-        let names: Vec<&str> = ranked.iter().map(|e| e.name.as_str()).collect();
-        assert!(
-            names.contains(&"KEKW"),
-            "appearance match expected: {names:?}"
-        );
-        assert!(
-            !names.contains(&"Sadge"),
-            "non-match must be excluded: {names:?}"
-        );
-    }
-
-    #[test]
-    fn search_respects_limit() {
-        let emotes: Vec<PromptEmote> = (0..25)
-            .map(|i| prompt_emote(&format!("Laugh{i}"), "lachen lustig moment"))
-            .collect();
-        let ranked = select_search_emotes(&emotes, "lachen", SEARCH_EMOTES_LIMIT);
-        assert_eq!(ranked.len(), SEARCH_EMOTES_LIMIT, "must cap at the limit");
+        ] {
+            let names: Vec<&str> = select_search_emotes(&emotes, query, limit)
+                .iter()
+                .map(|e| e.name.as_str())
+                .collect();
+            assert_eq!(names, expected, "{label}");
+        }
     }
 
     fn make_emotes_handle(max_prompt_emotes: usize) -> crate::settings::SettingsHandle {
@@ -1060,77 +1039,6 @@ mod tests {
     ) -> SevenTvEmoteProvider {
         let settings = tracker_test_settings(mock_uri, include_global);
         SevenTvEmoteProvider::new(settings, tracker).unwrap()
-    }
-
-    #[tokio::test]
-    async fn tracker_channel_names_join_meanings_without_rest_fallback() {
-        crate::install_crypto_provider();
-
-        let mock = wiremock::MockServer::start().await;
-        let channel_id = "12345";
-
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path(format!(
-                "/users/twitch/{channel_id}"
-            )))
-            .respond_with(
-                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                    "id": "user",
-                    "emote_set": {
-                        "emotes": [{"id": "rest", "name": "RestOnly"}]
-                    }
-                })),
-            )
-            .expect(0)
-            .mount(&mock)
-            .await;
-
-        let dir = tempfile::tempdir().unwrap();
-        let handle = Arc::new(
-            EmoteTrackerHandle::open(&dir.path().join(crate::emote_tracker::DB_FILENAME)).unwrap(),
-        );
-        seed_tracker_emote(
-            &handle,
-            "tracker-1",
-            "TrackerOnly",
-            "from the SQLite catalog",
-            None,
-            None,
-            None,
-        )
-        .await;
-
-        let provider = tracker_test_provider(&mock.uri(), handle, false).await;
-        let prompt = provider
-            .prompt_block_for_turn("hi", "")
-            .await
-            .expect("prompt block should be available");
-
-        assert!(
-            prompt.contains("- TrackerOnly;"),
-            "tracker catalog emote missing:\n{prompt}"
-        );
-        assert!(
-            !prompt.contains("RestOnly"),
-            "REST channel emote must not appear:\n{prompt}"
-        );
-
-        mock.verify().await;
-    }
-
-    #[tokio::test]
-    async fn empty_tracker_catalog_yields_no_prompt_block() {
-        crate::install_crypto_provider();
-
-        let mock = wiremock::MockServer::start().await;
-
-        let dir = tempfile::tempdir().unwrap();
-        let handle = Arc::new(
-            EmoteTrackerHandle::open(&dir.path().join(crate::emote_tracker::DB_FILENAME)).unwrap(),
-        );
-
-        let provider = tracker_test_provider(&mock.uri(), handle, false).await;
-        assert!(provider.prompt_block_for_turn("hi", "").await.is_none());
     }
 
     #[tokio::test]

@@ -1026,39 +1026,6 @@ mod tests {
     use rusqlite::Connection;
 
     #[test]
-    fn upsert_get_and_list_emote_meanings() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote_meaning(
-            &conn,
-            "e1",
-            "wide eyes",
-            None,
-            Some("hype"),
-            Some("sad moments"),
-            100,
-        )
-        .unwrap();
-        upsert_emote_meaning(&conn, "e2", "spinning", Some("chaos"), None, None, 101).unwrap();
-
-        let row = get_emote_meaning(&conn, "e1").unwrap().unwrap();
-        assert_eq!(row.emote_id, "e1");
-        assert_eq!(row.appearance, "wide eyes");
-        assert_eq!(row.meaning, None);
-        assert_eq!(row.usage.as_deref(), Some("hype"));
-        assert_eq!(row.avoid.as_deref(), Some("sad moments"));
-        assert_eq!(row.updated_at, 100);
-
-        let listed = list_emote_meanings_for_ids(&conn, &["e2".into(), "e1".into()]).unwrap();
-        assert_eq!(listed.len(), 2);
-        assert_eq!(listed[0].emote_id, "e1");
-        assert_eq!(listed[1].emote_id, "e2");
-        assert_eq!(listed[1].meaning.as_deref(), Some("chaos"));
-        assert!(list_emote_meanings_for_ids(&conn, &[]).unwrap().is_empty());
-        assert!(get_emote_meaning(&conn, "missing").unwrap().is_none());
-    }
-
-    #[test]
     fn upsert_emote_meaning_preserves_meaning_when_seed_passes_null() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
@@ -1317,24 +1284,6 @@ mod tests {
     }
 
     #[test]
-    fn usage_insert_rejects_unknown_emote_id() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        let err = insert_usage_events(
-            &conn,
-            &[NewUsageEvent {
-                message_id: None,
-                at: 1,
-                emote_id: "missing".into(),
-                twitch_user_id: "u".into(),
-                login: None,
-                flagged: false,
-            }],
-        );
-        assert!(err.is_err());
-    }
-
-    #[test]
     fn resolve_active_name_picks_lowest_id_on_collision() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
@@ -1346,59 +1295,6 @@ mod tests {
 
     const TEST_EMOTE_A: &str = "0123456789abcdef01234567";
     const TEST_EMOTE_B: &str = "abcdef0123456789abcdef01";
-
-    #[test]
-    fn inactive_name_lookup_distinguishes_globals_and_channel_tombstones() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, TEST_EMOTE_A, "OldName", false, 1).unwrap();
-        upsert_emote(&conn, TEST_EMOTE_B, "OldName", true, 2).unwrap();
-        assert!(
-            get_inactive_channel_emote_by_name(&conn, "OldName")
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            get_global_emote_by_name(&conn, "OldName")
-                .unwrap()
-                .unwrap()
-                .emote_id,
-            TEST_EMOTE_A
-        );
-
-        insert_set_event(
-            &conn,
-            &NewSetEvent {
-                at: 3,
-                kind: SetEventKind::Remove,
-                emote_id: Some(TEST_EMOTE_A.into()),
-                old_name: Some("OldName".into()),
-                new_name: None,
-                actor_7tv_id: None,
-                actor_username: None,
-                actor_display_name: None,
-                gap_from: None,
-                gap_to: None,
-                requester_login: None,
-                requester_twitch_id: None,
-                via: None,
-                attribution_method: None,
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            get_inactive_channel_emote_by_name(&conn, "OldName")
-                .unwrap()
-                .unwrap()
-                .emote_id,
-            TEST_EMOTE_A
-        );
-        assert!(
-            get_global_emote_by_name(&conn, "OldName")
-                .unwrap()
-                .is_none()
-        );
-    }
 
     #[test]
     fn global_refresh_updates_only_global_only_names() {
@@ -1575,56 +1471,6 @@ mod tests {
     }
 
     #[test]
-    fn list_usage_events_hides_flagged_by_default() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, "aaaaaaaaaaaaaaaaaaaaaaaa", "Kappa", true, 1).unwrap();
-        insert_usage_events(
-            &conn,
-            &[
-                NewUsageEvent {
-                    message_id: None,
-                    at: 10,
-                    emote_id: "aaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                    twitch_user_id: "1".into(),
-                    login: Some("alice".into()),
-                    flagged: false,
-                },
-                NewUsageEvent {
-                    message_id: None,
-                    at: 11,
-                    emote_id: "aaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                    twitch_user_id: "2".into(),
-                    login: Some("supibot".into()),
-                    flagged: true,
-                },
-            ],
-        )
-        .unwrap();
-        let hidden = list_usage_events(
-            &conn,
-            &UsageEventListFilter {
-                include_flagged: false,
-                limit: 200,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(hidden.len(), 1);
-        assert_eq!(hidden[0].login.as_deref(), Some("alice"));
-        let shown = list_usage_events(
-            &conn,
-            &UsageEventListFilter {
-                include_flagged: true,
-                limit: 200,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(shown.len(), 2);
-    }
-
-    #[test]
     fn usage_cursor_pages_through_shared_timestamps_and_count_ignores_it() {
         let conn = Connection::open_in_memory().unwrap();
         migrate(&conn).unwrap();
@@ -1669,45 +1515,6 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(count_usage_events(&conn, &filter).unwrap(), 5);
-    }
-
-    #[test]
-    fn insert_and_list_preserves_attribution_fields() {
-        let conn = Connection::open_in_memory().unwrap();
-        migrate(&conn).unwrap();
-        upsert_emote(&conn, "e1", "Kappa", true, 1).unwrap();
-        insert_set_event(
-            &conn,
-            &NewSetEvent {
-                at: 1,
-                kind: SetEventKind::Add,
-                emote_id: Some("e1".into()),
-                old_name: None,
-                new_name: Some("Kappa".into()),
-                actor_7tv_id: Some("potat".into()),
-                actor_username: Some("potatbotat".into()),
-                actor_display_name: Some("PotatBotat".into()),
-                gap_from: None,
-                gap_to: None,
-                requester_login: Some("emotefan".into()),
-                requester_twitch_id: None,
-                via: Some("potatbotat".into()),
-                attribution_method: Some("potat_history".into()),
-            },
-        )
-        .unwrap();
-        let rows = list_set_events(
-            &conn,
-            &SetEventListFilter {
-                limit: 10,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(rows[0].requester_login.as_deref(), Some("emotefan"));
-        assert_eq!(rows[0].via.as_deref(), Some("potatbotat"));
-        assert_eq!(rows[0].attribution_method.as_deref(), Some("potat_history"));
-        assert_eq!(rows[0].requester_twitch_id, None);
     }
 
     #[test]

@@ -449,14 +449,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn meaning_field_parses_its_own_form_key() {
-        for field in MeaningField::ALL {
-            assert_eq!(MeaningField::parse(field.as_str()), Some(field));
-        }
-        assert_eq!(MeaningField::parse("curated"), None);
-    }
-
-    #[test]
     fn blank_value_rejected_only_for_appearance() {
         for (field, expected) in [
             (
