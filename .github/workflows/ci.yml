@@ -153,26 +153,19 @@ jobs:
 
       # rustup installs the channel + components pinned in rust-toolchain.toml.
       - name: Install Rust toolchain
-        run: |
-          rustup toolchain install
-          rustup component add llvm-tools-preview
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2.9.3
-
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@v2.91.3
         with:
-          tool: cargo-llvm-cov
+          shared-key: nextest
 
       - name: Install nextest
         uses: taiki-e/install-action@v2.91.3
         with:
           tool: nextest
 
-      - name: cargo llvm-cov nextest
-        # --no-clean keeps rust-cache's restored target/; default clean would
-        # wipe it. This job only ever runs llvm-cov, so artifacts stay consistent.
-        run: cargo llvm-cov nextest --locked --no-clean --workspace --lcov --output-path lcov.info
+      - name: cargo nextest
+        run: cargo nextest run --locked --workspace
 
       - name: Test report
         if: (success() || failure()) && hashFiles('target/nextest/ci/junit.xml') != ''
@@ -185,6 +178,43 @@ jobs:
           detailed_summary: true
           failed_summary_logs: true
           fail_on_failure: false
+
+  # Only on main, so PRs do not wait for the slower instrumented build.
+  coverage:
+    name: coverage
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      NEXTEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup installs the channel + components pinned in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup component add llvm-tools-preview
+
+      # No rust-cache: nobody waits for this job, and its instrumented build would
+      # need its own 0.8 GB of the repository's 10 GB cache limit.
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2.91.3
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Install nextest
+        uses: taiki-e/install-action@v2.91.3
+        with:
+          tool: nextest
+
+      - name: cargo llvm-cov nextest
+        run: cargo llvm-cov nextest --locked --workspace --lcov --output-path lcov.info
 
       - name: Coverage summary
         run: |
