@@ -23,6 +23,12 @@ These bias toward caution over speed; for trivial tasks, use judgment.
 - Unrelated dead code: mention it, don't delete it. Do remove imports, variables, and functions that *your* change made unused.
 - Every changed line should trace directly to the request.
 
+**Code comments.** Only where the code cannot show the why; usually 1-2 lines, in short, simple sentences.
+- Break lines between sentences, never inside one. Leave comments you are not changing as they are.
+- ASCII only (`-`, `->`, `...`). User-facing text and docs are exempt.
+- Write for a future reader: no "as requested", no review finding numbers. An issue link may support a reason, not replace it.
+- When you move or delete code, check that each comment still sits on the item it describes.
+
 **Goal-driven execution.** Define success criteria and loop until verified.
 - Turn tasks into checks: "fix the bug" → write a test that reproduces it, then make it pass; "refactor X" or a feature change → existing tests pass before and after (see Testing for when to add one).
 - For multi-step tasks, state a brief plan with a verification per step (`1. [step] → verify: [check]`).
@@ -91,13 +97,17 @@ fix(chat): bestie the websocket literally ate shit and 💀
 The handler assumed every inbound message included a user ID. Anonymous
 viewer messages omitted the field and caused a panic in the parser.
 Guard the optional field and skip processing when absent.
+
+Assisted-by: Claude Code (Opus 5.6)
 ```
 
-Too tame, rewrite: `fix(auth): improve token refresh handling`, anything a changelog bot would write. No `--no-verify`, no secrets, no amend unless explicitly allowed.
+Too tame, rewrite: `fix(auth): improve token refresh handling`, anything a changelog bot would write. End commits you write with `Assisted-by: <tool> (<model>)`; `Co-authored-by:` is for humans. No `--no-verify`, no secrets, no amend unless explicitly allowed.
 
-**Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with a body that follows [the PR template](.github/pull_request_template.md) (`--body` and `--body-file` don't load it). The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). Never merge unless the maintainer asks; then use `gh pr merge <n> --auto --squash`, which waits only for the required checks. If `strict` blocks PRs behind `main`, rebase only the one that merges next: each merge outdates the rest again. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
+**Reviews.** Before opening a PR, and whenever you are asked for a review, follow [docs/agents/code-review.md](docs/agents/code-review.md). Fix what it finds in your own change before pushing.
 
-**Signatures.** All agents post through the maintainer's account, so end every PR description, issue, comment, and review you write on GitHub with `— <tool> (<model>), <role>` as the last line, e.g. `— Claude Code (Opus 5.6), reviewer`. The role is a word or two for what you are doing in that post. Bot commands such as `@dependabot rebase` stay unsigned.
+**Pull requests.** Run the CI gate, `git push -u origin HEAD`, `gh pr create` with a body that follows [the PR template](.github/pull_request_template.md) (`--body` and `--body-file` don't load it). The title is a brainrot commit subject (squash merge uses it). Labels via `gh pr edit`: exactly one `type:` plus any matching `system:` (tables in [CONTRIBUTING.md](CONTRIBUTING.md)). Never merge unless the maintainer asks; then use `gh pr merge <n> --auto --squash`, which waits only for the required checks. Rebase only for a conflict or a needed change, not for being behind. After merging, check `CI` on `main`; fix or revert a red one before merging more. CI, release, and Dependabot details: CONTRIBUTING.md § CI and releases.
+
+**Signatures.** All agents post through the maintainer's account, so end every PR description, issue, comment, and review you write on GitHub with `— <tool> (<model>), <role>` as the last line, e.g. `— Claude Code (Opus 5.6), reviewer`. The role is a word or two for what you are doing in that post. The signature is the only footer: no "Generated with" lines, no session links. Bot commands such as `@dependabot rebase` stay unsigned.
 
 **Never commit** (gitignored — never force-add; check `git status`): `.env*`, local `config.toml`, runtime `*.ron`, `emotes.db*`, `./dev-data/`, `./prod-data/`, `/data/`, `.worktrees/`.
 

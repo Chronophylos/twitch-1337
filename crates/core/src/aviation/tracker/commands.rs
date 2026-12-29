@@ -17,8 +17,8 @@ use crate::twitch::ChatSender;
 use crate::util::clock::Clock;
 
 use super::{
-    CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState, HexSource,
-    TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
+    ArrivalPingError, CachedFlightInfo, FlightIdentifier, FlightPhase, FlightTrackerState,
+    HexSource, TargetConfirmation, TrackedFlight, TrackerCommand, build_flight_view,
     decision_event::{DebugHttpOutcome, FlightTrackerDebugEvent},
     format::{self, msg_aviationstack_info, msg_track_started},
     metadata::{
@@ -429,14 +429,35 @@ async fn process_latency_sensitive_command(
             reply.send(removed).ok();
             None
         }
+        TrackerCommand::SetArrivalPing {
+            identifier,
+            requested_by_id,
+            ping,
+            reply,
+        } => {
+            let result = match find_flight_index(&state.flights, &identifier) {
+                None => Err(ArrivalPingError::NotTracked),
+                Some(idx) if state.flights[idx].tracked_by_id != requested_by_id => {
+                    Err(ArrivalPingError::NotOwner)
+                }
+                Some(idx) => {
+                    state.flights[idx].ping_owner = ping;
+                    save_tracker_state(data_dir, state).await;
+                    Ok(())
+                }
+            };
+            reply.send(result).ok();
+            None
+        }
         other => Some(other),
     }
 }
 
-async fn drain_latency_sensitive_commands(
+/// Between two poll results only reads are answered.
+/// A command that saves waits for the end of the cycle: saving earlier would keep phase changes that were not announced yet.
+fn answer_queued_snapshots(
     cmd_rx: &mut Option<&mut mpsc::Receiver<TrackerCommand>>,
-    state: &mut FlightTrackerState,
-    data_dir: &Path,
+    state: &FlightTrackerState,
     clock: &dyn Clock,
     deferred_commands: &mut Vec<TrackerCommand>,
 ) {
@@ -444,9 +465,11 @@ async fn drain_latency_sensitive_commands(
         return;
     };
     while let Ok(cmd) = cmd_rx.try_recv() {
-        if let Some(deferred) = process_latency_sensitive_command(cmd, state, data_dir, clock).await
-        {
-            deferred_commands.push(deferred);
+        match cmd {
+            TrackerCommand::Snapshot { reply } => {
+                reply.send(build_flight_view(state, clock.now_utc())).ok();
+            }
+            other => deferred_commands.push(other),
         }
     }
 }
@@ -509,7 +532,9 @@ pub(crate) async fn process_command<T, L>(
             )
             .await;
         }
-        cmd @ (TrackerCommand::Snapshot { .. } | TrackerCommand::DeleteFromWeb { .. }) => {
+        cmd @ (TrackerCommand::Snapshot { .. }
+        | TrackerCommand::DeleteFromWeb { .. }
+        | TrackerCommand::SetArrivalPing { .. }) => {
             let _ = process_latency_sensitive_command(cmd, state, data_dir, clock).await;
         }
     }
@@ -1241,14 +1266,7 @@ where
         let Some((identifier, observation)) = attempt else {
             continue;
         };
-        drain_latency_sensitive_commands(
-            &mut cmd_rx,
-            state,
-            data_dir,
-            clock,
-            &mut deferred_commands,
-        )
-        .await;
+        answer_queued_snapshots(&mut cmd_rx, state, clock, &mut deferred_commands);
 
         let Some(idx) = find_index_by_identifier(&state.flights, &identifier) else {
             continue;
@@ -1308,8 +1326,7 @@ where
         }
     }
 
-    drain_latency_sensitive_commands(&mut cmd_rx, state, data_dir, clock, &mut deferred_commands)
-        .await;
+    answer_queued_snapshots(&mut cmd_rx, state, clock, &mut deferred_commands);
 
     // Save before announcing so a restart after the say cannot re-emit the
     // same phase change.

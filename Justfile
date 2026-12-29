@@ -63,9 +63,9 @@ data-refresh:
   bash scripts/update-ourairports.sh
   uv run scripts/data-refresh-summary.py
 
-# The `test` CI job covers the web crate's other tests. Starts chromedriver on
-# :9515 if not already up and stops it on exit; needs a chromedriver that
-# matches the installed Chrome.
+# The `test` and `integration tests` CI jobs cover the web crate's other tests.
+# Starts chromedriver on :9515 if not already up and stops it on exit; needs a
+# chromedriver that matches the installed Chrome.
 # Run only the browser e2e tests
 e2e:
   #!/usr/bin/env bash

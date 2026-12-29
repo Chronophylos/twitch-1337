@@ -42,6 +42,12 @@ blocks release. Give each Verified Release an immutable `b<run>.<attempt>`
 tag, even if superseded. Promotion moves only `latest` to that same digest.
 It does not make the release known-good.
 
+CI must also have passed on `main` for the released commit before it gets that
+tag. Two PRs can each pass alone and break together, so their own checks are not
+enough. The build does not wait for CI. A missing or unfinished CI run blocks the
+release. Recovery and Compose-only updates select an existing release and never
+depend on CI.
+
 ### Order production changes
 
 Serialize promotion and deployment together. Finish active work, but coalesce
@@ -100,3 +106,7 @@ verified releases have deployed successfully (ADR-0009).
   configuration differences or missing evidence, require acknowledgement of
   mismatches, and revert configuration through Git when needed. Never roll back
   the image or persistent data automatically.
+
+## Amendments
+
+- 2026-12-29 (#1067): a release also needs passing CI on `main` for its commit

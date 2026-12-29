@@ -11,6 +11,7 @@ pub mod emote_tool;
 pub mod emotes_agent;
 pub(crate) mod external_commands;
 pub mod flight_tool;
+pub mod flight_tracking_tool;
 pub mod memory;
 pub mod model_catalog;
 pub mod network_tool;

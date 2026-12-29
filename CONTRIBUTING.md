@@ -11,10 +11,10 @@ English dashboard text, and the boundary between interface wording and agent voi
 PRs are welcome, from forks or otherwise. For larger changes, opening an issue first to agree on the approach saves rework. Bug reports and feature requests go in issues; a PR description is not a substitute for one.
 
 1. Fork (or branch from `main`), commit, push.
-2. Open a PR against `main` with a Conventional Commit title (squash merge uses it as the commit subject), a **Summary**, and a **Test plan**.
+2. Open a PR against `main` with a Conventional Commit title (squash merge uses it as the commit subject), a **Summary**, and a **Test plan**. Keep the template's **After merge** section when the change needs a manual step or changes config, settings or state files.
 3. Workflow runs on PRs from outside contributors wait for maintainer approval before they start. Fork runs get a read-only token and no repository secrets.
-4. All required status checks must pass (see § CI and releases). The `strict` policy means the branch must be up to date with `main`; rebase or use **Update branch** when it falls behind.
-5. The maintainer merges with squash.
+4. A PR can merge once the required status checks pass (see § CI and releases) and it has no conflicts, even if `main` has moved on. Rebase only to resolve a conflict or when the PR needs something from the newer `main`.
+5. The maintainer merges with squash, then checks that the `CI` push run on `main` passes: two green PRs can still break it together, and that run is the only full test of the combined code. A red `main` is fixed or reverted before anything else merges, and it [cannot be released](#releases).
 
 `main` is protected by a repository ruleset that applies to everyone, including admins: no direct pushes, no force-push or deletion, linear history, squash-only merges, and all review conversations resolved before merge. No approving review is required.
 
@@ -120,6 +120,8 @@ fix(chat): bestie the websocket literally ate shit and died 💀
 The handler assumed every inbound message included a user ID. Anonymous
 viewer messages omitted the field and caused a panic. Guard the optional
 field and skip processing when absent.
+
+Assisted-by: <tool> (<model>)
 ```
 
 Human contributors can use plain subjects; the gen-z bit is for agents only.
@@ -171,7 +173,8 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 |---|---|---|
 | `fmt` | ci.yml | `cargo fmt --check` |
 | `clippy` | ci.yml | `cargo clippy --workspace --all-targets -- -D warnings` (incl. the denied `unused_dependencies` cargo lint), then `cargo check -p twitch-1337` (production features, without test-only APIs), `cargo doc` (broken intra-doc links) and `cargo machete` (unused deps incl. dev-deps) |
-| `test` | ci.yml | `cargo llvm-cov nextest --workspace` (lcov artifact, no threshold) |
+| `test` | ci.yml | Unit tests of the library crates (`cargo nextest run --workspace --lib`) |
+| `integration tests` | ci.yml | All other tests except e2e: `tests/` targets and the binary's unit tests |
 | `e2e` | ci.yml | web crate WebDriver tests (`--features e2e`) |
 | `cargo deny` | ci.yml | `deny.toml`: banned crates (ring), license allow list, allowed sources, RustSec advisories. PRs check advisories only when `Cargo.lock` or `deny.toml` changes; code pushes to `main` and a weekly run always do |
 | `container checks` | docker-pr.yml | Compose validation and offline AMD64 image smoke tests on relevant PRs |
@@ -184,12 +187,13 @@ Branch prefixes: `feature/`, `spec/`, `fix/`, `refactor/`, `build/` (CI, depende
 
 The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false`, kills a test after 2 minutes and retries only the web e2e binary (2×, 1 s); flaky passes stay marked flaky in JUnit.
 
-**Container checks** always reports a result. Compose-only changes validate the stack without building Rust. Manifests, build scripts, embedded assets, Docker inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Other PRs skip both steps, including those that only change Rust source: the release build after the merge smoke-tests the image before it deploys.
+**Container checks** always reports a result. Compose-only changes validate the stack without building Rust. Manifests, build scripts, baked flight, location and tarot data, Docker inputs and changes to the check itself exercise the production Dockerfile without publishing or writing the production cache. Other PRs skip both steps, including those that only change Rust source, web templates, web assets or prompts: the release build after the merge smoke-tests the image before it deploys.
 
 **Action pins:** every workflow must be listed in `.github/workflows/actions.lock`, or GitHub refuses to run it. Run `gh actions-lock` after adding a workflow or changing an action. Trivy stays locked at v0.36.0 because of the March 2026 supply-chain incident. Tool installers take the tool as an input (`taiki-e/install-action@vX.Y.Z` + `with: tool: nextest`).
 
 ### Scheduled and non-required workflows
 
+- `coverage` in `ci.yml` runs `cargo llvm-cov nextest --workspace` on pushes to `main` that change code or `ci.yml` (summary and lcov artifact, no threshold). PRs do not measure coverage.
 - `Docker` also runs on the 1st of each month, 02:00 UTC, as a clean build that refreshes the base image, system packages and CA certificates. It deploys like any other release unless a manual deployment is being held.
 - `Docker image scan`, Sundays 05:00 UTC: rescans `:latest` for fixable HIGH/CRITICAL findings and fails if there are any.
 - `CodeQL`, Sundays 06:00 UTC: scans Rust, JavaScript, Python and the workflows; findings go to the Security tab. Keep CodeQL default setup off, or GitHub rejects the uploads.
@@ -203,11 +207,13 @@ The repo is public. Secret scanning, push protection, private vulnerability repo
 Merging a change to the image or `compose.yaml` deploys it. The reasoning is in [ADR-0023](docs/adr/0023-immutable-container-releases.md).
 
 1. `Docker` builds the static binary once and pushes it as `candidate-<run_id>-<attempt>`.
-2. The candidate must pass signature, vulnerability scan, provenance, SBOM and smoke checks. Then the same digest gets its permanent tag, `b<run>.<attempt>`. A failure here leaves production alone.
+2. The candidate must pass signature, vulnerability scan, provenance, SBOM and smoke checks, and `CI` must have passed on `main` for the same commit. Then the same digest gets its permanent tag, `b<run>.<attempt>`. A failure here leaves production alone.
 3. The run records a `production` deployment, moves `:latest` to that digest and calls Dockhand.
 4. `/healthz` must report the new build and full commit within 60 seconds. Only then does the release count as working.
 
-A Compose-only change skips the build and redeploys the running image. If several changes land during a build, only the newest is deployed, with everything before it. Anything a failed run missed goes out with the next release.
+The `ci` job in `docker.yml` checks the `CI` run of the push itself; PR and weekly runs do not count, and neither does coverage. If the push changed neither code nor `ci.yml`, CI skipped its jobs, so the result of the parent commit counts. A change to `ci.yml` alone runs every job but builds no image. The job waits up to 40 minutes for CI to finish and 10 minutes for a missing run to appear, then blocks the release. Rehearsals and the monthly build need passing CI too. `Manual deployment` never checks CI.
+
+A Compose-only change skips the build and the CI check, and redeploys the running image. If several changes land during a build, only the newest is deployed, with everything before it. Anything a failed run missed goes out with the next release.
 
 To check a build without deploying it, run **Docker** on `main` with the rehearse option checked (the default). Uncheck it to release the current `main`. The other option ignores the build cache.
 
@@ -230,6 +236,7 @@ After either one, Compose changes and the monthly build keep the version you cho
 ### When a release fails
 
 - **A check failed:** production is unchanged. Fix the cause and merge, or use **Re-run failed jobs** if it was a temporary fault. That reuses the image already built.
+- **`ci` blocked the release:** the run summary links the CI run. If CI failed for a temporary reason or was cancelled, re-run it there, wait until it passes, then use **Re-run failed jobs** on the `Docker` run. The weekly `GHCR retention` run deletes the image of a blocked release once it is a day old; **Re-run failed jobs** then fails in `release`, so run **Docker** on `main` with the rehearse option unchecked to build and release the current `main`. Otherwise merge a fix; that release includes the blocked commit. GitHub allows re-runs for 30 days. If a failed CI run is older than that, or the run was deleted, merge a new image change to get a fresh result.
 - **The rollout failed or could not be confirmed:** `:latest` may already point at the new release. Check Dockhand and `/healthz`, then use `redeploy` or `rollback`. Compose-only changes stay blocked until a release is confirmed; new image releases are not.
 - **The bot refuses to start over a state file:** the startup log names the damaged file or the invalid entries. The file is untouched, so `rollback` works if the release caused it. Otherwise repair the file in the data directory. Files named `*.quarantine-<time>` were set aside while the bot kept running, and can be deleted once you no longer need them ([ADR-0024](docs/adr/0024-damaged-state-files.md)).
 - **Dockhand's response was lost:** the run does not call it again. It can only confirm the release by itself when the image changed and `compose.yaml` did not.
