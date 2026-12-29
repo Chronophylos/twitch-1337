@@ -207,11 +207,13 @@ The repo is public. Secret scanning, push protection, private vulnerability repo
 Merging a change to the image or `compose.yaml` deploys it. The reasoning is in [ADR-0023](docs/adr/0023-immutable-container-releases.md).
 
 1. `Docker` builds the static binary once and pushes it as `candidate-<run_id>-<attempt>`.
-2. The candidate must pass signature, vulnerability scan, provenance, SBOM and smoke checks. Then the same digest gets its permanent tag, `b<run>.<attempt>`. A failure here leaves production alone.
+2. The candidate must pass signature, vulnerability scan, provenance, SBOM and smoke checks, and `CI` must have passed on `main` for the same commit. Then the same digest gets its permanent tag, `b<run>.<attempt>`. A failure here leaves production alone.
 3. The run records a `production` deployment, moves `:latest` to that digest and calls Dockhand.
 4. `/healthz` must report the new build and full commit within 60 seconds. Only then does the release count as working.
 
-A Compose-only change skips the build and redeploys the running image. If several changes land during a build, only the newest is deployed, with everything before it. Anything a failed run missed goes out with the next release.
+The `ci` job in `docker.yml` checks the `CI` run of the push itself; PR and weekly runs do not count, and neither does coverage. If the push changed no code, CI skipped its jobs, so the result of the parent commit counts. The job waits up to 40 minutes for CI to finish and 10 minutes for a missing run to appear, then blocks the release. Rehearsals and the monthly build need passing CI too. `Manual deployment` never checks CI.
+
+A Compose-only change skips the build and the CI check, and redeploys the running image. If several changes land during a build, only the newest is deployed, with everything before it. Anything a failed run missed goes out with the next release.
 
 To check a build without deploying it, run **Docker** on `main` with the rehearse option checked (the default). Uncheck it to release the current `main`. The other option ignores the build cache.
 
@@ -234,6 +236,7 @@ After either one, Compose changes and the monthly build keep the version you cho
 ### When a release fails
 
 - **A check failed:** production is unchanged. Fix the cause and merge, or use **Re-run failed jobs** if it was a temporary fault. That reuses the image already built.
+- **`ci` blocked the release:** the run summary links the CI run. If CI failed for a temporary reason or was cancelled, re-run it there, wait until it passes, then use **Re-run failed jobs** on the `Docker` run. Otherwise merge a fix; that release includes the blocked commit. GitHub allows re-runs for 30 days. If a failed CI run is older than that, or the run was deleted, only a new image change gets a fresh result.
 - **The rollout failed or could not be confirmed:** `:latest` may already point at the new release. Check Dockhand and `/healthz`, then use `redeploy` or `rollback`. Compose-only changes stay blocked until a release is confirmed; new image releases are not.
 - **The bot refuses to start over a state file:** the startup log names the damaged file or the invalid entries. The file is untouched, so `rollback` works if the release caused it. Otherwise repair the file in the data directory. Files named `*.quarantine-<time>` were set aside while the bot kept running, and can be deleted once you no longer need them ([ADR-0024](docs/adr/0024-damaged-state-files.md)).
 - **Dockhand's response was lost:** the run does not call it again. It can only confirm the release by itself when the image changed and `compose.yaml` did not.
