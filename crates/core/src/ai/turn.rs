@@ -31,13 +31,14 @@ use crate::ai::memory::tools::{
 use crate::ai::memory::types::WATCHLIST_SLUG;
 use crate::ai::memory::writer::Writer;
 use crate::ai::model_catalog::ModelCatalog;
+use crate::ai::proactive::{ExplicitTurn, ProactiveHandle};
 use crate::ai::recap::RecapHandle;
 use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
 use crate::ai::toolbox::{Toolbox, TurnScope};
 use crate::ai::turn_input::{TurnInput, TurnOrigin, TurnSpeaker, ViewerRequest};
 use crate::commands::{CommandCancellation, reply_emotes::ReplyEmoteCategory};
 use crate::settings::SettingsHandle;
-use crate::twitch::mouth::Agent;
+use crate::twitch::mouth::{Agent, SpokenMessage};
 use crate::twitch::seventv::SevenTvEmoteProvider;
 use crate::util::observability::{self, metrics};
 
@@ -105,6 +106,8 @@ pub struct TurnDeps {
     /// Filled with Aurora's Viewer-Facing Tools for the public commands page.
     pub aurora_tools: crate::ai::viewer_tools::AuroraToolCatalog,
     pub recap: Option<Arc<RecapHandle>>,
+    /// Told about explicit Turns and what the agents say.
+    pub proactive: Arc<ProactiveHandle>,
 }
 
 /// Owns every dependency the turn body needs, which is all of
@@ -123,6 +126,7 @@ pub struct TurnRunner {
     mouths: Arc<crate::twitch::mouth::MouthRouter>,
     echo: Arc<crate::twitch::echo::EchoGuard>,
     recap: Option<Arc<RecapHandle>>,
+    proactive: Arc<ProactiveHandle>,
     toolbox: Arc<Toolbox>,
     /// Per-process nonce stamped into memory fences. Stable across
     /// turns so the memory block is a byte-stable cache prefix; the real
@@ -151,6 +155,7 @@ impl TurnRunner {
             mouths: deps.mouths,
             echo: deps.echo,
             recap: deps.recap,
+            proactive: deps.proactive,
             prompt_nonce: inject::fresh_nonce(),
         }
     }
@@ -160,21 +165,26 @@ impl TurnRunner {
         &self.bot_username
     }
 
-    /// Send a reply through the agent's Mouth. `Ok(Some(login))` when a
-    /// Mouth spoke it (its Helix id is registered with `EchoGuard` so the
-    /// message is not read back as input), `Ok(None)` when the agent has no
-    /// Mouth and the caller must send it over IRC itself.
+    /// Pause proactive Aurora while an explicit Aurora Turn is alive.
+    pub fn pause_proactive(&self) -> ExplicitTurn {
+        self.proactive.explicit_turn()
+    }
+
+    /// Send a reply through the agent's Mouth. `Ok(Some(_))` when a Mouth
+    /// spoke it (its Helix id is registered with `EchoGuard` so the message is
+    /// not read back as input), `Ok(None)` when the agent has no Mouth and the
+    /// caller must send it over IRC itself.
     pub async fn speak(
         &self,
         agent: Agent,
         req: crate::twitch::mouth::SpeakRequest<'_>,
-    ) -> Result<Option<String>, crate::twitch::mouth::SpeakError> {
+    ) -> Result<Option<SpokenMessage>, crate::twitch::mouth::SpeakError> {
         match self.mouths.speak(agent, req).await? {
             crate::twitch::mouth::SpeakOutcome::Spoken(spoken) => {
                 if let Some(id) = spoken.message_id.as_deref() {
                     self.echo.register(id).await;
                 }
-                Ok(Some(spoken.login))
+                Ok(Some(spoken))
             }
             crate::twitch::mouth::SpeakOutcome::NoMouth => Ok(None),
         }
@@ -199,12 +209,15 @@ impl TurnRunner {
     pub async fn record_reply(
         &self,
         agent: Agent,
-        login: &str,
+        spoken: &SpokenMessage,
         display_name: &str,
         line: &str,
         answers: Option<u64>,
         ts: jiff::Timestamp,
     ) -> Result<(), crate::commands::CommandCancelled> {
+        let login = spoken.login.as_str();
+        self.proactive
+            .agent_spoke(agent, spoken, display_name, line, ts);
         if let Some(chat) = &self.chat_ctx {
             chat.primary_history.lock().await.push_bot_with_identity_at(
                 login.to_owned(),
@@ -1213,6 +1226,7 @@ mod turn_tests {
             toolbox,
             aurora_tools: aurora_tools.clone(),
             recap: None,
+            proactive: Arc::default(),
         });
 
         Fixture {

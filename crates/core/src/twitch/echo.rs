@@ -64,7 +64,7 @@ impl MouthIdentities {
 /// | Consumer | Viewer | PendingEcho | Mouth |
 /// |---|---|---|---|
 /// | chat history, transcript | yes | no | no |
-/// | command dispatch | yes | no | no |
+/// | command dispatch, proactive Aurora | yes | no | no |
 /// | 1337 tracker, link correction | yes | yes | no |
 /// | emote usage | recorded | recorded | recorded, flagged |
 ///
@@ -104,6 +104,12 @@ impl ChatOrigin {
     }
 
     pub fn dispatches_commands(self) -> bool {
+        !self.is_own_output()
+    }
+
+    /// Aurora must not react to her own accounts. What her agents say reaches
+    /// `ai::proactive` from the Turn instead.
+    pub fn is_heard_by_aurora(self) -> bool {
         !self.is_own_output()
     }
 
@@ -297,15 +303,15 @@ mod tests {
     #[tokio::test]
     async fn origin_policy_table() {
         use ChatOrigin::{Mouth, PendingEcho, Viewer};
-        type Row = (&'static str, &'static str, ChatOrigin, [bool; 6]);
+        type Row = (&'static str, &'static str, ChatOrigin, [bool; 7]);
         let mut ids = MouthIdentities::default();
         ids.register(Agent::Aurora, "aurora_bot", Some("42"));
         let guard = EchoGuard::new(ids, "Utility_Bot");
         guard.register("sent").await;
 
-        let viewer = [true, true, true, true, true, false];
-        let echo = [false, false, false, true, true, false];
-        let mouth = [false, false, false, false, false, true];
+        let viewer = [true, true, true, true, true, true, false];
+        let echo = [false, false, false, false, true, true, false];
+        let mouth = [false, false, false, false, false, false, true];
         let rows: [Row; 4] = [
             ("viewer", "id", Viewer, viewer),
             ("viewer", "sent", PendingEcho, echo),
@@ -319,6 +325,7 @@ mod tests {
                 origin.records_history(),
                 origin.records_transcript(),
                 origin.dispatches_commands(),
+                origin.is_heard_by_aurora(),
                 origin.counts_for_1337(),
                 origin.triggers_link_correction(),
                 origin.flags_emote_usage(),

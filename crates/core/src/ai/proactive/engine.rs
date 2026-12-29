@@ -290,6 +290,15 @@ impl Engine {
         &self.hidden
     }
 
+    /// Candidates kept for the next batch.
+    pub fn waiting(&self) -> usize {
+        self.batcher.waiting()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.explicit_turns > 0
+    }
+
     fn collects(&self) -> bool {
         self.mode != Mode::Disabled && !self.suspended
     }

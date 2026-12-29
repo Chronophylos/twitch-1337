@@ -592,6 +592,36 @@ kbd {
 }
 .tr.row-gap { background: oklch(0.18 0.02 280 / 0.35); }
 .tr.row-flagged { background: oklch(0.22 0.04 25 / 0.35); }
+.stat-hint { margin-top: var(--space-4); font-size: 12px; color: var(--fg-3); }
+
+/* Proactive Aurora */
+.table.aurora .thead, .table.aurora .tr {
+  grid-template-columns: 80px minmax(140px, 220px) 130px 70px minmax(0, 1fr);
+}
+.table.aurora .td { padding: var(--space-6) 0; }
+.aurora-line { overflow-wrap: anywhere; }
+.aurora-mode {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: var(--space-10);
+  margin-bottom: var(--space-14);
+}
+.aurora-mode p { flex-basis: 100%; margin: 0; color: var(--fg-2); }
+.aurora-mode select {
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  padding: var(--space-8) var(--space-10);
+  color-scheme: dark;
+}
+.aurora-note {
+  max-width: 80ch;
+  margin-bottom: var(--space-18);
+  color: var(--fg-2);
+}
+.aurora-note p { margin: 0 0 var(--space-8); }
+.aurora-heading { margin: 0 0 var(--space-6); font-size: 16px; }
+.aurora-heading ~ .table { margin-top: var(--space-14); }
+
 .badge {
   font-family: var(--mono);
   font-size: 10px;

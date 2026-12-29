@@ -46,8 +46,9 @@ impl From<BodyError> for LlmError {
 }
 
 impl LlmError {
-    /// Variant name, recorded as `error.type` on the `chat` span.
-    pub(crate) fn variant_name(&self) -> &'static str {
+    /// Variant name, recorded as `error.type` on the `chat` span. For logs
+    /// that must not contain the provider's answer.
+    pub fn variant_name(&self) -> &'static str {
         match self {
             Self::Http(_) => "Http",
             Self::Header(_) => "Header",

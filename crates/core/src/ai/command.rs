@@ -17,7 +17,7 @@ use crate::commands::{
 };
 use crate::cooldown::PerUserCooldown;
 use crate::settings::{Settings, SettingsHandle};
-use crate::twitch::mouth::{Agent, SpeakError};
+use crate::twitch::mouth::{Agent, SpeakError, SpokenMessage};
 
 /// User-facing wording for this module.
 pub mod msg {
@@ -41,6 +41,8 @@ pub fn classify_role(badges: &[twitch_irc::message::Badge]) -> Role {
 
 pub const GROK_ALIAS_TRIGGER: &str = "@grok";
 pub const AI_TRIGGER: &str = "!ai";
+/// Suspends both agents (`!suspend ai`).
+pub const AI_SUSPEND_KEY: &str = "ai";
 const GROK_REPLY_DEFAULT_INSTRUCTION: &str =
     "Check the replied-to message, work out what it claims, and answer briefly.";
 
@@ -135,7 +137,7 @@ where
 
     fn suspend_key(&self, _trigger: &str) -> Cow<'_, str> {
         // Both !ai and the @grok alias share a single suspension entry.
-        Cow::Borrowed("ai")
+        Cow::Borrowed(AI_SUSPEND_KEY)
     }
 
     /// Twitch adapter around [`TurnRunner::run_turn`]: cooldown and trigger
@@ -182,11 +184,12 @@ where
         }
 
         debug!(user = %user, instruction = %instruction, "Processing AI command");
-        let _turn_slot = match agent {
-            Agent::Grok => None,
-            Agent::Aurora | Agent::Utility => {
-                Some(ctx.cancellation.race(self.aurora_turn.lock()).await?)
-            }
+        let (_paused, _turn_slot) = match agent {
+            Agent::Grok => (None, None),
+            Agent::Aurora | Agent::Utility => (
+                Some(self.turn.pause_proactive()),
+                Some(ctx.cancellation.race(self.aurora_turn.lock()).await?),
+            ),
         };
 
         let trigger_seq = self
@@ -249,8 +252,8 @@ where
             text: line.clone(),
             reply_parent_message_id: Some(ctx.privmsg.message_id.clone()),
         };
-        let recorded_login = match self.turn.speak(agent, req).await {
-            Ok(Some(login)) => login,
+        let spoken = match self.turn.speak(agent, req).await {
+            Ok(Some(spoken)) => spoken,
             Ok(None) => {
                 // Same rule as the Mouth Err arm: chat saw nothing, so no
                 // history or transcript write (the sender already logged it).
@@ -261,7 +264,10 @@ where
                 {
                     return Ok(());
                 }
-                self.turn.bot_username().to_owned()
+                SpokenMessage {
+                    message_id: None,
+                    login: self.turn.bot_username().to_owned(),
+                }
             }
             Err(e) => {
                 crate::log_handled!(error, e, agent = ?agent, "mouth speak failed");
@@ -282,14 +288,7 @@ where
             return Ok(());
         }
         self.turn
-            .record_reply(
-                agent,
-                &recorded_login,
-                &display_name,
-                &line,
-                trigger_seq,
-                ts,
-            )
+            .record_reply(agent, &spoken, &display_name, &line, trigger_seq, ts)
             .await
             .ok();
 

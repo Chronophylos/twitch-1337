@@ -561,6 +561,7 @@ async fn prepare(
         mouths,
         echo,
         suspension,
+        proactive: Default::default(),
         recap: recap_handle,
         bash_permits,
         volanta: Arc::new(twitch_1337_core::aviation::volanta::VolantaHub::load(

@@ -1377,6 +1377,7 @@ async fn every_route_runs_clean_under_the_csp() {
         "/emotes/usage",
         "/emotes/meanings",
         "/feedback",
+        "/aurora",
         "/logs",
         "/ai-profiles",
         "/ai-profiles?new=true",
@@ -1839,6 +1840,7 @@ async fn bot_fed_pages_render_seeded_rows() {
         fixtures::fill_commands_page(state);
         fixtures::seed_leaderboard(state).await;
         fixtures::seed_feedback(state).await;
+        fixtures::seed_proactive(state);
         let tracker = EmoteTrackerHandle::open(&db).unwrap();
         fixtures::seed_emote_tracker(&tracker).await.unwrap();
         state.emote_tracker = Some(Arc::new(tracker));
@@ -1853,6 +1855,7 @@ async fn bot_fed_pages_render_seeded_rows() {
         ("/1337", "anna"),
         ("/flights", "DLH123"),
         ("/feedback", "viewer2"),
+        ("/aurora", "Message removed"),
         ("/emotes", "RatShake"),
         ("/emotes/audit", "RatShake"),
         ("/emotes/usage", "alice"),

@@ -69,6 +69,7 @@ const NAV: &[NavGroup] = &[
         label: "Agents",
         items: &[
             item("ai_aurora", "Aurora"),
+            item("ai_proactive", "Proactive Aurora"),
             item("ai_grok", "Grok"),
             item("ai_recap", "Recap"),
             item("ai_dreamer", "Dreamer"),

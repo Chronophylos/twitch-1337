@@ -142,6 +142,10 @@ impl Batcher {
         is_too_fast(arrived, limits)
     }
 
+    pub fn waiting(&self) -> usize {
+        self.window.lines.len() + self.pending.lines.len()
+    }
+
     /// Drop everything a mod removed. It still counts for how fast chat is.
     pub fn remove_hidden(&mut self, hidden: &Hidden) {
         for lines in [

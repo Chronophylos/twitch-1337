@@ -31,6 +31,7 @@ use crate::{
             emote_usage::run_emote_usage_handler,
             latency::run_latency_handler,
             link_correction::run_link_correction_handler,
+            proactive::run_proactive,
             router::run_message_router,
             schedule_runner::{SchedulePing, run_scheduler},
             tracker_1337::run_1337_handler,
@@ -209,6 +210,7 @@ where
             recap: services.recap.clone(),
             reminders: services.reminders.clone(),
             primary_channel: services.channel.clone(),
+            proactive: services.proactive.clone(),
         };
         command_list.push(Arc::new(ai::command::AiCommand::new(
             turn_deps,
@@ -448,6 +450,18 @@ pub(crate) fn spawn_handlers<T, L>(
             crate::twitch::handlers::transcript::run_transcript_tap(rx, w, ch, task_lifecycle)
                 .await;
         });
+    }
+
+    if services.ai_enabled {
+        register_loop(
+            supervisor,
+            "proactive aurora",
+            run_proactive(
+                services.clone(),
+                broadcast_tx.subscribe(),
+                lifecycle.clone(),
+            ),
+        );
     }
 
     // Emote usage recording; absent when SQLite open/migrate failed.

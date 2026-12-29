@@ -40,6 +40,7 @@ A trace is one unit of work started by one stimulus.
 |Flight tracker command outside a poll|`tracker.command`|
 |Alert feed tick|`alerts.poll`, one per feed polled|
 |Dreamer run|`dreamer.ritual`|
+|Observed chat judged by the Decision model|`aurora.evaluation`, one per request, with `ai.profile`, `aurora.candidates` and `aurora.outcome`|
 |Daily 13:37 window|`tracker_1337.window`, from the 13:36 wake through the stats post|
 |Dashboard request|`TraceLayer` request span|
 |Whisper to the bot (EventSub)|`rat.message`, one per whisper the Rat handles, with `rat.delivery` and `rat.outcome`|
@@ -214,13 +215,15 @@ field syntax needs literals, so spans and logs rely on this table).
 |`twitch.channel`|channel login|yes|
 |`twitch.user.id` / `twitch.user.login`|chatter|**no**|
 |`twitch.message.id`|IRC message id|**no**|
-|`bot.handler`|broadcast consumer: `commands`, `emote_usage`, `latency`, `mydealz`, `tracker_1337`, `transcript`|yes|
+|`bot.handler`|broadcast consumer: `commands`, `emote_usage`, `latency`, `mydealz`, `proactive` (lag only), `tracker_1337`, `transcript`|yes|
 |`bot.command.name`|canonical command ID (`ai`, `leaderboard`, `ping_trigger`), the same for every alias and ping|yes|
 |`bot.schedule.name`|schedule|yes|
 |`ping.name`|Ping|yes|
 |`emote.id`|stable 7TV emote id for one Emote Meaning generation|**no**|
-|`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `grok`, `dreamer`, `emotes`, `recap`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
+|`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `aurora_decision`, `grok`, `dreamer`, `emotes`, `recap`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
 |`ai.profile`|profile name; `unknown` for a call outside `with_llm_scope`|yes|
+|`aurora.candidates`|messages judged by one Decision request|no (value)|
+|`aurora.outcome`|what became of an evaluation: `Silent`, `Failed`, `Unusable`, `WouldSpeak`, `Suppressed(<reason>)`|yes|
 |`memory.kind`|Memory / Scratch file kind: `soul`, `lore`, `character_sheet`, `scratch`|yes|
 |`ai.turn.session_id`|Turn session nonce (Langfuse session)|**no**|
 |`ai.turn.outcome`|how a Turn ended: `reply`, `notice`, `silent`|yes|

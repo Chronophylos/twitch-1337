@@ -121,6 +121,8 @@ pub struct WebState {
     /// handler write through). Read and mutated by the mod-only `/feedback`
     /// page.
     pub feedback: Arc<twitch_1337_core::feedback::FeedbackHub>,
+    /// State and decisions of the proactive task, for `/aurora`.
+    pub proactive: Arc<twitch_1337_core::ai::proactive::ProactiveHandle>,
     /// Runtime lifecycle; the owner's restart button requests a graceful
     /// stop through it. A fresh placeholder until [`crate::spawn_web_runtime`]
     /// (or web-dev) swaps in the supervisor's lifecycle.
@@ -190,6 +192,7 @@ impl WebState {
             recap: core.recap.clone(),
             log_ring: core.log_ring.clone(),
             feedback: core.feedback.clone(),
+            proactive: core.proactive.clone(),
             lifecycle: twitch_1337_core::lifecycle::Lifecycle::new(),
         }
     }
@@ -283,6 +286,7 @@ impl WebState {
             recap: None,
             log_ring: Arc::default(),
             feedback,
+            proactive: Arc::default(),
             lifecycle: twitch_1337_core::lifecycle::Lifecycle::new(),
         })
     }

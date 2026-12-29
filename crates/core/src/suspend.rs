@@ -14,7 +14,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, watch};
 use tracing::debug;
 
 /// Upper bound on a single suspension: 7 days.
@@ -27,6 +27,7 @@ pub const MAX_SUSPEND_DURATION: Duration = Duration::from_secs(7 * 24 * 60 * 60)
 #[derive(Clone, Default)]
 pub struct SuspensionManager {
     inner: Arc<RwLock<HashMap<String, Instant>>>,
+    changes: watch::Sender<()>,
 }
 
 impl SuspensionManager {
@@ -35,12 +36,19 @@ impl SuspensionManager {
         Self::default()
     }
 
+    /// Wakes on every [`Self::suspend`] and [`Self::unsuspend`]. A suspension
+    /// that runs out sends nothing.
+    pub fn subscribe(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
     /// Suspend `key` for `duration`, overwriting any existing entry.
     pub async fn suspend(&self, key: &str, duration: Duration) {
         let key = key.to_ascii_lowercase();
         let expiry = Instant::now() + duration;
         debug!(key = %key, ?duration, "Command suspended");
         self.inner.write().await.insert(key, expiry);
+        self.changes.send_replace(());
     }
 
     /// Remove any suspension for `key`.
@@ -50,8 +58,9 @@ impl SuspensionManager {
     /// silently and reported as `false`.
     pub async fn unsuspend(&self, key: &str) -> bool {
         let key = key.to_ascii_lowercase();
-        let mut guard = self.inner.write().await;
-        match guard.remove(&key) {
+        let removed = self.inner.write().await.remove(&key);
+        self.changes.send_replace(());
+        match removed {
             Some(expiry) if expiry > Instant::now() => {
                 debug!(key = %key, "Command unsuspended");
                 true

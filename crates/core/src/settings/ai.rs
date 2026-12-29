@@ -5,10 +5,12 @@
 //! pre-hoist behavior so existing deployments see no drift after
 //! the schema bump.
 
+use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};
 
 use super::knob::Knobs;
 use super::provider::AiProvider;
+use crate::ai::proactive::{Limits, Mode};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Knobs)]
 #[knobs(overrides = AiOverrides)]
@@ -20,6 +22,8 @@ pub struct AiSettings {
     pub profiles: Vec<AiProfile>,
     #[knob(nested)]
     pub aurora: AiAurora,
+    #[knob(nested)]
+    pub proactive: AiProactive,
     #[knob(nested)]
     pub grok: AiGrok,
     #[knob(nested)]
@@ -123,6 +127,7 @@ impl Default for AiSettings {
         Self {
             profiles: vec![AiProfile::default()],
             aurora: AiAurora::default(),
+            proactive: AiProactive::default(),
             grok: AiGrok::default(),
             recap: AiRecap::default(),
             dreamer: AiDreamer::default(),
@@ -171,6 +176,61 @@ pub struct AiAurora {
     #[serde(default = "default_reply_hard_chars")]
     #[knob(min = 1, max = 500)]
     pub reply_hard_chars: usize,
+}
+
+/// When Aurora may join chat unasked (`ai::proactive`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Knobs)]
+pub struct AiProactive {
+    /// Switched by Mods on `/aurora`, not on the settings page.
+    #[knob(form = false)]
+    pub mode: Mode,
+    /// Decision profile name; needed while a mode is on.
+    pub profile: String,
+    /// The max is the min of `candidate_age_secs`: a longer interval would
+    /// let candidates expire before they are judged.
+    #[knob(min = 5, max = 60)]
+    pub interval_secs: u32,
+    #[knob(min = 60, max = 600)]
+    pub candidate_age_secs: u32,
+    #[knob(min = 1, max = 50)]
+    pub max_candidates: usize,
+    /// 0 turns the check off.
+    #[knob(max = 100)]
+    pub fast_chat_max: usize,
+    #[knob(max = 50)]
+    pub context_messages: usize,
+    #[knob(min = 1, max = 120)]
+    pub context_age_mins: u32,
+    /// Percent.
+    #[knob(min = 1, max = 100)]
+    pub min_speak: u8,
+    #[knob(min = 1, max = 360)]
+    pub decisions_per_hour: usize,
+    #[knob(min = 1, max = 60)]
+    pub turns_per_hour: usize,
+    #[knob(max = 1440)]
+    pub cooldown_mins: u32,
+    /// Per Berlin day; 0 is no limit.
+    #[knob(max = 100)]
+    pub daily_messages: u32,
+}
+
+impl AiProactive {
+    pub fn limits(&self) -> Limits {
+        Limits {
+            interval: SignedDuration::from_secs(self.interval_secs.into()),
+            max_candidates: self.max_candidates,
+            fast_chat_max: self.fast_chat_max,
+            context_messages: self.context_messages,
+            context_age: SignedDuration::from_mins(self.context_age_mins.into()),
+            candidate_age: SignedDuration::from_secs(self.candidate_age_secs.into()),
+            min_speak: self.min_speak,
+            decisions_per_hour: self.decisions_per_hour,
+            turns_per_hour: self.turns_per_hour,
+            cooldown: SignedDuration::from_mins(self.cooldown_mins.into()),
+            daily_messages: self.daily_messages,
+        }
+    }
 }
 
 fn default_persona_name() -> String {
@@ -299,6 +359,26 @@ impl Default for AiGrok {
 
 fn default_grok_persona_name() -> String {
     "Grok".to_string()
+}
+
+impl Default for AiProactive {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Disabled,
+            profile: String::new(),
+            interval_secs: 10,
+            candidate_age_secs: 60,
+            max_candidates: 20,
+            fast_chat_max: 5,
+            context_messages: 10,
+            context_age_mins: 15,
+            min_speak: 80,
+            decisions_per_hour: 60,
+            turns_per_hour: 15,
+            cooldown_mins: 5,
+            daily_messages: 10,
+        }
+    }
 }
 
 /// Rustlog-compatible chat-log API: startup prefill and the

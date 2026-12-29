@@ -14,8 +14,8 @@
 //! Pages the running bot fills show dev-data where the bot left data there
 //! (`leaderboard.ron` with `hall_of_shame.ron` and `leaderboard_seasons.ron`,
 //! `feedback.ron`, a non-empty `emotes.db`) and
-//! [`twitch_1337_web::fixtures`] otherwise; flights and `/commands` are
-//! always fixtures. Fixture stores live in a temp dir, never in dev-data.
+//! [`twitch_1337_web::fixtures`] otherwise; flights, `/aurora`
+//! and `/commands` are always fixtures. Fixture stores live in a temp dir, never in dev-data.
 //!
 //! Caveat: The ping actor and `MemoryStore` use atomic tmp+rename to
 //! persist, so two processes against the same dir will not corrupt each
@@ -160,6 +160,7 @@ async fn fill_bot_fed_pages(
             .wrap_err("open fixture feedback inbox")?;
         fixtures::seed_feedback(state).await;
     }
+    fixtures::seed_proactive(state);
 
     let dev_db = data_dir.join(DB_FILENAME);
     let tracker = if std::fs::metadata(&dev_db).is_ok_and(|m| m.len() > 0) {
