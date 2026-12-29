@@ -9,6 +9,7 @@ use tokio::task::JoinError;
 use tracing::{Instrument as _, info, warn};
 use twitch_irc::{login::LoginCredentials, message::PrivmsgMessage, transport::Transport};
 
+use crate::aviation::location::icao_callsign;
 use crate::aviation::{AdsbProvider, AviationClient, AviationstackFlightMetadata};
 use crate::commands::reply_emotes::{ReplyEmoteCategory, error_reply};
 use crate::lifecycle::{Lifecycle, TaskCompletion, TaskGroup};
@@ -35,7 +36,7 @@ use super::{
 
 use super::advance::{
     Emit, FlightUpdate, Observation, PollOutcome, RemovalReason, apply_route_outcome,
-    candidate_callsign_matches_flight, format_emit, identifier_callsign, last_seen_age_secs,
+    flight_matches_callsign, format_emit, last_seen_age_secs,
 };
 use super::poll_cycle::{
     AdsbLookup, complete_poll_cycle, fetch_observation, fetch_route, plan_adsb_lookup,
@@ -111,19 +112,35 @@ fn find_index_by_identifier(
         .position(|flight| &flight.identifier == identifier)
 }
 
+/// The Tracked Flight that goes by `query`, as typed or as the ICAO callsign of
+/// an IATA number.
+/// A flight's own names come first: another flight's aircraft may transmit the
+/// same callsign.
 pub(crate) fn find_flight_index(flights: &[TrackedFlight], query: &str) -> Option<usize> {
-    let upper = query.to_uppercase();
-    flights.iter().position(|f| {
-        f.identifier.as_str().eq_ignore_ascii_case(&upper)
-            || f.callsign
-                .as_ref()
-                .is_some_and(|cs| cs.eq_ignore_ascii_case(&upper))
-            || f.alias_callsigns
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(&upper))
-            || f.hex
-                .as_ref()
-                .is_some_and(|h| h.eq_ignore_ascii_case(&upper))
+    let query = query.to_uppercase();
+    let callsign = icao_callsign(&query);
+    let names = [Some(query.as_str()), callsign.as_deref()];
+    let find = |goes_by: fn(&TrackedFlight, &str) -> bool| {
+        names
+            .into_iter()
+            .flatten()
+            .find_map(|name| flights.iter().position(|flight| goes_by(flight, name)))
+    };
+    find(|flight, name| {
+        flight_matches_callsign(flight, name)
+            || flight.identifier.as_str().eq_ignore_ascii_case(name)
+            || flight
+                .hex
+                .as_deref()
+                .is_some_and(|hex| hex.eq_ignore_ascii_case(name))
+    })
+    .or_else(|| {
+        find(|flight, name| {
+            flight
+                .observed_callsign
+                .as_deref()
+                .is_some_and(|observed| observed.eq_ignore_ascii_case(name))
+        })
     })
 }
 
@@ -133,18 +150,17 @@ fn duplicate_tracking_exists(
     callsign: Option<&str>,
     hex: Option<&str>,
 ) -> bool {
-    state.flights.iter().any(|f| {
-        &f.identifier == identifier
-            || identifier.matches(f.callsign.as_deref(), f.hex.as_deref())
-            || identifier_callsign(identifier)
-                .is_some_and(|candidate| candidate_callsign_matches_flight(f, candidate))
-            || callsign.is_some_and(|callsign| candidate_callsign_matches_flight(f, callsign))
-            || hex.is_some_and(|hex| {
+    [Some(identifier.as_str()), callsign]
+        .into_iter()
+        .flatten()
+        .any(|name| find_flight_index(&state.flights, name).is_some())
+        || hex.is_some_and(|hex| {
+            state.flights.iter().any(|f| {
                 f.hex
                     .as_deref()
                     .is_some_and(|existing| existing.eq_ignore_ascii_case(hex))
             })
-    })
+        })
 }
 
 /// Reply to a `!track` whose ADS-B lookup did not find the flight.

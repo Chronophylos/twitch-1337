@@ -190,21 +190,6 @@ pub(crate) fn flight_matches_callsign(flight: &TrackedFlight, actual: &str) -> b
         }
 }
 
-pub(crate) fn candidate_callsign_matches_flight(flight: &TrackedFlight, candidate: &str) -> bool {
-    flight_matches_callsign(flight, candidate)
-        || flight
-            .observed_callsign
-            .as_deref()
-            .is_some_and(|observed| observed.eq_ignore_ascii_case(candidate))
-}
-
-pub(crate) fn identifier_callsign(identifier: &FlightIdentifier) -> Option<&str> {
-    match identifier {
-        FlightIdentifier::Callsign(callsign) => Some(callsign.as_str()),
-        FlightIdentifier::Hex(_) => None,
-    }
-}
-
 fn is_commercial_flight_number_shape(callsign: &str) -> bool {
     crate::aviation::is_iata_flight_number(callsign)
         || crate::aviation::is_icao_flight_number(callsign)
