@@ -12,6 +12,10 @@
 //!
 //! Attempts are charged when they start and never given back. Every refusal
 //! has one [`Block`] reason, which is what mods get to see.
+//!
+//! The limits assume a clock that only runs forward. After a jump ahead and
+//! back, an hourly budget can allow more than its number in one real hour, an
+//! old line can pass as recent, and the daily count stays on the later day.
 
 pub mod batch;
 pub mod decision;

@@ -134,11 +134,11 @@ fn invocation_from_words<'a>(words: &[&'a str]) -> Option<ParsedCommandInvocatio
 /// `is_reply` skips the `@parent` Twitch puts in front of a reply.
 pub(crate) fn is_command_text(text: &str, is_reply: bool) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
-    let words = if is_reply {
-        skip_leading_mentions(&words)
-    } else {
-        words.as_slice()
-    };
+    // Like the dispatcher, all words first: `@grok` is a mention as well.
+    is_command(&words) || is_reply && is_command(skip_leading_mentions(&words))
+}
+
+fn is_command(words: &[&str]) -> bool {
     invocation_from_words(words).is_some_and(|inv| {
         let mut chars = inv.trigger.chars();
         match chars.next() {

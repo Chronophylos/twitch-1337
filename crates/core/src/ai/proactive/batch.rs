@@ -18,7 +18,7 @@ pub struct Batch {
     pub context: Vec<Arc<Line>>,
     /// Oldest first, never empty.
     pub candidates: Vec<Arc<Line>>,
-    /// Candidates left out because there were too many.
+    /// Candidates left out because there were too many or they were too old.
     pub dropped: usize,
 }
 
@@ -96,12 +96,14 @@ impl Batcher {
             return Ok(None);
         }
 
-        let Candidates { lines, dropped } = std::mem::take(&mut self.pending);
+        let Candidates { lines, mut dropped } = std::mem::take(&mut self.pending);
         let mut candidates = Vec::from(lines);
+        let kept = candidates.len();
         candidates.retain(|line| is_recent(line.at, now, limits.candidate_age));
         if candidates.is_empty() {
             return Err(Block::Stale);
         }
+        dropped += kept - candidates.len();
         Ok(Some(Batch {
             context: self.context(&candidates, limits, now),
             candidates,

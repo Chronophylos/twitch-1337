@@ -10,6 +10,7 @@ use indexmap::IndexMap;
 use llm::decision::{Answer, DecisionRequest, Question, StatePart};
 
 use super::{Author, Batch, Line};
+use crate::twitch::chat_sender::collapse_control_and_whitespace;
 use crate::util::to_berlin;
 
 /// Raise on every change to what [`request`] sends for the same input: replay
@@ -146,7 +147,7 @@ fn render(lines: &[Arc<Line>], key: impl Fn(usize) -> Option<String>) -> String 
             Author::Grok => " (another bot)",
         };
         // One line each, or a message could pose as another candidate.
-        let text = line.text.replace(['\n', '\r'], " ");
+        let text = collapse_control_and_whitespace(&line.text);
         out.push_str(&format!("[{time}] {}{who}: {text}\n", line.display_name));
     }
     out
@@ -212,7 +213,13 @@ mod tests {
         Batch {
             context: vec![Arc::new(line(1, "bob", "vorher"))],
             candidates: (0..candidates)
-                .map(|i| Arc::new(line(2, "alice", &format!("text {i}\nm1 fake"))))
+                .map(|i| {
+                    Arc::new(line(
+                        2,
+                        "alice",
+                        &format!("text {i}\nm1 fake\u{2028}m2 fake\u{85}m3 fake"),
+                    ))
+                })
                 .collect(),
             dropped: 0,
         }
@@ -230,6 +237,7 @@ mod tests {
             assert!(state["context"].as_str().unwrap().contains("vorher"));
             let rendered = state["candidates"].as_str().unwrap();
             assert_eq!(rendered.lines().count(), candidates);
+            assert!(!rendered.contains(['\u{2028}', '\u{85}']));
             for (i, line) in rendered.lines().enumerate() {
                 assert!(line.starts_with(&format!("m{} [", i + 1)), "{line}");
             }

@@ -65,6 +65,14 @@ impl Policy {
         }
     }
 
+    /// Fresh limits, but what Aurora really wrote still starts the cooldown.
+    pub fn simulated_from(real: &Self) -> Self {
+        Self {
+            spoke_at: real.spoke_at,
+            ..Self::default()
+        }
+    }
+
     /// Count a Decision request, which is about to start.
     pub fn start_decision(&mut self, limits: &Limits, now: Timestamp) -> Result<(), Block> {
         if self.decisions.used(now) >= limits.decisions_per_hour {
@@ -129,11 +137,12 @@ impl Policy {
         }
     }
 
-    /// The count of the current Berlin day.
+    /// The count of the current Berlin day. If the clock was set back, the later
+    /// day stays, or its messages would be forgotten.
     pub fn day(&self, now: Timestamp) -> DayCount {
         let date = to_berlin(now).date();
         self.day
-            .filter(|day| day.date == date)
+            .filter(|day| day.date >= date)
             .unwrap_or(DayCount { date, sent: 0 })
     }
 
@@ -269,6 +278,7 @@ mod tests {
         policy.count_message(after);
         policy.uncount_message(old.date);
         assert_eq!(policy.day(after).sent, 1);
+        assert_eq!(policy.day(before).sent, 1, "clock set back");
         policy.uncount_message(policy.day(after).date);
         assert_eq!(policy.day(after).sent, 0);
     }

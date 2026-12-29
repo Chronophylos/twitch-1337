@@ -51,6 +51,8 @@ mod tests {
             ("!gibtsnicht", Nobody, false),
             ("@Grok stimmt das", Nobody, false),
             ("@bob @grok stimmt das", Nobody, false),
+            ("@grok stimmt das", Someone, false),
+            ("@bob @grok stimmt das", Someone, false),
             ("$rm", Nobody, false),
             ("#ping", Nobody, false),
             // Only a reply may have a mention before its command.

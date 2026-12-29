@@ -101,7 +101,7 @@ impl Engine {
             return false;
         }
         self.mode = mode;
-        self.simulated = Policy::default();
+        self.simulated = Policy::simulated_from(&self.real);
         self.batcher.discard_candidates();
         if !self.collects() {
             self.batcher = Batcher::default();
@@ -139,10 +139,11 @@ impl Engine {
         self.push(line, false);
     }
 
-    /// Any other line, in order of arrival.
+    /// Any other line, in order of arrival. A line that is reported only after its
+    /// removal is not kept.
     /// See [`is_candidate`](super::eligibility::is_candidate).
     pub fn push(&mut self, line: Arc<Line>, is_candidate: bool) {
-        if self.collects() {
+        if self.collects() && !self.hidden.hides(&line) {
             self.batcher.push(line, is_candidate, &self.limits);
         }
     }
@@ -235,9 +236,9 @@ impl Engine {
     }
 
     /// Last check, after the count is saved and all waiting events are in.
-    /// `Ok` means send now. An error ends the operation; save
-    /// [`Self::day_count`] again.
-    pub fn confirm_send(&mut self, now: Timestamp) -> Result<(), Block> {
+    /// `Ok` means send now, but save the count first if midnight has changed it.
+    /// An error ends the operation; save [`Self::day_count`] again.
+    pub fn confirm_send(&mut self, now: Timestamp) -> Result<DayCount, Block> {
         // Its own reservation must not count against it.
         self.release_message();
         if let Err(block) = self.may_send(now) {
@@ -246,10 +247,11 @@ impl Engine {
         }
         let day = self.real.count_message(now);
         self.set_phase(Phase::Sending(day.date));
-        Ok(())
+        Ok(day)
     }
 
-    /// The message chat has now, or `None` when the send failed. Save
+    /// The message chat has now, or `None` when Twitch clearly refused it. A send
+    /// that timed out may have arrived, so pass the message then too. Save
     /// [`Self::day_count`] if it differs from the saved one.
     pub fn finish_send(&mut self, sent: Option<Arc<Line>>) {
         if let Some(line) = sent {
@@ -358,6 +360,24 @@ mod tests {
 
     fn engine(mode: Mode) -> Engine {
         engine_with(mode, Limits::default())
+    }
+
+    /// Active, with three messages sent today.
+    fn engine_after_three_messages() -> Engine {
+        let day = DayCount {
+            date: Date::constant(2026, 12, 29),
+            sent: 3,
+        };
+        let mut engine = Engine::new(Limits::default(), Some(day), START);
+        assert!(!engine.set_mode(Mode::Active));
+        engine
+    }
+
+    fn lower_daily_limit(engine: &mut Engine) {
+        engine.set_limits(Limits {
+            daily_messages: 3,
+            ..Limits::default()
+        });
     }
 
     /// `n` candidates in the second `secs`.
@@ -476,6 +496,15 @@ mod tests {
             ["11-2", "11-3", "31-0", "31-1", "31-2", "31-3"]
         );
         assert_eq!(next.dropped, 2);
+
+        // Fast chat also drops what waited from before.
+        chat(&mut engine, 51, 1);
+        assert!(matches!(engine.tick(at(60)), Tick::Nothing));
+        engine.decided(None, at(61));
+        chat(&mut engine, 62, 6);
+        assert_eq!(skipped(&mut engine, 70), Block::FastChat);
+        chat(&mut engine, 71, 1);
+        assert_eq!(texts(&batch(&mut engine, 80).candidates), ["71-0"]);
     }
 
     #[test]
@@ -487,6 +516,18 @@ mod tests {
             assert_eq!(matches!(tick, Tick::Decide(_)), expected, "{tick:?}");
             assert_eq!(matches!(tick, Tick::Skipped(Block::Stale)), !expected);
         }
+        // Only the old ones of a batch are left out.
+        let mut mixed = engine(Mode::Observe);
+        chat(&mut mixed, 1, 1);
+        batch(&mut mixed, 10);
+        chat(&mut mixed, 11, 2);
+        assert!(matches!(mixed.tick(at(20)), Tick::Nothing));
+        mixed.decided(None, at(21));
+        chat(&mut mixed, 65, 1);
+        let fresh = batch(&mut mixed, 72);
+        assert_eq!(texts(&fresh.candidates), ["65-0"]);
+        assert_eq!(fresh.dropped, 2);
+
         // The answer can also come too late.
         let mut engine = engine(Mode::Active);
         chat(&mut engine, 1, 1);
@@ -605,7 +646,7 @@ mod tests {
         chat(&mut engine, 25, 1);
         assert_eq!(skipped(&mut engine, 30), Block::Cooldown);
 
-        // A failed send costs neither.
+        // A refused send costs neither.
         start_turn(&mut engine, 330);
         engine.reserve_message(at(332)).unwrap();
         engine.confirm_send(at(333)).unwrap();
@@ -636,7 +677,14 @@ mod tests {
     #[test]
     fn a_draft_is_checked_again_before_it_is_sent() {
         type Event = fn(&mut Engine);
-        let cases: [(&str, Event, i64, Block); 6] = [
+        let cases: [(&str, Event, i64, Block); 8] = [
+            (
+                "cooldown",
+                |e| e.explicit_sent(aurora(19)),
+                20,
+                Block::Cooldown,
+            ),
+            ("daily", lower_daily_limit, 20, Block::DailyLimit),
             ("old", |_| {}, 70, Block::Stale),
             ("fast", |e| chat(e, 19, 6), 20, Block::FastChat),
             (
@@ -666,19 +714,19 @@ mod tests {
         ];
         for (name, event, secs, block) in cases {
             for reserved in [false, true] {
-                let mut engine = engine(Mode::Active);
+                let mut engine = engine_after_three_messages();
                 start_turn(&mut engine, 10);
                 if reserved {
                     engine.reserve_message(at(12)).unwrap();
                 }
                 event(&mut engine);
                 let result = if reserved {
-                    engine.confirm_send(at(secs))
+                    engine.confirm_send(at(secs)).map(drop)
                 } else {
                     engine.reserve_message(at(secs)).map(drop)
                 };
                 assert_eq!(result, Err(block), "{name}, reserved: {reserved}");
-                assert_eq!(engine.day_count(at(secs)).sent, 0, "{name}");
+                assert_eq!(engine.day_count(at(secs)).sent, 3, "{name}");
             }
         }
     }
@@ -765,17 +813,19 @@ mod tests {
             login: login.into(),
         };
         for (event, stops, left) in [
-            (removed("bob"), true, &["alice"][..]),
-            (removed("alice"), true, &["bob"]),
-            (removed("carol"), false, &["bob", "alice"]),
+            (removed("bob"), true, &["hm", "alice"][..]),
+            (removed("alice"), true, &["hm", "bob"]),
+            (removed("aurora"), true, &["bob", "alice"]),
+            (removed("carol"), false, &["hm", "bob", "alice"]),
             (Moderation::ChatCleared, true, &[]),
             (Moderation::Missed, true, &[]),
         ] {
             let mut engine = engine(Mode::Observe);
+            engine.push(aurora(1), false);
             engine.push(Arc::new(line(1, "bob", "bob")), false);
             engine.push(Arc::new(line(2, "alice", "alice")), true);
             let supplied = batch(&mut engine, 10);
-            assert_eq!(texts(&supplied.context), ["bob"]);
+            assert_eq!(texts(&supplied.context), ["hm", "bob"]);
             assert_eq!(engine.moderate(event.clone(), at(11), at(11)), stops);
             let decided = engine.decided(Some(&speak(&supplied)), at(12));
             if stops {
@@ -819,10 +869,102 @@ mod tests {
     /// A line removed while the feature was off stays hidden.
     #[test]
     fn moderation_is_remembered_while_disabled() {
-        let mut engine = engine(Mode::Disabled);
-        assert!(!engine.moderate(Moderation::ChatCleared, at(5), at(5)));
-        assert!(!engine.set_mode(Mode::Active));
-        assert!(engine.hidden().hides(&line(4, "alice", "weg")));
-        assert!(!engine.hidden().hides(&line(6, "alice", "da")));
+        // Twitch's clock and ours differ; the later one counts.
+        for (twitch, ours) in [(5, 5), (2, 5), (5, 2)] {
+            let mut engine = engine(Mode::Disabled);
+            assert!(!engine.moderate(Moderation::ChatCleared, at(twitch), at(ours)));
+            assert!(!engine.set_mode(Mode::Active));
+            assert!(engine.hidden().hides(&line(4, "alice", "weg")));
+            assert!(!engine.hidden().hides(&line(6, "alice", "da")));
+        }
+    }
+
+    /// Limits can be used up or lowered while the model is asked.
+    #[test]
+    fn a_turn_is_checked_again_before_it_starts() {
+        type Event = fn(&mut Engine);
+        let cases: [(Event, Block); 3] = [
+            (|e| e.explicit_sent(aurora(11)), Block::Cooldown),
+            (lower_daily_limit, Block::DailyLimit),
+            (
+                |e| {
+                    e.set_limits(Limits {
+                        turns_per_hour: 0,
+                        ..Limits::default()
+                    });
+                },
+                Block::TurnBudget,
+            ),
+        ];
+        for (event, block) in cases {
+            let mut engine = engine_after_three_messages();
+            chat(&mut engine, 1, 1);
+            let batch = batch(&mut engine, 10);
+            event(&mut engine);
+            let decided = engine.decided(Some(&speak(&batch)), at(12));
+            assert_eq!(decided, Decided::Suppressed(block));
+        }
+    }
+
+    /// Observe checks what Active would check before it sends.
+    #[test]
+    fn observe_stays_silent_in_fast_chat_and_after_an_explicit_answer() {
+        let mut fast = engine(Mode::Observe);
+        chat(&mut fast, 1, 1);
+        let supplied = batch(&mut fast, 10);
+        chat(&mut fast, 11, 6);
+        assert_eq!(
+            fast.decided(Some(&speak(&supplied)), at(12)),
+            Decided::Suppressed(Block::FastChat)
+        );
+
+        // Also when the answer came before the switch to Observe.
+        for before in [Mode::Observe, Mode::Active, Mode::Disabled] {
+            let mut engine = engine(before);
+            engine.explicit_sent(aurora(1));
+            assert!(!engine.set_mode(Mode::Observe));
+            assert_eq!(
+                approve(&mut engine, 10),
+                Decided::Suppressed(Block::Cooldown),
+                "{before:?}"
+            );
+        }
+    }
+
+    /// Her own message can be reported after a mod has removed it.
+    #[test]
+    fn a_line_reported_after_its_removal_is_not_used() {
+        let limits = Limits {
+            cooldown: jiff::SignedDuration::ZERO,
+            ..Limits::default()
+        };
+        let mut explicit = engine_with(Mode::Active, limits.clone());
+        assert!(!explicit.moderate(Moderation::ChatCleared, at(23), at(23)));
+        explicit.explicit_sent(aurora(22));
+
+        let mut proactive = engine_with(Mode::Active, limits);
+        start_turn(&mut proactive, 10);
+        proactive.reserve_message(at(20)).unwrap();
+        proactive.confirm_send(at(21)).unwrap();
+        assert!(!proactive.moderate(Moderation::ChatCleared, at(23), at(23)));
+        proactive.finish_send(Some(aurora(22)));
+
+        for mut engine in [explicit, proactive] {
+            chat(&mut engine, 25, 1);
+            assert!(batch(&mut engine, 30).context.is_empty());
+        }
+    }
+
+    /// The count of the new day has to be saved before the send.
+    #[test]
+    fn a_message_confirmed_after_midnight_counts_on_the_new_day() {
+        let midnight = 11 * 3600; // START is 13:00 in Berlin.
+        let mut engine = engine(Mode::Active);
+        start_turn(&mut engine, midnight - 10);
+        let reserved = engine.reserve_message(at(midnight - 1)).unwrap();
+        let confirmed = engine.confirm_send(at(midnight + 1)).unwrap();
+        assert_eq!(confirmed.date, reserved.date.tomorrow().unwrap());
+        assert_eq!(confirmed.sent, 1);
+        assert_eq!(engine.day_count(at(midnight + 1)), confirmed);
     }
 }

@@ -126,6 +126,11 @@ mod tests {
             },
             ..mine.clone()
         };
+        // Without a user id only the login is left.
+        let without_user_id = Line {
+            author: Author::Chatter { user_id: None },
+            ..mine.clone()
+        };
         let later = line(30, "alice", "moin");
         let until = START + 20.seconds();
         let own_id = mine.message_id.clone().unwrap();
@@ -135,6 +140,8 @@ mod tests {
             (deleted("other"), &mine, false),
             (deleted("other"), &without_id, true),
             (removed.clone(), &renamed, true),
+            (removed.clone(), &without_user_id, true),
+            (removed.clone(), &line(10, "bob", "moin"), false),
             (removed, &later, false),
             (Moderation::ChatCleared, &mine, true),
             (Moderation::Missed, &mine, true),
