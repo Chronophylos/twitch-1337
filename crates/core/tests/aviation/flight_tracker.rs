@@ -932,6 +932,7 @@ async fn shutdown_drops_a_stalled_track_lookup() {
 
 /// Repro: `!track DE1513` (IATA, Condor) must find the aircraft that broadcasts
 /// the resolved ICAO callsign `CFG1513` on ADS-B, exactly like `!track CFG1513`.
+/// The number is never looked up as a hex, although it is a valid one.
 #[tokio::test]
 async fn track_iata_flight_number_resolves_to_icao_callsign_on_adsb() {
     let mut bot = TestBotBuilder::new().spawn().await;
@@ -940,7 +941,12 @@ async fn track_iata_flight_number_resolves_to_icao_callsign_on_adsb() {
         .with_priority(1)
         .mount(&bot.adsb_mock)
         .await;
-    // Everything else (incl. /callsign/DE1513 and /hex/DE1513) is empty.
+    // A stranger whose hex reads like a flight number.
+    get("/hex/AA1234", adsb(&[cruising("AA1234", "N76543")]))
+        .with_priority(1)
+        .mount(&bot.adsb_mock)
+        .await;
+    // Everything else is empty.
     Mock::given(method("GET"))
         .and(path_regex(r"^/"))
         .respond_with(ResponseTemplate::new(200).set_body_json(adsb(&[])))
@@ -958,6 +964,15 @@ async fn track_iata_flight_number_resolves_to_icao_callsign_on_adsb() {
         flight.target_confirmation,
         TargetConfirmation::ConfirmedByCallsign
     );
+    assert_eq!(request_count(&bot, "/hex/DE1513").await, 0);
+
+    bot.send("bob", "!track AA1234").await;
+    let reply = bot.expect_reply(Duration::from_secs(10)).await;
+    assert!(
+        reply.contains(&tracker_msg::not_found_in_adsb("AA1234")),
+        "{reply}"
+    );
+    assert_eq!(request_count(&bot, "/hex/AA1234").await, 0);
 
     bot.shutdown().await;
 }

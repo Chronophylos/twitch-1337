@@ -87,9 +87,7 @@ impl FlightIdentifier {
     /// IATA flight numbers (`DE1513`, `AF1234`, `U21234`) take precedence over
     /// the six-character ICAO24 hex rule when an all-letter airline code makes
     /// both apply — the user means a flight, and `!track` resolves it to the
-    /// operating ICAO callsign. Such inputs are stored as callsigns; ADS-B may
-    /// fall back to hex lookup when a callsign poll misses and the string is
-    /// also valid hex.
+    /// operating ICAO callsign. Such inputs are stored as callsigns.
     ///
     /// Remaining 6-character all-hex-digit strings are ICAO24 hex codes, also
     /// when they start with an airline code that contains a digit (`B61234`).
