@@ -164,25 +164,25 @@ async fn schedules_create_toggle_delete() {
     // Declining the confirm keeps the schedule.
     let delete_form = "form[hx-post=\"/schedules/standup/delete\"]";
     let delete_btn = format!("{delete_form} button.chip.danger");
-    s.exec("window.confirm = () => false;").await;
+    s.exec("window.confirm = (m) => { window.__e2ePrompt = m; return false; };")
+        .await;
     s.click(&delete_btn).await;
+    let prompt = s.eval("return window.__e2ePrompt;").await;
+    assert!(
+        prompt.as_str().is_some_and(|m| m.contains("standup")),
+        "confirm prompt: {prompt}"
+    );
     assert!(
         !s.find_all(delete_form).await.is_empty(),
         "declined delete still submitted"
     );
 
     // Delete via htmx: the card goes, the page stays.
-    s.exec("window.confirm = (m) => { window.__e2ePrompt = m; return true; };")
-        .await;
+    s.exec("window.confirm = () => true;").await;
     s.click(&delete_btn).await;
     s.wait_gone(delete_form).await;
     s.wait_js("return document.querySelector('#schedules-total').textContent === '(0)';")
         .await;
-    let prompt = s.eval("return window.__e2ePrompt;").await;
-    assert!(
-        prompt.as_str().is_some_and(|m| m.contains("standup")),
-        "confirm prompt: {prompt}"
-    );
     assert_eq!(
         s.eval("return window.__e2eMarker === true;").await,
         serde_json::Value::Bool(true),
