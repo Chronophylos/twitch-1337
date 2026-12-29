@@ -121,7 +121,7 @@ pub struct TurnRunner {
     mouths: Arc<crate::twitch::mouth::MouthRouter>,
     echo: Arc<crate::twitch::echo::EchoGuard>,
     recap: Option<Arc<RecapHandle>>,
-    toolbox: Toolbox,
+    toolbox: Arc<Toolbox>,
     /// Per-process nonce stamped into memory fences. Stable across
     /// turns so the memory block is a byte-stable cache prefix; the real
     /// fence-injection guard is `scrub_for_inject`, not nonce freshness.
@@ -130,10 +130,12 @@ pub struct TurnRunner {
 
 impl TurnRunner {
     pub fn new(deps: TurnDeps) -> Self {
+        let toolbox = Arc::new(deps.toolbox);
+        let public = Arc::clone(&toolbox);
         deps.aurora_tools
-            .initialize(deps.toolbox.public_infos().collect());
+            .initialize(move || public.public_infos().collect());
         Self {
-            toolbox: deps.toolbox,
+            toolbox,
             registry: deps.registry,
             settings: deps.settings,
             reminders: deps.reminders,
@@ -820,6 +822,7 @@ mod turn_tests {
     use crate::ai::network_tool::{
         LOOKUP_NETWORK_INFO, LOOKUP_NETWORK_TOOL_NAME, LookupNetworkTool,
     };
+    use crate::ai::paste_tool::{CREATE_PASTE_INFO, CREATE_PASTE_TOOL_NAME, CreatePasteTool};
     use crate::ai::toolbox;
     use crate::ai::turn_input::TurnSpeaker;
     use crate::ai::viewer_tools::AuroraToolCatalog;
@@ -1034,6 +1037,10 @@ mod turn_tests {
                 backend_base,
             ),
             ipinfo: None,
+        });
+        toolbox.add(CreatePasteTool {
+            http: content::client::public_service_client().unwrap(),
+            settings: settings.clone(),
         });
         toolbox.add(RunBashTool {
             permits: crate::commands::bash::shared_permits(&settings),
@@ -1692,6 +1699,7 @@ mod turn_tests {
             (RUN_BASH_TOOL_NAME, RUN_BASH_INFO),
             (WEB_SEARCH_TOOL_NAME, WEB_SEARCH_INFO),
             (READ_URL_TOOL_NAME, READ_URL_INFO),
+            (CREATE_PASTE_TOOL_NAME, CREATE_PASTE_INFO),
             (SEARCH_CHAT_ARCHIVE_TOOL_NAME, SEARCH_CHAT_ARCHIVE_INFO),
         ]);
         let calls = f.llm.calls.lock().unwrap();
@@ -1710,6 +1718,39 @@ mod turn_tests {
                 assert!(!text.contains(&tool.name), "{} in {text}", tool.name);
             }
         }
+    }
+
+    /// No restart, and a model that calls the tool anyway does not reach it.
+    #[tokio::test]
+    async fn a_switched_off_tool_is_gone_from_the_next_turn_and_the_public_page() {
+        let f = fixture(Answer::Calls(CREATE_PASTE_TOOL_NAME, 1), 30).await;
+        let listed = || {
+            f.aurora_tools
+                .enabled_metadata()
+                .any(|info| info == CREATE_PASTE_INFO)
+        };
+        f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+        assert!(listed());
+
+        let mut patch = SettingsOverrides::default();
+        patch.ai.paste.enabled = Some(false);
+        f.settings_store.apply(patch, actor()).await.unwrap();
+        f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+        assert!(!listed());
+
+        let calls = f.llm.calls.lock().unwrap();
+        let names = |call: usize| -> Vec<&str> {
+            let tools = &calls[call].tools;
+            tools.iter().map(|tool| tool.name.as_str()).collect()
+        };
+        // Two model calls per turn.
+        let (mut before, after) = (names(0), names(2));
+        assert!(before.contains(&CREATE_PASTE_TOOL_NAME));
+        before.retain(|name| *name != CREATE_PASTE_TOOL_NAME);
+        assert_eq!(before, after);
+        let result = |call: usize| &calls[call].prior_rounds[0].results[0].content;
+        assert_ne!(result(1), toolbox::msg::UNKNOWN_TOOL);
+        assert_eq!(result(3), toolbox::msg::UNKNOWN_TOOL);
     }
 
     /// Two runs in one turn get two interpreters: a file the first writes

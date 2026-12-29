@@ -188,7 +188,7 @@ Every tool of Aurora and Grok except the Memory tools implements `AiTool` (`crat
 3. A `toolbox.add(...)` in `crates/core/src/twitch/handlers/ai_tools.rs`, only when its backend is configured. The order there is the request order.
 4. Its name in the expected list of `every_tool_is_offered_in_a_fixed_order_per_agent` (`crates/core/tests/ai/grok.rs`).
 
-Only when needed: a prompt section in `preset.ron`, opened with `{% if "<tool>" in tools %}` (`docs/ai-prompts.md`).
+Only when needed: a prompt section in `preset.ron`, opened with `{% if "<tool>" in tools %}` (`docs/ai-prompts.md`), and `AiTool::enabled` for a live on/off setting.
 
 The compiler makes you write every field of `ToolRules`, but only a review catches a wrong value:
 

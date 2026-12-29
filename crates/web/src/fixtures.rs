@@ -29,7 +29,7 @@ pub fn fill_commands_page(state: &WebState) {
         .command_catalog
         .set(Arc::new(FixtureCommandCatalog))
         .ok();
-    state.aurora_tools.initialize(AURORA_TOOLS.to_vec());
+    state.aurora_tools.initialize(|| AURORA_TOOLS.to_vec());
     let mut settings = (*state.settings.load()).clone();
     settings.council.rat.enabled = true;
     state.settings.store(Arc::new(settings));

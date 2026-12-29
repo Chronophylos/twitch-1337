@@ -382,6 +382,7 @@ async fn every_tool_is_offered_in_a_fixed_order_per_agent() {
             "run_bash",
             "set_reminder",
             "run_command",
+            "create_paste",
             "track_flight",
             "untrack_flight",
             "set_flight_ping",

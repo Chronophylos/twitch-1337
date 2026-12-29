@@ -16,6 +16,7 @@ pub mod memory;
 pub mod model_catalog;
 pub mod network_tool;
 pub mod packages_tool;
+pub mod paste_tool;
 pub mod prefill;
 pub mod preset;
 pub mod recap;

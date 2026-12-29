@@ -34,6 +34,8 @@ pub struct AiSettings {
     pub history: AiHistory,
     #[knob(nested)]
     pub memory: AiMemory,
+    #[knob(nested)]
+    pub paste: AiPaste,
     /// Was `prefill` before the archive tool shared it; the alias reads older
     /// settings.ron files and the next dashboard save rewrites the key.
     #[serde(alias = "prefill")]
@@ -123,6 +125,7 @@ impl Default for AiSettings {
             media: AiMedia::default(),
             history: AiHistory::default(),
             memory: AiMemory::default(),
+            paste: AiPaste::default(),
             chat_logs: None,
             web: None,
             emotes: None,
@@ -312,6 +315,21 @@ impl PartialEq for AiChatLogs {
 
 impl Eq for AiChatLogs {}
 
+/// PrivateBin's expiry keys. A service offers its own selection of them.
+pub const PASTE_EXPIRES: &[&str] = &[
+    "5min", "10min", "1hour", "1day", "1week", "1month", "1year", "never",
+];
+
+/// Aurora's `create_paste` tool.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Knobs)]
+pub struct AiPaste {
+    pub enabled: bool,
+    /// Address of a PrivateBin service; the link in chat starts with it.
+    pub base_url: String,
+    /// One of [`PASTE_EXPIRES`].
+    pub expires: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Knobs)]
 #[knobs(presence)]
 pub struct AiWeb {
@@ -452,6 +470,16 @@ impl Default for AiChatLogs {
         Self {
             base_url: "https://logs.zonian.dev".into(),
             prefill_threshold: 0.5,
+        }
+    }
+}
+
+impl Default for AiPaste {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            base_url: "https://paste.dismail.de/".into(),
+            expires: "1week".into(),
         }
     }
 }

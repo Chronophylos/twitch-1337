@@ -8,6 +8,7 @@ use super::knob::Knobs;
 use super::provider::Efforts;
 use super::spoiler::is_valid_game_name;
 use super::{AiProvider, AiSettings, FieldError, ProfileKind, ReplyEmotesSettings, Settings};
+use crate::util::net::is_blocked_host_literal;
 
 /// Bootstrap-side context required for cross-field validation. `channel`
 /// is the IRC channel from config.toml, used to enforce that
@@ -539,6 +540,28 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
             format!("must be a valid URL (got {:?})", web.base_url),
         );
     }
+    // Not echoed: a rejected address may hold a password.
+    if !reqwest::Url::parse(&ai.paste.base_url).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && !is_blocked_host_literal(&url)
+    }) {
+        err(
+            errs,
+            "ai.paste.base_url",
+            "must be a public https:// address without user name, ? or #".into(),
+        );
+    }
+    if !super::ai::PASTE_EXPIRES.contains(&ai.paste.expires.as_str()) {
+        err(
+            errs,
+            "ai.paste.expires",
+            format!("must be one of {}", super::ai::PASTE_EXPIRES.join(", ")),
+        );
+    }
     if let Some(em) = &ai.emotes {
         if em.min_baseline_emotes > em.max_prompt_emotes {
             err(
@@ -945,6 +968,22 @@ mod tests {
                 s.aviationstack.enabled = true;
                 s.aviationstack.base_url = "not a url".into();
             }),
+            ("ai.paste.base_url", |s| {
+                s.ai.paste.base_url = "http://paste.example/".into();
+            }),
+            ("ai.paste.base_url", |s| {
+                s.ai.paste.base_url = "https://me:pw@paste.example/".into();
+            }),
+            ("ai.paste.base_url", |s| {
+                s.ai.paste.base_url = "https://paste.example/?x".into();
+            }),
+            ("ai.paste.base_url", |s| {
+                s.ai.paste.base_url = "https://paste.example/#x".into();
+            }),
+            ("ai.paste.base_url", |s| {
+                s.ai.paste.base_url = "https://192.168.0.1/".into();
+            }),
+            ("ai.paste.expires", |s| s.ai.paste.expires = "2weeks".into()),
             ("spoiler.default_game", |s| {
                 s.spoiler.default_game = "x.".into();
             }),
@@ -1029,6 +1068,9 @@ mod tests {
                 e.max_pending = 0;
                 e.max_pending_per_user = 0;
                 e.max_pending_per_command = 0;
+            }),
+            ("paste service below a path", |s| {
+                s.ai.paste.base_url = "https://example.org/privatebin".into();
             }),
             ("20 reply emotes per pool", |s| {
                 s.reply_emotes.denied = (0..20).map(|n| format!("Emöte{n}")).collect();
