@@ -497,26 +497,6 @@ async fn duplicate_of_reads_graphql_duplicate_reference() {
 }
 
 #[test]
-fn both_key_formats_parse() {
-    parse_private_key(TEST_PRIVATE_KEY_PEM).expect("pkcs1");
-    parse_private_key(include_str!("fixtures/test_key_pkcs8.pem")).expect("pkcs8");
-    assert!(matches!(
-        parse_private_key("garbage"),
-        Err(KeyError::Pem(_))
-    ));
-}
-
-#[test]
-fn repo_validation() {
-    for good in ["o/r", "Chronophylos/twitch-1337", "a-b/c_d.e"] {
-        assert!(is_valid_repo(good), "{good}");
-    }
-    for bad in ["", "o", "o/", "/r", "o/r/x", "o /r", "o/..", "o/r\n"] {
-        assert!(!is_valid_repo(bad), "{bad:?}");
-    }
-}
-
-#[test]
 fn error_message_is_sanitized_and_truncated() {
     let long = format!("bad\u{1b}[31m\nthing {}", "x".repeat(300));
     let message = sanitize_message(&long);

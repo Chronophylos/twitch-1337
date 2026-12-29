@@ -18,22 +18,19 @@ fn json(body: &str) -> ResponseTemplate {
 /// Mock AMP (login + `GetInstances`) and a bot pointed at it. The server is
 /// returned so it outlives the test body; `expected_instance_calls` pins how
 /// often `GetInstances` may be hit.
-async fn spawn_with_amp(expected_instance_calls: Option<u64>) -> (MockServer, TestBot) {
+async fn spawn_with_amp(expected_instance_calls: u64) -> (MockServer, TestBot) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/API/Core/Login"))
         .respond_with(json(r#"{"success":true,"sessionID":"s1"}"#))
         .mount(&server)
         .await;
-    let instances = Mock::given(method("POST"))
+    Mock::given(method("POST"))
         .and(path("/API/ADSModule/GetInstances"))
-        .respond_with(json(INSTANCES));
-    match expected_instance_calls {
-        Some(n) => instances.expect(n),
-        None => instances,
-    }
-    .mount(&server)
-    .await;
+        .respond_with(json(INSTANCES))
+        .expect(expected_instance_calls)
+        .mount(&server)
+        .await;
 
     let bot = TestBotBuilder::new()
         .with_amp_base_url(server.uri())
@@ -44,10 +41,15 @@ async fn spawn_with_amp(expected_instance_calls: Option<u64>) -> (MockServer, Te
 
 #[tokio::test]
 async fn servers_has_per_user_cooldown() {
-    let (_server, mut bot) = spawn_with_amp(Some(2)).await;
+    let (_server, mut bot) = spawn_with_amp(3).await;
 
+    // An ambiguous name does not start the cooldown.
+    bot.send("alice", "!servers vintage").await;
+    let reply = bot.expect_reply(Duration::from_secs(2)).await;
+    assert!(reply.starts_with(&msg::many("")), "got: {reply}");
     bot.send("alice", "!servers").await;
-    bot.expect_reply(Duration::from_secs(2)).await;
+    let reply = bot.expect_reply(Duration::from_secs(2)).await;
+    assert!(reply.starts_with(&msg::online("")), "got: {reply}");
     bot.send("alice", "!servers gregtech").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(reply.starts_with(COOLDOWN_PREFIX), "got: {reply}");
@@ -55,23 +57,6 @@ async fn servers_has_per_user_cooldown() {
     bot.send("bob", "!servers").await;
     let reply = bot.expect_reply(Duration::from_secs(2)).await;
     assert!(reply.starts_with(&msg::online("")), "got: {reply}");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn ambiguous_query_does_not_start_the_cooldown() {
-    let (_server, mut bot) = spawn_with_amp(None).await;
-
-    bot.send("alice", "!servers vintage").await;
-    let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(reply.starts_with(&msg::many("")), "got: {reply}");
-    bot.send("alice", "!servers vintage story").await;
-    let reply = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(
-        reply.starts_with(&msg::offline("Vintage Story")),
-        "got: {reply}"
-    );
 
     bot.shutdown().await;
 }

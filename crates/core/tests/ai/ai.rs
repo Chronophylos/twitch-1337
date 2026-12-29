@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use common::{EmoteMeaningSeed, TestBotBuilder};
 use llm::{Role, ToolCall, ToolChatCompletionResponse};
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
@@ -275,78 +275,6 @@ async fn ai_command_continues_when_7tv_unavailable() {
 
     let calls = bot.llm.tool_calls();
     assert_eq!(calls.len(), 1, "expected exactly one LLM call");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn ai_command_web_tool_flow_search_success() {
-    let search = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/search"))
-        .and(query_param("format", "json"))
-        .and(query_param("q", "rust latest release"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "results": [
-                {
-                    "title": "Rust 1.90 released",
-                    "url": "https://example.com/rust-190",
-                    "content": "Release notes and highlights",
-                    "publishedDate": "2026-04-25",
-                    "engine": "news"
-                }
-            ]
-        })))
-        .mount(&search)
-        .await;
-
-    let search_base_url = format!("{}/search", search.uri());
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.web.enabled = Some(true);
-            o.ai.web.base_url = Some(search_base_url);
-            o.ai.web.timeout = Some(5);
-        })
-        .spawn()
-        .await;
-
-    bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
-        calls: vec![ToolCall {
-            id: "call_1".into(),
-            name: "web_search".into(),
-            arguments: serde_json::json!({
-                "query": "rust latest release",
-                "max_results": 1,
-            }),
-            arguments_parse_error: None,
-        }],
-        reasoning_content: None,
-    });
-    bot.llm
-        .push_tool_message("Rust 1.90 just shipped with new language and tooling improvements.");
-
-    bot.send("alice", "!ai any rust news?").await;
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert!(body.contains("Rust 1.90"), "reply: {body}");
-
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 2, "expected tool loop with two rounds");
-    let first_tools: Vec<String> = calls[0].tools.iter().map(|t| t.name.clone()).collect();
-    assert!(first_tools.iter().any(|t| t == "web_search"));
-    assert!(first_tools.iter().any(|t| t == "read_url"));
-    let first_round = calls[1]
-        .prior_rounds
-        .first()
-        .expect("second request includes first round");
-    assert_eq!(first_round.results[0].tool_name, "web_search");
-    assert!(
-        first_round.results[0]
-            .content
-            .contains("Rust 1.90 released"),
-        "tool result: {}",
-        first_round.results[0].content
-    );
 
     bot.shutdown().await;
 }

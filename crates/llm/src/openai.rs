@@ -909,6 +909,14 @@ mod tests {
         };
         assert!(!error.is_empty());
         assert_eq!(returned_raw, raw);
+
+        let (_, err) = parse_tool_call_arguments("save_memory", "X", &"x".repeat(1024));
+        let Some(ToolArgsError::Provider { raw, .. }) = err else {
+            panic!("expected Provider variant");
+        };
+        assert!(raw.starts_with(&"x".repeat(512)), "{raw}");
+        assert!(raw.contains("more chars"), "{raw}");
+        assert!(raw.chars().count() < 1024, "{raw}");
     }
 
     #[test]
@@ -925,22 +933,6 @@ mod tests {
         assert!(detail.contains("502"));
         assert!(detail.contains("upstream boom"));
         assert!(detail.contains("acme"));
-    }
-
-    #[test]
-    fn parse_tool_call_arguments_truncates_oversized_raw() {
-        let raw = "x".repeat(1024);
-        let (_, err) = parse_tool_call_arguments("save_memory", "X", &raw);
-        let err = err.expect("parse error must be set");
-        let ToolArgsError::Provider {
-            raw: returned_raw, ..
-        } = err
-        else {
-            panic!("expected Provider variant");
-        };
-        assert!(returned_raw.starts_with(&"x".repeat(512)));
-        assert!(returned_raw.contains("more chars"));
-        assert!(returned_raw.chars().count() < raw.chars().count());
     }
 
     #[test]

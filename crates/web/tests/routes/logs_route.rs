@@ -79,7 +79,7 @@ async fn owner_page_applies_filters_and_keeps_them_in_poll_url() {
     let (status, body) = get(
         state,
         Role::Owner,
-        "/logs?level=warn&target=core::ai",
+        "/logs?level=warn&target=core::ai&q=error%20event",
         false,
     )
     .await;
@@ -89,7 +89,7 @@ async fn owner_page_applies_filters_and_keeps_them_in_poll_url() {
     // askama escapes `&` in the attribute as `&#38;`.
     assert!(
         body.contains(&format!(
-            "/logs?after={last}&#38;level=warn&#38;target=core%3A%3Aai"
+            "/logs?after={last}&#38;level=warn&#38;target=core%3A%3Aai&#38;q=error%20event"
         )),
         "poll URL keeps the filters: {body}"
     );

@@ -143,19 +143,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn record_fire_increments_counter() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
-        let now = Timestamp::now();
-        s.record_fire("a", now).await;
-        s.record_fire("a", now).await;
-        let snap = s.snapshot(now).await;
-        let r = snap.get("a").expect("present");
-        assert_eq!(r.fires_today, 2);
-        assert_eq!(r.last_fired_at, Some(now));
-    }
-
-    #[tokio::test]
     async fn rollover_resets_fires_today() {
         let dir = tempfile::tempdir().expect("tmp");
         let s = ScheduleRuntimeStore::open(dir.path()).unwrap();
@@ -163,6 +150,7 @@ mod tests {
         let day2 = "2026-05-29T12:00:00Z".parse::<Timestamp>().unwrap();
         s.record_fire("a", day1).await;
         s.record_fire("a", day1).await;
+        assert_eq!(s.snapshot(day1).await["a"].fires_today, 2);
         s.record_fire("a", day2).await;
         let r = s.snapshot(day2).await.get("a").cloned().expect("present");
         assert_eq!(r.fires_today, 1);

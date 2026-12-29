@@ -586,6 +586,7 @@ mod tests {
                 json(r#"{"Title":"Instance Unavailable","Message":"Module not ready"}"#),
             ),
         ] {
+            eprintln!("{label}");
             let server = MockServer::start().await;
             let base = "/API/ADSModule/Servers/abc/API/Core";
             Mock::given(method("POST"))

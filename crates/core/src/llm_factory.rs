@@ -644,32 +644,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn openai_listing_sorts_ids_without_filtering_model_types() {
-        crate::install_crypto_provider();
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/models"))
-            .and(request_header("authorization", "Bearer alt-key"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "object": "list",
-                "data": [
-                    { "id": "tts-1", "object": "model", "created": 1686935002, "owned_by": "openai" },
-                    { "id": "gpt-5", "object": "model", "created": 1686935002, "owned_by": "openai" },
-                    { "id": "text-embedding-3-large", "object": "model", "created": 1686935002, "owned_by": "openai" }
-                ]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut prof = p("draft", AiProvider::OpenAi, "unused");
-        prof.base_url = Some(server.uri());
-
-        let models = listing_registry().list_models(&prof).await.unwrap();
-        let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
-        assert_eq!(ids, ["gpt-5", "text-embedding-3-large", "tts-1"]);
-    }
-
-    #[tokio::test]
     async fn model_listing_is_sorted_and_truncated_to_two_thousand() {
         crate::install_crypto_provider();
         let server = MockServer::start().await;
@@ -686,6 +660,7 @@ mod tests {
             .collect();
         Mock::given(method("GET"))
             .and(path("/models"))
+            .and(request_header("authorization", "Bearer alt-key"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "object": "list",
                 "data": data

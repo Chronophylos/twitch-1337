@@ -1139,15 +1139,11 @@ mod tests {
     #[tokio::test]
     async fn write_scratch_full_enforced_in_store() {
         let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(
-            dir.path(),
-            handle_with_caps(Caps {
-                max_scratch_files: 1,
-                ..Caps::default()
-            }),
-        )
-        .await
-        .unwrap();
+        let handle = handle_with_caps(Caps {
+            max_scratch_files: 1,
+            ..Caps::default()
+        });
+        let store = MemoryStore::open(dir.path(), handle.clone()).await.unwrap();
         store
             .write_scratch(
                 &FileKind::Scratch {
@@ -1170,17 +1166,20 @@ mod tests {
             .await
             .unwrap();
         // A second distinct slug must fail.
+        let second = FileKind::Scratch {
+            slug: "second".into(),
+        };
         let err = store
-            .write_scratch(
-                &FileKind::Scratch {
-                    slug: "second".into(),
-                },
-                "x",
-                Some("1"),
-            )
+            .write_scratch(&second, "x", Some("1"))
             .await
             .unwrap_err();
         assert!(matches!(err, WriteError::ScratchFull));
+
+        // A raised cap applies to the open store.
+        let mut raised = Settings::clone(&handle.load());
+        raised.ai.memory.max_scratch_files = 2;
+        handle.store(Arc::new(raised));
+        store.write_scratch(&second, "x", Some("1")).await.unwrap();
     }
 
     #[tokio::test]
@@ -1660,25 +1659,5 @@ mod tests {
 
         let err = store.delete_scratch("legacy-2026-05-08").await.unwrap_err();
         assert!(matches!(err, WriteError::InvalidSlug));
-    }
-
-    /// Verify that `MemoryStore::caps()` reflects settings changes published
-    /// after construction — i.e., the store holds a live handle, not a snapshot.
-    #[tokio::test]
-    async fn memory_store_caps_rebind_live() {
-        let dir = tempfile::tempdir().unwrap();
-        let handle = test_handle();
-        let store = MemoryStore::open(dir.path(), handle.clone()).await.unwrap();
-        let bumped = store.caps().soul_bytes + 1;
-
-        let mut new_settings = Settings::compiled_defaults();
-        new_settings.ai.memory.soul_bytes = bumped;
-        handle.store(Arc::new(new_settings));
-
-        assert_eq!(
-            store.caps().soul_bytes,
-            bumped,
-            "store must reflect live settings update"
-        );
     }
 }

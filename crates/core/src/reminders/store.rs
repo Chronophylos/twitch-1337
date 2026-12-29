@@ -475,8 +475,7 @@ mod tests {
         );
     }
 
-    use crate::settings::audit::MemoryAuditLog;
-    use crate::settings::{Actor, Settings, SettingsOverrides, SettingsStore};
+    use crate::settings::Settings;
     use async_trait::async_trait;
     use parking_lot::RwLock;
 
@@ -633,12 +632,12 @@ mod tests {
     #[tokio::test]
     async fn ownership_and_cap_follow_ids_not_login_snapshots() {
         let dir = tempfile::tempdir().unwrap();
-        let mut defaults = Settings::compiled_defaults();
-        defaults.reminders.max_pending_per_setter = 1;
-        let handle =
-            ReminderHandle::load(dir.path(), SettingsHandle::from_settings(defaults), clock())
-                .await
-                .unwrap();
+        let mut settings = Settings::compiled_defaults();
+        settings.reminders.max_pending_per_setter = 1;
+        let settings_handle = SettingsHandle::from_settings(settings.clone());
+        let handle = ReminderHandle::load(dir.path(), settings_handle.clone(), clock())
+            .await
+            .unwrap();
         let id = add(&handle, 60).await.unwrap();
         assert!(matches!(
             handle
@@ -691,6 +690,18 @@ mod tests {
             handle.delete(different, "99", true).await,
             Err(ReminderError::NotFound)
         ));
+
+        // A raised cap applies at once; a lowered one keeps what is pending.
+        settings.reminders.max_pending_per_setter = 2;
+        settings_handle.store(Arc::new(settings.clone()));
+        add(&handle, 61).await.unwrap();
+        settings.reminders.max_pending_per_setter = 1;
+        settings_handle.store(Arc::new(settings));
+        assert!(matches!(
+            add(&handle, 62).await,
+            Err(ReminderError::LimitReached)
+        ));
+        assert_eq!(handle.list("1").await.len(), 2);
     }
 
     #[tokio::test]
@@ -714,40 +725,6 @@ mod tests {
         assert_eq!(ids, (1..=20).collect());
         assert_eq!(limits, 1);
         assert_eq!(open(dir.path()).await.list("1").await.len(), 20);
-    }
-
-    #[tokio::test]
-    async fn settings_store_changes_cap_live_without_eviction() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, settings) =
-            SettingsStore::open(dir.path(), Arc::new(MemoryAuditLog::new()), "test_chan").unwrap();
-        let handle = ReminderHandle::load(dir.path(), settings, clock())
-            .await
-            .unwrap();
-        add(&handle, 60).await.unwrap();
-        add(&handle, 61).await.unwrap();
-        for (cap, allowed) in [(1, false), (3, true)] {
-            let mut patch = SettingsOverrides::default();
-            patch.reminders.max_pending_per_setter = Some(cap);
-            store
-                .apply(
-                    patch,
-                    Actor {
-                        user_id: "9".into(),
-                        user_login: "moduser".into(),
-                    },
-                )
-                .await
-                .unwrap();
-            let result = add(&handle, 62).await;
-            if allowed {
-                assert!(result.is_ok());
-            } else {
-                assert!(matches!(result, Err(ReminderError::LimitReached)));
-                assert_eq!(handle.list("1").await.len(), 2);
-            }
-        }
-        assert_eq!(open(dir.path()).await.list("1").await.len(), 3);
     }
 
     #[tokio::test]

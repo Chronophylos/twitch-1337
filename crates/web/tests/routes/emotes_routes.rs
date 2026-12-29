@@ -217,6 +217,10 @@ async fn emotes_usage_load_more_pages_by_cursor() {
         "status swapped out of band; got {frag}"
     );
     assert!(next_href(&frag).is_none(), "nothing left to load");
+    assert!(
+        frag.contains("all 250"),
+        "the total ignores the cursor; got {frag}"
+    );
 
     let mut all: Vec<String> = first.into_iter().chain(second).collect();
     all.sort();

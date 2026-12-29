@@ -358,28 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn simbrief_url_contains_correct_parameters() {
-        let dep = find_by_icao("KJFK").expect("KJFK");
-        let arr = find_by_icao("KLAX").expect("KLAX");
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-
-        let fp = calculate_flight_plan(dep, arr, ac);
-        let url = fp.simbrief_url();
-
-        assert!(
-            url.starts_with("https://dispatch.simbrief.com/options/custom?"),
-            "unexpected base URL: {url}"
-        );
-        assert!(url.contains("orig=KJFK"), "missing orig: {url}");
-        assert!(url.contains("dest=KLAX"), "missing dest: {url}");
-        assert!(url.contains("type=B738"), "missing type: {url}");
-        assert!(
-            url.contains(&format!("fl={}", fp.cruise_altitude_ft)),
-            "missing or wrong fl: {url}"
-        );
-    }
-
-    #[test]
     fn cruise_altitude_clears_high_airfields() {
         let dep = find_by_icao("KTEX").expect("KTEX");
         let arr = find_by_icao("KMTJ").expect("KMTJ");

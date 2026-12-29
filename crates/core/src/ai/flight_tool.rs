@@ -473,9 +473,12 @@ mod tests {
         );
         let url = v["simbrief_url"].as_str().expect("simbrief_url");
         assert!(
-            url.contains("orig=EDDF") && url.contains("dest=EGLL"),
+            url.starts_with("https://dispatch.simbrief.com/options/custom?"),
             "{url}"
         );
+        for param in ["orig=EDDF", "dest=EGLL", "type=B738"] {
+            assert!(url.contains(param), "{param}: {url}");
+        }
     }
 
     #[tokio::test]

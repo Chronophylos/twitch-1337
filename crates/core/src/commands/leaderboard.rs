@@ -272,22 +272,6 @@ mod tests {
     }
 
     #[test]
-    fn dashboard_appends_the_public_page_link() {
-        let url = page_url("https://bot.example/");
-        assert_eq!(url, "https://bot.example/1337");
-
-        let reply = format_top(&twelve(), Some(&url));
-        assert!(
-            reply.ends_with(&format!(
-                "{}{}",
-                msg::place(10, "p10", 1000),
-                msg::link("https://bot.example/1337")
-            )),
-            "{reply}"
-        );
-    }
-
-    #[test]
     fn max_length_logins_and_public_url_keep_first_and_link() {
         // Ten maximum-length (25-char) Twitch logins and the longest accepted
         // public URL. Lower places must yield before either #1 or the link.
@@ -299,7 +283,9 @@ mod tests {
         let public_url = format!("https://bot.example/{}", "a".repeat(236));
         assert_eq!(public_url.len(), 256);
 
-        let reply = format_top(&board(&refs), Some(&page_url(&public_url)));
+        // A slash at the end of `public_url` is not doubled.
+        let page = page_url(&format!("{public_url}/"));
+        let reply = format_top(&board(&refs), Some(&page));
 
         assert!(
             fits_outbound_reply(&reply),

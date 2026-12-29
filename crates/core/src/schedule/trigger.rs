@@ -303,6 +303,12 @@ mod tests {
                 &["29 00:00 CEST"],
             ),
             (
+                "before a window spanning midnight",
+                interval(60, &[], Some((22, 2))),
+                "2026-05-28 09:30",
+                &["28 22:00 CEST"],
+            ),
+            (
                 "today is an allowed day",
                 interval(60, tue_thu, None),
                 "2026-05-28 17:30",
@@ -456,17 +462,6 @@ mod tests {
                 &["29 03:00 CEST", "29 04:00 CEST"],
             ),
         ]);
-    }
-
-    #[test]
-    fn in_window_helper() {
-        assert!(in_window(t(10, 0), None, None));
-        assert!(in_window(t(10, 0), Some(t(9, 0)), Some(t(11, 0))));
-        assert!(!in_window(t(8, 0), Some(t(9, 0)), Some(t(11, 0))));
-        // Wraps midnight 22:00–02:00:
-        assert!(in_window(t(23, 0), Some(t(22, 0)), Some(t(2, 0))));
-        assert!(in_window(t(1, 0), Some(t(22, 0)), Some(t(2, 0))));
-        assert!(!in_window(t(10, 0), Some(t(22, 0)), Some(t(2, 0))));
     }
 
     #[test]

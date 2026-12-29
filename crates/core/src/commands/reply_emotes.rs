@@ -84,7 +84,6 @@ pub fn cooldown_reply(settings: &SettingsHandle, remaining: Duration) -> String 
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
     use crate::settings::Settings;
 

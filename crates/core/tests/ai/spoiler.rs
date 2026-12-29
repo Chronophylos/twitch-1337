@@ -156,8 +156,14 @@ async fn explicit_game_argument_is_used() {
     let mut fx = spawn("dec", ok_decision(), html_page()).await;
     let url = fx.page_url();
 
+    // As a reply, the link comes from the parent message.
     fx.bot
-        .send("alice", &format!("!spoiler {url} Elden Ring"))
+        .send_reply(
+            "alice",
+            "@bob !spoiler Elden Ring",
+            "bob",
+            &format!("schaut mal {url} krass"),
+        )
         .await;
     let reply = fx.bot.expect_reply(WAIT).await;
     assert_eq!(reply, verdict_msg::story("Elden Ring", 92));
@@ -182,27 +188,6 @@ async fn invalid_game_name_is_rejected_without_call() {
 
     // Not charged: a valid call right after goes through.
     fx.bot.send("alice", &format!("!spoiler {url}")).await;
-    assert_eq!(
-        fx.bot.expect_reply(WAIT).await,
-        verdict_msg::story("GTA 6", 92)
-    );
-
-    fx.bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn url_from_reply_parent() {
-    let mut fx = spawn("dec", ok_decision(), html_page()).await;
-    let url = fx.page_url();
-
-    fx.bot
-        .send_reply(
-            "alice",
-            "@bob !spoiler",
-            "bob",
-            &format!("schaut mal {url} krass"),
-        )
-        .await;
     assert_eq!(
         fx.bot.expect_reply(WAIT).await,
         verdict_msg::story("GTA 6", 92)

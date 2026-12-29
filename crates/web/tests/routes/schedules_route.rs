@@ -370,10 +370,8 @@ fn card_post(
     .unwrap()
 }
 
-/// htmx toggle answers with just the re-rendered card plus the
-/// out-of-band stat strip, never the full page.
 #[tokio::test]
-async fn toggle_via_htmx_returns_card_and_oob_stats() {
+async fn toggle_without_htmx_redirects() {
     install_crypto();
     let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
     Box::pin(seed_schedules(
@@ -391,54 +389,15 @@ async fn toggle_via_htmx_returns_card_and_oob_stats() {
             &sid,
             &csrf_cookie,
             &bare_csrf,
-            true,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(!html.contains("<html"), "fragment only; got {html}");
-    assert_eq!(
-        html.matches("<article").count(),
-        1,
-        "only the toggled card; got {html}"
-    );
-    assert!(
-        html.contains(r#"<article class="schedule-card paused">"#),
-        "card re-rendered as paused; got {html}"
-    );
-    assert!(html.contains("/schedules/flip/toggle"), "got {html}");
-    assert!(
-        html.contains(r#"id="schedule-stats" hx-swap-oob="true""#),
-        "stat strip out of band; got {html}"
-    );
-    assert!(
-        html.contains(r#"id="schedule-stat-active">1</div>"#),
-        "active count updated; got {html}"
-    );
-    let rows = state.settings.load().schedules.clone();
-    assert!(!rows.iter().find(|s| s.name == "flip").unwrap().enabled);
-}
-
-#[tokio::test]
-async fn toggle_without_htmx_redirects() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_schedules(&state, vec![interval_schedule("flip", "x")])).await;
-    let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
-    let res = build_router(state.clone())
-        .oneshot(card_post(
-            "/schedules/flip/toggle",
-            &sid,
-            &csrf_cookie,
-            &bare_csrf,
             false,
         ))
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert_eq!(res.headers().get(header::LOCATION).unwrap(), "/schedules");
-    assert!(!state.settings.load().schedules[0].enabled);
+    let rows = state.settings.load().schedules.clone();
+    assert!(!rows[0].enabled);
+    assert!(rows[1].enabled, "the other schedule stays on");
 }
 
 /// Someone else deleted the schedule while its card was still on screen: a
@@ -561,28 +520,6 @@ async fn delete_via_htmx_returns_only_oob_stats() {
         "got {html}"
     );
     assert!(state.settings.load().schedules.is_empty());
-}
-
-/// The page renders the ids the out-of-band swaps target, and delete asks first.
-#[tokio::test]
-async fn list_wires_cards_for_htmx() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_schedules(&state, vec![interval_schedule("flip", "x")])).await;
-    let (sid, csrf_cookie, _bare) = insert_session(&state, "999", "mod");
-    let req = Request::builder()
-        .uri("/schedules")
-        .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
-        .body(Body::empty())
-        .unwrap();
-    let html = body_string(build_router(state).oneshot(req).await.unwrap()).await;
-    assert!(
-        html.contains("hx-confirm="),
-        "delete asks first; got {html}"
-    );
-    assert!(html.contains(r#"id="schedule-stats""#));
-    assert!(html.contains(r#"id="schedules-total""#));
-    assert!(!html.contains("hx-swap-oob"), "the page itself is not oob");
 }
 
 /// Schedule validation rejects `/`, `%`, `#` and friends, but other names

@@ -616,12 +616,17 @@ mod tests {
             " a/b",
             "a/b ",
             "a b/c",
+            "o/..",
+            "o/r\n",
         ] {
             let mut cfg = Configuration::test_default();
             cfg.github = Some(github(bad, key));
             let err = validate_config(&cfg).expect_err(bad);
             assert!(err.to_string().contains("github.repo"), "{bad}: {err}");
         }
+        let mut cfg = Configuration::test_default();
+        cfg.github = Some(github("a-b/c_d.e", key));
+        validate_config(&cfg).expect("-, _ and . accepted");
     }
 
     #[test]

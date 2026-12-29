@@ -307,6 +307,7 @@ async fn explicit_trigger_on_mouth_reply_runs_once() {
             "Replied-to message:",
         ),
     ] {
+        eprintln!("{text}");
         let bot = TestBotBuilder::new()
             .with_ai()
             .with_fake_mouth(mouth, login, id, "spoken")

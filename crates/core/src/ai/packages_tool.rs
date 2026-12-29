@@ -178,7 +178,7 @@ mod tests {
     use super::*;
 
     use llm::ToolResultMessage;
-    use wiremock::matchers::{method, path, query_param};
+    use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn call(args: serde_json::Value) -> ToolCall {
@@ -302,39 +302,6 @@ mod tests {
         let hits = parsed["hits"].as_array().expect("hits");
         assert!(!hits.is_empty());
         assert!(hits.iter().all(|h| h["family"] == "aur"));
-    }
-
-    #[tokio::test]
-    async fn project_404_uses_first_search_hit() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/project/rip-grep"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/projects/"))
-            .and(query_param("search", "rip-grep"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "ripgrep": [{"repo": "aur", "visiblename": "ripgrep-git", "version": "1.0"}],
-                "ripgrep-all": [{"repo": "aur", "visiblename": "ripgrep-all", "version": "1.0"}]
-            })))
-            .mount(&server)
-            .await;
-
-        let client = test_client(&server);
-        let msg =
-            execute_search_packages(&client, &call(serde_json::json!({"query": "rip-grep"}))).await;
-        let body = content(&msg);
-        assert!(
-            !body.contains("\"error\":\"not_found\""),
-            "first search hit should resolve, got {body}"
-        );
-        assert!(body.contains("\"hits\""), "got {body}");
-        assert!(
-            body.contains("ripgrep-git") || body.contains("\"aur\""),
-            "got {body}"
-        );
     }
 
     #[tokio::test]

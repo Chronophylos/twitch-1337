@@ -78,6 +78,7 @@ async fn script_result_decides_the_reply() {
         ),
     ];
     for (i, (label, script, expected)) in cases.into_iter().enumerate() {
+        eprintln!("{label}");
         let reply = run(
             &mut bot,
             &format!("viewer{i}"),
