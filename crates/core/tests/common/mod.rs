@@ -4,7 +4,6 @@
     reason = "shared by several test binaries; each uses a different subset"
 )]
 
-pub mod fake_adsb_provider;
 pub mod fake_clock;
 pub mod fake_llm;
 pub mod fake_transport;

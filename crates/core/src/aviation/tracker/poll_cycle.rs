@@ -26,7 +26,7 @@ use super::schedule::PollReadiness;
 
 /// How to look up ADS-B for one Due Tracked Flight. Owns the hex-vs-callsign
 /// choice that becomes `Observation.used_hex`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AdsbLookup {
     Hex {
         hex: String,
@@ -344,74 +344,87 @@ mod tests {
     }
 
     #[test]
-    fn plan_hex_identifier_uses_hex_lookup() {
-        let mut flight = pending_flight();
-        flight.identifier = FlightIdentifier::Hex("3C6589".to_string());
-        flight.callsign = None;
-        flight.alias_callsigns.clear();
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::Hex { hex } => assert_eq!(hex, "3C6589"),
-            other => panic!("expected Hex, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn plan_assigned_hex_with_source_uses_hex_lookup() {
-        let mut flight = pending_flight();
-        flight.hex = Some("3C6589".to_string());
-        flight.hex_source = Some(HexSource::Adsb);
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::Hex { hex } => assert_eq!(hex, "3C6589"),
-            other => panic!("expected Hex, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn plan_pending_callsign_uses_callsign_candidates() {
-        let flight = pending_flight();
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::Callsigns {
-                candidates,
-                preferred_hex: None,
-                hex_fallback: None,
-                hex_fallback_on_error: false,
-            } => {
-                assert_eq!(candidates, vec!["DLH1234".to_string()]);
-            }
-            other => panic!("expected Callsigns, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn plan_empty_callsigns_is_none() {
-        let mut flight = pending_flight();
-        flight.callsign = None;
-        flight.alias_callsigns.clear();
-        // Callsign identifier still pushes itself — clear to Hex-less empty via empty callsign id
-        flight.identifier = FlightIdentifier::Callsign(String::new());
-        // Empty identifier string: push skips empty → None
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::None => {}
-            other => panic!("expected None, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn plan_iata_that_is_also_valid_hex_sets_hex_fallback() {
-        let flight = hex_shaped_iata_flight();
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::Callsigns {
-                candidates,
-                preferred_hex,
-                hex_fallback,
-                hex_fallback_on_error,
-            } => {
-                assert!(!hex_fallback_on_error);
-                assert!(candidates.iter().any(|c| c == "DE1513"));
-                assert_eq!(preferred_hex, None);
-                assert_eq!(hex_fallback.as_deref(), Some("DE1513"));
-            }
-            other => panic!("expected Callsigns, got {other:?}"),
+    fn plan_follows_what_is_known_about_the_flight() {
+        let hex = |hex: &str| AdsbLookup::Hex {
+            hex: hex.to_owned(),
+        };
+        // An empty identifier adds no callsign candidate.
+        let without_callsigns = |flight: TrackedFlight| TrackedFlight {
+            identifier: FlightIdentifier::Callsign(String::new()),
+            callsign: None,
+            alias_callsigns: Vec::new(),
+            ..flight
+        };
+        let aviationstack_lookup = || AdsbLookup::Callsigns {
+            candidates: vec!["DLH1234".to_owned()],
+            preferred_hex: None,
+            hex_fallback: Some("44006E".to_owned()),
+            hex_fallback_on_error: true,
+        };
+        for (label, flight, expected) in [
+            (
+                "tracked by hex",
+                TrackedFlight {
+                    identifier: FlightIdentifier::Hex("3C6589".to_owned()),
+                    ..without_callsigns(pending_flight())
+                },
+                hex("3C6589"),
+            ),
+            (
+                "hex assigned by ADS-B",
+                TrackedFlight {
+                    hex: Some("3C6589".to_owned()),
+                    hex_source: Some(HexSource::Adsb),
+                    ..pending_flight()
+                },
+                hex("3C6589"),
+            ),
+            (
+                "pending callsign",
+                pending_flight(),
+                AdsbLookup::Callsigns {
+                    candidates: vec!["DLH1234".to_owned()],
+                    preferred_hex: None,
+                    hex_fallback: None,
+                    hex_fallback_on_error: false,
+                },
+            ),
+            (
+                "neither hex nor callsign",
+                without_callsigns(pending_flight()),
+                AdsbLookup::None,
+            ),
+            (
+                "IATA number that is also a valid hex",
+                hex_shaped_iata_flight(),
+                AdsbLookup::Callsigns {
+                    candidates: vec!["DE1513".to_owned()],
+                    preferred_hex: None,
+                    hex_fallback: Some("DE1513".to_owned()),
+                    hex_fallback_on_error: false,
+                },
+            ),
+            (
+                "Aviationstack hex, pending",
+                aviationstack_hex_flight(),
+                aviationstack_lookup(),
+            ),
+            (
+                "Aviationstack hex, confirmed",
+                TrackedFlight {
+                    target_confirmation: TargetConfirmation::InferredByAssignedHex,
+                    last_seen: Some(dt("2026-04-18T12:00:00Z")),
+                    ..aviationstack_hex_flight()
+                },
+                aviationstack_lookup(),
+            ),
+            (
+                "Aviationstack hex without callsigns",
+                without_callsigns(aviationstack_hex_flight()),
+                hex("44006E"),
+            ),
+        ] {
+            assert_eq!(plan_adsb_lookup(&flight), expected, "{label}");
         }
     }
 
@@ -450,43 +463,6 @@ mod tests {
         flight.hex = Some("44006E".to_string());
         flight.hex_source = Some(HexSource::AviationStack);
         flight
-    }
-
-    #[test]
-    fn plan_aviationstack_hex_polls_callsigns_first_with_hex_fallback() {
-        for confirmed in [false, true] {
-            let mut flight = aviationstack_hex_flight();
-            if confirmed {
-                flight.target_confirmation = TargetConfirmation::InferredByAssignedHex;
-                flight.last_seen = Some(dt("2026-04-18T12:00:00Z"));
-            }
-            match plan_adsb_lookup(&flight) {
-                AdsbLookup::Callsigns {
-                    candidates,
-                    preferred_hex,
-                    hex_fallback,
-                    hex_fallback_on_error,
-                } => {
-                    assert!(hex_fallback_on_error);
-                    assert_eq!(candidates, vec!["DLH1234".to_string()]);
-                    assert_eq!(preferred_hex, None);
-                    assert_eq!(hex_fallback.as_deref(), Some("44006E"));
-                }
-                other => panic!("expected Callsigns, got {other:?}"),
-            }
-        }
-    }
-
-    #[test]
-    fn plan_aviationstack_hex_without_callsigns_uses_hex() {
-        let mut flight = aviationstack_hex_flight();
-        flight.identifier = FlightIdentifier::Callsign(String::new());
-        flight.callsign = None;
-        flight.alias_callsigns.clear();
-        match plan_adsb_lookup(&flight) {
-            AdsbLookup::Hex { hex } => assert_eq!(hex, "44006E"),
-            other => panic!("expected Hex, got {other:?}"),
-        }
     }
 
     #[tokio::test]

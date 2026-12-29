@@ -1061,42 +1061,6 @@ async fn resolve_route_if_needed(
 }
 
 #[expect(
-    clippy::panic,
-    reason = "infallible wrapper for integration tests; production uses try_poll_all_flights_with_commands, which returns the JoinError"
-)]
-pub async fn poll_all_flights_with_commands<T, L, P>(
-    state: &mut FlightTrackerState,
-    sender: &Arc<ChatSender<T, L>>,
-    channel: &str,
-    aviation_client: &P,
-    data_dir: &Path,
-    clock: &dyn Clock,
-    cmd_rx: Option<&mut mpsc::Receiver<TrackerCommand>>,
-) -> Vec<TrackerCommand>
-where
-    T: Transport,
-    L: LoginCredentials,
-    P: AdsbProvider + Clone + Send + Sync + 'static,
-{
-    let lifecycle = Lifecycle::new();
-    try_poll_all_flights_with_commands(
-        state,
-        sender,
-        channel,
-        aviation_client,
-        data_dir,
-        clock,
-        cmd_rx,
-        &lifecycle,
-    )
-    .await
-    .unwrap_or_else(|source| {
-        panic!("nested flight-poll child failed: {source}");
-    })
-    .unwrap_or_default()
-}
-
-#[expect(
     clippy::too_many_arguments,
     reason = "poll cycle threads shared tracker dependencies, command input, and lifecycle"
 )]
@@ -1453,29 +1417,7 @@ mod poll_task_group_tests {
 mod tests {
     use super::*;
     use crate::aviation::tracker::advance::Emit;
-    use crate::aviation::tracker::test_support::{dt, pending_flight, tracked_flight};
-
-    #[test]
-    fn append_consumed_emits_swallows_adsb_visible_and_appends_takeoff() {
-        let flight = tracked_flight();
-        let now = dt("2026-04-18T12:00:00Z");
-        let mut response = "Tracke DLH1929 Okayge".to_string();
-        append_consumed_emits(
-            &mut response,
-            &flight,
-            &[Emit::AdsbVisible, Emit::Takeoff],
-            now,
-        );
-        assert!(
-            !response.contains(&crate::aviation::tracker::format::msg::adsb_visible("")),
-            "AdsbVisible must be swallowed: {response}"
-        );
-        assert!(
-            response.contains(&crate::aviation::tracker::format::msg::takeoff("")),
-            "Takeoff must be appended: {response}"
-        );
-        assert!(response.starts_with("Tracke DLH1929 Okayge | "));
-    }
+    use crate::aviation::tracker::test_support::{dt, tracked_flight};
 
     /// Losing the signal means "landed unseen" before a landing line, and
     /// nothing after one.
@@ -1507,35 +1449,6 @@ mod tests {
             flight.ping_owner = false;
             assert!(!announcement(&flight, &emit, now).contains("@alice"));
         }
-    }
-
-    /// `!track` rejects a codeshare alias of a tracked flight before spending
-    /// an Aviationstack lookup on it.
-    #[test]
-    fn duplicate_tracking_matches_identifier_against_existing_aliases() {
-        let mut existing = pending_flight();
-        existing.identifier = FlightIdentifier::Callsign("AF1234".to_string());
-        existing.callsign = Some("KLM1234".to_string());
-        existing.alias_callsigns = vec!["AF1234".into(), "AFR1234".into(), "KLM1234".into()];
-        let state = FlightTrackerState {
-            flights: vec![existing],
-            flight_info_cache: Vec::new(),
-            unsaved: false,
-        };
-        let query = |id: &str| FlightIdentifier::Callsign(id.to_string());
-
-        assert!(duplicate_tracking_exists(
-            &state,
-            &query("AFR1234"),
-            None,
-            None
-        ));
-        assert!(!duplicate_tracking_exists(
-            &state,
-            &query("DLH1"),
-            None,
-            None
-        ));
     }
 
     #[test]

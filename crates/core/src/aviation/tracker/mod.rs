@@ -25,7 +25,6 @@ use tokio::time::Duration;
 use crate::aviation::AviationstackFlightMetadata;
 use crate::twitch::chat_sender::ReplyTo;
 
-pub use commands::poll_all_flights_with_commands;
 pub use loop_run::run_flight_tracker;
 
 /// User-facing wording for this module.

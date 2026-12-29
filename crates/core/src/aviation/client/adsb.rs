@@ -753,50 +753,65 @@ mod tests {
     }
 
     #[test]
-    fn merge_keeps_fresher_copy() {
-        let merged = merge_aircraft(vec![
-            vec![ac(Some("aaa111"), Some(1.0), Some(-30.0))],
-            vec![ac(Some("aaa111"), Some(30.0), Some(-5.0))],
-        ]);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].seen_pos, Some(1.0));
-    }
-
-    #[test]
-    fn merge_breaks_freshness_tie_by_rssi() {
-        let merged = merge_aircraft(vec![
-            vec![ac(Some("aaa111"), Some(1.0), Some(-30.0))],
-            vec![ac(Some("aaa111"), Some(2.0), Some(-5.0))],
-        ]);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].rssi, Some(-5.0));
-    }
-
-    #[test]
-    fn merge_missing_or_garbage_seen_pos_loses() {
-        for garbage in [None, Some(-1.0_f64), Some(f64::NAN), Some(f64::INFINITY)] {
-            let merged = merge_aircraft(vec![
-                vec![ac(Some("aaa111"), garbage, Some(-1.0))],
-                vec![ac(Some("aaa111"), Some(10.0), Some(-30.0))],
-            ]);
-            assert_eq!(merged.len(), 1);
-            assert_eq!(
-                merged[0].seen_pos,
-                Some(10.0),
-                "garbage {garbage:?} must lose"
-            );
+    fn merge_keeps_the_better_copy() {
+        // (seen_pos, rssi) of the first and the second backend's copy.
+        for (label, first, second, winner) in [
+            (
+                "the fresher copy beats a stronger signal",
+                (Some(1.0), -30.0),
+                (Some(30.0), -5.0),
+                0,
+            ),
+            (
+                "rssi breaks a freshness tie",
+                (Some(1.0), -30.0),
+                (Some(2.0), -5.0),
+                1,
+            ),
+            (
+                "missing seen_pos loses",
+                (None, -1.0),
+                (Some(10.0), -30.0),
+                1,
+            ),
+            (
+                "negative seen_pos loses",
+                (Some(-1.0), -1.0),
+                (Some(10.0), -30.0),
+                1,
+            ),
+            (
+                "NaN seen_pos loses",
+                (Some(f64::NAN), -1.0),
+                (Some(10.0), -30.0),
+                1,
+            ),
+            (
+                "infinite seen_pos loses",
+                (Some(f64::INFINITY), -1.0),
+                (Some(10.0), -30.0),
+                1,
+            ),
+            (
+                "a full tie keeps the first backend",
+                (Some(1.0), -10.0),
+                (Some(1.0), -10.0),
+                0,
+            ),
+        ] {
+            let copies = [("FIRST", first), ("SECOND", second)].map(|(name, (seen_pos, rssi))| {
+                NearbyAircraft {
+                    flight: Some(name.to_owned()),
+                    ..ac(Some("aaa111"), seen_pos, Some(rssi))
+                }
+            });
+            let expected = copies[winner].clone();
+            let merged = merge_aircraft(copies.map(|copy| vec![copy]).into());
+            assert_eq!(merged.len(), 1, "{label}");
+            assert_eq!(merged[0].flight, expected.flight, "{label}");
+            assert_eq!(merged[0].seen_pos, expected.seen_pos, "{label}");
+            assert_eq!(merged[0].rssi, expected.rssi, "{label}");
         }
-    }
-
-    #[test]
-    fn merge_tie_keeps_first_backend() {
-        let mut first = ac(Some("aaa111"), Some(1.0), Some(-10.0));
-        first.flight = Some("FIRST".to_owned());
-        let mut second = ac(Some("aaa111"), Some(1.0), Some(-10.0));
-        second.flight = Some("SECOND".to_owned());
-        let merged = merge_aircraft(vec![vec![first], vec![second]]);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged[0].flight.as_deref(), Some("FIRST"));
     }
 
     #[test]
