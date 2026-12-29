@@ -306,20 +306,22 @@ mod tests {
         }
     }
 
-    /// With only Aurora's account configured, Grok must not use it.
+    /// With only one account configured, the other agent must not use it.
     #[tokio::test]
     async fn each_agent_uses_only_its_own_account() {
-        for (grok, agent, expected) in [
-            (fake("grok_bot"), Agent::Aurora, Some("aurora_bot")),
-            (fake("grok_bot"), Agent::Grok, Some("grok_bot")),
-            (fake("grok_bot"), Agent::Utility, None),
-            (None, Agent::Aurora, Some("aurora_bot")),
-            (None, Agent::Grok, None),
+        let (aurora, grok) = (Some("aurora_bot"), Some("grok_bot"));
+        for (aurora, grok, agent, expected) in [
+            (aurora, grok, Agent::Aurora, aurora),
+            (aurora, grok, Agent::Grok, grok),
+            (aurora, grok, Agent::Utility, None),
+            (aurora, None, Agent::Aurora, aurora),
+            (aurora, None, Agent::Grok, None),
+            (None, grok, Agent::Aurora, None),
         ] {
-            let case = format!("{agent:?}, Grok configured: {}", grok.is_some());
+            let case = format!("{agent:?} with accounts {aurora:?}, {grok:?}");
             let router = MouthRouter {
-                aurora: fake("aurora_bot"),
-                grok,
+                aurora: aurora.and_then(fake),
+                grok: grok.and_then(fake),
             };
             assert_eq!(router.login_for(agent), expected, "{case}");
             let speaker = match router.speak(agent, req()).await.unwrap() {
