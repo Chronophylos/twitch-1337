@@ -1136,6 +1136,16 @@ mod tests {
         assert!(matches!(err, FetchError::Blocked { .. }), "{err:?}");
     }
 
+    #[tokio::test]
+    async fn public_service_client_refuses_an_internal_address() {
+        crate::install_crypto_provider();
+        ssrf_bypass_for_tests(false);
+        let http = public_service_client().expect("client");
+        let sent = http.post("http://localhost.:1/").send().await;
+        let err = FetchError::from(sent.expect_err("blocked"));
+        assert!(matches!(err, FetchError::Blocked { .. }), "{err:?}");
+    }
+
     /// Trusting the SearXNG host must not let it bounce the client to another
     /// internal address: the redirect policy refuses the hop.
     #[tokio::test]

@@ -103,7 +103,8 @@ Leerzeichen drumherum. Den Link nie in Memory schreiben. error: es gibt keinen P
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
-            limit: Limit::PerTurn(1),
+            // One paste, and one retry: a refused call counts too.
+            limit: Limit::PerTurn(2),
             on_shutdown: OnShutdown::Finish,
             public: Some(CREATE_PASTE_INFO),
         }
@@ -307,7 +308,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use llm::TraceIds;
-    use wiremock::matchers::{header, method, path};
+    use wiremock::matchers::{any, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
@@ -442,13 +443,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_upload_gives_an_error_and_no_link() {
+        let accepted = json!({ "status": 0, "id": "f487e5fcb6dd7283" });
+        let elsewhere = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(200).set_body_json(accepted))
+            .mount(&elsewhere)
+            .await;
         for answer in [
             ResponseTemplate::new(200).set_body_json(json!({
                 "status": 1,
+                "id": "f487e5fcb6dd7283",
                 "message": "Please complete the verification before creating a document.",
             })),
             ResponseTemplate::new(503).set_body_string("<html>down</html>"),
-            ResponseTemplate::new(302).insert_header("Location", "https://example.com/"),
+            ResponseTemplate::new(302).insert_header("Location", elsewhere.uri()),
             // The id must not carry text of the service's choice into chat.
             ResponseTemplate::new(200).set_body_json(json!({
                 "status": 0,
