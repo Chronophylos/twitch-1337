@@ -12,7 +12,7 @@ SKIPPED = dict.fromkeys(ci.JOBS, 'skipped') | {'changes': 'success'}
 
 
 def found(jobs, status='completed'):
-    return {'status': status, 'html_url': 'https://example.org/run'}, jobs
+    return {'status': status, 'html_url': 'https://example.org/run'}, ci.required(jobs)
 
 
 class Gate(unittest.TestCase):
@@ -31,7 +31,12 @@ class Gate(unittest.TestCase):
             ('pass', 'completed', GREEN),
             ('pass', 'in_progress', GREEN | {'coverage': None}),
             ('pass', 'completed', GREEN | {'coverage': 'failure'}),
+            ('pass', 'completed', GREEN | {'new job': 'success'}),
+            ('wait', 'in_progress', GREEN | {'new job': None}),
+            ('block', 'completed', GREEN | {'new job': 'failure'}),
+            ('block', 'completed', SKIPPED | {'new job': 'failure'}),
             ('parent', 'completed', SKIPPED),
+            ('parent', 'completed', SKIPPED | {'new job': 'skipped', 'coverage': 'skipped'}),
             ('wait', 'queued', {}),
             ('wait', 'in_progress', {'changes': 'success'}),
             ('wait', 'in_progress', GREEN | {'test': None}),
@@ -49,7 +54,7 @@ class Gate(unittest.TestCase):
         run = {'id': 7, 'run_attempt': 2}
         with patch.object(ci, 'api', side_effect=[
                 {'workflow_runs': [run]}, {'jobs': [{'name': 'test', 'conclusion': 'success'}]}]) as api:
-            self.assertEqual(ci.latest('abc'), (run, {'test': 'success'}))
+            self.assertEqual(ci.latest('abc'), (run, dict.fromkeys(ci.JOBS) | {'test': 'success'}))
         listed, jobs = [call.args[0] for call in api.call_args_list]
         self.assertIn('event=push&branch=main&head_sha=abc', listed)
         self.assertIn('runs/7/attempts/2/jobs', jobs)

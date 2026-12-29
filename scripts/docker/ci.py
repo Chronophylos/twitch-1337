@@ -8,11 +8,16 @@ import time
 from deploy import api, summary
 
 
-# Every job of ci.yml except coverage, which must not hold up a release.
-JOBS = ('changes', 'fmt', 'clippy', 'test', 'e2e', 'cargo deny')
+# Jobs that must be present. Any other job must pass too, except coverage.
+JOBS = ('changes', 'fmt', 'clippy', 'test', 'integration tests', 'e2e', 'cargo deny')
 APPEAR = 10 * 60
 # Longer than ci.yml can run: two jobs in a row with a 15 minute limit each.
 FINISH = 40 * 60
+
+
+def required(jobs):
+    """Drop coverage, and give a job that is not listed yet the result None."""
+    return dict.fromkeys(JOBS) | {name: result for name, result in jobs.items() if name != 'coverage'}
 
 
 def latest(sha):
@@ -23,18 +28,18 @@ def latest(sha):
     run = runs[0]
     # An attempt that re-runs only the failed jobs also lists the jobs that had passed.
     jobs = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")['jobs']
-    return run, {job['name']: job['conclusion'] for job in jobs}
+    return run, required({job['name']: job['conclusion'] for job in jobs})
 
 
 def decide(run, jobs):
     if run is None:
         return 'wait'
-    results = [jobs.get(name) for name in JOBS]  # None: not finished, or not listed yet
-    if set(results) == {'success'}:
+    results = set(jobs.values())  # None: not finished, or not listed yet
+    if results == {'success'}:
         return 'pass'
-    if results[0] == 'success' and set(results[1:]) == {'skipped'}:
+    if jobs == dict.fromkeys(jobs, 'skipped') | {'changes': 'success'}:
         return 'parent'
-    if run['status'] == 'completed' or None not in results or set(results) - {None, 'success', 'skipped'}:
+    if run['status'] == 'completed' or None not in results or results - {None, 'success', 'skipped'}:
         return 'block'
     return 'wait'
 
@@ -64,11 +69,12 @@ def gate(sha):
             return False
         if verdict == 'block' or waited >= FINISH:
             reason = 'did not pass' if verdict == 'block' else f'did not finish within {FINISH // 60} minutes'
-            unmet = ', '.join(f'{name}: {jobs.get(name) or "no result"}'
-                              for name in JOBS if jobs.get(name) != 'success')
+            unmet = ', '.join(f'{name}: {result or "no result"}'
+                              for name, result in jobs.items() if result != 'success')
             summary(f"::error::Release blocked: CI {reason} at {sha} ({unmet}): {run['html_url']} - "
                     "If it was a temporary fault, re-run CI there until it passes, then use 'Re-run failed "
-                    "jobs' on this run; the image is not rebuilt. Otherwise merge a fix.")
+                    "jobs' on this run; the image is not rebuilt. If the weekly cleanup has deleted the image, "
+                    "run Docker on main with the rehearse option unchecked. Otherwise merge a fix.")
             return False
         print(f'- Waiting for CI at {sha}')
         time.sleep(20)
