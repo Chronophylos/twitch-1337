@@ -782,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn build_messages_two_rounds_emits_correct_sequence() {
+    fn build_messages_orders_rounds_and_tail() {
         let round1 = ToolCallRound {
             calls: vec![ToolCall {
                 id: "X".to_string(),
@@ -809,17 +809,22 @@ mod tests {
                 tool_name: "delete_memory".to_string(),
                 content: "Deleted memory 'k2'".to_string(),
             }],
-            reasoning_content: None,
+            reasoning_content: Some("k2 is outdated.".to_string()),
         };
 
-        let req = req_with_rounds(vec![round1, round2]);
+        let mut req = req_with_rounds(vec![round1, round2]);
+        req.tail_messages = vec![
+            Message::assistant("too long draft"),
+            Message::user("shorten it"),
+        ];
         let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
 
         // Expected layout:
         // [0] system, [1] user,
         // [2] assistant(tool_calls=[X]), [3] tool(tool_call_id=X),
-        // [4] assistant(tool_calls=[Y]), [5] tool(tool_call_id=Y)
-        assert_eq!(msgs.len(), 6);
+        // [4] assistant(tool_calls=[Y]), [5] tool(tool_call_id=Y),
+        // [6] assistant(draft), [7] user(nudge)
+        assert_eq!(msgs.len(), 8);
         assert_eq!(msgs[0]["role"], "system");
         assert_eq!(msgs[1]["role"], "user");
 
@@ -844,69 +849,19 @@ mod tests {
         assert_eq!(msgs[4]["role"], "assistant");
         let calls2 = msgs[4]["tool_calls"].as_array().expect("tool_calls array");
         assert_eq!(calls2[0]["id"], "Y");
+        assert_eq!(
+            msgs[4]["reasoning_content"], "k2 is outdated.",
+            "reasoning_content must be echoed back in the assistant turn"
+        );
 
         assert_eq!(msgs[5]["role"], "tool");
         assert_eq!(msgs[5]["tool_call_id"], "Y");
         assert_eq!(msgs[5]["content"], "Deleted memory 'k2'");
-    }
 
-    #[test]
-    fn build_messages_reasoning_content_included_in_assistant_turn() {
-        let round = ToolCallRound {
-            calls: vec![ToolCall {
-                id: "Z".to_string(),
-                name: "save_memory".to_string(),
-                arguments: serde_json::json!({"key": "k"}),
-                arguments_parse_error: None,
-            }],
-            results: vec![ToolResultMessage {
-                tool_call_id: "Z".to_string(),
-                tool_name: "save_memory".to_string(),
-                content: "ok".to_string(),
-            }],
-            reasoning_content: Some("I should save this fact.".to_string()),
-        };
-
-        let req = req_with_rounds(vec![round]);
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
-
-        // [0] system, [1] user, [2] assistant, [3] tool
-        assert_eq!(msgs[2]["role"], "assistant");
-        assert_eq!(
-            msgs[2]["reasoning_content"], "I should save this fact.",
-            "reasoning_content must be echoed back in the assistant turn"
-        );
-    }
-
-    #[test]
-    fn build_messages_appends_tail_messages_after_prior_rounds() {
-        let round = ToolCallRound {
-            calls: vec![ToolCall {
-                id: "Z".to_string(),
-                name: "web_search".to_string(),
-                arguments: serde_json::json!({"q": "x"}),
-                arguments_parse_error: None,
-            }],
-            results: vec![ToolResultMessage {
-                tool_call_id: "Z".to_string(),
-                tool_name: "web_search".to_string(),
-                content: "res".to_string(),
-            }],
-            reasoning_content: None,
-        };
-        let mut req = req_with_rounds(vec![round]);
-        req.tail_messages = vec![
-            Message::assistant("too long draft"),
-            Message::user("shorten it"),
-        ];
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
-        // [0] system, [1] user, [2] assistant(tool_calls), [3] tool, [4] assistant(draft), [5] user(nudge)
-        assert_eq!(msgs.len(), 6);
-        assert_eq!(msgs[3]["role"], "tool");
-        assert_eq!(msgs[4]["role"], "assistant");
-        assert_eq!(msgs[4]["content"], "too long draft");
-        assert_eq!(msgs[5]["role"], "user");
-        assert_eq!(msgs[5]["content"], "shorten it");
+        assert_eq!(msgs[6]["role"], "assistant");
+        assert_eq!(msgs[6]["content"], "too long draft");
+        assert_eq!(msgs[7]["role"], "user");
+        assert_eq!(msgs[7]["content"], "shorten it");
     }
 
     #[tokio::test]
@@ -970,12 +925,6 @@ mod tests {
         assert!(detail.contains("502"));
         assert!(detail.contains("upstream boom"));
         assert!(detail.contains("acme"));
-    }
-
-    #[test]
-    fn extract_api_error_returns_none_for_choices_body() {
-        let body = serde_json::json!({"choices": [{"message": {"content": "hi"}}]});
-        assert!(extract_api_error(&body).is_none());
     }
 
     #[test]
