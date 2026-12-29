@@ -306,27 +306,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn login_for_cases() {
-        let router = MouthRouter {
-            aurora: fake("aurora_bot"),
-            grok: None,
-        };
-        assert_eq!(router.login_for(Agent::Aurora), Some("aurora_bot"));
-        assert_eq!(router.login_for(Agent::Grok), None);
-        assert_eq!(router.login_for(Agent::Utility), None);
-    }
-
+    /// With only Aurora's account configured, Grok must not use it.
     #[tokio::test]
-    async fn routes_to_configured_mouth() {
-        let router = MouthRouter {
-            aurora: fake("aurora_bot"),
-            grok: None,
-        };
-        let out = router.speak(Agent::Aurora, req()).await.unwrap();
-        assert!(
-            matches!(out, SpeakOutcome::Spoken(SpokenMessage { login, .. }) if login == "aurora_bot")
-        );
+    async fn each_agent_uses_only_its_own_account() {
+        for (grok, agent, expected) in [
+            (fake("grok_bot"), Agent::Aurora, Some("aurora_bot")),
+            (fake("grok_bot"), Agent::Grok, Some("grok_bot")),
+            (fake("grok_bot"), Agent::Utility, None),
+            (None, Agent::Aurora, Some("aurora_bot")),
+            (None, Agent::Grok, None),
+        ] {
+            let case = format!("{agent:?}, Grok configured: {}", grok.is_some());
+            let router = MouthRouter {
+                aurora: fake("aurora_bot"),
+                grok,
+            };
+            assert_eq!(router.login_for(agent), expected, "{case}");
+            let speaker = match router.speak(agent, req()).await.unwrap() {
+                SpeakOutcome::Spoken(message) => Some(message.login),
+                SpeakOutcome::NoMouth => None,
+            };
+            assert_eq!(speaker.as_deref(), expected, "{case}");
+        }
     }
 
     /// Agent replies are character-clamped to 490 before they reach the

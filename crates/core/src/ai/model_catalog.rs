@@ -274,19 +274,6 @@ mod tests {
         .await
         .expect("a stalled catalog must not hold the turn");
         assert_eq!(name, "google/gemma-3-4b-it");
-    }
-
-    #[tokio::test]
-    async fn display_name_fetch_failure_is_not_retried_during_backoff() {
-        let catalog = test_catalog("http://127.0.0.1:1/unreachable".into());
-        let conn = openrouter_conn();
-
-        let first = catalog.display_name(&conn, "google/gemma-3-4b-it").await;
-        assert_eq!(first, "google/gemma-3-4b-it");
-
-        // Second call within the backoff window must not hit the network again.
-        let second = catalog.display_name(&conn, "google/gemma-3-4b-it").await;
-        assert_eq!(second, "google/gemma-3-4b-it");
         assert!(catalog.in_fetch_backoff());
     }
 

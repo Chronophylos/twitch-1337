@@ -8,7 +8,7 @@ use twitch_1337::settings::ai::AiProfile;
 use twitch_1337::settings::provider::AiProvider;
 use twitch_1337_core as twitch_1337;
 use twitch_1337_data::prompts;
-use wiremock::matchers::{any, method, path};
+use wiremock::matchers::{any, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn profile(name: &str, model: &str) -> AiProfile {
@@ -106,6 +106,8 @@ async fn grok_uses_web_tools_when_enabled() {
     let search = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/search"))
+        .and(query_param("format", "json"))
+        .and(query_param("q", "Berlin Temperatur heute"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "results": [
                 {

@@ -852,26 +852,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn extracts_readable_text_from_html() {
-        let html = r#"
-            <html><body>
-                <nav>menu</nav>
-                <article>
-                    <h1>Title</h1>
-                    <p>First paragraph.</p>
-                    <p>Second paragraph.</p>
-                </article>
-                <script>ignore me</script>
-            </body></html>
-        "#;
-
-        let out = extract_readable_text(html);
-        assert!(out.contains("Title"), "got: {out}");
-        assert!(out.contains("First paragraph."), "got: {out}");
-        assert!(!out.contains("ignore me"), "got: {out}");
-    }
-
     /// Every ancestor container used to repeat its descendants' text, so a
     /// small page could expand to gigabytes.
     #[test]
@@ -887,6 +867,7 @@ mod tests {
                 "<blockquote><blockquote><p>q</p></blockquote></blockquote>",
                 "q",
             ),
+            ("<article><h1>t</h1><p>a</p></article>", "t\na"),
         ] {
             assert_eq!(extract_readable_text(html), expected, "{html}");
         }
