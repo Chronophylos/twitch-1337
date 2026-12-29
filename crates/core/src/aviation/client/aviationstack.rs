@@ -222,6 +222,10 @@ mod tests {
             aviationstack_queries(&callsign("DE1513"), Some("CFG1513")),
             q(&[("flight_iata", "DE1513"), ("flight_icao", "CFG1513")])
         );
+        assert_eq!(
+            aviationstack_queries(&callsign("A31234"), Some("AEE1234")),
+            q(&[("flight_iata", "A31234"), ("flight_icao", "AEE1234")])
+        );
         // A resolved callsign that is not an ICAO flight number adds no fallback.
         assert_eq!(
             aviationstack_queries(&callsign("LH1929"), Some("4CA87D")),

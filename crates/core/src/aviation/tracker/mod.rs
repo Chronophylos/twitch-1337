@@ -90,7 +90,8 @@ impl FlightIdentifier {
     /// operating ICAO callsign. Such inputs are stored as callsigns.
     ///
     /// Remaining 6-character all-hex-digit strings are ICAO24 hex codes, also
-    /// when they start with an airline code that contains a digit (`B61234`).
+    /// when they start with an airline code that contains a digit (`B61234`):
+    /// `!track` asks ADS-B which one is meant, see [`Self::flight_reading`].
     /// Everything else is treated as a callsign and must be ASCII alphanumeric
     /// with length 1..=8 (ICAO callsigns are at most 8 chars). Rejects path
     /// separators and other characters that would let user input forge URL
@@ -100,16 +101,26 @@ impl FlightIdentifier {
         if input.is_empty() {
             eyre::bail!(msg::EMPTY_IDENTIFIER);
         }
-        if crate::aviation::is_iata_flight_number(&input) {
-            return Ok(FlightIdentifier::Callsign(input));
-        }
-        if Self::is_valid_icao24_hex(&input) {
+        let letter_code = !input.bytes().take(2).any(|b| b.is_ascii_digit());
+        if Self::is_valid_icao24_hex(&input)
+            && !(letter_code && crate::aviation::is_iata_flight_number(&input))
+        {
             return Ok(FlightIdentifier::Hex(input));
         }
         if !Self::is_valid_callsign(&input) {
             eyre::bail!(msg::INVALID_IDENTIFIER);
         }
         Ok(FlightIdentifier::Callsign(input))
+    }
+
+    /// The flight number this hex may also be (`A31234`: Aegean 1234).
+    pub(crate) fn flight_reading(&self) -> Option<Self> {
+        match self {
+            Self::Hex(s) if crate::aviation::is_iata_flight_number(s) => {
+                Some(Self::Callsign(s.clone()))
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn is_valid_icao24_hex(value: &str) -> bool {
@@ -717,8 +728,16 @@ mod tests {
             ("B6123", FlightIdentifier::Callsign("B6123".to_string())),
             ("B61234", FlightIdentifier::Hex("B61234".to_string())),
             ("A31234", FlightIdentifier::Hex("A31234".to_string())),
+            ("N0123", FlightIdentifier::Callsign("N0123".to_string())),
         ] {
             assert_eq!(FlightIdentifier::parse(input).unwrap(), expected, "{input}");
+        }
+        for (input, is_flight_too) in [("A31234", true), ("4CA87D", false), ("DLH1234", false)] {
+            assert_eq!(
+                FlightIdentifier::parse(input).unwrap().flight_reading(),
+                is_flight_too.then(|| FlightIdentifier::Callsign(input.to_string())),
+                "{input}"
+            );
         }
         assert!(FlightIdentifier::is_valid_icao24_hex("AB1234"));
     }
