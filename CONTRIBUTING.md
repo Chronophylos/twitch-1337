@@ -13,8 +13,8 @@ PRs are welcome, from forks or otherwise. For larger changes, opening an issue f
 1. Fork (or branch from `main`), commit, push.
 2. Open a PR against `main` with a Conventional Commit title (squash merge uses it as the commit subject), a **Summary**, and a **Test plan**. Keep the template's **After merge** section when the change needs a manual step or changes config, settings or state files.
 3. Workflow runs on PRs from outside contributors wait for maintainer approval before they start. Fork runs get a read-only token and no repository secrets.
-4. All required status checks must pass (see § CI and releases). The `strict` policy means the branch must be up to date with `main`; rebase or use **Update branch** when it falls behind.
-5. The maintainer merges with squash.
+4. A PR can merge once the required status checks pass (see § CI and releases) and it has no conflicts, even if `main` has moved on. Rebase only to resolve a conflict or when the PR needs something from the newer `main`.
+5. The maintainer merges with squash, then checks that the `CI` push run on `main` passes: two green PRs can still break it together, and that run is the only full test of the combined code. A red `main` is fixed or reverted before anything else merges, and it [cannot be released](#releases).
 
 `main` is protected by a repository ruleset that applies to everyone, including admins: no direct pushes, no force-push or deletion, linear history, squash-only merges, and all review conversations resolved before merge. No approving review is required.
 
