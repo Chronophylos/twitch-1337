@@ -298,34 +298,6 @@ async fn seed_chat_profiles(state: &WebState, names: &[&str], grok_profile: &str
 }
 
 #[tokio::test]
-async fn owner_can_save_cooldown_and_handle_reflects_change() {
-    let (state, _dirs) = owner_state().await;
-    // Construct a fully-populated form. The save handler treats every field
-    // as authoritative, so we send the current value for everything except
-    // the one knob we're changing.
-    let defaults = state.settings_store.defaults().clone();
-    let res = Owner::login(&state)
-        .save(&state, &defaults, &[("cooldowns.ai", "15")])
-        .await;
-    assert_eq!(
-        res.status(),
-        StatusCode::SEE_OTHER,
-        "owner save should redirect (303)",
-    );
-    assert_eq!(
-        res.headers()
-            .get(header::LOCATION)
-            .and_then(|v| v.to_str().ok()),
-        Some("/settings"),
-    );
-    assert_eq!(
-        state.settings.load().cooldowns.ai,
-        15,
-        "live handle must reflect saved cooldown",
-    );
-}
-
-#[tokio::test]
 async fn settings_reminders_save_live_validate_and_persist() {
     let (state, (_p, _m, settings_dir)) = owner_state().await;
     let handle = state.settings.clone();

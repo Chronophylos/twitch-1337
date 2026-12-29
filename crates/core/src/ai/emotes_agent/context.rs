@@ -183,98 +183,65 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disabled_rotation_reads_today_for_any_usage_date() {
-        let dir = tempfile::tempdir().unwrap();
-        atomic_write_bytes_async(
-            b"01:00:01  alice#42: Kappa noch offen\n",
-            &dir.path().join("today.md"),
-            "transcript",
-        )
-        .await
-        .unwrap();
-        let lines = ContextSampler::new(dir.path().to_path_buf())
-            .transcript_lines(
-                &[sample("2026-01-01T00:00:01Z", "42")],
-                "Kappa",
-                timestamp("2026-01-02T00:00:00Z"),
+    async fn usage_time_picks_the_day_file() {
+        type Case<'a> = (
+            &'a str,
+            &'a [(&'a str, &'a str)],
+            &'a str,
+            &'a str,
+            Option<Time>,
+            &'a str,
+        );
+        let cases: [Case<'_>; 3] = [
+            (
+                "disabled rotation reads today for any usage date",
+                &[("today.md", "01:00:01  alice#42: Kappa noch offen")],
+                "2026-01-01T00:00:01Z",
+                "2026-01-02T00:00:00Z",
                 None,
-            )
-            .await
-            .unwrap();
-        assert_eq!(lines, vec!["01:00:01  alice#42: Kappa noch offen"]);
-    }
-
-    #[tokio::test]
-    async fn previous_dated_file_covers_post_midnight_rotation_window() {
-        let dir = tempfile::tempdir().unwrap();
-        atomic_write_bytes_async(
-            b"01:00:01  alice#42: Kappa nach Mitternacht\n",
-            &dir.path().join("2025-12-31.md"),
-            "transcript",
-        )
-        .await
-        .unwrap();
-        let lines = ContextSampler::new(dir.path().to_path_buf())
-            .transcript_lines(
-                &[sample("2026-01-01T00:00:01Z", "42")],
-                "Kappa",
-                timestamp("2026-01-02T02:00:00Z"),
+                "01:00:01  alice#42: Kappa noch offen",
+            ),
+            (
+                "yesterday before the rotation is still in today",
+                &[("today.md", "20:00:00  alice#42: Kappa gestern noch offen")],
+                "2026-01-01T19:00:00Z",
+                "2026-01-02T01:00:00Z",
                 run_at("03:00"),
-            )
-            .await
-            .unwrap();
-        assert_eq!(lines, vec!["01:00:01  alice#42: Kappa nach Mitternacht"]);
-    }
-
-    #[tokio::test]
-    async fn yesterday_before_rotation_still_uses_today() {
-        let dir = tempfile::tempdir().unwrap();
-        atomic_write_bytes_async(
-            b"20:00:00  alice#42: Kappa gestern noch offen\n",
-            &dir.path().join("today.md"),
-            "transcript",
-        )
-        .await
-        .unwrap();
-        let lines = ContextSampler::new(dir.path().to_path_buf())
-            .transcript_lines(
-                &[sample("2026-01-01T19:00:00Z", "42")],
-                "Kappa",
-                timestamp("2026-01-02T01:00:00Z"),
+                "20:00:00  alice#42: Kappa gestern noch offen",
+            ),
+            (
+                "after midnight but before the rotation is in the previous day, \
+                 and the same clock time in today does not win",
+                &[
+                    (
+                        "2025-12-31.md",
+                        "01:00:01  alice#42: Kappa richtige Rotation",
+                    ),
+                    ("today.md", "01:00:01  alice#42: Kappa falsches Datum"),
+                ],
+                "2026-01-01T00:00:01Z",
+                "2026-01-02T02:00:00Z",
                 run_at("03:00"),
-            )
-            .await
-            .unwrap();
-        assert_eq!(lines, vec!["20:00:00  alice#42: Kappa gestern noch offen"]);
-    }
-
-    #[tokio::test]
-    async fn same_clock_line_on_wrong_day_does_not_win() {
-        let dir = tempfile::tempdir().unwrap();
-        atomic_write_bytes_async(
-            b"01:00:01  alice#42: Kappa richtige Rotation\n",
-            &dir.path().join("2025-12-31.md"),
-            "transcript",
-        )
-        .await
-        .unwrap();
-        atomic_write_bytes_async(
-            b"01:00:01  alice#42: Kappa falsches Datum\n",
-            &dir.path().join("today.md"),
-            "transcript",
-        )
-        .await
-        .unwrap();
-        let lines = ContextSampler::new(dir.path().to_path_buf())
-            .transcript_lines(
-                &[sample("2026-01-01T00:00:01Z", "42")],
-                "Kappa",
-                timestamp("2026-01-02T02:00:00Z"),
-                run_at("03:00"),
-            )
-            .await
-            .unwrap();
-        assert_eq!(lines, vec!["01:00:01  alice#42: Kappa richtige Rotation"]);
+                "01:00:01  alice#42: Kappa richtige Rotation",
+            ),
+        ];
+        for (label, files, used_at, now, rotation, expected) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            for (name, line) in files {
+                atomic_write_bytes_async(
+                    format!("{line}\n").as_bytes(),
+                    &dir.path().join(name),
+                    "transcript",
+                )
+                .await
+                .unwrap();
+            }
+            let lines = ContextSampler::new(dir.path().to_path_buf())
+                .transcript_lines(&[sample(used_at, "42")], "Kappa", timestamp(now), rotation)
+                .await
+                .unwrap();
+            assert_eq!(lines, [expected], "{label}");
+        }
     }
 
     #[tokio::test]

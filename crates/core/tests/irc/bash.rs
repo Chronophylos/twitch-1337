@@ -36,38 +36,57 @@ async fn run(bot: &mut TestBot, user: &str, user_id: &str, script: &str) -> Stri
     bot.expect_reply(TIMEOUT).await
 }
 
+/// What `!bash` answers for one script. The cooldown is per user, so every row
+/// runs as its own user.
 #[tokio::test]
-async fn script_keeps_its_inner_whitespace() {
+async fn script_result_decides_the_reply() {
     let mut bot = builder().spawn().await;
 
-    // Ingress splits args on whitespace; the script must come from the raw
-    // message body instead, or the two spaces collapse and this prints 3.
-    let reply = run(&mut bot, "alice", "1001", r#"x='a  b'; printf %s "${#x}""#).await;
-    assert_eq!(reply, "4");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn silent_script_reports_the_exit_code() {
-    let mut bot = builder().spawn().await;
-
-    let blank = run(&mut bot, "alice", "1001", r"printf '   \n'").await;
-    assert_eq!(blank, msg::exit(0));
-
-    let failed = run(&mut bot, "bob", "1002", "exit 3").await;
-    assert_eq!(failed, format!("{} {FAILURE_EMOTE}", msg::exit(3)));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn stderr_never_reaches_chat() {
-    let mut bot = builder().spawn().await;
-
-    let reply = run(&mut bot, "alice", "1001", "printf ignored >&2").await;
-    assert_eq!(reply, msg::exit(0));
-    assert!(!reply.contains("ignored"), "got: {reply}");
+    let cases = [
+        // Ingress splits args on whitespace; the script must come from the raw
+        // message body instead, or the two spaces collapse and this prints 3.
+        (
+            "inner whitespace is kept",
+            r#"x='a  b'; printf %s "${#x}""#,
+            "4".to_owned(),
+        ),
+        ("blank stdout", r"printf '   \n'", msg::exit(0)),
+        (
+            "silent failure",
+            "exit 3",
+            format!("{} {FAILURE_EMOTE}", msg::exit(3)),
+        ),
+        (
+            "stderr never reaches chat",
+            "printf ignored >&2",
+            msg::exit(0),
+        ),
+        (
+            "syntax error",
+            "if then fi",
+            format!("{} {INVALID_EMOTE}", msg::SYNTAX_ERROR),
+        ),
+        (
+            "runaway",
+            "f(){ f; }; f",
+            format!("{} {LIMIT_EMOTE}", msg::RESOURCE_LIMIT),
+        ),
+        (
+            "stdout on a nonzero exit is not decorated",
+            "printf out; exit 7",
+            "out".to_owned(),
+        ),
+    ];
+    for (i, (label, script, expected)) in cases.into_iter().enumerate() {
+        let reply = run(
+            &mut bot,
+            &format!("viewer{i}"),
+            &format!("{}", 1001 + i),
+            script,
+        )
+        .await;
+        assert_eq!(reply, expected, "{label}");
+    }
 
     bot.shutdown().await;
 }
@@ -105,26 +124,6 @@ async fn host_environment_does_not_leak() {
     )
     .await;
     assert_eq!(reply, "unset");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn syntax_error_replies_with_the_syntax_pool() {
-    let mut bot = builder().spawn().await;
-
-    let reply = run(&mut bot, "alice", "1001", "if then fi").await;
-    assert_eq!(reply, format!("{} {INVALID_EMOTE}", msg::SYNTAX_ERROR));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn runaways_reply_with_the_resource_pool() {
-    let mut bot = builder().spawn().await;
-
-    let reply = run(&mut bot, "alice", "1001", "f(){ f; }; f").await;
-    assert_eq!(reply, format!("{} {LIMIT_EMOTE}", msg::RESOURCE_LIMIT));
 
     bot.shutdown().await;
 }
@@ -186,16 +185,6 @@ async fn empty_input_answers_with_usage_without_charging_cooldown() {
 
     // No cooldown was charged: the next real script runs immediately.
     assert_eq!(run(&mut bot, "alice", "1001", "printf a").await, "a");
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn nonempty_stdout_is_not_decorated_even_on_a_nonzero_exit() {
-    let mut bot = builder().spawn().await;
-
-    let reply = run(&mut bot, "alice", "1001", "printf out; exit 7").await;
-    assert_eq!(reply, "out");
 
     bot.shutdown().await;
 }

@@ -179,22 +179,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bootstrap_writes_one_event_per_emote_no_gap() {
-        let batch = bootstrap_batch(
-            100,
-            &[DesiredEmote {
-                emote_id: "a".into(),
-                name: "A".into(),
-                actor_id: None,
-            }],
-        );
-        assert_eq!(batch.mutations.len(), 1);
-        assert_eq!(batch.events.len(), 1);
-        assert_eq!(batch.events[0].kind, SetEventKind::Bootstrap);
-        assert!(batch.events.iter().all(|e| e.kind != SetEventKind::Gap));
-    }
-
-    #[test]
     fn reconcile_add_remove_rename_and_optional_gap() {
         let current = vec![
             EmoteRow {

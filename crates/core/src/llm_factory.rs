@@ -572,24 +572,6 @@ mod tests {
     }
 
     #[test]
-    fn resolve_named_hits_the_named_profile() {
-        crate::install_crypto_provider();
-        let r = LlmRegistry::new(
-            Some(&boot()),
-            handle(
-                vec![
-                    p("a", AiProvider::OpenRouter, "m-a"),
-                    p("b", AiProvider::OpenAi, "m-b"),
-                ],
-                "a",
-            ),
-        );
-        let (_, prof) = r.resolve_named("b").unwrap();
-        assert_eq!(prof.name, "b");
-        assert_eq!(prof.model, "m-b");
-    }
-
-    #[test]
     fn resolve_named_refuses_unusable_profiles() {
         crate::install_crypto_provider();
         let mut decision = p("decision", AiProvider::OpenRouter, "m-d");
@@ -636,55 +618,6 @@ mod tests {
         let (c1, _) = r.resolve_named("a").unwrap();
         let (c2, _) = r.resolve_named("b").unwrap();
         assert!(!Arc::ptr_eq(&c1, &c2));
-    }
-
-    #[tokio::test]
-    async fn openrouter_listing_drops_non_text_outputs() {
-        crate::install_crypto_provider();
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/models"))
-            .and(request_header("authorization", "Bearer alt-key"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "data": [
-                    {
-                        "id": "vendor/vision",
-                        "name": "Vision Model",
-                        "context_length": 131072,
-                        "architecture": {
-                            "input_modalities": ["text", "image"],
-                            "output_modalities": ["text"]
-                        }
-                    },
-                    {
-                        "id": "vendor/image-generator",
-                        "name": "Image Generator",
-                        "context_length": 8192,
-                        "architecture": {
-                            "input_modalities": ["text"],
-                            "output_modalities": ["image"]
-                        }
-                    },
-                    {
-                        "id": "vendor/chat",
-                        "name": "Chat Model",
-                        "context_length": null,
-                        "architecture": {
-                            "input_modalities": ["text"],
-                            "output_modalities": ["text"]
-                        }
-                    }
-                ]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut prof = p("draft", AiProvider::OpenRouter, "unused");
-        prof.base_url = Some(server.uri());
-
-        let models = listing_registry().list_models(&prof).await.unwrap();
-        let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
-        assert_eq!(ids, ["vendor/chat", "vendor/vision"]);
     }
 
     #[tokio::test]

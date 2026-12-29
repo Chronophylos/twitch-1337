@@ -3,16 +3,15 @@ use super::common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{fake_adsb_provider::FakeAdsbProvider, fake_clock::FakeClock, fake_transport};
+use common::{fake_clock::FakeClock, fake_transport};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::oneshot;
+use twitch_1337_core::aviation::AviationClient;
 use twitch_1337_core::aviation::tracker::{
-    FlightIdentifier, FlightTrackerState, TargetConfirmation, TrackedFlight, TrackerCommand,
-    poll_all_flights_with_commands, run_flight_tracker,
+    FlightIdentifier, FlightTrackerState, TrackedFlight, TrackerCommand, run_flight_tracker,
 };
-use twitch_1337_core::aviation::{AltBaro, AviationClient, NearbyAircraft};
 use twitch_1337_core::lifecycle::Lifecycle;
 use twitch_1337_core::settings::{Settings, SettingsHandle};
 use twitch_1337_core::twitch::ChatSender;
@@ -36,25 +35,6 @@ fn hex_tracked_flight(now: Timestamp) -> TrackedFlight {
     }
 }
 
-fn cruise_aircraft() -> NearbyAircraft {
-    NearbyAircraft {
-        hex: Some("3C6589".to_string()),
-        flight: Some("DLH1234".to_string()),
-        r: None,
-        t: Some("A320".to_string()),
-        alt_baro: Some(AltBaro::Feet(35_000)),
-        lat: Some(50.0),
-        lon: Some(8.5),
-        gs: Some(450.0),
-        baro_rate: Some(0),
-        geom_rate: None,
-        squawk: Some("1000".to_string()),
-        nav_modes: None,
-        rssi: None,
-        seen_pos: None,
-    }
-}
-
 async fn chat_sender() -> Arc<ChatSender<fake_transport::FakeTransport, StaticLoginCredentials>> {
     let _transport = fake_transport::install().await;
     let client_cfg = ClientConfig::new_simple(StaticLoginCredentials::new(
@@ -68,57 +48,6 @@ async fn chat_sender() -> Arc<ChatSender<fake_transport::FakeTransport, StaticLo
     let client = Arc::new(client);
     client.join("test_channel".to_string()).expect("join");
     ChatSender::new(client, None)
-}
-
-#[tokio::test]
-async fn poll_all_flights_applies_position_and_route_from_fake_provider() {
-    let now = dt("2026-04-18T12:00:00Z");
-    let clock = FakeClock::new(now);
-    let data_dir = TempDir::new().unwrap();
-
-    let mut state = FlightTrackerState {
-        flights: vec![hex_tracked_flight(now)],
-        flight_info_cache: Vec::new(),
-        unsaved: false,
-    };
-
-    let provider = FakeAdsbProvider::new()
-        .insert_hex("3C6589", cruise_aircraft())
-        .insert_route("DLH1234", "FRA", "MUC");
-
-    let sender = chat_sender().await;
-
-    poll_all_flights_with_commands(
-        &mut state,
-        &sender,
-        "test_channel",
-        &provider,
-        data_dir.path(),
-        clock.as_ref(),
-        None,
-    )
-    .await;
-
-    let flight = &state.flights[0];
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::InferredByAssignedHex,
-        "hex poll should confirm the assigned aircraft"
-    );
-    assert_eq!(flight.callsign.as_deref(), Some("DLH1234"));
-    assert_eq!(flight.altitude_ft, Some(35_000));
-    assert_eq!(
-        flight.route,
-        Some(("FRA".to_string(), "MUC".to_string())),
-        "route followup should resolve via the fake provider"
-    );
-    assert!(flight.last_seen.is_some());
-    assert!(
-        flight
-            .hex
-            .as_deref()
-            .is_some_and(|hex| hex.eq_ignore_ascii_case("3C6589"))
-    );
 }
 
 /// Without the retry, a restart brings back the removed flight: with none

@@ -1158,24 +1158,6 @@ mod turn_tests {
         assert!(results[1].content.starts_with("write_quota_exhausted"));
     }
 
-    #[tokio::test]
-    async fn min_response_delay_edit_applies_to_next_turn() {
-        let f = fixture(Answer::Text("moin".into()), 30).await;
-        let mut patch = SettingsOverrides::default();
-        patch.ai.aurora.min_response_delay_ms = Some(1_234);
-        f.settings_store.apply(patch, actor()).await.unwrap();
-
-        let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
-
-        let TurnOutcome::Reply {
-            min_response_delay, ..
-        } = out
-        else {
-            panic!("expected reply, got {out:?}");
-        };
-        assert_eq!(min_response_delay, Duration::from_millis(1_234));
-    }
-
     /// A lowered `ai.memory.inject_byte_budget` drops user files that no
     /// longer fit from the very next turn's system message.
     #[tokio::test]

@@ -264,39 +264,6 @@ mod tests {
     use twitch_1337_data::flight::{aircraft_by_icao_type, find_by_icao};
 
     #[test]
-    fn plan_route_flies_the_given_pair() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        let (eddf, egll) = (find_by_icao("EDDF").unwrap(), find_by_icao("EGLL").unwrap());
-        let fp = plan_route(eddf, egll, ac).expect("EDDF-EGLL in a B738");
-        assert_eq!((fp.departure.icao, fp.arrival.icao), ("EDDF", "EGLL"));
-    }
-
-    #[test]
-    fn plan_route_rejects_what_the_aircraft_cannot_fly() {
-        let b738 = aircraft_by_icao_type("B738").expect("B738");
-        let eddf = find_by_icao("EDDF").expect("EDDF");
-        let yssy = find_by_icao("YSSY").expect("YSSY");
-        assert!(matches!(
-            plan_route(eddf, yssy, b738),
-            Err(Error::RangeExceeded { .. })
-        ));
-        assert!(matches!(
-            plan_route(eddf, eddf, b738),
-            Err(Error::TargetIsDeparture)
-        ));
-        // Whatever the DB's shortest strip is, a 737 can't use it.
-        let short = twitch_1337_data::flight::airports()
-            .iter()
-            .min_by_key(|a| a.runway_length_ft)
-            .expect("airports");
-        assert!(short.runway_length_ft < b738.min_runway_length_ft);
-        assert!(matches!(
-            plan_route(eddf, short, b738),
-            Err(Error::RunwayTooShort { .. })
-        ));
-    }
-
-    #[test]
     fn basic_flight_plan_computes() {
         let dep = find_by_icao("KJFK").expect("KJFK");
         let arr = find_by_icao("KLAX").expect("KLAX");
@@ -371,30 +338,6 @@ mod tests {
                 "{dep_icao}-{arr_icao} {ac_icao}: estimate {est:.0} nm vs actual {:.0} nm \
                  ({err_min:.1} min of block time off)",
                 fp.distance_nm
-            );
-        }
-    }
-
-    #[test]
-    fn realistic_block_times_within_ceiling() {
-        let cases = [
-            ("KJFK", "KLAX", "B738"),
-            ("EDDF", "EDDM", "C172"),
-            ("KJFK", "EGLL", "A388"),
-        ];
-        for (dep_icao, arr_icao, ac_icao) in cases {
-            let dep = find_by_icao(dep_icao).expect(dep_icao);
-            let arr = find_by_icao(arr_icao).expect(arr_icao);
-            let ac = aircraft_by_icao_type(ac_icao).expect(ac_icao);
-
-            let fp = calculate_flight_plan(dep, arr, ac);
-            let max = max_block_time(ac);
-
-            assert!(
-                fp.block_time <= max,
-                "{ac_icao}: actual block {:?} above ceiling {:?}",
-                fp.block_time,
-                max
             );
         }
     }

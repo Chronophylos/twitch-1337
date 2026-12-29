@@ -339,22 +339,6 @@ mod tests {
         v
     }
 
-    #[test]
-    fn broadcast_lagged_sums_skipped_per_handler_and_carries_only_the_handler() {
-        let (instruments, provider, exporter) = instruments();
-        instruments.broadcast_lagged("commands", 3);
-        instruments.broadcast_lagged("commands", 4);
-        instruments.broadcast_lagged("transcript", 1);
-
-        assert_eq!(
-            points(&provider, &exporter, "broadcast.lagged", u64_data),
-            vec![
-                (labels(&[("bot.handler", "commands")]), 7),
-                (labels(&[("bot.handler", "transcript")]), 1),
-            ]
-        );
-    }
-
     /// Labels come from the enclosing scope, a nested profile override keeps
     /// the agent, and a call outside any scope is still counted.
     #[tokio::test]

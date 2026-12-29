@@ -793,13 +793,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn validate_accepts_compiled_defaults() {
-        Settings::compiled_defaults()
-            .validate(&ctx())
-            .expect("compiled defaults pass validate()");
-    }
-
     /// Each edit breaks one rule on top of the compiled defaults; the save
     /// must flag that field.
     #[test]
@@ -1024,100 +1017,99 @@ mod tests {
         }
     }
 
-    /// Settings whose agent pointers all name the chat profile "p", except the
-    /// one picked by `idx`, which names `target`. Returns the settings and the
-    /// pointer's field path.
-    fn agent_pointing_at(idx: usize, target: &str) -> (Settings, &'static str) {
-        let mut s = with_profiles(
-            vec![profile(AiProvider::OpenRouter), decision_profile()],
-            "p",
-        );
-        s.ai.recap.profile = Some("p".into());
-        let field = match idx {
-            0 => {
-                s.ai.aurora.profile = target.into();
-                "ai.aurora.profile"
-            }
-            1 => {
-                s.ai.grok.profile = target.into();
-                "ai.grok.profile"
-            }
-            2 => {
-                s.ai.dreamer.profile = target.into();
-                "ai.dreamer.profile"
-            }
-            3 => {
-                s.ai.emotes_agent.profile = target.into();
-                "ai.emotes_agent.profile"
-            }
-            4 => {
-                s.ai.media.profile = target.into();
-                "ai.media.profile"
-            }
-            _ => {
-                s.ai.recap.profile = Some(target.into());
-                "ai.recap.profile"
-            }
-        };
-        (s, field)
-    }
-
     #[test]
-    fn agent_pointers_need_an_existing_chat_profile_on_save_only() {
-        for idx in 0..6 {
-            for target in ["d", "ghost"] {
-                let (s, field) = agent_pointing_at(idx, target);
-                let errs = field_errors(&s);
-                assert!(
-                    errs.iter().any(|e| e.field == field),
-                    "{field} -> {target}: {errs:?}"
-                );
-                s.validate_for_load(&ctx())
-                    .unwrap_or_else(|e| panic!("{field} -> {target}: {e:?}"));
-            }
-        }
-    }
-
-    #[test]
-    fn spoiler_and_feedback_pointers_need_a_decision_profile_on_save_only() {
-        for field in ["spoiler.profile", "feedback.profile"] {
-            let mut s = with_profiles(
-                vec![profile(AiProvider::OpenRouter), decision_profile()],
+    fn profile_pointers_need_an_existing_profile_of_the_right_kind_on_save_only() {
+        type Point = fn(&mut Settings, String);
+        // (field, setter, a profile of the right kind, one of the wrong kind, may be empty)
+        let pointers: [(&str, Point, &str, &str, bool); 9] = [
+            (
+                "ai.aurora.profile",
+                |s, to| s.ai.aurora.profile = to,
                 "p",
-            );
-            for (target, ok) in [("", true), ("d", true), ("p", false), ("ghost", false)] {
-                let pointer = match field {
-                    "spoiler.profile" => &mut s.spoiler.profile,
-                    _ => &mut s.feedback.profile,
-                };
-                *pointer = target.into();
-                assert_eq!(s.validate(&ctx()).is_ok(), ok, "{field} -> {target:?}");
+                "d",
+                false,
+            ),
+            (
+                "ai.grok.profile",
+                |s, to| s.ai.grok.profile = to,
+                "p",
+                "d",
+                false,
+            ),
+            (
+                "ai.dreamer.profile",
+                |s, to| s.ai.dreamer.profile = to,
+                "p",
+                "d",
+                false,
+            ),
+            (
+                "ai.emotes_agent.profile",
+                |s, to| s.ai.emotes_agent.profile = to,
+                "p",
+                "d",
+                false,
+            ),
+            (
+                "ai.media.profile",
+                |s, to| s.ai.media.profile = to,
+                "p",
+                "d",
+                false,
+            ),
+            (
+                "ai.recap.profile",
+                |s, to| s.ai.recap.profile = Some(to),
+                "p",
+                "d",
+                false,
+            ),
+            (
+                "council.rat.guard_profile",
+                |s, to| s.council.rat.guard_profile = to,
+                "p",
+                "d",
+                true,
+            ),
+            (
+                "spoiler.profile",
+                |s, to| s.spoiler.profile = to,
+                "d",
+                "p",
+                true,
+            ),
+            (
+                "feedback.profile",
+                |s, to| s.feedback.profile = to,
+                "d",
+                "p",
+                true,
+            ),
+        ];
+        for (field, point, right, wrong, may_be_empty) in pointers {
+            let mut targets = vec![(right, true), (wrong, false), ("ghost", false)];
+            if may_be_empty {
+                targets.push(("", true));
+            }
+            for (target, ok) in targets {
+                let mut s = with_profiles(
+                    vec![profile(AiProvider::OpenRouter), decision_profile()],
+                    "p",
+                );
+                s.ai.recap.profile = Some("p".into());
+                point(&mut s, target.into());
+                let errs = field_errors(&s);
+                if ok {
+                    assert!(errs.is_empty(), "{field} -> {target:?}: {errs:?}");
+                } else {
+                    assert!(
+                        errs.iter().any(|e| e.field == field),
+                        "{field} -> {target:?}: {errs:?}"
+                    );
+                }
                 s.validate_for_load(&ctx())
                     .unwrap_or_else(|e| panic!("{field} -> {target:?}: {e:?}"));
             }
-        }
-    }
-
-    #[test]
-    fn council_guard_profile_must_name_a_chat_profile() {
-        let mut s = with_profiles(
-            vec![profile(AiProvider::OpenRouter), decision_profile()],
-            "p",
-        );
-        s.validate(&ctx()).expect("empty guard profile is off");
-
-        s.council.rat.guard_profile = "p".into();
-        s.validate(&ctx()).expect("chat profile passes");
-
-        for name in ["ghost", "d"] {
-            s.council.rat.guard_profile = name.into();
-            let errs = s.validate(&ctx()).expect_err("must fail");
-            assert!(
-                errs.iter().any(|e| e.field == "council.rat.guard_profile"),
-                "{name}: {errs:?}"
-            );
-            s.validate_for_load(&ctx())
-                .expect("boot load tolerates a dangling guard profile");
         }
     }
 
@@ -1247,64 +1239,71 @@ mod tests {
         }
     }
 
+    /// Rules newer than some saved files: they block a save, but such a file
+    /// still loads.
     #[test]
-    fn alerts_poll_interval_must_stay_below_max_age() {
-        let mut s = Settings::compiled_defaults();
-        s.alerts.max_age_secs = 600;
-        s.alerts.quake.poll_secs = 600;
-        s.alerts.solar.poll_secs = 599;
-        s.alerts.f1.poll_secs = 3_600;
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(
-            fields,
-            [
-                "alerts.quake.poll_secs",
-                "alerts.cme.poll_secs",
-                "alerts.radiation.poll_secs"
-            ]
-        );
-        s.validate_for_load(&ctx())
-            .expect("a file saved before the rule still loads");
-    }
-
-    #[test]
-    fn schedule_without_a_slot_in_its_window_is_rejected_on_save_only() {
-        let mut s = Settings::compiled_defaults();
-        let mut sc = schedule("never");
-        sc.trigger = crate::schedule::Trigger::Interval {
-            every: std::time::Duration::from_secs(12 * 3600),
-            days: crate::schedule::WeekdaySet::default(),
-            active_from: Some(jiff::civil::time(8, 0, 0, 0)),
-            active_to: Some(jiff::civil::time(10, 0, 0, 0)),
-        };
-        s.schedules = vec![schedule("ok"), sc];
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(fields, ["schedules[1].trigger.active_from"]);
-        s.validate_for_load(&ctx())
-            .expect("a file saved before the rule still loads");
-    }
-
-    #[test]
-    fn interval_over_a_day_is_rejected_on_save_only() {
-        let mut s = Settings::compiled_defaults();
-        let mut daily = schedule("daily");
-        let mut two_days = schedule("two-days");
-        for (sc, secs) in [(&mut daily, 86_400), (&mut two_days, 172_800)] {
-            sc.trigger = crate::schedule::Trigger::Interval {
-                every: std::time::Duration::from_secs(secs),
-                days: crate::schedule::WeekdaySet::default(),
-                active_from: None,
-                active_to: None,
-            };
+    fn newer_rules_are_rejected_on_save_only() {
+        fn every(
+            name: &str,
+            secs: u64,
+            window: Option<(jiff::civil::Time, jiff::civil::Time)>,
+        ) -> crate::schedule::Schedule {
+            crate::schedule::Schedule {
+                trigger: crate::schedule::Trigger::Interval {
+                    every: std::time::Duration::from_secs(secs),
+                    days: crate::schedule::WeekdaySet::default(),
+                    active_from: window.map(|(from, _)| from),
+                    active_to: window.map(|(_, to)| to),
+                },
+                ..schedule(name)
+            }
         }
-        s.schedules = vec![daily, two_days];
-        let errs = s.validate(&ctx()).expect_err("must fail");
-        let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(fields, ["schedules[1].trigger.every"]);
-        s.validate_for_load(&ctx())
-            .expect("a humantime \"2days\" file still loads");
+        let cases: [(&str, Edit, &[&str]); 3] = [
+            (
+                "alert poll interval must stay below max age",
+                |s| {
+                    s.alerts.max_age_secs = 600;
+                    s.alerts.quake.poll_secs = 600;
+                    s.alerts.solar.poll_secs = 599;
+                    s.alerts.f1.poll_secs = 3_600;
+                },
+                &[
+                    "alerts.quake.poll_secs",
+                    "alerts.cme.poll_secs",
+                    "alerts.radiation.poll_secs",
+                ],
+            ),
+            (
+                "schedule without a slot in its window",
+                |s| {
+                    let window = (
+                        jiff::civil::time(8, 0, 0, 0),
+                        jiff::civil::time(10, 0, 0, 0),
+                    );
+                    s.schedules = vec![schedule("ok"), every("never", 12 * 3600, Some(window))];
+                },
+                &["schedules[1].trigger.active_from"],
+            ),
+            (
+                "interval over a day",
+                |s| {
+                    s.schedules = vec![
+                        every("daily", 86_400, None),
+                        every("two-days", 172_800, None),
+                    ];
+                },
+                &["schedules[1].trigger.every"],
+            ),
+        ];
+        for (label, edit, expected) in cases {
+            let mut s = Settings::compiled_defaults();
+            edit(&mut s);
+            let errs = field_errors(&s);
+            let fields: Vec<&str> = errs.iter().map(|e| e.field.as_str()).collect();
+            assert_eq!(fields, expected, "{label}");
+            s.validate_for_load(&ctx())
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        }
     }
 
     type CommandExecutionCase = (

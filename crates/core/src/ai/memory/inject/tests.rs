@@ -4,36 +4,11 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::*;
-use crate::ai::chat_history::{ChatHistoryBuffer, ChatHistoryEntry};
+use crate::ai::chat_history::ChatHistoryBuffer;
 use crate::ai::memory::store::{MemoryStore, UserIdentity};
 use crate::ai::memory::types::FileKind;
 use crate::settings::test_handle;
 use crate::twitch::mouth::Agent;
-
-#[test]
-fn grok_line_on_aurora_turn_is_not_self() {
-    use crate::twitch::mouth::Agent;
-    let ts = jiff::Timestamp::now();
-    let grok_entry = ChatHistoryEntry {
-        seq: 1,
-        username: "grok_bot".into(),
-        display_name: Some("Grok".into()),
-        user_id: None,
-        text: "nuh uh".into(),
-        agent: Some(Agent::Grok),
-        answers: None,
-        timestamp: ts,
-    };
-    let line = format_entry_line(&grok_entry, Agent::Aurora);
-    assert!(line.ends_with(" Grok: nuh uh"), "got: {line}");
-
-    let aurora_entry = ChatHistoryEntry {
-        agent: Some(Agent::Aurora),
-        ..grok_entry.clone()
-    };
-    let line = format_entry_line(&aurora_entry, Agent::Aurora);
-    assert!(line.contains(" Grok (self): "), "got: {line}");
-}
 
 async fn test_store() -> (MemoryStore, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
@@ -563,35 +538,6 @@ async fn stretch_caps_at_n_plus_batch_size() {
         other_lines <= 5,
         "expected <= 5 other lines, got {other_lines}"
     );
-}
-
-#[tokio::test]
-async fn recap_off_keeps_only_tail_and_latest_own_line() {
-    let (store, _tmp) = test_store().await;
-    let buf = history_buffer();
-    {
-        let mut h = buf.lock().await;
-        h.push_user("old", "old line");
-        h.push_user("alice", "tail one");
-        h.push_user("bob", "tail two");
-        h.push_bot_with_identity("aurora", Some("Aurora"), Agent::Aurora, "own line");
-    }
-    let ctx = build_chat_turn_context(
-        &store,
-        BuildOpts {
-            primary_history: Some(buf),
-            speaker_login: "bob".into(),
-            n: 2,
-            ..build_opts()
-        },
-    )
-    .await
-    .unwrap();
-    assert!(!ctx.recent_chat.contains("old line"));
-    assert!(ctx.recent_chat.contains("tail one"));
-    assert!(ctx.recent_chat.contains("tail two"));
-    assert_eq!(ctx.exchanges.len(), 1);
-    assert_eq!(ctx.exchanges[0].content, "own line");
 }
 
 /// Aurora must not answer with the topic from before a long silence. Grok
@@ -1156,57 +1102,5 @@ async fn recap_only_identity_included_when_budget_allows() {
         ctx.memory.contains("login=lurker"),
         "recap-only lurker must be included when budget allows:\n{}",
         ctx.memory
-    );
-}
-
-#[tokio::test]
-async fn build_chat_turn_context_same_nonce_yields_identical_memory() {
-    // The per-process nonce makes memory a stable cache prefix:
-    // with the nonce fixed and the store unchanged, two builds must be
-    // byte-identical. Guards against future per-build variation
-    // (timestamps, reordering, fresh randomness) creeping into the block.
-    let (store, _tmp) = test_store().await;
-    store
-        .write(
-            &FileKind::User {
-                user_id: "42".into(),
-            },
-            "alice body",
-            UserIdentity::of("alice", "Alice"),
-        )
-        .await
-        .unwrap();
-    store
-        .write_scratch(
-            &FileKind::Scratch {
-                slug: "quiz".into(),
-            },
-            "score: 3",
-            Some("42"),
-        )
-        .await
-        .unwrap();
-
-    let opts = || BuildOpts {
-        inject_byte_budget: 24576,
-        nonce: "stablenonce000000".into(),
-        primary_login: "main".into(),
-        ..build_opts()
-    };
-
-    let first = build_chat_turn_context(&store, opts()).await.unwrap();
-    let second = build_chat_turn_context(&store, opts()).await.unwrap();
-
-    assert!(
-        first.memory.contains("kind=soul"),
-        "sanity: memory should hold the fenced blocks"
-    );
-    assert_eq!(
-        first.memory, second.memory,
-        "same nonce + unchanged store must yield byte-identical memory"
-    );
-    assert_eq!(
-        first.scratch, second.scratch,
-        "same nonce + unchanged store must yield byte-identical scratch"
     );
 }

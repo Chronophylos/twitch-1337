@@ -487,20 +487,6 @@ mod tests {
         assert_eq!(registry(None, &[]), None);
     }
 
-    /// The projection forwards the redacted string verbatim and never
-    /// reaches for another field to fill the gap.
-    #[test]
-    fn redacted_registrant_stays_redacted() {
-        let wire: WireDomain = serde_json::from_value(serde_json::json!({
-            "ldhName": "EXAMPLE.DE",
-            "entities": [entity(&["registrant"], "REDACTED FOR PRIVACY", vec![])]
-        }))
-        .expect("wire");
-        let p = project_domain("example.de", wire);
-        assert_eq!(p.domain, "example.de");
-        assert_eq!(p.registrant.as_deref(), Some("REDACTED FOR PRIVACY"));
-    }
-
     #[test]
     fn redirect_policy_only_follows_public_https() {
         let url = |s: &str| reqwest::Url::parse(s).expect("url");

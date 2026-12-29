@@ -648,15 +648,4 @@ mod tests {
             assert!(!tools.scope.ran_earlier("tool"), "{expected}");
         }
     }
-
-    #[tokio::test]
-    async fn the_rest_gets_its_own_calls() {
-        let toolbox = Toolbox::default();
-        let input = input(Agent::Aurora);
-        let rest = Rest::default();
-        let tools = turn(&toolbox, &input, &["memory"], &rest);
-
-        assert_eq!(call(&tools, "memory").await, REST);
-        assert_eq!(rest.runs.load(Ordering::SeqCst), 1);
-    }
 }

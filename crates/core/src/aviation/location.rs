@@ -190,12 +190,4 @@ mod tests {
             assert!(name.to_ascii_lowercase().contains("frankfurt"), "{code}");
         }
     }
-
-    #[test]
-    fn eddf_resolves_via_baked_table() {
-        let (lat, lon, name) = icao_to_coords("EDDF").expect("EDDF");
-        assert!(name.to_ascii_lowercase().contains("frankfurt"));
-        assert!((lat - 50.03).abs() < 0.1);
-        assert!((lon - 8.57).abs() < 0.1);
-    }
 }

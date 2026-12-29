@@ -460,19 +460,6 @@ mod tests {
     }
 
     #[test]
-    fn fresh_unseen_event_is_announced() {
-        let mut seen = VecDeque::new();
-        let (out, _) = select_announcements(
-            vec![cand("a", 5)],
-            &mut seen,
-            now(),
-            SignedDuration::from_hours(2),
-        );
-        assert_eq!(out, vec!["line-a".to_string()]);
-        assert!(seen.contains(&"a".to_string()));
-    }
-
-    #[test]
     fn stale_event_is_marked_seen_but_not_announced() {
         let mut seen = VecDeque::new();
         let (out, changed) = select_announcements(

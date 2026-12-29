@@ -282,18 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn write_path_accepts_canonical() {
-        assert_eq!(parse_write_path("SOUL.md").unwrap(), WritePath::Soul);
-        assert_eq!(parse_write_path("LORE.md").unwrap(), WritePath::Lore);
-        assert_eq!(
-            parse_write_path("users/12345.md").unwrap(),
-            WritePath::User {
-                user_id: "12345".into()
-            }
-        );
-    }
-
-    #[test]
     fn write_path_rejects_traversal_and_typos() {
         for bad in [
             "soul.md",

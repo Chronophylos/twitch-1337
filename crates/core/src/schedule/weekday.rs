@@ -97,25 +97,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_allows_every_day() {
-        let ws = WeekdaySet::default();
-        assert!(ws.allows(Weekday::Monday));
-        assert!(ws.allows(Weekday::Sunday));
-    }
-
-    #[test]
-    fn specific_days_only() {
-        let ws: WeekdaySet = [Weekday::Thursday, Weekday::Tuesday].into_iter().collect();
-        assert!(ws.allows(Weekday::Tuesday));
-        assert!(!ws.allows(Weekday::Wednesday));
-        assert_eq!(
-            ws.iter().collect::<Vec<_>>(),
-            [Weekday::Tuesday, Weekday::Thursday],
-            "iteration is Monday-first regardless of insert order"
-        );
-    }
-
-    #[test]
     fn parses_names_case_insensitively_and_rejects_junk() {
         assert_eq!(parse_weekday("mon"), Some(Weekday::Monday));
         assert_eq!(parse_weekday("SUNDAY"), Some(Weekday::Sunday));

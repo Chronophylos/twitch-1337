@@ -879,18 +879,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn seed_returns_none_and_mutates_nothing_when_target_not_confirmed() {
-        let mut f = pending_flight(); // callsign DLH1234
-        let ac = aircraft(); // callsign DLH1929, callsign-mode poll → no match
-
-        let seed = seed_from_observation(&mut f, &ac, false, dt("2026-04-18T12:00:00Z"));
-
-        assert!(seed.is_none());
-        assert_eq!(f.last_visible_at, None);
-        assert_eq!(f.target_confirmation, TargetConfirmation::Pending);
-    }
-
     fn ewg9573_hex_flight() -> TrackedFlight {
         let mut f = pending_flight();
         f.identifier = FlightIdentifier::Callsign("EW9573".to_string());

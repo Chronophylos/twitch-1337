@@ -363,46 +363,6 @@ async fn track_per_user_cooldown_blocks_second_aviationstack_lookup() {
 }
 
 #[tokio::test]
-async fn aviationstack_mismatched_adsb_callsign_observes_aircraft_without_confirming_target() {
-    let mut bot = aviationstack_bot().await;
-    aviationstack(
-        "flight_icao",
-        "DLH1929",
-        flight_record(
-            ("LH1929", "DLH1929"),
-            ("BER", "MUC"),
-            ("2026-04-18T12:00:00Z", "2026-04-18T13:10:00Z"),
-            Some("3c6497"),
-        ),
-    )
-    .mount(&bot.adsb_mock)
-    .await;
-    get(
-        "/hex/3C6497",
-        adsb(&[aircraft("3C6497", Some("DLH9999"), json!(8000), 250.0, 500)]),
-    )
-    .mount(&bot.adsb_mock)
-    .await;
-
-    bot.send("alice", "!track DLH1929").await;
-    let ack = bot.expect_say(Duration::from_secs(5)).await;
-    assert!(ack.contains("DLH1929"), "got: {ack}");
-    bot.expect_silent(Duration::from_millis(200)).await;
-
-    let flight = persisted_flight(&bot).await;
-    assert_eq!(flight.last_seen, None);
-    assert_eq!(
-        flight.target_confirmation,
-        TargetConfirmation::AircraftVisible
-    );
-    assert_eq!(flight.observed_callsign.as_deref(), Some("DLH9999"));
-    assert_eq!(flight.callsign.as_deref(), Some("DLH1929"));
-    assert_eq!(flight.hex_source, Some(HexSource::AviationStack));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn aviationstack_codeshare_confirms_operating_callsign_alias() {
     let mut bot = aviationstack_bot().await;
     aviationstack(

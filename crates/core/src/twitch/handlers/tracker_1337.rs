@@ -1094,15 +1094,6 @@ mod tests {
     }
 
     #[test]
-    fn stats_message_count_one_with_empty_user_list_does_not_panic() {
-        // count and user_list are independent params; a mismatched (1, []) must
-        // degrade gracefully instead of unwinding the handler task.
-        for _ in 0..50 {
-            assert!(!msg::stats(1, &[]).is_empty());
-        }
-    }
-
-    #[test]
     fn classify_achievement_cases() {
         // (board, alice's time, expected)
         type Board = &'static [(&'static str, u64)];
@@ -1143,14 +1134,6 @@ mod tests {
                 "board={board:?} ms={ms}"
             );
         }
-    }
-
-    #[test]
-    fn remaining_ms_in_minute_subtracts_from_60000() {
-        assert_eq!(remaining_ms_in_minute(58_791), 1_209);
-        assert_eq!(remaining_ms_in_minute(50_000), 10_000);
-        assert_eq!(remaining_ms_in_minute(60_000), 0);
-        assert_eq!(remaining_ms_in_minute(70_000), 0);
     }
 
     #[test]

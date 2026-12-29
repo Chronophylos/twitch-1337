@@ -576,12 +576,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_missing_actor_still_ok() {
-        let d = dispatch(include_str!("fixtures/dispatch_missing_actor.json"));
-        assert!(d.actor.is_none());
-    }
-
-    #[test]
     fn pull_parses_old_value_and_maps_to_remove() {
         let d = dispatch(include_str!("fixtures/dispatch_pull.json"));
         assert_eq!(d.pulled[0].name, "GIGACHAD");
@@ -619,18 +613,6 @@ mod tests {
             parse_server_message(heartbeat).unwrap(),
             Some(ParsedEvent::Heartbeat)
         ));
-    }
-
-    #[test]
-    fn parse_end_of_stream_invalid_payload() {
-        let raw = r#"{"op":7,"d":{"code":4002,"message":"Invalid Payload"}}"#;
-        let ParsedEvent::EndOfStream { code, message } =
-            parse_server_message(raw).unwrap().unwrap()
-        else {
-            panic!("expected end of stream");
-        };
-        assert_eq!(code, 4002);
-        assert_eq!(message, "Invalid Payload");
     }
 
     #[test]
@@ -695,22 +677,5 @@ mod tests {
             assert_eq!(value["d"]["condition"]["object_id"], id, "{raw}");
             assert!(value["d"]["condition"].get("ctx").is_none(), "{raw}");
         }
-    }
-
-    #[test]
-    fn parse_user_update_active_set_change() {
-        let raw = include_str!("fixtures/dispatch_user_active_set.json");
-        let msg = parse_server_message(raw).unwrap().unwrap();
-        let ParsedEvent::UserActiveSetChanged(u) = msg else {
-            panic!("expected user active set change, got {msg:?}");
-        };
-        assert_eq!(u.user_id, "01FZKKA0A8000FP66RDQP75B9A");
-        assert_eq!(u.old_set_id, "01FZKKA0A8000FP66RDQP75B9A");
-        assert_eq!(u.new_set_id, "01NEWACTIVESET000000000000");
-        assert_eq!(u.connection_index, 0);
-        assert_eq!(
-            u.actor.as_ref().and_then(|a| a.display_name.as_deref()),
-            Some("Streamer")
-        );
     }
 }

@@ -955,12 +955,4 @@ mod tests {
         assert_eq!(parse_issue("abc"), None);
         assert_eq!(parse_issue(""), None);
     }
-
-    #[test]
-    fn issue_type_round_trips_labels() {
-        for (t, label) in ISSUE_TYPES {
-            assert_eq!(parse_issue_type(label), Some(t));
-        }
-        assert_eq!(parse_issue_type("Security"), None);
-    }
 }

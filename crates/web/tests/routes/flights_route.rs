@@ -42,62 +42,43 @@ async fn body_string(res: axum::http::Response<Body>) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
+/// Neither a missing reply nor a full tracker queue may park the handler: one
+/// deadline covers the enqueue and the reply, then the busy placeholder renders.
 #[tokio::test]
-async fn flights_shows_busy_placeholder_when_snapshot_times_out() {
+async fn flights_shows_busy_placeholder_when_tracker_does_not_answer() {
     install_crypto();
-    let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
-    let (tx, _rx) = mpsc::channel::<TrackerCommand>(8);
-    state.tracker_tx = Some(Arc::new(tx));
+    for (label, queue_full) in [("no reply", false), ("full queue", true)] {
+        let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
+        let (tx, _rx) = mpsc::channel::<TrackerCommand>(1);
+        let (filler, _filler_rx) = tokio::sync::oneshot::channel();
+        if queue_full {
+            tx.try_send(TrackerCommand::Snapshot { reply: filler })
+                .expect("fill the only queue slot");
+        }
+        state.tracker_tx = Some(Arc::new(tx));
 
-    let (sid, csrf, _bare) = insert_session(&state, "42", "admin");
-    let req = Request::builder()
-        .uri("/flights")
-        .method(Method::GET)
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .body(Body::empty())
-        .unwrap();
-    let res = app(state).oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(
-        html.contains("busy"),
-        "should distinguish timeout from empty list; got {html}"
-    );
-    assert!(
-        !html.contains("No flights tracked right now"),
-        "timeout must not masquerade as empty list; got {html}"
-    );
-}
-
-/// A full tracker queue must not park the handler on the enqueue: the same
-/// deadline as the reply applies and the busy placeholder renders.
-#[tokio::test]
-async fn flights_shows_busy_placeholder_when_tracker_queue_is_full() {
-    install_crypto();
-    let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
-    let (tx, _rx) = mpsc::channel::<TrackerCommand>(1);
-    let (filler, _filler_rx) = tokio::sync::oneshot::channel();
-    tx.try_send(TrackerCommand::Snapshot { reply: filler })
-        .expect("fill the only queue slot");
-    state.tracker_tx = Some(Arc::new(tx));
-
-    let (sid, csrf, _bare) = insert_session(&state, "42", "admin");
-    let req = Request::builder()
-        .uri("/flights")
-        .method(Method::GET)
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .body(Body::empty())
-        .unwrap();
-    let res = tokio::time::timeout(std::time::Duration::from_secs(2), app(state).oneshot(req))
-        .await
-        .expect("handler must not park on a full tracker queue")
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(
-        html.contains("busy"),
-        "expected busy placeholder; got {html}"
-    );
+        let (sid, csrf, _bare) = insert_session(&state, "42", "admin");
+        let req = Request::builder()
+            .uri("/flights")
+            .method(Method::GET)
+            .header(header::COOKIE, cookie_header(&sid, &csrf))
+            .body(Body::empty())
+            .unwrap();
+        let res = tokio::time::timeout(std::time::Duration::from_secs(2), app(state).oneshot(req))
+            .await
+            .unwrap_or_else(|_| panic!("{label}: handler must not park"))
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{label}");
+        let html = body_string(res).await;
+        assert!(
+            html.contains("busy"),
+            "{label}: expected busy placeholder; got {html}"
+        );
+        assert!(
+            !html.contains("No flights tracked right now"),
+            "{label}: must not masquerade as empty list; got {html}"
+        );
+    }
 }
 
 /// Answers every Snapshot with one flight seen `seen_secs` ago.

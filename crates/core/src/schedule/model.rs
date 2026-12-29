@@ -219,29 +219,37 @@ mod next_active_fire_tests {
     }
 
     #[test]
-    fn skips_before_start_date() {
-        let mut s = daily_at(9, 0);
-        s.start_date = Some(jiff::civil::date(2026, 6, 1));
-        let now = now_berlin(2026, 5, 28, 9, 0);
-        let next = s.next_active_fire(now).expect("Some");
-        assert!(next.date() >= jiff::civil::date(2026, 6, 1));
-    }
-
-    #[test]
-    fn none_after_end_date() {
-        let mut s = daily_at(9, 0);
-        s.end_date = Some(jiff::civil::date(2026, 5, 28));
-        let now = now_berlin(2026, 5, 28, 23, 30);
-        assert!(s.next_active_fire(now).is_none());
-    }
-
-    #[test]
-    fn includes_end_date_full_day() {
-        let mut s = daily_at(9, 0);
-        s.end_date = Some(jiff::civil::date(2026, 5, 28));
-        let now = now_berlin(2026, 5, 28, 8, 0);
-        let next = s.next_active_fire(now).expect("Some");
-        assert_eq!(next.day(), 28);
-        assert_eq!(next.hour(), 9);
+    fn fires_only_between_start_and_end_date() {
+        use jiff::civil::date;
+        for (label, start_date, end_date, now, expected) in [
+            (
+                "before the start date",
+                Some(date(2026, 6, 1)),
+                None,
+                now_berlin(2026, 5, 28, 9, 0),
+                Some(now_berlin(2026, 6, 1, 9, 0)),
+            ),
+            (
+                "after the last slot of the end date",
+                None,
+                Some(date(2026, 5, 28)),
+                now_berlin(2026, 5, 28, 23, 30),
+                None,
+            ),
+            (
+                "the end date itself still counts",
+                None,
+                Some(date(2026, 5, 28)),
+                now_berlin(2026, 5, 28, 8, 0),
+                Some(now_berlin(2026, 5, 28, 9, 0)),
+            ),
+        ] {
+            let s = Schedule {
+                start_date,
+                end_date,
+                ..daily_at(9, 0)
+            };
+            assert_eq!(s.next_active_fire(now), expected, "{label}");
+        }
     }
 }

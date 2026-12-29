@@ -868,7 +868,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn edit_template_preserves_members() {
+    async fn edit_template_keeps_members_and_persists() {
         let dir = tempfile::tempdir().unwrap();
         let mut mgr = test_manager(dir.path()).await;
         mgr.add_member("test", "1", "alice").await.unwrap();
@@ -876,10 +876,16 @@ pub(crate) mod tests {
         mgr.edit_template("test", "Updated {mentions}".into())
             .await
             .unwrap();
-        let ping = mgr.store.pings.get("test").unwrap();
-        assert!(ping.members.contains_key("1"));
-        assert!(ping.members.contains_key("2"));
-        assert_eq!(ping.members.len(), 2);
+        let mgr = load(dir.path()).await.unwrap();
+        let ping = &mgr.store.pings["test"];
+        assert_eq!(ping.template, "Updated {mentions}");
+        assert_eq!(
+            ping.members,
+            BTreeMap::from([
+                ("1".to_owned(), "alice".to_owned()),
+                ("2".to_owned(), "bob".to_owned()),
+            ])
+        );
     }
 
     /// Logins are rendered into mentions and ids into dashboard URL paths
@@ -1040,20 +1046,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn edit_template_persists_to_disk() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut mgr = test_manager(dir.path()).await;
-        mgr.edit_template("test", "Persisted {mentions}".into())
-            .await
-            .unwrap();
-        let mgr2 = load(dir.path()).await.unwrap();
-        assert_eq!(
-            mgr2.store.pings.get("test").unwrap().template,
-            "Persisted {mentions}"
-        );
-    }
-
-    #[tokio::test]
     async fn try_record_trigger_claims_atomically_outside_the_helix_call() {
         struct BlockingUsers {
             entered: tokio::sync::Notify,
@@ -1134,21 +1126,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn try_record_trigger_respects_membership() {
-        let dir = tempfile::tempdir().unwrap();
-        let handle = handle_with(dir.path(), Arc::default(), "{mentions}", &[("1", "alice")]).await;
-        assert!(matches!(
-            fire(&handle, ("2", "stranger")).await,
-            TriggerDecision::Skip
-        ));
-        let decision = fire(&handle, ("1", "alice")).await;
-        assert!(
-            matches!(decision, TriggerDecision::Fire(_)),
-            "sole member with no {{sender}} in template should fire, got {decision:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn try_record_trigger_public_allows_non_members() {
         let dir = tempfile::tempdir().unwrap();
         let handle = handle_with(dir.path(), Arc::default(), "{mentions}", &[("1", "alice")]).await;
@@ -1159,17 +1136,6 @@ pub(crate) mod tests {
             matches!(decision, TriggerDecision::Fire(_)),
             "public=true should allow non-members to fire, got {decision:?}"
         );
-    }
-
-    #[tokio::test]
-    async fn sender_is_mentioned_without_sender_placeholder() {
-        let dir = tempfile::tempdir().unwrap();
-        let members = [("1", "alice"), ("2", "bob")];
-        let handle = handle_with(dir.path(), Arc::default(), "{mentions}", &members).await;
-        let TriggerDecision::Fire(lines) = fire(&handle, ("1", "alice")).await else {
-            panic!("must fire");
-        };
-        assert_eq!(lines, ["@alice @bob"]);
     }
 
     #[tokio::test]

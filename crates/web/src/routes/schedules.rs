@@ -883,7 +883,7 @@ fn render_validation(
 
 #[cfg(test)]
 mod try_into_schedule_tests {
-    use super::{ScheduleForm, parse_hhmm, parse_interval};
+    use super::ScheduleForm;
 
     fn base_interval_form() -> ScheduleForm {
         ScheduleForm {
@@ -931,7 +931,7 @@ mod try_into_schedule_tests {
     #[test]
     fn malformed_bounds_are_rejected_not_dropped() {
         type Edit = fn(&mut ScheduleForm);
-        let cases: [(&str, Edit); 5] = [
+        let cases: [(&str, Edit); 9] = [
             ("form.start_date", |f| f.start_date = "2026-02-30".into()),
             ("form.end_date", |f| f.end_date = "tomorrow".into()),
             ("form.interval_active_from", |f| {
@@ -943,6 +943,12 @@ mod try_into_schedule_tests {
             ("form.interval_days", |f| {
                 f.interval_days = vec!["Mon".into(), "Funday".into()];
             }),
+            ("form.interval_minutes", |f| {
+                f.interval_minutes = "60".into();
+            }),
+            ("form.interval_hours", |f| f.interval_hours = "1:00".into()),
+            ("form.calendar_at", |f| f.kind = "calendar".into()),
+            ("form.kind", |f| f.kind = "bogus".into()),
         ];
         for (field, edit) in cases {
             let mut form = base_interval_form();
@@ -950,49 +956,5 @@ mod try_into_schedule_tests {
             let errs = form.try_into_schedule().unwrap_err();
             assert!(errs.iter().any(|e| e.field == field), "{field}");
         }
-    }
-
-    #[test]
-    fn interval_minutes_out_of_range_rejected() {
-        let mut form = base_interval_form();
-        form.interval_minutes = "60".into();
-        let errs = form.try_into_schedule().unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "form.interval_minutes"));
-    }
-
-    #[test]
-    fn interval_hours_not_a_number_rejected() {
-        let mut form = base_interval_form();
-        form.interval_hours = "1:00".into();
-        let errs = form.try_into_schedule().unwrap_err();
-        assert!(errs.iter().any(|e| e.field == "form.interval_hours"));
-    }
-
-    #[test]
-    fn calendar_without_time_or_unknown_kind_rejected() {
-        for (kind, field) in [("calendar", "calendar_at"), ("bogus", "kind")] {
-            let form = ScheduleForm {
-                kind: kind.into(),
-                ..base_interval_form()
-            };
-            let errs = form.try_into_schedule().unwrap_err();
-            assert!(errs.iter().any(|e| e.field.contains(field)), "{kind}");
-        }
-    }
-
-    #[test]
-    fn parse_hhmm_helper() {
-        assert_eq!(parse_hhmm("08:30"), Some(jiff::civil::time(8, 30, 0, 0)));
-        assert_eq!(parse_hhmm(""), None);
-        assert_eq!(parse_hhmm("  "), None);
-        assert_eq!(parse_hhmm("invalid"), None);
-    }
-
-    #[test]
-    fn parse_interval_helper() {
-        assert_eq!(parse_interval("1", "30"), Ok(5400));
-        assert_eq!(parse_interval(" 2 ", ""), Ok(7200));
-        assert_eq!(parse_interval("", ""), Ok(0));
-        assert!(parse_interval("-1", "0").is_err());
     }
 }

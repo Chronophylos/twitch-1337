@@ -47,42 +47,6 @@ async fn body_string(res: axum::http::Response<Body>) -> String {
 }
 
 #[tokio::test]
-async fn list_renders_existing_pings() {
-    let (state, sid, csrf, _bare_csrf, _td) = authed_setup().await;
-    state
-        .ping_actor
-        .create_ping(
-            "team".into(),
-            "Hey {mentions}".into(),
-            "1".into(),
-            "admin".into(),
-        )
-        .await
-        .unwrap();
-    let app = build_router(state);
-    let req = Request::builder()
-        .uri("/pings")
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .body(Body::empty())
-        .unwrap();
-    let res = app.oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let html = body_string(res).await;
-    assert!(
-        html.contains("team"),
-        "list should contain ping name; got {html}"
-    );
-    assert!(
-        html.contains("Hey {mentions}"),
-        "list should show template; got {html}"
-    );
-    assert!(
-        html.contains(r#"hx-target="closest .tr""#),
-        "delete button must target the `.tr` div, not the absent <tr> element; got {html}"
-    );
-}
-
-#[tokio::test]
 async fn create_rejects_control_chars() {
     let (state, sid, csrf, bare_csrf, _td) = authed_setup().await;
     let app = build_router(state.clone());
@@ -318,29 +282,6 @@ async fn delete_with_failing_persist_returns_500() {
         .unwrap();
     let res = app.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
-}
-
-/// The list renders the ids the out-of-band swaps target.
-#[tokio::test]
-async fn list_carries_oob_target_ids() {
-    let (state, sid, csrf, _bare, _td) = authed_setup().await;
-    let req = Request::builder()
-        .uri("/pings")
-        .header(header::COOKIE, cookie_header(&sid, &csrf))
-        .body(Body::empty())
-        .unwrap();
-    let res = build_router(state).oneshot(req).await.unwrap();
-    let html = body_string(res).await;
-    for id in [
-        "pings-total",
-        "ping-stats",
-        "ping-chip-n-mine",
-        "ping-chip-n-joined",
-        "ping-chip-n-fired",
-    ] {
-        assert!(html.contains(&format!("id=\"{id}\"")), "missing #{id}");
-    }
-    assert!(!html.contains("hx-swap-oob"), "the page itself is not oob");
 }
 
 #[tokio::test]

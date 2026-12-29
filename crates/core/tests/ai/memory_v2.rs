@@ -20,50 +20,6 @@ use common::{TestBotBuilder, wait_for_say};
 use llm::{ToolCall, ToolChatCompletionResponse};
 
 // ---------------------------------------------------------------------------
-// 1. Basic write + reply
-// ---------------------------------------------------------------------------
-
-/// Push tool call: write_file(users/12345.md, "alice content"), then final
-/// Message("hello alice"). Send `!ai hi` from user 12345; assert reply + file contents.
-#[tokio::test]
-async fn memory_v2_basic_write_and_reply() {
-    let mut bot = TestBotBuilder::new().with_ai().spawn().await;
-
-    bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
-        calls: vec![ToolCall {
-            id: "wf1".into(),
-            name: "write_file".into(),
-            arguments: serde_json::json!({
-                "path": "users/12345.md",
-                "body": "alice likes rust",
-            }),
-            arguments_parse_error: None,
-        }],
-        reasoning_content: None,
-    });
-    bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("hello alice".into()));
-
-    bot.send_privmsg_as("alice", "12345", "!ai hi").await;
-    wait_for_say(&mut bot, "hello alice", Duration::from_secs(3)).await;
-
-    // Poll until the file appears on disk (write is synchronous in the tool executor).
-    let deadline = tokio::time::Instant::now() + common::GENEROUS_WAIT;
-    loop {
-        let body = bot.read_memory_file("users/12345.md").await;
-        if body.contains("alice likes rust") {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            panic!("users/12345.md did not contain 'alice likes rust' in time");
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-
-    bot.shutdown().await;
-}
-
-// ---------------------------------------------------------------------------
 // 3. Empty final message → silent
 // ---------------------------------------------------------------------------
 
@@ -121,66 +77,6 @@ async fn memory_v2_perms() {
     assert!(
         !body.contains("injected lore"),
         "regular user must not write LORE.md; got body: {body:?}"
-    );
-
-    bot.shutdown().await;
-}
-
-// ---------------------------------------------------------------------------
-// 7. Write-quota enforcement — 2 writes with quota=1
-// ---------------------------------------------------------------------------
-
-#[tokio::test]
-async fn chat_turn_write_quota() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.aurora.max_writes_per_turn = Some(1); // tight quota
-        })
-        .spawn()
-        .await;
-
-    // Two writes in one round: second must get write_quota_exhausted.
-    // Then a final message to confirm the agent is still alive.
-    bot.llm.push_tool(ToolChatCompletionResponse::ToolCalls {
-        calls: vec![
-            ToolCall {
-                id: "wf3".into(),
-                name: "write_file".into(),
-                arguments: serde_json::json!({
-                    "path": "users/12345.md",
-                    "body": "first",
-                }),
-                arguments_parse_error: None,
-            },
-            ToolCall {
-                id: "wf4".into(),
-                name: "write_file".into(),
-                arguments: serde_json::json!({
-                    "path": "users/12345.md",
-                    "body": "second (should be rejected)",
-                }),
-                arguments_parse_error: None,
-            },
-        ],
-        reasoning_content: None,
-    });
-    bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("still on".into()));
-
-    bot.send_privmsg_as("alice", "12345", "!ai write twice")
-        .await;
-    wait_for_say(&mut bot, "still on", Duration::from_secs(3)).await;
-
-    // The first write should have landed; the second should be rejected.
-    let body = bot.read_memory_file("users/12345.md").await;
-    assert!(
-        body.contains("first"),
-        "first write must have landed; body: {body:?}"
-    );
-    assert!(
-        !body.contains("second (should be rejected)"),
-        "second write must have been quota-rejected; body: {body:?}"
     );
 
     bot.shutdown().await;

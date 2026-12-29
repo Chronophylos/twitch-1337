@@ -233,7 +233,7 @@ async fn plain_mention_prefix_does_not_run_commands() {
 }
 
 #[tokio::test]
-async fn unknown_bang_reply_to_mouth_is_not_a_followup() {
+async fn replies_that_do_not_start_a_followup() {
     let mut bot = TestBotBuilder::new()
         .with_ai()
         .with_fake_mouth(Agent::Aurora, AURORA_LOGIN, AURORA_ID, "spoken-aurora")
@@ -241,124 +241,106 @@ async fn unknown_bang_reply_to_mouth_is_not_a_followup() {
         .await;
     bot.llm.push_tool_message("should not run");
 
-    bot.send_reply_to_mouth("alice", "!1337b", AURORA_LOGIN, AURORA_ID, "hallo")
+    for (label, text, parent, parent_text) in [
+        (
+            "unknown !command to a mouth",
+            "!1337b",
+            AURORA_LOGIN,
+            "hallo",
+        ),
+        (
+            "reply to the utility account",
+            "was meinst du",
+            "bot",
+            "utility said this",
+        ),
+        // Direct parent is another viewer, even if the thread started at a mouth.
+        (
+            "nested reply to a viewer",
+            "lol",
+            "carol",
+            "replying to aurora",
+        ),
+    ] {
+        if parent == AURORA_LOGIN {
+            bot.send_reply_to_mouth("alice", text, parent, AURORA_ID, parent_text)
+                .await;
+        } else {
+            bot.send_reply("alice", text, parent, parent_text).await;
+        }
+        let reply = tokio::time::timeout(
+            Duration::from_millis(400),
+            bot.expect_reply(common::GENEROUS_WAIT),
+        )
         .await;
-    bot.expect_silent(Duration::from_millis(400)).await;
-    assert!(
-        bot.llm.tool_calls().is_empty(),
-        "unknown !command must not start a Follow-up"
-    );
+        assert!(reply.is_err(), "{label}: must stay silent, got {reply:?}");
+        assert!(
+            bot.llm.tool_calls().is_empty(),
+            "{label}: must not start a Follow-up"
+        );
+    }
 
     bot.shutdown().await;
 }
 
 #[tokio::test]
-async fn explicit_ai_trigger_on_mouth_reply_runs_once() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_fake_mouth(Agent::Grok, GROK_LOGIN, GROK_ID, "spoken-grok")
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("einmal");
+async fn explicit_trigger_on_mouth_reply_runs_once() {
+    for (text, mouth, login, id, parent_text, system, parent_author, parent_message) in [
+        (
+            "!ai nochmal",
+            Agent::Grok,
+            GROK_LOGIN,
+            GROK_ID,
+            "grok said something",
+            "Du bist Aurora",
+            "Reply parent author: Grok",
+            "Reply parent message:",
+        ),
+        (
+            "@grok still true",
+            Agent::Aurora,
+            AURORA_LOGIN,
+            AURORA_ID,
+            "aurora said something",
+            "You are grok",
+            "Replied-to author: Aurora",
+            "Replied-to message:",
+        ),
+    ] {
+        let bot = TestBotBuilder::new()
+            .with_ai()
+            .with_fake_mouth(mouth, login, id, "spoken")
+            .spawn()
+            .await;
+        bot.llm.push_tool_message("einmal");
 
-    bot.send_reply_to_mouth(
-        "alice",
-        "!ai nochmal",
-        GROK_LOGIN,
-        GROK_ID,
-        "grok said something",
-    )
-    .await;
+        bot.send_reply_to_mouth("alice", text, login, id, parent_text)
+            .await;
 
-    wait_tool_calls(&bot, 1).await;
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1, "explicit trigger must not double-fire");
-    assert!(
-        system_content(&calls[0]).contains("Du bist Aurora"),
-        "!ai wins over the Grok parent: {sys}",
-        sys = system_content(&calls[0])
-    );
-    let user = user_content(&calls[0]);
-    assert!(
-        user.contains("Reply parent author: Grok\nReply parent message:"),
-        "other agent named without self: {user}"
-    );
-    assert!(
-        !user.contains("Reply parent author: Grok (self)"),
-        "other agent is not self: {user}"
-    );
+        wait_tool_calls(&bot, 1).await;
+        let calls = bot.llm.tool_calls();
+        assert_eq!(
+            calls.len(),
+            1,
+            "{text}: explicit trigger must not double-fire"
+        );
+        assert!(
+            system_content(&calls[0]).contains(system),
+            "{text}: the trigger wins over the parent: {}",
+            system_content(&calls[0])
+        );
+        let user = user_content(&calls[0]);
+        assert!(
+            user.contains(&format!("{parent_author}\n{parent_message}")),
+            "{text}: other agent named without self: {user}"
+        );
+        assert!(
+            !user.contains(&format!("{parent_author} (self)")),
+            "{text}: other agent is not self: {user}"
+        );
 
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn explicit_grok_trigger_on_mouth_reply_runs_once() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_fake_mouth(Agent::Aurora, AURORA_LOGIN, AURORA_ID, "spoken-aurora")
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("einmal grok");
-
-    bot.send_reply_to_mouth(
-        "alice",
-        "@grok still true",
-        AURORA_LOGIN,
-        AURORA_ID,
-        "aurora said something",
-    )
-    .await;
-
-    wait_tool_calls(&bot, 1).await;
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1, "explicit trigger must not double-fire");
-    assert!(
-        system_content(&calls[0]).contains("You are grok"),
-        "@grok wins over the Aurora parent"
-    );
-    let user = user_content(&calls[0]);
-    assert!(
-        user.contains("Replied-to author: Aurora\nReplied-to message:"),
-        "aurora parent named without self: {user}"
-    );
-    assert!(!user.contains("Replied-to author: Aurora (self)"));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn reply_to_utility_is_not_a_followup() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_fake_mouth(Agent::Aurora, AURORA_LOGIN, AURORA_ID, "spoken-aurora")
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("should not run");
-
-    bot.send_reply("alice", "was meinst du", "bot", "utility said this")
-        .await;
-    bot.expect_silent(Duration::from_millis(400)).await;
-    assert!(bot.llm.tool_calls().is_empty());
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn nested_viewer_reply_is_not_a_followup() {
-    let mut bot = TestBotBuilder::new()
-        .with_ai()
-        .with_fake_mouth(Agent::Aurora, AURORA_LOGIN, AURORA_ID, "spoken-aurora")
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("should not run");
-
-    // Direct parent is another viewer, even if the thread started at a mouth.
-    bot.send_reply("alice", "lol", "carol", "replying to aurora")
-        .await;
-    bot.expect_silent(Duration::from_millis(400)).await;
-    assert!(bot.llm.tool_calls().is_empty());
-
-    bot.shutdown().await;
+        bot.shutdown().await;
+    }
 }
 
 #[tokio::test]

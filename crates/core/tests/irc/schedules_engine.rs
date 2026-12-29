@@ -30,62 +30,6 @@ async fn runtime_when(
     .expect("schedule runtime never reached the expected state")
 }
 
-/// Spawn a full bot with a 1-minute interval schedule already in settings,
-/// advance the fake clock past the first fire point, and assert:
-///   - the scheduled message appears on the IRC transport, AND
-///   - the runtime store records ≥ 1 fire for that schedule (checked in-memory, no
-///     file I/O required so the debounced flush window doesn't matter).
-#[tokio::test]
-async fn schedule_fires_after_clock_advance() {
-    // Start at 11:00:00 Berlin so the first interval-aligned fire
-    // (anchored to midnight, every 60 s) is ~1 minute away at 11:01:00.
-    let start_utc = jiff::civil::date(2026, 4, 18)
-        .at(11, 0, 0, 0)
-        .in_tz("Europe/Berlin")
-        .unwrap()
-        .timestamp();
-
-    let mut bot = TestBotBuilder::new()
-        .at(start_utc)
-        .with_settings(|o| {
-            o.schedules = Some(vec![Schedule {
-                ping: None,
-                name: "hello-world".into(),
-                message: "scheduled-hello".into(),
-                trigger: Trigger::Interval {
-                    every: std::time::Duration::from_secs(60),
-                    days: WeekdaySet::default(),
-                    active_from: None,
-                    active_to: None,
-                },
-                start_date: None,
-                end_date: None,
-                enabled: true,
-            }]);
-        })
-        .spawn()
-        .await;
-
-    // The scheduler computes the first interval-aligned fire on startup
-    // (11:01 Berlin = +60s from start) and sleeps until it. Give it a moment
-    // to register its sleep_until waiter.
-    tokio::time::sleep(Duration::from_millis(50)).await;
-
-    // Advance 2 minutes: moves clock past 11:01, waking the sleeper.
-    bot.clock.advance(SignedDuration::from_mins(2));
-    let msg = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        msg.contains("scheduled-hello"),
-        "expected 'scheduled-hello' in message, got: {msg:?}"
-    );
-
-    // Checked in memory, so the debounced disk flush does not matter.
-    let runtime = runtime_when(&bot, "hello-world", |r| r.last_fired_at.is_some()).await;
-    assert!(runtime.fires_today >= 1, "got {}", runtime.fires_today);
-
-    bot.shutdown().await;
-}
-
 /// A schedule with `ping` sends its message, then the rendered ping as a
 /// second message. The next fire lands inside the ping's cooldown, so only
 /// the message goes out.

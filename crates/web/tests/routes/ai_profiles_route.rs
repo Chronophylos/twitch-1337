@@ -161,34 +161,6 @@ async fn the_page_is_owner_gated() {
 }
 
 #[tokio::test]
-async fn add_profile_persists() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
-    let (sid, csrf_cookie, bare_csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let app = build_router(state.clone());
-
-    let body = format!(
-        "_csrf={csrf}&name=fresh&provider=open_ai&model=gpt-5&timeout=45&key=k",
-        csrf = urlencoding::encode(&bare_csrf),
-    );
-    let req = Request::builder()
-        .method("POST")
-        .uri("/ai-profiles/add")
-        .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-
-    let v = state.settings.load().ai.profiles.clone();
-    assert_eq!(v.len(), 2);
-    assert!(v.iter().any(|p| p.name == "fresh"));
-}
-
-#[tokio::test]
 async fn edit_renaming_profile_rewrites_every_pointer() {
     install_crypto();
     let (state, _td_p, _td_m, td_s) = build_state_with_all_dirs(empty_helix()).await;
@@ -279,11 +251,18 @@ async fn delete_refuses_every_referenced_agent_pointer() {
         "emotes_agent",
         "media",
         "recap",
+        "spoiler",
+        "feedback",
     ] {
         install_crypto();
         let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-        Box::pin(seed_profiles(&state, vec![profile("a"), profile("b")], "a")).await;
-        let mut ai = twitch_1337_core::settings::AiOverrides::default();
+        let b = match pointer {
+            "spoiler" | "feedback" => decision("b"),
+            _ => profile("b"),
+        };
+        Box::pin(seed_profiles(&state, vec![profile("a"), b], "a")).await;
+        let mut overrides = SettingsOverrides::default();
+        let ai = &mut overrides.ai;
         match pointer {
             "aurora" => ai.aurora.profile = Some(Some("b".into())),
             "grok" => ai.grok.profile = Some(Some("b".into())),
@@ -291,15 +270,14 @@ async fn delete_refuses_every_referenced_agent_pointer() {
             "emotes_agent" => ai.emotes_agent.profile = Some(Some("b".into())),
             "media" => ai.media.profile = Some(Some("b".into())),
             "recap" => ai.recap.profile = Some(Some("b".into())),
+            "spoiler" => overrides.spoiler.profile = Some("b".into()),
+            "feedback" => overrides.feedback.profile = Some("b".into()),
             _ => unreachable!(),
         }
         state
             .settings_store
             .apply(
-                SettingsOverrides {
-                    ai,
-                    ..Default::default()
-                },
+                overrides,
                 Actor {
                     user_id: "test".into(),
                     user_login: "test".into(),
@@ -711,32 +689,6 @@ async fn renaming_a_decision_profile_rewrites_spoiler_and_feedback_pointers() {
     assert_eq!(state.settings.load().feedback.profile, "dec2");
 }
 
-#[tokio::test]
-async fn delete_refuses_the_spoiler_profile() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(
-        &state,
-        vec![profile("a"), decision("dec")],
-        "a",
-    ))
-    .await;
-    Box::pin(point_spoiler_at(&state, "dec")).await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!("_csrf={}", urlencoding::encode(&csrf));
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/dec/delete",
-        body,
-    )
-    .await;
-    assert_ne!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().ai.profiles.len(), 2);
-}
-
 async fn point_feedback_at(state: &twitch_1337_web::WebState, name: &str) {
     let mut o = SettingsOverrides::default();
     o.feedback.profile = Some(name.to_owned());
@@ -751,32 +703,6 @@ async fn point_feedback_at(state: &twitch_1337_web::WebState, name: &str) {
         )
         .await
         .expect("point feedback");
-}
-
-#[tokio::test]
-async fn delete_refuses_the_feedback_profile() {
-    install_crypto();
-    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
-    Box::pin(seed_profiles(
-        &state,
-        vec![profile("a"), decision("dec")],
-        "a",
-    ))
-    .await;
-    Box::pin(point_feedback_at(&state, "dec")).await;
-    let (sid, cc, csrf) =
-        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
-    let body = format!("_csrf={}", urlencoding::encode(&csrf));
-    let res = post_form(
-        build_router(state.clone()),
-        &sid,
-        &cc,
-        "/ai-profiles/dec/delete",
-        body,
-    )
-    .await;
-    assert_ne!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(state.settings.load().ai.profiles.len(), 2);
 }
 
 #[tokio::test]

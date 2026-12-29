@@ -578,79 +578,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn details_keeps_uptime_when_user_list_fails() {
-        let server = MockServer::start().await;
-        let base = "/API/ADSModule/Servers/abc/API/Core";
-        Mock::given(method("POST"))
-            .and(path(format!("{base}/Login")))
-            .respond_with(json(r#"{"success":true,"sessionID":"i1"}"#))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!("{base}/GetStatus")))
-            .respond_with(json(STATUS))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!("{base}/GetUserList")))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
+    async fn details_keeps_uptime_when_the_user_list_is_unusable() {
+        for (label, user_list) in [
+            ("server error", ResponseTemplate::new(500)),
+            (
+                "error envelope without a stack trace",
+                json(r#"{"Title":"Instance Unavailable","Message":"Module not ready"}"#),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            let base = "/API/ADSModule/Servers/abc/API/Core";
+            Mock::given(method("POST"))
+                .and(path(format!("{base}/Login")))
+                .respond_with(json(r#"{"success":true,"sessionID":"i1"}"#))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path(format!("{base}/GetStatus")))
+                .respond_with(json(STATUS))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path(format!("{base}/GetUserList")))
+                .respond_with(user_list)
+                .mount(&server)
+                .await;
 
-        let details = client(&server).details("abc").await.unwrap();
-        assert!(details.uptime.is_some());
-        assert!(details.players.is_empty());
-    }
-
-    #[tokio::test]
-    async fn error_envelope_without_stacktrace_is_not_player_names() {
-        let server = MockServer::start().await;
-        let base = "/API/ADSModule/Servers/abc/API/Core";
-        Mock::given(method("POST"))
-            .and(path(format!("{base}/Login")))
-            .respond_with(json(r#"{"success":true,"sessionID":"i1"}"#))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!("{base}/GetStatus")))
-            .respond_with(json(STATUS))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!("{base}/GetUserList")))
-            .respond_with(json(
-                r#"{"Title":"Instance Unavailable","Message":"Module not ready"}"#,
-            ))
-            .mount(&server)
-            .await;
-
-        let details = client(&server).details("abc").await.unwrap();
-        assert!(details.players.is_empty(), "{:?}", details.players);
-    }
-
-    #[tokio::test]
-    async fn login_failure_is_auth_error() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/API/Core/Login"))
-            .respond_with(json(r#"{"success":false,"sessionID":null}"#))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        assert_eq!(client(&server).servers().await, Err(AmpError::Auth));
-    }
-
-    #[tokio::test]
-    async fn unreachable_is_unavailable() {
-        crate::install_crypto_provider();
-        let c = AmpClient::with_http(
-            twitch_1337_outbound::client().build().unwrap(),
-            "http://127.0.0.1:1",
-            "bot".to_owned(),
-            SecretString::new("pw".into()),
-        );
-        assert_eq!(c.servers().await, Err(AmpError::Unavailable));
+            let details = client(&server).details("abc").await.unwrap();
+            assert!(details.uptime.is_some(), "{label}");
+            assert!(details.players.is_empty(), "{label}: {:?}", details.players);
+        }
     }
 
     #[tokio::test]

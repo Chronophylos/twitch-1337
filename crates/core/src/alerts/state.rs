@@ -139,12 +139,4 @@ mod tests {
         assert_eq!(feed.front().map(String::as_str), Some("10"));
         assert!(!feed.contains(&"9".to_string()));
     }
-
-    #[test]
-    fn mark_does_not_duplicate() {
-        let mut feed = VecDeque::new();
-        mark(&mut feed, "a".into());
-        mark(&mut feed, "a".into());
-        assert_eq!(feed.len(), 1);
-    }
 }

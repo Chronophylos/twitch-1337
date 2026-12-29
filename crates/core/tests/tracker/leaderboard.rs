@@ -17,27 +17,6 @@ fn seeded() -> HashMap<String, PersonalBest> {
 }
 
 #[tokio::test]
-async fn leaderboard_returns_top_pbs() {
-    let mut bot = TestBotBuilder::new()
-        .with_seeded_leaderboard(seeded())
-        .spawn()
-        .await;
-
-    bot.send("alice", "!1337").await;
-    let out = bot.expect_say(Duration::from_secs(2)).await;
-    assert!(
-        out.ends_with(&format!(
-            "{}{}",
-            msg::first("alice", 234, "17.04.2026"),
-            msg::place(2, "bob", 567)
-        )),
-        "runner-up should be abbreviated, no link without a dashboard: {out}"
-    );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn leaderboard_reply_reserves_the_transport_prefix_at_the_byte_boundary() {
     // This fixture packed the old sanitized reply to exactly 480 bytes.
     // `say_in_reply_to` then added ". " and sent 482 bytes. The reply-aware

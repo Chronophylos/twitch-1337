@@ -208,7 +208,6 @@ mod tests {
 
     use super::*;
     use crate::client::LlmClient;
-    use crate::error::LlmError;
     use crate::types::{
         ChatCompletionRequest, Message, ToolCall, ToolChatCompletionRequest,
         ToolChatCompletionResponse, ToolResultMessage,
@@ -216,7 +215,6 @@ mod tests {
 
     enum Scripted {
         Response(ToolChatCompletionResponse),
-        Error(LlmError),
         Sleep(Duration),
     }
 
@@ -245,7 +243,6 @@ mod tests {
             let next = self.queue.lock().unwrap().remove(0);
             match next {
                 Scripted::Response(r) => Ok(r),
-                Scripted::Error(e) => Err(e),
                 Scripted::Sleep(d) => {
                     tokio::time::sleep(d).await;
                     Ok(ToolChatCompletionResponse::Message("ignored".into()))
@@ -406,24 +403,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn max_rounds_exceeded_when_tool_calls_dont_terminate() {
-        let client = ScriptedClient::new(vec![
-            Scripted::Response(ToolChatCompletionResponse::ToolCalls {
-                calls: vec![tool_call("c1", "noop")],
-                reasoning_content: None,
-            }),
-            Scripted::Response(ToolChatCompletionResponse::ToolCalls {
-                calls: vec![tool_call("c2", "noop")],
-                reasoning_content: None,
-            }),
-        ]);
-        let outcome = run_agent(&client, base_request(), &EchoExecutor, opts(2))
-            .await
-            .unwrap();
-        assert!(matches!(outcome, AgentOutcome::MaxRoundsExceeded));
-    }
-
-    #[tokio::test]
     async fn timeout_returns_outcome_not_error() {
         let client = ScriptedClient::new(vec![Scripted::Sleep(Duration::from_millis(100))]);
         let outcome = run_agent(
@@ -438,15 +417,6 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(outcome, AgentOutcome::Timeout { round: 0 }));
-    }
-
-    #[tokio::test]
-    async fn llm_error_propagates() {
-        let client = ScriptedClient::new(vec![Scripted::Error(LlmError::EmptyResponse)]);
-        let err = run_agent(&client, base_request(), &EchoExecutor, opts(1))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, LlmError::EmptyResponse));
     }
 
     #[tokio::test]

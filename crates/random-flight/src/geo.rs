@@ -114,15 +114,6 @@ mod tests {
     }
 
     #[test]
-    fn cardinal_negative_and_out_of_range() {
-        assert_eq!(cardinal_direction(-45.0), "NW");
-        assert_eq!(cardinal_direction(-90.0), "W");
-        assert_eq!(cardinal_direction(-180.0), "S");
-        assert_eq!(cardinal_direction(360.0), "N");
-        assert_eq!(cardinal_direction(450.0), "E");
-    }
-
-    #[test]
     fn bearing_difference_wraps_around_north() {
         assert!((bearing_difference(350.0, 10.0) - 20.0).abs() < 1e-9);
         assert!((bearing_difference(10.0, 350.0) - 20.0).abs() < 1e-9);

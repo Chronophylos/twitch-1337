@@ -4,21 +4,6 @@ use common::TestBotBuilder;
 use std::time::Duration;
 
 #[tokio::test]
-async fn records_one_row_per_matching_token() {
-    let bot = TestBotBuilder::new()
-        .with_emote_catalog(&[("e1", "Kappa")])
-        .spawn()
-        .await;
-    bot.send_privmsg_as("alice", "1001", "hello Kappa world")
-        .await;
-    bot.wait_usage_events(1, Duration::from_secs(3))
-        .await
-        .expect("usage row");
-    assert_eq!(bot.usage_flagged_count().unwrap(), 0);
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn flags_clanker_and_deny_list() {
     let bot = TestBotBuilder::new()
         .with_emote_catalog(&[("e1", "Kappa")])

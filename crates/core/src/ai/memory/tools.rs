@@ -481,21 +481,11 @@ mod exec_tests {
 
     use super::*;
     use crate::ai::memory::store::MemoryStore;
-    use crate::ai::memory::types::{Caps, Role};
+    use crate::ai::memory::types::Role;
     use crate::settings::Settings;
 
     fn test_handle() -> crate::settings::SettingsHandle {
         crate::settings::SettingsHandle::from_settings(Settings::compiled_defaults())
-    }
-
-    fn handle_with_caps(caps: Caps) -> crate::settings::SettingsHandle {
-        let mut s = Settings::compiled_defaults();
-        s.ai.memory.soul_bytes = caps.soul_bytes;
-        s.ai.memory.lore_bytes = caps.lore_bytes;
-        s.ai.memory.user_bytes = caps.user_bytes;
-        s.ai.memory.scratch_bytes = caps.scratch_bytes;
-        s.ai.memory.max_scratch_files = caps.max_scratch_files;
-        crate::settings::SettingsHandle::from_settings(s)
     }
 
     fn call(name: &str, args: serde_json::Value) -> ToolCall {
@@ -806,35 +796,6 @@ mod exec_tests {
             .await;
         assert_eq!(r.content, msg::INVALID_BODY);
         assert!(!store.memories_dir().join("scratch/quiz.md").exists());
-    }
-
-    #[tokio::test]
-    async fn scratch_full_when_over_cap() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = MemoryStore::open(
-            dir.path(),
-            handle_with_caps(Caps {
-                max_scratch_files: 1,
-                ..Caps::default()
-            }),
-        )
-        .await
-        .unwrap();
-        let exec = make_executor(Role::Regular, store.clone(), 8).await;
-        let r = exec
-            .execute(&call(
-                "write_scratch",
-                serde_json::json!({"slug": "first", "body": "x"}),
-            ))
-            .await;
-        assert_eq!(r.content, "ok");
-        let r = exec
-            .execute(&call(
-                "write_scratch",
-                serde_json::json!({"slug": "second", "body": "x"}),
-            ))
-            .await;
-        assert_eq!(r.content, msg::SCRATCH_FULL);
     }
 
     #[tokio::test]

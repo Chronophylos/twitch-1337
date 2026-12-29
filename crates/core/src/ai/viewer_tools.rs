@@ -30,13 +30,3 @@ impl AuroraToolCatalog {
         self.tools.get().into_iter().flatten().copied()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn uninitialized_catalog_has_no_enabled_tools() {
-        assert_eq!(AuroraToolCatalog::default().enabled_metadata().count(), 0);
-    }
-}

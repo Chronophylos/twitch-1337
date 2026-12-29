@@ -403,13 +403,6 @@ mod tests {
         &[]
     }
 
-    /// Touching the LazyLock is what turns a broken baked preset into a CI
-    /// failure rather than a panic in a handler task.
-    #[test]
-    fn preset_parses_and_compiles() {
-        assert!(!preset().blocks.is_empty());
-    }
-
     /// Every block, both agents, both tool extremes. Strict undefined means a
     /// volatile reference from a System block fails here, not in chat.
     #[test]

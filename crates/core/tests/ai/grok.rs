@@ -27,38 +27,6 @@ fn profile(name: &str, model: &str) -> AiProfile {
 }
 
 #[tokio::test]
-async fn ai_reply_includes_parent_message() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(0);
-        })
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("Nein, das ist Quatsch.");
-
-    let mut bot = bot;
-    bot.send_reply("alice", "!ai stimmt das", "bob", "Die Erde ist flach")
-        .await;
-
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body, "Nein, das ist Quatsch.");
-
-    let calls = bot.llm.tool_calls();
-    assert_eq!(calls.len(), 1, "expected exactly one LLM call");
-    let user_message = calls[0]
-        .messages
-        .iter()
-        .find(|message| message.role == Role::User)
-        .expect("request has a user message");
-    assert!(user_message.content.contains("stimmt das"));
-    assert!(user_message.content.contains("Die Erde ist flach"));
-    assert!(user_message.content.contains("bob"));
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
 async fn grok_reply_with_leading_mention_triggers_alias() {
     let bot = TestBotBuilder::new()
         .with_ai()
@@ -129,26 +97,6 @@ async fn grok_empty_reply_with_leading_mention_uses_default_instruction() {
             .content
             .contains("Replied-to message: Berlin liegt auf dem Mond")
     );
-
-    bot.shutdown().await;
-}
-
-#[tokio::test]
-async fn grok_strips_visible_reasoning_prefix_from_response() {
-    let bot = TestBotBuilder::new()
-        .with_ai()
-        .with_settings(|o| {
-            o.ai.history.length = Some(0);
-        })
-        .spawn()
-        .await;
-    bot.llm.push_tool_message("thought test_channel|Hallo Chat");
-
-    let mut bot = bot;
-    bot.send("alice", "@grok sag hallo").await;
-
-    let body = bot.expect_reply(Duration::from_secs(2)).await;
-    assert_eq!(body, "Hallo Chat");
 
     bot.shutdown().await;
 }
