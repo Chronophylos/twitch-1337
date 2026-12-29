@@ -317,6 +317,16 @@ fn extract_api_error(body: &serde_json::Value) -> Option<String> {
     Some(without_base64(&parts.join(" ")))
 }
 
+/// Status of an error that came with HTTP 200: its `code` if that is an HTTP
+/// error status, as on OpenRouter, else 200.
+fn api_error_status(body: &serde_json::Value) -> u16 {
+    body["error"]["code"]
+        .as_u64()
+        .and_then(|code| u16::try_from(code).ok())
+        .filter(|code| (400..=599).contains(code))
+        .unwrap_or(200)
+}
+
 /// Build the `LlmError::Provider` error for a non-success HTTP response,
 /// consuming the body for diagnostics. Shared by both request paths.
 async fn provider_error(response: TracedResponse) -> LlmError {
@@ -334,7 +344,8 @@ async fn read_json(response: TracedResponse, stage: &'static str) -> Result<serd
 
 /// If `TWITCH_1337_DUMP_LLM_REQUEST` is a writable path, persist the outbound
 /// JSON so a provider 5xx can be replayed. Opt-in: the body carries chat and
-/// memory. Structural fields are always logged.
+/// memory. Structural fields are always logged. Images and other unbroken runs
+/// over 256 characters are cut out: put data back in before a replay.
 fn log_failed_request(url: &str, model: &str, n_messages: usize, n_tools: usize, req_json: &str) {
     error!(
         url,
@@ -484,7 +495,7 @@ impl OpenAiClient {
         let body = read_json(response, "openai chat response").await?;
         if let Some(msg) = extract_api_error(&body) {
             return Err(LlmError::Provider {
-                status: 200,
+                status: api_error_status(&body),
                 body: msg,
             });
         }
@@ -587,7 +598,7 @@ impl OpenAiClient {
         trace!(response_body = %without_base64(&body.to_string()), "OpenAI-compatible API raw tool response");
         if let Some(msg) = extract_api_error(&body) {
             return Err(LlmError::Provider {
-                status: 200,
+                status: api_error_status(&body),
                 body: msg,
             });
         }
@@ -847,7 +858,7 @@ mod tests {
             }
         }
 
-        async fn image_refused(&self, call: &ToolCall) -> String {
+        async fn image_refused(&self, call: &ToolCall, _: ToolImage) -> String {
             format!("description {}", call.id)
         }
     }
@@ -953,9 +964,133 @@ mod tests {
         assert_eq!(text, "done");
         assert_eq!(prior_rounds[0].results[0].content, "description a");
         assert_eq!(server.received_requests().await.unwrap().len(), 3);
-        let spans = format!("{:?}", exporter.get_finished_spans().unwrap());
+        let spans = exporter.get_finished_spans().unwrap();
+        let tool_results: Vec<_> = spans
+            .iter()
+            .filter(|span| span.name == "execute_tool")
+            .flat_map(|span| &span.attributes)
+            .filter(|kv| kv.key.as_str() == "gen_ai.tool.call.result")
+            .map(|kv| kv.value.as_str())
+            .collect();
+        assert_eq!(tool_results, ["shown", "description a"]);
+        let spans = format!("{spans:?}");
         assert!(spans.contains("request_body") && spans.contains("retrying without them"));
         assert!(!spans.contains(IMAGE_DATA), "{spans}");
+    }
+
+    const IMAGE_CALL: &str = r#"{"choices":[{"message":{"tool_calls":[
+        {"id":"a","function":{"name":"read_url","arguments":"{}"}}]}}]}"#;
+
+    fn four_rounds() -> AgentOpts {
+        AgentOpts {
+            max_rounds: 4,
+            per_round_timeout: None,
+            max_calls_per_round: None,
+            deadline: None,
+        }
+    }
+
+    /// An empty account or a rate limit says nothing about the image, so the
+    /// bot must not pay for a description. It counts in both forms: as the HTTP
+    /// status, and as a `code` in an HTTP 200 answer.
+    #[tokio::test]
+    async fn account_errors_are_no_image_refusal() {
+        ensure_crypto_provider();
+        for (http, code, status, falls_back) in [
+            (401, 0, 401, false),
+            (402, 0, 402, false),
+            (429, 0, 429, false),
+            (200, 401, 401, false),
+            (200, 402, 402, false),
+            (200, 429, 429, false),
+            (200, 400, 400, true),
+            (200, 1234, 200, true),
+            (500, 0, 500, true),
+        ] {
+            let server = wiremock::MockServer::start().await;
+            wiremock::Mock::given(wiremock::matchers::method("POST"))
+                .respond_with(move |request: &wiremock::Request| {
+                    if String::from_utf8_lossy(&request.body).contains("tool_call_id") {
+                        wiremock::ResponseTemplate::new(http)
+                            .set_body_json(serde_json::json!({ "error": { "code": code } }))
+                    } else {
+                        wiremock::ResponseTemplate::new(200).set_body_string(IMAGE_CALL)
+                    }
+                })
+                .mount(&server)
+                .await;
+            let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
+
+            let error = run_agent(&client, req_with_rounds(vec![]), &ImageTool, four_rounds())
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(error, LlmError::Provider { status: got, .. } if got == status),
+                "{http} {code}: {error:?}"
+            );
+            let requests = server.received_requests().await.unwrap().len();
+            assert_eq!(requests, if falls_back { 3 } else { 2 }, "{http} {code}");
+        }
+    }
+
+    /// A host may close the connection on a body it finds too big, instead of
+    /// answering 413. One that takes no connection is just down.
+    #[tokio::test]
+    async fn a_closed_connection_is_an_image_refusal_but_a_dead_host_is_not() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        ensure_crypto_provider();
+        for host_dies in [false, true] {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let answers = [
+                    Some(IMAGE_CALL),
+                    None,
+                    Some(r#"{"choices":[{"message":{"content":"done"}}]}"#),
+                ];
+                for answer in answers.into_iter().take(if host_dies { 1 } else { 3 }) {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    // The whole request, so that closing is a clean end.
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"}") {
+                        socket.read_buf(&mut request).await.unwrap();
+                    }
+                    if let Some(body) = answer {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+                            body.len()
+                        );
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(body.as_bytes()).await.unwrap();
+                    }
+                }
+            });
+            let client = OpenAiClient::new("k", Some(&url), false, "open_ai").unwrap();
+            let refused = std::sync::atomic::AtomicBool::new(false);
+            struct Watched<'a>(&'a std::sync::atomic::AtomicBool);
+            #[async_trait]
+            impl ToolExecutor for Watched<'_> {
+                async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
+                    ImageTool.execute(call).await
+                }
+
+                async fn image_refused(&self, _: &ToolCall, _: ToolImage) -> String {
+                    self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+                    "description".into()
+                }
+            }
+
+            let request = req_with_rounds(vec![]);
+            let outcome = run_agent(&client, request, &Watched(&refused), four_rounds()).await;
+
+            assert_eq!(outcome.is_err(), host_dies, "{outcome:?}");
+            assert_eq!(refused.into_inner(), !host_dies);
+            server.await.unwrap();
+        }
     }
 
     #[test]

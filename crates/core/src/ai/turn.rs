@@ -1654,11 +1654,15 @@ mod turn_tests {
             let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
 
             assert!(matches!(out, TurnOutcome::Reply { .. }), "{out:?}");
+            let requests = server.received_requests().await.unwrap();
             let calls = f.llm.calls.lock().unwrap();
             let [.., answered, rewrite] = calls.as_slice() else {
                 panic!("{} calls", calls.len());
             };
             assert_eq!(shown_images(answered), shown, "{paths:?}");
+            // A link may work only once, also when the image is refused.
+            let fetches = requests.iter().filter(|r| r.method.as_str() == "GET");
+            assert_eq!(fetches.count(), paths.len(), "{paths:?}");
             assert!(!shown_images(rewrite).contains(&true), "{paths:?}");
             for (result, file) in answered.prior_rounds[0].results.iter().zip(&paths) {
                 let described = result.content.contains(DESCRIPTION);

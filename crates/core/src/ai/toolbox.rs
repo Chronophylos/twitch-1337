@@ -58,7 +58,12 @@ pub trait AiTool: Send + Sync {
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String;
     /// The provider refused the image this call showed. Return a text result to
     /// use instead. Not counted against the limit.
-    async fn image_refused(&self, _call: &ToolCall, _turn: &TurnScope<'_>) -> String {
+    async fn image_refused(
+        &self,
+        _call: &ToolCall,
+        _image: ToolImage,
+        _turn: &TurnScope<'_>,
+    ) -> String {
         llm::IMAGE_REFUSED.to_owned()
     }
 }
@@ -339,13 +344,13 @@ impl ToolExecutor for TurnTools<'_> {
         self.scope.ran.lock().round += 1;
     }
 
-    async fn image_refused(&self, call: &ToolCall) -> String {
+    async fn image_refused(&self, call: &ToolCall, image: ToolImage) -> String {
         let Some(offered) = self.offered.get(call.name.as_str()) else {
             return llm::IMAGE_REFUSED.to_owned();
         };
         // The provider will not take the next one either.
         self.scope.images.lock().room = 0;
-        let run = offered.tool.image_refused(call, &self.scope);
+        let run = offered.tool.image_refused(call, image, &self.scope);
         self.scope
             .input
             .cancellation
@@ -652,6 +657,67 @@ mod tests {
             let tools = turn(&toolbox, &input, &[], &rest);
             assert_eq!(call(&tools, "tool").await, expected, "{on_shutdown:?}");
         }
+    }
+
+    /// Shows an image while there is room. Describing a refused one takes
+    /// forever once the bot stops.
+    struct ImageTool;
+
+    #[async_trait]
+    impl AiTool for ImageTool {
+        fn definition(&self) -> ToolDefinition {
+            definition("look")
+        }
+
+        fn rules(&self) -> ToolRules {
+            FakeTool::new("look").rules()
+        }
+
+        async fn run(&self, _: &ToolCall, turn: &TurnScope<'_>) -> String {
+            if turn.image_room() > 0 {
+                turn.show_image(ToolImage::new("data".into(), String::new()));
+            }
+            DONE.to_owned()
+        }
+
+        async fn image_refused(&self, _: &ToolCall, _: ToolImage, turn: &TurnScope<'_>) -> String {
+            if turn.input.cancellation.is_cancelled() {
+                std::future::pending::<()>().await;
+            }
+            "description".to_owned()
+        }
+    }
+
+    #[tokio::test]
+    async fn after_a_refused_image_the_turn_shows_no_more_and_can_still_stop() {
+        let mut toolbox = Toolbox::default();
+        toolbox.add(ImageTool);
+        let input = input(Agent::Aurora);
+        let rest = Rest::default();
+        let offered = toolbox.definitions(input.agent, Vec::new());
+        let scope = TurnScope::new(&input, &RECENT_USERS, &TRACE, "n").with_images(true);
+        let tools = toolbox.for_turn(scope, &offered, &rest);
+        let call = ToolCall {
+            id: "call_1".into(),
+            name: "look".into(),
+            arguments: serde_json::json!({}),
+            arguments_parse_error: None,
+        };
+
+        let image = tools.execute(&call).await.image.expect("there is room");
+        assert_eq!(
+            tools.image_refused(&call, image.clone()).await,
+            "description"
+        );
+        assert!(tools.execute(&call).await.image.is_none());
+
+        input.cancellation.cancel();
+        let stopped = tools.image_refused(&call, image);
+        let stopped = tokio::time::timeout(std::time::Duration::from_secs(5), stopped).await;
+        assert_eq!(
+            stopped.expect("kept running after shutdown"),
+            msg::CANCELLED
+        );
     }
 
     #[tokio::test]

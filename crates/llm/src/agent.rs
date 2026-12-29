@@ -16,7 +16,7 @@ use crate::client::LlmClient;
 use crate::error::{LlmError, Result};
 use crate::types::{
     ToolCall, ToolCallRound, ToolChatCompletionRequest, ToolChatCompletionResponse, ToolDefinition,
-    ToolResultMessage,
+    ToolImage, ToolResultMessage,
 };
 use crate::util::{record_tool_arguments, record_tool_result};
 
@@ -27,9 +27,9 @@ use crate::util::{record_tool_arguments, record_tool_result};
 pub trait ToolExecutor: Send + Sync {
     async fn execute(&self, call: &ToolCall) -> ToolResultMessage;
 
-    /// The provider failed a request that carried the image of this call's
-    /// result. The returned text replaces that result for the rest of the run.
-    async fn image_refused(&self, _call: &ToolCall) -> String {
+    /// The provider failed a request that carried `_image`, the one this call
+    /// showed. The returned text replaces its result for the rest of the run.
+    async fn image_refused(&self, _call: &ToolCall, _image: ToolImage) -> String {
         IMAGE_REFUSED.to_owned()
     }
 
@@ -101,25 +101,40 @@ fn registered_tool_name<'a>(tools: &[ToolDefinition], name: &'a str) -> &'a str 
 }
 
 /// Whether `error` may be about the images in the request. Hosts answer with
-/// anything from 400 to 500 when they do not take one, so only the account
-/// problems are left out.
+/// anything from 400 to 500 when they do not take one, or close the connection
+/// on a body that is too big. Account problems, a timeout and a host that is
+/// down are left out: the next request would fail the same way.
 fn may_refuse_images(error: &LlmError) -> bool {
-    matches!(error, LlmError::Provider { status, .. } if !matches!(status, 401 | 402 | 429))
+    match error {
+        LlmError::Provider { status, .. } => !matches!(status, 401 | 402 | 429),
+        LlmError::Http(error) => !error.is_timeout() && !error.is_connect(),
+        _ => false,
+    }
 }
 
-/// Replace every image in `rounds` with the executor's text for it. Returns
-/// whether there was one.
+/// Replace every image in the request with the executor's text for it, each in
+/// an `execute_tool` span of its own. Returns whether there was one. Stops at
+/// the deadline, so the caller must check it before it sends the request.
 async fn replace_images<E: ToolExecutor + ?Sized>(
-    rounds: &mut [ToolCallRound],
+    request: &mut ToolChatCompletionRequest,
     executor: &E,
+    deadline: Option<Instant>,
 ) -> bool {
     let mut replaced = false;
-    for ToolCallRound { calls, results, .. } in rounds {
+    for ToolCallRound { calls, results, .. } in &mut request.prior_rounds {
         for (call, result) in calls.iter().zip(results) {
-            if result.image.take().is_some() {
-                result.content = executor.image_refused(call).await;
-                replaced = true;
+            let Some(image) = result.image.take() else {
+                continue;
+            };
+            replaced = true;
+            if deadline.is_some_and(|at| Instant::now() >= at) {
+                return replaced;
             }
+            let tool_name = registered_tool_name(&request.tools, &call.name);
+            *result = execute_tool(tool_name, call, async {
+                ToolResultMessage::for_call(call, executor.image_refused(call, image).await)
+            })
+            .await;
         }
     }
     replaced
@@ -173,7 +188,7 @@ pub async fn run_agent<E: ToolExecutor + ?Sized>(
                 Ok(Ok(response)) => break response,
                 Ok(Err(error)) => {
                     if !may_refuse_images(&error)
-                        || !replace_images(&mut request.prior_rounds, executor).await
+                        || !replace_images(&mut request, executor, deadline).await
                     {
                         return Err(error);
                     }
@@ -268,6 +283,7 @@ mod tests {
     enum Scripted {
         Response(ToolChatCompletionResponse),
         Sleep(Duration),
+        Refuse,
     }
 
     struct ScriptedClient {
@@ -295,6 +311,10 @@ mod tests {
             let next = self.queue.lock().unwrap().remove(0);
             match next {
                 Scripted::Response(r) => Ok(r),
+                Scripted::Refuse => Err(LlmError::Provider {
+                    status: 400,
+                    body: String::new(),
+                }),
                 Scripted::Sleep(d) => {
                     tokio::time::sleep(d).await;
                     Ok(ToolChatCompletionResponse::Message("ignored".into()))
@@ -420,6 +440,44 @@ mod tests {
             AgentOutcome::DeadlineExceeded { round: 0 }
         ));
         assert_eq!(exec.ran(), 2);
+    }
+
+    #[tokio::test]
+    async fn deadline_stops_the_replacement_of_refused_images() {
+        struct SlowRefusal(CountingExecutor);
+
+        #[async_trait]
+        impl ToolExecutor for SlowRefusal {
+            async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
+                ToolResultMessage {
+                    image: Some(ToolImage::new(String::new(), String::new())),
+                    ..ToolResultMessage::for_call(call, "shown")
+                }
+            }
+
+            async fn image_refused(&self, call: &ToolCall, _: ToolImage) -> String {
+                self.0.execute(call).await.content
+            }
+        }
+
+        let client = ScriptedClient::new(vec![calls_round(3), Scripted::Refuse]);
+        let exec = SlowRefusal(CountingExecutor::new(Duration::from_millis(300)));
+        let outcome = run_agent(
+            &client,
+            base_request(),
+            &exec,
+            AgentOpts {
+                deadline: Some(Duration::from_millis(200)),
+                ..opts(3)
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            outcome,
+            AgentOutcome::DeadlineExceeded { round: 1 }
+        ));
+        assert_eq!(exec.0.ran(), 1);
     }
 
     #[tokio::test]

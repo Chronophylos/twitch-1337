@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use llm::{ToolCall, ToolDefinition};
+use llm::{ToolCall, ToolDefinition, ToolImage};
 
 use super::ContentToolExecutor;
 use crate::ai::toolbox::{
@@ -79,9 +79,13 @@ impl AiTool for ReadUrlTool {
         result
     }
 
-    /// Fetches the image again: it is not kept for this rare case.
-    async fn image_refused(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
-        self.0.read_url(call, turn.trace, 0).await.0
+    async fn image_refused(
+        &self,
+        call: &ToolCall,
+        image: ToolImage,
+        turn: &TurnScope<'_>,
+    ) -> String {
+        self.0.describe_image(call, &image, turn.trace).await
     }
 }
 

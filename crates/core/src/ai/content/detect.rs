@@ -47,10 +47,21 @@ pub fn detect(content_type_header: &str, leading_bytes: &[u8]) -> Option<Bucket>
 /// GIF, and of an animation a model sees one frame at most.
 pub fn viewable_image_type(bytes: &[u8]) -> Option<&'static str> {
     let mime = infer::get(bytes)?.mime_type();
-    // The animation flag of an extended WebP header.
-    let animated = bytes.get(12..16) == Some(b"VP8X".as_slice())
-        && bytes.get(20).is_some_and(|flags| flags & 0x02 != 0);
-    (matches!(mime, "image/png" | "image/jpeg" | "image/webp") && !animated).then_some(mime)
+    let still = match mime {
+        "image/jpeg" => true,
+        // An animated PNG has an `acTL` chunk before its image data.
+        "image/png" => {
+            let mut names = bytes.windows(4).filter(|w| *w == b"acTL" || *w == b"IDAT");
+            names.next().is_none_or(|name| name == b"IDAT")
+        }
+        // The animation flag of an extended header.
+        "image/webp" => {
+            bytes.get(12..16) != Some(b"VP8X")
+                || bytes.get(20).is_none_or(|flags| flags & 0x02 == 0)
+        }
+        _ => false,
+    };
+    still.then_some(mime)
 }
 
 fn bucket_from_media_type(mime: &str) -> Option<Bucket> {
@@ -80,6 +91,11 @@ mod tests {
         let webp = |flags: u8| [b"RIFF\x1a\0\0\0WEBPVP8X\x0a\0\0\0".as_slice(), &[flags]].concat();
         for (bytes, expected) in [
             (b"\x89PNG\r\n\x1a\n".to_vec(), Some("image/png")),
+            (
+                b"\x89PNG\r\n\x1a\n....IHDR....IDAT..acTL".to_vec(),
+                Some("image/png"),
+            ),
+            (b"\x89PNG\r\n\x1a\n....IHDR....acTL....IDAT".to_vec(), None),
             (vec![0xFF, 0xD8, 0xFF, 0xE0], Some("image/jpeg")),
             (b"RIFF\x1a\0\0\0WEBPVP8 ".to_vec(), Some("image/webp")),
             (webp(0x10), Some("image/webp")),

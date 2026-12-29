@@ -75,6 +75,12 @@ pub(super) fn data_url(content_type: &str, bytes: &[u8]) -> String {
     data_url
 }
 
+/// Content type and bytes of a [`data_url`].
+pub(super) fn parse_data_url(url: &str) -> Option<(&str, Vec<u8>)> {
+    let (content_type, data) = url.strip_prefix("data:")?.split_once(";base64,")?;
+    Some((content_type, BASE64.decode(data).ok()?))
+}
+
 /// Length of `bytes` bytes as padded base64.
 pub(super) fn base64_len(bytes: usize) -> usize {
     bytes.div_ceil(3) * 4
