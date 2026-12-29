@@ -189,24 +189,6 @@ mod tests {
     }
 
     #[test]
-    fn generates_plan_within_tolerance() {
-        let ac = aircraft_by_icao_type("B738").expect("B738");
-        let target = Duration::from_secs(2 * 3600);
-
-        let mut rng = seeded_rng();
-        let fp =
-            generate_flight_plan_with_rng(&req(ac, 2), &mut rng).expect("should find a flight");
-
-        assert!(
-            fp.block_time.abs_diff(target) <= BLOCK_TIME_TOLERANCE,
-            "block time {} min not within tolerance of target 120 min",
-            fp.block_time.as_secs() / 60
-        );
-        assert!(fp.departure.runway_length_ft >= ac.min_runway_length_ft);
-        assert!(fp.arrival.runway_length_ft >= ac.min_runway_length_ft);
-    }
-
-    #[test]
     fn pinned_departure_rejects_short_runway() {
         let ac = aircraft_by_icao_type("B738").expect("B738");
         let short = flight::airports()
@@ -252,6 +234,15 @@ mod tests {
                     secs,
                     fp.block_time.as_secs() / 60
                 );
+                for airport in [fp.departure, fp.arrival] {
+                    assert!(
+                        airport.runway_length_ft >= ac.min_runway_length_ft,
+                        "{} at {}s: runway too short at {}",
+                        ac.icao_type,
+                        secs,
+                        airport.icao
+                    );
+                }
             }
         }
     }

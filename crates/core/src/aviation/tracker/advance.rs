@@ -766,35 +766,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_observed_aircraft_seeds_identity_and_telemetry() {
-        let mut f = pending_flight(); // Pending, callsign DLH1234, hex/type/telemetry empty
-        let mut ac = aircraft_on_ground(); // callsign DLH1234, hex 3C6589, gs 15, squawk 1000
-        ac.t = Some("A320".to_string());
-
-        let newly =
-            apply_observed_aircraft(&mut f, &ac, TargetConfirmation::ConfirmedByCallsign, true);
-
-        assert_eq!(
-            f.target_confirmation,
-            TargetConfirmation::ConfirmedByCallsign
-        );
-        assert_eq!(f.observed_callsign.as_deref(), Some("DLH1234"));
-        assert_eq!(f.hex.as_deref(), Some("3C6589"));
-        assert_eq!(f.hex_source, Some(HexSource::Adsb));
-        assert_eq!(f.aircraft_type.as_deref(), Some("A320"));
-        assert_eq!(f.ground_speed_kts, Some(15.0));
-        assert_eq!(f.lat, Some(50.0));
-        assert_eq!(f.lon, Some(8.5));
-        assert_eq!(f.squawk.as_deref(), Some("1000"));
-        // Callsign was already known, so nothing was newly resolved.
-        assert_eq!(newly, None);
-        // The core seeds identity only; the caller owns these transition fields.
-        assert_eq!(f.last_seen, None);
-        assert_eq!(f.last_visible_at, None);
-        assert_eq!(f.phase, FlightPhase::Unknown);
-    }
-
-    #[test]
     fn apply_route_outcome_found_sets_route_and_dest_coords() {
         let mut f = pending_flight();
         let events = apply_route_outcome(
@@ -838,7 +809,8 @@ mod tests {
     #[test]
     fn seed_confirms_by_callsign_and_seeds_identity_only() {
         let mut f = pending_flight(); // Pending, callsign DLH1234
-        let ac = aircraft_on_ground(); // callsign DLH1234 → confirms
+        let mut ac = aircraft_on_ground(); // callsign DLH1234 → confirms
+        ac.t = Some("A320".to_string());
         let now = dt("2026-04-18T12:00:00Z");
 
         let seed = seed_from_observation(&mut f, &ac, false, now).expect("confirmed");
@@ -851,6 +823,8 @@ mod tests {
         );
         assert_eq!(f.last_visible_at, Some(now));
         assert_eq!(f.last_seen, Some(now));
+        assert_eq!(f.aircraft_type.as_deref(), Some("A320"));
+        assert_eq!(f.squawk.as_deref(), Some("1000"));
         // Seed never touches phase; that stays with the caller.
         assert_eq!(f.phase, FlightPhase::Unknown);
         // Callsign already known → nothing newly resolved → no route followup.

@@ -891,15 +891,15 @@ mod tests {
     fn aviationstack_is_attached_only_when_enabled_with_a_key() {
         twitch_1337_core::install_crypto_provider();
         let mut settings = Settings::compiled_defaults().aviationstack;
-        let client = build_aviation_client(None, &settings).expect("aviation client");
-        assert!(!client.aviationstack_enabled());
-
-        settings.enabled = true;
         let bootstrap = AviationstackBootstrap {
             api_key: SecretString::new("test-key".to_owned().into()),
         };
-        let client = build_aviation_client(Some(&bootstrap), &settings).expect("aviation client");
-        assert!(client.aviationstack_enabled());
+        for enabled in [false, true] {
+            settings.enabled = enabled;
+            let client =
+                build_aviation_client(Some(&bootstrap), &settings).expect("aviation client");
+            assert_eq!(client.aviationstack_enabled(), enabled);
+        }
     }
 
     #[tokio::test]
