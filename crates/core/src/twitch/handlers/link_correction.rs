@@ -4,8 +4,9 @@
 //! Mydealz links are resolved with a HEAD request and tracking parameters are
 //! stripped; Reddit `/r/<sub>/s/<id>` share links are resolved to their
 //! canonical permalink; public X/Twitter profile and status links are rewritten
-//! locally to `xnotme.com`. Everything is live-tunable via
-//! `link_correction` settings; disabled kinds never occupy a candidate slot.
+//! locally to `xnotme.com`, with the `xnotme_referral` code as `?r=<code>`
+//! unless it is empty. Everything is live-tunable via `link_correction`
+//! settings; disabled kinds never occupy a candidate slot.
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -306,13 +307,19 @@ fn candidates(text: &str, settings: &LinkCorrectionSettings) -> Vec<Candidate> {
                 continue;
             }
             if let Some(path) = x_path(&url)
-                && let Ok(target) = Url::parse(&format!("https://xnotme.com{path}"))
-                && seen.insert(target.clone())
+                && let Ok(mut target) = Url::parse(&format!("https://xnotme.com{path}"))
             {
-                out.push(Candidate {
-                    kind: CorrectionKind::XTwitter,
-                    url: target,
-                });
+                if !settings.xnotme_referral.is_empty() {
+                    target
+                        .query_pairs_mut()
+                        .append_pair("r", &settings.xnotme_referral);
+                }
+                if seen.insert(target.clone()) {
+                    out.push(Candidate {
+                        kind: CorrectionKind::XTwitter,
+                        url: target,
+                    });
+                }
             }
         }
     }
@@ -484,7 +491,10 @@ mod tests {
     use super::*;
 
     fn settings() -> LinkCorrectionSettings {
-        LinkCorrectionSettings::default()
+        LinkCorrectionSettings {
+            xnotme_referral: String::new(),
+            ..Default::default()
+        }
     }
 
     fn kinds(text: &str, s: &LinkCorrectionSettings) -> Vec<(CorrectionKind, String)> {
@@ -602,6 +612,29 @@ mod tests {
                 .collect();
             assert_eq!(kinds(text, &s), expected, "{label}: {text}");
         }
+    }
+
+    #[test]
+    fn referral_code_replaces_the_query_of_x_links_only() {
+        use CorrectionKind::{Reddit, XTwitter};
+        let mut s = settings();
+        s.xnotme_referral = "ab-C_1".into();
+        s.max_links = 3;
+        assert_eq!(
+            kinds(
+                "x.com/Alice?r=other https://twitter.com/Alice reddit.com/r/rust/s/AbC \
+                 x.com/Alice/status/123?s=20 x.com/Bob",
+                &s
+            ),
+            [
+                (XTwitter, "https://xnotme.com/Alice?r=ab-C_1".to_owned()),
+                (Reddit, "https://www.reddit.com/r/rust/s/AbC".to_owned()),
+                (
+                    XTwitter,
+                    "https://xnotme.com/Alice/status/123?r=ab-C_1".to_owned()
+                ),
+            ]
+        );
     }
 
     #[test]

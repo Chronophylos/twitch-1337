@@ -55,6 +55,17 @@ impl Settings {
                 message: "must be one of 1, 7, 30, 90, 180, 365 or 0 (never)".into(),
             });
         }
+        let referral = &self.link_correction.xnotme_referral;
+        if referral.len() > 64
+            || !referral
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            errs.push(FieldError {
+                field: "link_correction.xnotme_referral".into(),
+                message: "must be empty or at most 64 chars: a-z, A-Z, 0-9, - _".into(),
+            });
+        }
         if self.volanta.pilots.len() > super::volanta::MAX_PILOTS {
             errs.push(FieldError {
                 field: "volanta.pilots".into(),
@@ -937,6 +948,12 @@ mod tests {
             ("spoiler.default_game", |s| {
                 s.spoiler.default_game = "x.".into();
             }),
+            ("link_correction.xnotme_referral", |s| {
+                s.link_correction.xnotme_referral = "abc&x=1".into();
+            }),
+            ("link_correction.xnotme_referral", |s| {
+                s.link_correction.xnotme_referral = "a".repeat(65);
+            }),
             ("alerts.solar.min_class", |s| {
                 s.alerts.solar.min_class = "Q".into();
             }),
@@ -1000,6 +1017,9 @@ mod tests {
                 s.aviationstack.enabled = false;
                 s.aviationstack.base_url = "not a url".into();
                 s.aviationstack.timeout_secs = 0;
+            }),
+            ("64-char referral code", |s| {
+                s.link_correction.xnotme_referral = "aZ0-_123".repeat(8);
             }),
             ("admin channel login", |s| {
                 s.twitch.admin_channel = Some("admin_chan42".into());
