@@ -193,7 +193,7 @@ The `ci` nextest profile (`.config/nextest.toml`) sets `fail-fast = false`, kill
 
 ### Scheduled and non-required workflows
 
-- `coverage` in `ci.yml` runs `cargo llvm-cov nextest --workspace` on code pushes to `main` (summary and lcov artifact, no threshold). PRs do not measure coverage.
+- `coverage` in `ci.yml` runs `cargo llvm-cov nextest --workspace` on pushes to `main` that change code or `ci.yml` (summary and lcov artifact, no threshold). PRs do not measure coverage.
 - `Docker` also runs on the 1st of each month, 02:00 UTC, as a clean build that refreshes the base image, system packages and CA certificates. It deploys like any other release unless a manual deployment is being held.
 - `Docker image scan`, Sundays 05:00 UTC: rescans `:latest` for fixable HIGH/CRITICAL findings and fails if there are any.
 - `CodeQL`, Sundays 06:00 UTC: scans Rust, JavaScript, Python and the workflows; findings go to the Security tab. Keep CodeQL default setup off, or GitHub rejects the uploads.
