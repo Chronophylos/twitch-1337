@@ -17,4 +17,3 @@ mod memory_v2;
 mod reminders;
 mod run_command;
 mod spoiler;
-mod spoiler_eval;
