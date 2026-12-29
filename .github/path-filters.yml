@@ -6,6 +6,9 @@ code:
   - 'rust-toolchain.toml'
   - 'Dockerfile'
   - '.dockerignore'
+# Separate from `code`, which also decides whether docker.yml builds an image.
+ci:
+  - '.github/workflows/ci.yml'
 # What can break the packaged image beyond what CI already compiles and tests.
 # Templates, web assets and prompts are left out on purpose.
 # New kinds of embedded files need a line in .dockerignore, which is listed here.
