@@ -44,7 +44,7 @@ pub fn detect(content_type_header: &str, leading_bytes: &[u8]) -> Option<Bucket>
 
 /// The type of an image that every supported provider can show to a model:
 /// PNG, JPEG or WebP, by its bytes alone. `None` for the rest: Gemini takes no
-/// GIF, and OpenAI no animation.
+/// GIF, and of an animation a model sees one frame at most.
 pub fn viewable_image_type(bytes: &[u8]) -> Option<&'static str> {
     let mime = infer::get(bytes)?.mime_type();
     // The animation flag of an extended WebP header.
