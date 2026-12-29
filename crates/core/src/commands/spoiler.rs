@@ -159,7 +159,7 @@ where
             return Ok(());
         }
 
-        let budget = prepared.overall_timeout();
+        let budget = spoiler::overall_timeout(&prepared);
         let check = tokio::time::timeout(
             budget,
             spoiler::check(

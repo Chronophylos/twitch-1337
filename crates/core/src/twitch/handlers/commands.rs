@@ -129,6 +129,26 @@ fn invocation_from_words<'a>(words: &[&'a str]) -> Option<ParsedCommandInvocatio
     })
 }
 
+/// Whether chat text is written to a bot, by text alone: any `!` line, also an
+/// unknown one, `@grok`, and Supibot's `$` and PotatBotat's `#` commands.
+/// `is_reply` skips the `@parent` Twitch puts in front of a reply.
+pub(crate) fn is_command_text(text: &str, is_reply: bool) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // Like the dispatcher, all words first: `@grok` is a mention as well.
+    is_command(&words) || is_reply && is_command(skip_leading_mentions(&words))
+}
+
+fn is_command(words: &[&str]) -> bool {
+    invocation_from_words(words).is_some_and(|inv| {
+        let mut chars = inv.trigger.chars();
+        match chars.next() {
+            Some('!') => true,
+            Some('$' | '#') => chars.next().is_some_and(char::is_alphabetic),
+            _ => inv.trigger.eq_ignore_ascii_case(GROK_ALIAS_TRIGGER),
+        }
+    })
+}
+
 /// Twitch's reply UI prefixes the PRIVMSG body with `@parent_login`.
 fn skip_leading_mentions<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
     let n = words

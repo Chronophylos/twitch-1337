@@ -3,8 +3,7 @@
 //!
 //! Decision profiles (ADR-0010) are OpenRouter-only and skip
 //! `reasoning_effort` / `service_tier`. They are called through
-//! `llm::decision` per call, outside `LlmRegistry`; only the key comes from
-//! `LlmRegistry::secret_for`. A profile without a model or without a key in
+//! `LlmRegistry::decision_call`. A profile without a model or without a key in
 //! `[ai.keys]` makes the command answer "nicht konfiguriert".
 
 pub mod input;
@@ -14,20 +13,16 @@ pub mod verdict;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use llm::decision::{
-    Answer, DecisionRequest, DecisionResponse, StatePart, decide, decisions_endpoint,
-};
+use llm::decision::{Answer, DecisionRequest, DecisionResponse, StatePart};
 use reqwest::Url;
-use secrecy::{ExposeSecret, SecretString};
 use tracing::{debug, error, info, warn};
 
-use crate::llm_factory::LlmRegistry;
-use crate::settings::{Settings, ai::AiProfile, ai::ProfileKind};
+use crate::llm_factory::{DecisionCall, LlmRegistry};
+use crate::settings::Settings;
 
 use self::input::{GatherError, IMAGE_TIMEOUT, Input, PAGE_TIMEOUT, gather};
 use self::verdict::{Verdict, build_question, state, verdict};
 
-const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 const QUESTION_KEY: &str = "spoiler";
 
 /// Result of one spoiler check.
@@ -40,56 +35,21 @@ pub enum Outcome {
     Broken,
 }
 
-/// A Decision profile that is ready to call: kind, model, key and endpoint
-/// all check out. Built before the cooldown is charged so a misconfigured
-/// bot answers "nicht konfiguriert" for free.
-pub struct Prepared<'a> {
-    profile: &'a AiProfile,
-    endpoint: String,
-    key: SecretString,
-}
-
-impl Prepared<'_> {
-    /// Upper bound for a whole check: page + image budgets plus the
-    /// profile's decision timeout.
-    pub fn overall_timeout(&self) -> Duration {
-        PAGE_TIMEOUT + IMAGE_TIMEOUT + Duration::from_secs(self.profile.timeout)
-    }
+/// Upper bound for a whole check: page + image budgets plus the profile's
+/// decision timeout.
+pub fn overall_timeout(call: &DecisionCall) -> Duration {
+    PAGE_TIMEOUT + IMAGE_TIMEOUT + Duration::from_secs(call.profile.timeout)
 }
 
 /// Resolve `spoiler.profile` into something [`check`] can call, or `None`
-/// (logged at warn) when the profile is missing, not a Decision profile, has
-/// no model, no usable key, or an unusable base URL.
-pub fn prepare<'a>(registry: &LlmRegistry, settings: &'a Settings) -> Option<Prepared<'a>> {
-    let Some(profile) = settings
-        .ai
-        .by_name(settings.spoiler.profile.trim())
-        .filter(|p| p.kind == ProfileKind::Decision)
-    else {
-        warn!(profile = %settings.spoiler.profile, "spoiler.profile is not a Decision profile");
-        return None;
-    };
-    if profile.model.trim().is_empty() {
-        warn!(profile = %profile.name, "spoiler profile has no model");
-        return None;
-    }
-    let Some(key) = registry.secret_for(profile) else {
-        warn!(profile = %profile.name, "spoiler profile has no key in [ai.keys]");
-        return None;
-    };
-    let endpoint = match decisions_endpoint(profile.base_url.as_deref().unwrap_or(DEFAULT_BASE_URL))
-    {
-        Ok(endpoint) => endpoint,
-        Err(error) => {
-            warn!(?error, profile = %profile.name, "spoiler profile has an unusable base URL");
-            return None;
-        }
-    };
-    Some(Prepared {
-        profile,
-        endpoint,
-        key,
-    })
+/// (logged at warn). Done before the cooldown is charged so a misconfigured
+/// bot answers "nicht konfiguriert" for free.
+pub fn prepare(registry: &LlmRegistry, settings: &Settings) -> Option<DecisionCall> {
+    let name = &settings.spoiler.profile;
+    registry
+        .decision_call(settings, name)
+        .inspect_err(|error| warn!(?error, profile = %name, "spoiler.profile is not usable"))
+        .ok()
 }
 
 /// Fetch `url` with `http` (SSRF-guarded), then classify it for `game` with
@@ -98,12 +58,12 @@ pub fn prepare<'a>(registry: &LlmRegistry, settings: &'a Settings) -> Option<Pre
 pub async fn check(
     http: &reqwest::Client,
     api: &reqwest::Client,
-    prepared: &Prepared<'_>,
+    call: &DecisionCall,
     floor_pct: u8,
     url: &Url,
     game: &str,
 ) -> Outcome {
-    let profile = prepared.profile;
+    let profile = &call.profile;
     let input = match gather(http, url).await {
         Ok(input) => input,
         Err(GatherError::Unreadable) => {
@@ -111,24 +71,14 @@ pub async fn check(
             return Outcome::Unreadable;
         }
     };
-    let req = request(profile, input, game);
-    let call = decide(
-        api,
-        &prepared.endpoint,
-        Some(prepared.key.expose_secret()),
-        &req,
-        Duration::from_secs(profile.timeout),
-    );
-    let resp =
-        match crate::util::observability::metrics::with_llm_scope("spoiler", &profile.name, call)
-            .await
-        {
-            Ok(resp) => resp,
-            Err(error) => {
-                error!(?error, model = %profile.model, "spoiler decision call failed");
-                return Outcome::Broken;
-            }
-        };
+    let req = request(&profile.model, input, game);
+    let resp = match call.send(api, "spoiler", &req).await {
+        Ok(resp) => resp,
+        Err(error) => {
+            error!(?error, model = %profile.model, "spoiler decision call failed");
+            return Outcome::Broken;
+        }
+    };
     let Some(answer) = resp.answers.get(QUESTION_KEY) else {
         error!(model = %resp.model, "spoiler decision response has no answer");
         return Outcome::Broken;
@@ -145,13 +95,13 @@ pub async fn check(
     }
 }
 
-fn request(profile: &AiProfile, input: Input, game: &str) -> DecisionRequest {
+fn request(model: &str, input: Input, game: &str) -> DecisionRequest {
     let mut parts = vec![state(game, &input.text)];
     if let Some(image) = input.image_data_url {
         parts.push(StatePart::image(image));
     }
     DecisionRequest {
-        model: profile.model.clone(),
+        model: model.to_owned(),
         state: parts,
         questions: BTreeMap::from([(QUESTION_KEY.to_string(), build_question())]),
     }

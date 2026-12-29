@@ -19,6 +19,7 @@ pub mod packages_tool;
 pub mod paste_tool;
 pub mod prefill;
 pub mod preset;
+pub mod proactive;
 pub mod recap;
 pub mod recap_batcher;
 pub mod reminder_tool;

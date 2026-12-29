@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use llm::decision::{DecisionRequest, Question, StatePart, decide, decisions_endpoint};
+use llm::decision::{
+    DecisionRequest, DecisionResponse, Question, StatePart, decide, decisions_endpoint,
+};
 use llm::{ChatCompletionRequest, LlmClient, LlmError, Message, OpenAiClient, TraceIds};
 use parking_lot::Mutex;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
@@ -22,9 +24,9 @@ use thiserror::Error;
 use tracing::{error, info, warn};
 
 use crate::config::AiBootstrap;
-use crate::settings::SettingsHandle;
 use crate::settings::ai::{AiProfile, ProfileKind};
 use crate::settings::provider::{AiProvider, ModelListing};
+use crate::settings::{Settings, SettingsHandle};
 use twitch_1337_outbound::{BodyError, SendTraced as _, read_capped};
 
 /// One client per endpoint identity. Model, timeout, effort and tier are
@@ -43,8 +45,55 @@ pub enum ProfileTestError {
     Llm(#[from] LlmError),
 }
 
+/// Why a feature's Decision profile cannot be called.
+#[derive(Debug, Error)]
+pub enum DecisionProfileError {
+    #[error("no Decision profile with this name")]
+    NotADecisionProfile,
+    #[error("the profile has no model")]
+    NoModel,
+    #[error("the profile has no key in [ai.keys]")]
+    NoKey,
+    #[error("the profile has an unusable base URL")]
+    BaseUrl(#[source] LlmError),
+}
+
+/// A Decision profile (ADR-0010) that is ready to call: kind, model, key and
+/// endpoint all check out.
+pub struct DecisionCall {
+    pub profile: AiProfile,
+    endpoint: String,
+    key: SecretString,
+}
+
+impl DecisionCall {
+    /// Send `request` within the profile's timeout. `agent` is the `ai.agent`
+    /// label of the call. `http` needs no SSRF guard: the owner configures the
+    /// endpoint.
+    pub async fn send(
+        &self,
+        http: &reqwest::Client,
+        agent: &'static str,
+        request: &DecisionRequest,
+    ) -> llm::Result<DecisionResponse> {
+        crate::util::observability::metrics::with_llm_scope(
+            agent,
+            &self.profile.name,
+            decide(
+                http,
+                &self.endpoint,
+                Some(self.key.expose_secret()),
+                request,
+                Duration::from_secs(self.profile.timeout),
+            ),
+        )
+        .await
+    }
+}
+
 const MAX_LISTED_MODELS: usize = 2000;
 const MAX_MODEL_LIST_BYTES: u64 = 8 * 1024 * 1024;
+const DECISION_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 /// One native autocomplete suggestion. `label` carries optional provider
 /// metadata; the input value always remains the exact upstream model id.
@@ -480,6 +529,32 @@ impl LlmRegistry {
     /// through `LlmClient`.
     pub fn secret_for(&self, prof: &AiProfile) -> Option<SecretString> {
         self.key_for(prof).ok().flatten().cloned()
+    }
+
+    /// Prepare the Decision profile `name` from the caller's `settings`
+    /// snapshot.
+    pub fn decision_call(
+        &self,
+        settings: &Settings,
+        name: &str,
+    ) -> Result<DecisionCall, DecisionProfileError> {
+        let profile = settings
+            .ai
+            .by_name(name.trim())
+            .filter(|p| p.kind == ProfileKind::Decision)
+            .ok_or(DecisionProfileError::NotADecisionProfile)?;
+        if profile.model.trim().is_empty() {
+            return Err(DecisionProfileError::NoModel);
+        }
+        let key = self
+            .secret_for(profile)
+            .ok_or(DecisionProfileError::NoKey)?;
+        let base_url = profile.base_url.as_deref().unwrap_or(DECISION_BASE_URL);
+        Ok(DecisionCall {
+            endpoint: decisions_endpoint(base_url).map_err(DecisionProfileError::BaseUrl)?,
+            profile: profile.clone(),
+            key,
+        })
     }
 
     fn client_for(&self, prof: &AiProfile) -> Option<Arc<dyn LlmClient>> {
