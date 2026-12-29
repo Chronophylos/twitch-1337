@@ -1150,6 +1150,7 @@ async fn rejected_field_is_flagged_beside_its_control() {
     install_crypto();
     for case in cases {
         let label = format!("{} {}", case.uri, case.body);
+        eprintln!("{label}");
         let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
         let seed = case.seed.iter().map(|name| profile(name)).collect();
         Box::pin(seed_profiles(&state, seed, case.seed[0])).await;
