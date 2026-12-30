@@ -15,7 +15,7 @@ use crate::util::to_berlin;
 
 /// Raise on every change to what [`request`] sends for the same input: replay
 /// compares results by it.
-pub const PROMPT_VERSION: u32 = 1;
+pub const PROMPT_VERSION: u32 = 2;
 
 const SPEAK_KEY: &str = "participation";
 const MESSAGE_KEY: &str = "message";
@@ -43,10 +43,10 @@ impl Choice {
     const fn criterion(self) -> &'static str {
         match self {
             Self::Speak => {
-                "A regular like her would naturally say something now: a joke, a tease, an opinion, a spontaneous reaction, a related tangent, or something that concerns her or her interests. It need not be useful."
+                "A regular like her would naturally say something now: a joke, a tease, an opinion, a spontaneous reaction, a related tangent, or something that concerns her or her interests. It need not be useful. A birthday counts: someone in chat has theirs or is being congratulated, and Aurora has not congratulated them in `context` yet. Not a celebrity's, game character's or outsider's birthday, the word in a joke, song title or command, or congratulations for something else."
             }
             Self::Ignore => {
-                "She would just read on: others are talking among themselves, there is nothing to pick up, or a remark would interrupt. Being mentioned or a matching topic alone is not enough to speak."
+                "She would just read on: others are talking among themselves (except about such a birthday), there is nothing to pick up, or a remark would interrupt. Being mentioned or a matching topic alone is not enough to speak. Nor is congratulating someone a second time."
             }
             Self::Uncertain => "The messages do not show whether a remark would fit.",
         }
@@ -139,7 +139,7 @@ fn questions(candidates: usize) -> BTreeMap<String, Question> {
             MESSAGE_KEY.to_owned(),
             Question::Choice {
                 instructions: format!(
-                    "{PREAMBLE} Which one of the `candidates` would Aurora most naturally react to?"
+                    "{PREAMBLE} Which one of the `candidates` would Aurora most naturally react to? A birthday she has not congratulated on yet comes first."
                 ),
                 criteria,
             },
