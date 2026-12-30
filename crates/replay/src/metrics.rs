@@ -1,5 +1,7 @@
 //! What stored answers and verdicts say about a model. Needs only the run file.
 
+use std::collections::HashMap;
+
 use eyre::Result;
 
 use crate::run_file::{BatchRef, Judgment, Rating, RunFile, Speak};
@@ -8,9 +10,8 @@ use crate::run_file::{BatchRef, Judgment, Rating, RunFile, Speak};
 pub const ENOUGH: usize = 30;
 
 /// Batches are drawn for review from two groups, because models ignore most of
-/// chat. To estimate anything about all batches, a verdict counts for as many
-/// as its group has per verdict.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// chat. [`Sample::weight`] makes up for that.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Stratum {
     /// At least one model said speak, however sure it was.
     Picked,
@@ -40,11 +41,16 @@ pub struct Group {
     pub verdicts: usize,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Sample {
     pub picked: Group,
     pub ignored: Group,
     pub skipped: usize,
+    /// Batches of a kind without any verdict, so nothing is known about them.
+    pub unknown: usize,
+    /// By [`RunFile::history`]. Verdicts can be older than the current groups,
+    /// after another model was added.
+    kinds: HashMap<Vec<Option<Stratum>>, Group>,
 }
 
 impl Sample {
@@ -58,49 +64,96 @@ impl Sample {
                 Stratum::Picked => &mut sample.picked,
                 Stratum::Ignored => &mut sample.ignored,
             };
+            let kind = sample.kinds.entry(file.history(&batch.sha256)).or_default();
             group.batches += 1;
+            kind.batches += 1;
             match file.judgment(&batch.sha256).map(|j| j.rating) {
                 Some(Rating::Skip) => sample.skipped += 1,
-                Some(_) => group.verdicts += 1,
+                Some(_) => {
+                    group.verdicts += 1;
+                    kind.verdicts += 1;
+                }
                 None => {}
             }
         }
+        if file.has_unplaced_verdict() {
+            for kind in sample.kinds.values_mut() {
+                kind.verdicts = 0;
+            }
+        }
+        let without = sample.kinds.values().filter(|kind| kind.verdicts == 0);
+        sample.unknown = without.map(|kind| kind.batches).sum();
         Ok(sample)
     }
 
-    /// Batches one verdict of the group stands for.
-    fn weight(&self, stratum: Stratum) -> f64 {
-        let group = match stratum {
-            Stratum::Picked => self.picked,
-            Stratum::Ignored => self.ignored,
-        };
-        group.batches as f64 / group.verdicts.max(1) as f64
-    }
-
-    /// Without verdicts from both groups, nobody knows what was missed.
-    fn covers_both(&self) -> bool {
-        [self.picked, self.ignored]
-            .iter()
-            .all(|group| group.batches == 0 || group.verdicts > 0)
+    /// How many batches a verdict on this one stands for. `None` if none of its
+    /// kind has a verdict.
+    pub fn weight(&self, file: &RunFile, batch_sha256: &str) -> Option<f64> {
+        let kind = self.kinds.get(&file.history(batch_sha256))?;
+        (kind.verdicts > 0).then(|| kind.batches as f64 / kind.verdicts as f64)
     }
 }
 
 /// One batch that a profile answered.
 pub struct Case<'a> {
-    pub stratum: Stratum,
+    /// [`Sample::weight`].
+    pub weight: Option<f64>,
     pub speak: Option<Speak>,
     /// Without skipped ones.
     pub judgment: Option<&'a Judgment>,
+    /// Messages the model could choose from.
+    pub messages: usize,
 }
 
 impl Case<'_> {
     pub fn speaks(&self, min_speak: u8) -> Option<Speak> {
         self.speak.filter(|speak| speak.reaches(min_speak))
     }
+}
 
-    /// `None` without a verdict.
-    fn is_positive(&self) -> Option<bool> {
-        self.judgment.map(|judgment| judgment.rating != Rating::Bad)
+/// A share among verdicts, each counted for the batches it stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Share {
+    /// Plain counts.
+    pub yes: usize,
+    pub all: usize,
+    yes_weight: f64,
+    weight: f64,
+    squares: f64,
+}
+
+impl Share {
+    fn add(&mut self, weight: f64, is_yes: bool) {
+        self.all += 1;
+        self.weight += weight;
+        self.squares += weight * weight;
+        if is_yes {
+            self.yes += 1;
+            self.yes_weight += weight;
+        }
+    }
+
+    pub fn value(&self) -> Option<f64> {
+        (self.all > 0).then(|| self.yes_weight / self.weight)
+    }
+
+    /// 95% Wilson interval. Uneven weights say less than their number, so it uses
+    /// the effective sample size (Kish).
+    pub fn range(&self) -> Option<(f64, f64)> {
+        const Z: f64 = 1.96;
+        let share = self.value()?;
+        let n = self.weight * self.weight / self.squares;
+        let z2 = Z * Z / n;
+        let middle = share + z2 / 2.0;
+        let spread = Z * (share * (1.0 - share) / n + z2 / (4.0 * n)).sqrt();
+        let bound = |at: f64| (at / (1.0 + z2)).clamp(0.0, 1.0);
+        Some((bound(middle - spread), bound(middle + spread)))
+    }
+
+    fn reaches(&self, target: u8) -> bool {
+        // Sums of weights are not exact.
+        self.value()
+            .is_some_and(|share| share * 100.0 >= f64::from(target) - 1e-9)
     }
 }
 
@@ -109,60 +162,57 @@ impl Case<'_> {
 pub struct Score {
     /// Reviewed or not.
     pub speaks: usize,
-    pub right: usize,
-    pub wrong: usize,
-    /// Positive verdicts where it stayed silent.
-    pub missed: usize,
-    /// Estimated for all batches. `None` if nobody can know.
-    pub recall: Option<f64>,
-    /// Right ones where the reviewer marked a message, and those where it is
-    /// the model's.
-    pub marked: usize,
-    pub selected_right: usize,
+    /// Right among the reviewed speaks.
+    pub precision: Share,
+    /// It speaks on batches of a kind nobody has reviewed.
+    pub is_precision_unknown: bool,
+    /// Found among the reviewed good moments.
+    pub recall: Share,
+    /// Like for precision, for any batch.
+    pub is_recall_unknown: bool,
+    /// Batches where it stays silent, and those with a verdict.
+    pub silent: usize,
+    pub silent_verdicts: usize,
+    /// The model's message among the marked ones. Only where it had a choice and
+    /// was right to speak.
+    pub selection: Share,
 }
 
 impl Score {
-    pub fn of(cases: &[Case<'_>], sample: &Sample, min_speak: u8) -> Self {
+    pub fn of(cases: &[Case<'_>], min_speak: u8) -> Self {
         let mut score = Self::default();
-        let (mut found, mut lost) = (0.0, 0.0);
         for case in cases {
             let speak = case.speaks(min_speak);
-            score.speaks += usize::from(speak.is_some());
-            let weight = sample.weight(case.stratum);
-            match (speak, case.is_positive()) {
-                (Some(speak), Some(true)) => {
-                    score.right += 1;
-                    found += weight;
-                    let suitable = case.judgment.map_or(&[][..], |j| &j.suitable);
-                    if !suitable.is_empty() {
-                        score.marked += 1;
-                        let hit = speak.selected.is_some_and(|line| suitable.contains(&line));
-                        score.selected_right += usize::from(hit);
-                    }
-                }
-                (Some(_), Some(false)) => score.wrong += 1,
-                (None, Some(true)) => {
-                    score.missed += 1;
-                    lost += weight;
-                }
-                (None, Some(false)) | (_, None) => {}
+            if speak.is_some() {
+                score.speaks += 1;
+            } else {
+                score.silent += 1;
+            }
+            let Some(weight) = case.weight else {
+                score.is_recall_unknown = true;
+                score.is_precision_unknown |= speak.is_some();
+                continue;
+            };
+            let Some(judgment) = case.judgment else {
+                continue;
+            };
+            let is_positive = judgment.is_positive();
+            if is_positive {
+                score.recall.add(weight, speak.is_some());
+            }
+            let Some(speak) = speak else {
+                score.silent_verdicts += 1;
+                continue;
+            };
+            score.precision.add(weight, is_positive);
+            if is_positive && case.messages > 1 && !judgment.suitable.is_empty() {
+                let hit = speak
+                    .selected
+                    .is_some_and(|line| judgment.suitable.contains(&line));
+                score.selection.add(weight, hit);
             }
         }
-        score.recall = (sample.covers_both() && found + lost > 0.0).then(|| found / (found + lost));
         score
-    }
-
-    /// Reviewed speaks.
-    pub fn reviewed(&self) -> usize {
-        self.right + self.wrong
-    }
-
-    fn reaches(&self, target: u8) -> bool {
-        self.reviewed() > 0 && self.right * 100 >= usize::from(target) * self.reviewed()
-    }
-
-    pub fn precision(&self) -> f64 {
-        self.right as f64 / self.reviewed().max(1) as f64
     }
 }
 
@@ -171,6 +221,8 @@ pub enum Advice {
     Threshold(u8, Score),
     /// The threshold with the most verdicts has too few.
     TooFewVerdicts(usize),
+    /// It speaks on batches of a kind nobody has reviewed.
+    Unknown,
     /// Every threshold with enough verdicts misses the target. The best one.
     TooImprecise(u8, Score),
 }
@@ -178,31 +230,31 @@ pub enum Advice {
 /// The threshold with the highest recall among those that meet `target` with
 /// enough verdicts.
 pub fn advise(sweep: &[(u8, Score)], target: u8) -> Advice {
+    let value = |share: &Share| share.value().unwrap_or_default();
     let enough: Vec<_> = sweep
         .iter()
-        .filter(|(_, score)| score.reviewed() >= ENOUGH)
+        .filter(|(_, score)| !score.is_precision_unknown && score.precision.all >= ENOUGH)
         .collect();
+    let fits = enough.iter().filter(|(_, s)| s.precision.reaches(target));
     // Recall can be unknown, but a lower threshold never finds less.
-    let fits = enough.iter().filter(|(_, score)| score.reaches(target));
     let best_recall = fits.max_by(|(a_at, a), (b_at, b)| {
-        a.recall
-            .unwrap_or_default()
-            .total_cmp(&b.recall.unwrap_or_default())
-            .then(a.right.cmp(&b.right))
-            .then(a.precision().total_cmp(&b.precision()))
+        value(&a.recall)
+            .total_cmp(&value(&b.recall))
+            .then(value(&a.precision).total_cmp(&value(&b.precision)))
             .then(b_at.cmp(a_at))
     });
     if let Some((at, score)) = best_recall {
         return Advice::Threshold(*at, *score);
     }
     let most_precise = enough.iter().max_by(|(a_at, a), (b_at, b)| {
-        let precision = a.precision().total_cmp(&b.precision());
+        let precision = value(&a.precision).total_cmp(&value(&b.precision));
         precision.then(b_at.cmp(a_at))
     });
     match most_precise {
         Some((at, score)) => Advice::TooImprecise(*at, *score),
+        None if sweep.iter().any(|(_, score)| score.is_precision_unknown) => Advice::Unknown,
         None => {
-            let most = sweep.iter().map(|(_, score)| score.reviewed()).max();
+            let most = sweep.iter().map(|(_, score)| score.precision.all).max();
             Advice::TooFewVerdicts(most.unwrap_or_default())
         }
     }
@@ -210,46 +262,44 @@ pub fn advise(sweep: &[(u8, Score)], target: u8) -> Advice {
 
 /// Reviewed speaks by the model's probability, in steps of ten percent.
 pub fn calibration(cases: &[Case<'_>]) -> Vec<Bin> {
-    let mut bins: Vec<Bin> = (0..10).map(|tenth| Bin::new(tenth * 10)).collect();
+    let mut bins: Vec<Bin> = (0..10)
+        .map(|tenth| Bin {
+            from: tenth * 10,
+            ..Bin::default()
+        })
+        .collect();
     for case in cases {
-        let (Some(speak), Some(is_positive)) = (case.speak, case.is_positive()) else {
-            continue;
-        };
+        let Some(speak) = case.speak else { continue };
         // From the top, so 100% falls into the last one. As exact as the
         // threshold itself.
         let bin = bins.iter_mut().rev().find(|bin| speak.reaches(bin.from));
-        if let Some(bin) = bin {
-            bin.verdicts += 1;
-            bin.right += usize::from(is_positive);
-            bin.probabilities += speak.probability;
+        match (bin, case.weight, case.judgment) {
+            (Some(bin), None, _) => bin.is_unknown = true,
+            (Some(bin), Some(weight), Some(judgment)) => {
+                bin.right.add(weight, judgment.is_positive());
+                bin.probabilities += weight * speak.probability;
+            }
+            _ => {}
         }
     }
-    bins.retain(|bin| bin.verdicts > 0);
+    bins.retain(|bin| bin.right.all > 0);
     bins
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Bin {
     /// Percent.
     pub from: u8,
-    pub verdicts: usize,
-    pub right: usize,
+    pub right: Share,
+    /// Like [`Score::is_precision_unknown`].
+    pub is_unknown: bool,
     probabilities: f64,
 }
 
 impl Bin {
-    fn new(from: u8) -> Self {
-        Self {
-            from,
-            verdicts: 0,
-            right: 0,
-            probabilities: 0.0,
-        }
-    }
-
     /// Percent.
     pub fn claimed(&self) -> f64 {
-        100.0 * self.probabilities / self.verdicts as f64
+        100.0 * self.probabilities / self.right.weight
     }
 }
 
@@ -280,23 +330,23 @@ mod tests {
         }
     }
 
-    fn case(speak: Option<f64>, judgment: Option<&Judgment>) -> Case<'_> {
+    fn case(weight: f64, speak: Option<f64>, judgment: Option<&Judgment>) -> Case<'_> {
         Case {
-            stratum: if speak.is_some() {
-                Stratum::Picked
-            } else {
-                Stratum::Ignored
-            },
+            weight: Some(weight),
             speak: speak.map(|probability| Speak {
                 probability,
                 selected: Some(line(1)),
             }),
             judgment,
+            messages: 2,
         }
     }
 
-    /// Calculated by hand: 10 picked batches with 5 verdicts, 100 ignored ones
-    /// with 4.
+    fn close(found: Option<f64>, expected: f64) -> bool {
+        found.is_some_and(|found| (found - expected).abs() < 1e-9)
+    }
+
+    /// Calculated by hand: a verdict stands for 2 batches or for 25.
     #[test]
     fn a_small_data_set() {
         let good = judgment(Rating::Good, &[1, 2]);
@@ -304,73 +354,127 @@ mod tests {
         let no_line = judgment(Rating::Good, &[]);
         let bad = judgment(Rating::Bad, &[1]);
         let mut cases = vec![
-            case(Some(0.95), Some(&good)),
-            case(Some(0.9), Some(&other_line)),
-            case(Some(0.8), Some(&no_line)),
-            case(Some(0.7), Some(&bad)),
-            case(Some(0.6), Some(&good)),
+            case(2.0, Some(0.95), Some(&good)),
+            case(2.0, Some(0.9), Some(&other_line)),
+            case(2.0, Some(0.8), Some(&no_line)),
+            case(2.0, Some(0.7), Some(&bad)),
+            case(2.0, Some(0.6), Some(&good)),
         ];
-        cases.extend((0..5).map(|_| case(Some(0.9), None)));
-        cases.push(case(None, Some(&good)));
-        cases.extend((0..3).map(|_| case(None, Some(&bad))));
-        cases.extend((0..96).map(|_| case(None, None)));
-        let sample = Sample {
-            picked: Group {
-                batches: 10,
-                verdicts: 5,
-            },
-            ignored: Group {
-                batches: 100,
-                verdicts: 4,
-            },
-            skipped: 0,
-        };
-        let expected = Score {
-            speaks: 8,
-            right: 3,
-            wrong: 0,
-            missed: 2,
-            // Found 3 x 2, missed 1 x 2 and 1 x 25.
-            recall: Some(6.0 / 33.0),
-            marked: 2,
-            selected_right: 1,
-        };
-        assert_eq!(Score::of(&cases, &sample, 80), expected);
-        let low = Score::of(&cases, &sample, 50);
-        assert_eq!((low.right, low.wrong, low.missed), (4, 1, 1));
-        assert_eq!(low.recall, Some(8.0 / 33.0));
+        // Nothing to choose from.
+        cases.push(Case {
+            messages: 1,
+            ..case(2.0, Some(0.9), Some(&good))
+        });
+        cases.extend((0..5).map(|_| case(2.0, Some(0.9), None)));
+        cases.push(case(25.0, None, Some(&good)));
+        cases.extend((0..3).map(|_| case(25.0, None, Some(&bad))));
+        cases.extend((0..96).map(|_| case(25.0, None, None)));
 
-        // Nobody looked at what was ignored, so nobody knows what is missing.
-        let blind = Sample {
-            ignored: Group {
-                batches: 100,
-                verdicts: 0,
-            },
-            ..sample
-        };
-        assert_eq!(Score::of(&cases, &blind, 80).recall, None);
+        let score = Score::of(&cases, 80);
+        assert_eq!((score.speaks, score.silent), (9, 102));
+        assert_eq!((score.precision.yes, score.precision.all), (4, 4));
+        // Found 4 x 2, missed 1 x 2 and 1 x 25.
+        assert!(close(score.recall.value(), 8.0 / 35.0));
+        assert_eq!((score.recall.yes, score.recall.all), (4, 6));
+        assert_eq!((score.selection.yes, score.selection.all), (1, 2));
+        assert_eq!(score.silent_verdicts, 6);
+        let low = Score::of(&cases, 50);
+        assert!(close(low.precision.value(), 5.0 / 6.0));
+        assert!(close(low.recall.value(), 10.0 / 35.0));
 
         let bins = calibration(&cases);
-        let counts: Vec<_> = bins.iter().map(|b| (b.from, b.right, b.verdicts)).collect();
-        assert_eq!(counts, [(60, 1, 1), (70, 0, 1), (80, 1, 1), (90, 2, 2)]);
-        assert!((bins[3].claimed() - 92.5).abs() < 1e-9);
+        let counts: Vec<_> = bins
+            .iter()
+            .map(|b| (b.from, b.right.yes, b.right.all))
+            .collect();
+        assert_eq!(counts, [(60, 1, 1), (70, 0, 1), (80, 1, 1), (90, 3, 3)]);
+        assert!((bins[3].claimed() - 275.0 / 3.0).abs() < 1e-9);
+
+        // Another model speaks on both kinds: 5 good and 1 bad verdict for 2
+        // batches each, 1 good and 3 bad ones for 25 each.
+        for case in &mut cases {
+            case.speak = Some(Speak {
+                probability: 0.6,
+                selected: None,
+            });
+        }
+        let always = Score::of(&cases, 50);
+        assert_eq!((always.precision.yes, always.precision.all), (6, 10));
+        assert!(close(always.precision.value(), 35.0 / 112.0));
+        assert!(close(calibration(&cases)[0].right.value(), 35.0 / 112.0));
+
+        // A kind without a verdict.
+        cases.push(Case {
+            weight: None,
+            ..case(1.0, None, None)
+        });
+        let score = Score::of(&cases, 50);
+        assert!(score.is_recall_unknown && !score.is_precision_unknown);
+        cases.push(Case {
+            weight: None,
+            ..case(1.0, Some(0.9), None)
+        });
+        assert!(Score::of(&cases, 50).is_precision_unknown);
+    }
+
+    /// 60 verdicts each on 115 picked and 1,085 ignored batches, as reviews by
+    /// hand found them. The plain counts say 48% and 77%.
+    #[test]
+    fn a_share_counts_batches_and_not_verdicts() {
+        for (picked, ignored, expected) in [(54, 3, 13), (56, 36, 63)] {
+            let mut share = Share::default();
+            for n in 0..60 {
+                share.add(115.0 / 60.0, n < picked);
+                share.add(1085.0 / 60.0, n < ignored);
+            }
+            assert_eq!((share.value().unwrap() * 100.0).round() as i32, expected);
+        }
+    }
+
+    #[test]
+    fn the_range_is_wilsons_and_grows_with_uneven_weights() {
+        let share = |weights: &[(f64, bool)]| {
+            let mut share = Share::default();
+            for (weight, is_yes) in weights {
+                share.add(*weight, *is_yes);
+            }
+            share
+        };
+        let even: Vec<_> = (0..30).map(|n| (3.0, n < 23)).collect();
+        let (low, high) = share(&even).range().unwrap();
+        // 23 of 30, from a table.
+        assert!((low - 0.591).abs() < 0.001 && (high - 0.882).abs() < 0.001);
+        let uneven: Vec<_> = (0..30)
+            .map(|n| (if n % 10 == 0 { 50.0 } else { 1.0 }, n < 23))
+            .collect();
+        let (wide_low, wide_high) = share(&uneven).range().unwrap();
+        assert!(wide_high - wide_low > 1.5 * (high - low));
+        assert_eq!(Share::default().range(), None);
+        // Never certain.
+        let all: Vec<_> = (0..36).map(|_| (1.0, true)).collect();
+        let (low, high) = share(&all).range().unwrap();
+        assert!((low - 0.904).abs() < 0.001 && high > 0.999);
     }
 
     #[test]
     fn advice_needs_thirty_verdicts_and_the_target() {
-        let score = |right, wrong, recall| Score {
+        let share = |yes: usize, all: usize| {
+            let mut share = Share::default();
+            (0..all).for_each(|n| share.add(1.0, n < yes));
+            share
+        };
+        let score = |right, wrong, found| Score {
             speaks: 100,
-            right,
-            wrong,
-            recall: Some(recall),
+            precision: share(right, right + wrong),
+            recall: share(found, 10),
             ..Score::default()
         };
         // Exactly 75% and 30 verdicts, more recall below but too imprecise.
         let sweep = [
-            (50, score(25, 15, 0.9)),
-            (60, score(24, 8, 0.7)),
-            (70, score(23, 7, 0.6)),
-            (80, score(29, 0, 0.5)),
+            (50, score(25, 15, 9)),
+            (60, score(24, 8, 7)),
+            (70, score(23, 7, 6)),
+            (80, score(29, 0, 5)),
         ];
         assert_eq!(advise(&sweep, 75), Advice::Threshold(60, sweep[1].1));
         assert_eq!(advise(&sweep, 76), Advice::Threshold(70, sweep[2].1));
@@ -379,8 +483,13 @@ mod tests {
         assert_eq!(advise(&sweep[3..], 75), Advice::TooFewVerdicts(29));
         assert_eq!(advise(&[], 75), Advice::TooFewVerdicts(0));
         // No difference between them, so the lower one.
-        let same = [(50, score(30, 0, 0.5)), (55, score(30, 0, 0.5))];
+        let same = [(50, score(30, 0, 5)), (55, score(30, 0, 5))];
         assert_eq!(advise(&same, 75), Advice::Threshold(50, same[0].1));
+        let unknown = Score {
+            is_precision_unknown: true,
+            ..same[0].1
+        };
+        assert_eq!(advise(&[(50, unknown)], 75), Advice::Unknown);
     }
 
     #[test]

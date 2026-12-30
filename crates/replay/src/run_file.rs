@@ -20,6 +20,7 @@ use twitch_1337_core::ai::proactive::{Choice, Verdict};
 
 use crate::inputs::{Chat, Inputs, Position, Source, sha256};
 use crate::limits::LimitArgs;
+use crate::metrics::Stratum;
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -27,6 +28,9 @@ enum Record {
     /// Starts the file and every classification that continues it.
     Run(Run),
     Decision(Decision),
+    /// A review starts. How the batches were grouped then follows from the lines
+    /// before it, and with that how many batches each verdict stands for.
+    Review,
     Judgment(Judgment),
 }
 
@@ -100,6 +104,13 @@ pub struct Judgment {
     pub rating: Rating,
     /// Messages Aurora could have reacted to.
     pub suitable: Vec<Position>,
+}
+
+impl Judgment {
+    /// Not for skipped ones.
+    pub fn is_positive(&self) -> bool {
+        matches!(self.rating, Rating::Good | Rating::Acceptable)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -205,6 +216,10 @@ pub struct RunFile {
     decisions: HashMap<(String, String), Decision>,
     /// By batch. The last one counts.
     judgments: HashMap<String, Judgment>,
+    /// The group of every batch in each review that changed the grouping.
+    groupings: Vec<HashMap<String, Stratum>>,
+    /// A verdict from before reviews were marked, so nobody knows its weight.
+    has_unplaced_verdict: bool,
     /// Bytes up to the end of the last complete line.
     complete: u64,
 }
@@ -235,13 +250,20 @@ impl RunFile {
             complete: complete as u64,
             ..Self::default()
         };
+        let mut review_starts = false;
         for (index, line) in text.lines().enumerate() {
             match serde_json::from_str(line)
                 .wrap_err_with(|| format!("{}, line {}", not_a_run(), index + 1))?
             {
                 Record::Run(run) => file.runs.push(run),
                 Record::Decision(decision) => file.insert(decision),
+                Record::Review => review_starts = true,
                 Record::Judgment(judgment) => {
+                    // Not at the start: a review without a verdict drew nothing.
+                    if std::mem::take(&mut review_starts) {
+                        file.remember_groups()?;
+                    }
+                    file.has_unplaced_verdict |= file.groupings.is_empty();
                     file.judgments
                         .insert(judgment.batch_sha256.clone(), judgment);
                 }
@@ -255,6 +277,30 @@ impl RunFile {
     fn insert(&mut self, decision: Decision) {
         let key = (decision.profile.clone(), decision.request_sha256.clone());
         self.decisions.insert(key, decision);
+    }
+
+    fn remember_groups(&mut self) -> Result<()> {
+        let mut groups = HashMap::new();
+        for batch in self.batches()? {
+            if let Some(stratum) = Stratum::of(self, batch)? {
+                groups.insert(batch.sha256.clone(), stratum);
+            }
+        }
+        if self.groupings.last() != Some(&groups) {
+            self.groupings.push(groups);
+        }
+        Ok(())
+    }
+
+    /// The groups a batch was drawn from, review by review. Batches with the same
+    /// history always had the same chance to be reviewed.
+    pub fn history(&self, batch_sha256: &str) -> Vec<Option<Stratum>> {
+        let group = |groups: &HashMap<String, Stratum>| groups.get(batch_sha256).copied();
+        self.groupings.iter().map(group).collect()
+    }
+
+    pub fn has_unplaced_verdict(&self) -> bool {
+        self.has_unplaced_verdict
     }
 
     pub fn last_run(&self) -> Result<&Run> {
@@ -403,6 +449,11 @@ impl Appender {
 
     pub fn decision(&mut self, decision: Decision) -> Result<()> {
         self.write(&Record::Decision(decision))
+    }
+
+    /// Goes before the first judgment of every review.
+    pub fn review_starts(&mut self) -> Result<()> {
+        self.write(&Record::Review)
     }
 
     pub fn judgment(&mut self, judgment: Judgment) -> Result<()> {

@@ -3,7 +3,7 @@
 //! The only place that shows chat, and only on a terminal. The run file gets the
 //! rating and the positions of the marked messages.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use twitch_1337_core::util::to_berlin;
 use crate::InputArgs;
 use crate::batches::reconstruct;
 use crate::classify::{batch_sha256, position};
-use crate::inputs::Inputs;
+use crate::inputs::{Inputs, sha256};
 use crate::metrics::Stratum;
 use crate::run_file::{Appender, Judgment, Rating, RunFile, allowed_path};
 
@@ -45,8 +45,9 @@ pub fn run(
         "{} batches to review. Would it have been good if Aurora had joined in, reacting to one of the numbered messages?\nEvery verdict is saved at once.",
         queue.len()
     )?;
+    let mut index = 0;
     let mut saved = 0;
-    for (index, sha256) in queue.iter().enumerate() {
+    while let Some(sha256) = queue.get(index) {
         let Some(batch) = batches.get(*sha256) else {
             eyre::bail!("a batch of this run cannot be rebuilt");
         };
@@ -57,21 +58,28 @@ pub fn run(
         for (number, line) in batch.candidates.iter().enumerate() {
             writeln!(terminal, "{:>4}  {}", number + 1, show(line))?;
         }
-        let Some(rating) = ask(
-            "[g]ood, [a]cceptable, [b]ad, [s]kip or [q]uit: ",
+        let answer = ask(
+            "[g]ood, [a]cceptable, [b]ad, [s]kip, [u]ndo the last one or [q]uit: ",
             answers,
             terminal,
             |answer| match answer {
-                "g" => Some(Some(Rating::Good)),
-                "a" => Some(Some(Rating::Acceptable)),
-                "b" => Some(Some(Rating::Bad)),
-                "s" => Some(Some(Rating::Skip)),
-                "q" => Some(None),
+                "g" => Some(Answer::Rate(Rating::Good)),
+                "a" => Some(Answer::Rate(Rating::Acceptable)),
+                "b" => Some(Answer::Rate(Rating::Bad)),
+                "s" => Some(Answer::Rate(Rating::Skip)),
+                "u" if index > 0 => Some(Answer::Undo),
+                "q" => Some(Answer::Quit),
                 _ => None,
             },
-        )?
-        .flatten() else {
-            break;
+        )?;
+        let rating = match answer {
+            Some(Answer::Rate(rating)) => rating,
+            // Shows it again. Its verdict counts until there is a new one.
+            Some(Answer::Undo) => {
+                index -= 1;
+                continue;
+            }
+            Some(Answer::Quit) | None => break,
         };
         let mut suitable = Vec::new();
         if rating != Rating::Skip {
@@ -88,25 +96,38 @@ pub fn run(
                 suitable.push(position(&chat.entries, line)?);
             }
         }
+        if saved == 0 {
+            out.review_starts()?;
+        }
         out.judgment(Judgment {
             batch_sha256: (*sha256).to_owned(),
             rating,
             suitable,
         })?;
-        saved += 1;
+        index += 1;
+        saved = saved.max(index);
     }
     writeln!(terminal, "\n{saved} verdicts saved.")?;
     Ok(())
 }
 
+enum Answer {
+    Rate(Rating),
+    Undo,
+    Quit,
+}
+
 /// Up to `count` batches without a verdict, half of them ignored by every
-/// model. The hash orders them: random, but the same each time, and it says
-/// nothing about which half a batch is from.
+/// model. Hashes choose and order them: random, but the same each time.
 fn queue(file: &RunFile, count: usize) -> Result<Vec<&str>> {
     let mut picked = Vec::new();
     let mut ignored = Vec::new();
+    let mut known = HashSet::new();
     for batch in file.batches()? {
-        if file.judgment(&batch.sha256).is_some() {
+        if let Some(judgment) = file.judgment(&batch.sha256) {
+            if judgment.rating != Rating::Skip {
+                known.insert(file.history(&batch.sha256));
+            }
             continue;
         }
         match Stratum::of(file, batch)? {
@@ -115,17 +136,33 @@ fn queue(file: &RunFile, count: usize) -> Result<Vec<&str>> {
             None => {}
         }
     }
-    picked.sort_unstable();
-    ignored.sort_unstable();
+    for group in [&mut picked, &mut ignored] {
+        group.sort_unstable();
+        // One of every kind without a verdict first, or its weight is unknown.
+        let (first, later): (Vec<_>, Vec<_>) = group
+            .drain(..)
+            .partition(|sha256| known.insert(file.history(sha256)));
+        *group = [first, later].concat();
+    }
+    // For an odd count, a hash decides which group gets one more.
+    let first = picked.iter().chain(&ignored).min().copied();
+    let extra = first.is_some_and(|sha256| order(sha256).as_str() < "8");
+    let half = if extra { count.div_ceil(2) } else { count / 2 };
     // What one half lacks, the other fills.
-    let from_ignored = (count / 2)
+    let from_ignored = half
         .max(count.saturating_sub(picked.len()))
         .min(ignored.len());
     picked.truncate(count - from_ignored);
     ignored.truncate(from_ignored);
     let mut queue = [picked, ignored].concat();
-    queue.sort_unstable();
+    // Not by the hash that chose them: the bigger group has the lower ones, so
+    // the order would show what the models said.
+    queue.sort_by_cached_key(|sha256| order(sha256));
     Ok(queue)
+}
+
+fn order(batch_sha256: &str) -> String {
+    sha256(batch_sha256.as_bytes())
 }
 
 fn show(line: &Line) -> String {
@@ -212,6 +249,11 @@ mod tests {
 
     /// Batches of one message each, a minute apart: 10 about trains, 30 not.
     async fn fixture() -> Fixture {
+        fixture_with(40, 4).await
+    }
+
+    /// Every `nth` batch is about trains.
+    async fn fixture_with(batches: usize, nth: usize) -> Fixture {
         let provider = MockServer::start().await;
         Mock::given(wiremock::matchers::any())
             .respond_with(answer)
@@ -220,10 +262,15 @@ mod tests {
         let [data, work] = [(); 2].map(|()| tempfile::tempdir().unwrap());
         test_data::data_dir(data.path(), &provider.uri());
         let line = |n| {
-            let topic = if n % 4 == 0 { "\u{1b}[2JZug" } else { "Wetter" };
-            format!("13:{n:02}:01  alice#1: {topic} {n:02}\n")
+            let topic = if n % nth == 0 {
+                "\u{1b}[2JZug"
+            } else {
+                "Wetter"
+            };
+            let (hour, minute) = (13 + n / 60, n % 60);
+            format!("{hour}:{minute:02}:01  alice#1: {topic} {n:02}\n")
         };
-        let chat: String = (0..40).map(line).collect();
+        let chat: String = (0..batches).map(line).collect();
         test_data::write(data.path(), "memories/transcripts/2026-12-01.md", &chat);
         Fixture {
             input: InputArgs {
@@ -316,6 +363,7 @@ mod tests {
             .review(8, "gut\ng\n2\n0\neins\n1 1\na\n\nb\n1\ns\nq\n")
             .unwrap();
         assert_eq!(shown.matches("[g]ood").count(), 6, "{shown}");
+        // Two asked twice more, for a 2, a 0 and a word.
         assert_eq!(shown.matches("Suitable").count(), 6);
         let expected = [("good", 1), ("acceptable", 0), ("bad", 1), ("skip", 0)];
         assert_eq!(f.verdicts(), expected.map(|(r, n)| (r.to_owned(), n)));
@@ -378,9 +426,10 @@ mod tests {
         let report = f.report(Some(&f.input));
         let (judge, other) = report.split_once("== other").unwrap();
         for expected in [
-            "Precision, right to speak: 100% (10 of 10, too few to rely on)",
-            "Recall, good moments found: about 100% (estimated from 10 found and 0 missed",
-            "Selected a suitable message: 100% (10 of 10",
+            "Precision, right to speak: 100% (10 of 10, too few to rely on, likely 72 to 100%)",
+            "Recall, good moments found: about 100% (10 found, 0 missed, too few to rely on; 30 of 30 silent batches reviewed, each stands for about 1)",
+            "Selected a suitable message, if there were several: unknown (no verdicts)",
+            "They are chosen and measured on the same verdicts",
             "The model is 90% sure on average (90 to 100%): 100% (10 of 10",
             "Cost: $0.0400, reported by 40 of 40 answers. About $1.20 a month",
             "95%: speaks 0, precision unknown",
@@ -393,10 +442,10 @@ mod tests {
         for expected in [
             "At 80%:\n  Wants to speak: 0 times",
             "Missed good moments in the review: 10",
-            "50%: speaks 40, precision 25% (10 of 40), recall about 100%",
+            "50%: speaks 40, precision 25% (10 of 40, likely 14 to 40%), recall about 100%",
             "Cost: not reported",
             "Output tokens: not reported",
-            "Custom (80% right): none reaches it with 30 verdicts. The best is 50% with precision 25% (10 of 40)",
+            "Custom (80% right): none reaches it with 30 verdicts. The best is 50% with precision 25% (10 of 40, likely",
             "of 40 batches, only judge speaks in 10, only other in 0",
         ] {
             assert!(other.contains(expected), "{expected}: {other}");
@@ -442,5 +491,128 @@ mod tests {
         f.classify(&["judge"]).await;
         assert_eq!(f._provider.received_requests().await.unwrap().len(), sent);
         assert!(f.review(1, "").unwrap().contains("1 batches"));
+    }
+
+    /// `P` for a batch about trains, which the model wants to answer, else `i`.
+    fn order_shown(shown: &str) -> String {
+        let numbered = shown.lines().filter(|l| l.starts_with("   1  "));
+        numbered
+            .map(|l| if l.contains("Zug") { 'P' } else { 'i' })
+            .collect()
+    }
+
+    /// A reviewer must not learn from the order what the model said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_order_shows_nothing_about_the_model() {
+        let f = fixture_with(300, 10).await;
+        f.classify(&["judge"]).await;
+        for round in 1..=2 {
+            let order = order_shown(&f.review(20, &"s\n".repeat(20)).unwrap());
+            assert_eq!(order.matches('P').count(), 10, "{order}");
+            let halves = order.split_at(10);
+            for half in [halves.0, halves.1] {
+                assert!(
+                    (2..=8).contains(&half.matches('P').count()),
+                    "{round}: {order}"
+                );
+            }
+        }
+        // Whoever gets the extra one of an odd count, it is not always the same.
+        let singles: String = (0..8)
+            .map(|_| order_shown(&f.review(1, "s\n").unwrap()))
+            .collect();
+        assert!(singles.contains('P') && singles.contains('i'), "{singles}");
+    }
+
+    /// Half of the verdicts are on the few picked batches. For a model that
+    /// always speaks, they still count for only those.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn verdicts_keep_their_weight_when_a_model_is_added() {
+        for (trains_are_good, expected) in [(true, "10%"), (false, "90%")] {
+            let f = fixture_with(120, 10).await;
+            f.classify(&["judge"]).await;
+            let review = || {
+                let shown = f.review(1, "").unwrap();
+                let good = (order_shown(&shown) == "P") == trains_are_good;
+                f.review(1, if good { "g\n1\n" } else { "b\n\n" }).unwrap();
+            };
+            (0..20).for_each(|_| review());
+            f.classify(&["judge", "other"]).await;
+            let precision = format!("50%: speaks 120, precision {expected} (");
+            let before = f.report(None);
+            assert!(before.contains(&precision), "{precision}: {before}");
+            assert!(
+                before.contains("of 20, too few to rely on, likely"),
+                "{before}"
+            );
+            (0..20).for_each(|_| review());
+            let after = f.report(None);
+            assert!(after.contains(&precision), "{precision}: {after}");
+            assert!(after.contains("of 40, likely"), "{after}");
+        }
+    }
+
+    /// The first review drew from one group, the second from two.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_review_counts_with_its_own_groups() {
+        let f = fixture_with(120, 10).await;
+        f.classify(&["other"]).await;
+        f.review(10, &"g\n\n".repeat(10)).unwrap();
+        f.classify(&["judge"]).await;
+        f.review(20, &"g\n\n".repeat(20)).unwrap();
+        // All are good, and it speaks on 12 of 120.
+        let report = f.report(None);
+        assert!(
+            report.contains("Recall, good moments found: about 10% ("),
+            "{report}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_last_verdict_wins_and_old_ones_have_no_weight() {
+        let f = fixture().await;
+        f.classify(&["judge"]).await;
+        // Nothing to undo at first. Then one is rated again, and one is undone
+        // but keeps its verdict.
+        let shown = f.review(2, "u\ns\nu\nb\n\ns\nu\nq\n").unwrap();
+        assert!(shown.contains("2 verdicts saved"), "{shown}");
+        let ratings: Vec<_> = f.verdicts().into_iter().map(|v| v.0).collect();
+        assert_eq!(ratings, ["skip", "bad", "skip"]);
+        let report = f.report(None);
+        assert!(report.contains("Skipped by the reviewer: 1."), "{report}");
+
+        // One group has no verdict yet, and the new model speaks on both.
+        f.classify(&["judge", "other"]).await;
+        let report = f.report(None);
+        let other = report.split_once("== other").unwrap().1;
+        for expected in ["50%: speaks 40, precision", "(60 to 70%):"] {
+            let expected = format!("{expected} unknown (some batches");
+            assert!(other.contains(&expected), "{expected}: {other}");
+        }
+
+        // A file from before reviews were marked.
+        let mark = "{\"type\":\"review\"}\n";
+        assert_eq!(f.stored().matches(mark).count(), 1);
+        let old = f.stored().replace(mark, "");
+        test_data::write(f.run.parent().unwrap(), "run.jsonl", &old);
+        let report = f.report(None);
+        assert!(report.contains("nobody knows how many batches"), "{report}");
+        assert!(!report.contains("% ("), "{report}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn review_writes_nothing_into_the_data_dir() {
+        let f = fixture().await;
+        f.classify(&["judge"]).await;
+        let inside = f.input.data_dir.join("run.jsonl");
+        std::fs::copy(&f.run, &inside).unwrap();
+        let mut out = Vec::new();
+        let refused = run(&f.input, &inside, 1, &mut "s\n".as_bytes(), &mut out);
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("outside the data dir"), "{refused}");
+        assert_eq!(
+            std::fs::read(&inside).unwrap(),
+            std::fs::read(&f.run).unwrap()
+        );
     }
 }

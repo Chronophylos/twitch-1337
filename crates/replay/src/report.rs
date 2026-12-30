@@ -8,7 +8,7 @@ use eyre::Result;
 use twitch_1337_core::ai::proactive::Limits;
 
 use crate::limits::LimitArgs;
-use crate::metrics::{Advice, Case, ENOUGH, Sample, Score, Stratum, advise, calibration, latency};
+use crate::metrics::{Advice, Case, ENOUGH, Sample, Score, Share, advise, calibration, latency};
 use crate::run_file::{Decision, Outcome, Profile, Rating, Run, RunFile};
 use crate::simulate::{ASSUMPTIONS, Replay};
 use crate::{InputArgs, LIMITS_OF_REPLAY};
@@ -36,7 +36,7 @@ pub fn run(
         batches.len(),
         run.prompt_version
     )?;
-    print_sample(&sample, terminal)?;
+    print_sample(&sample, file.has_unplaced_verdict(), terminal)?;
 
     let replay = match input {
         Some(input) => Replay::load(input, &file, &limits),
@@ -55,15 +55,13 @@ pub fn run(
             .iter()
             .map(|batch| file.decision(&profile.name, batch.requests.get(index)?))
             .collect();
-        let cases = cases(&file, &decisions)?;
+        let cases = cases(&file, &sample, &decisions)?;
         writeln!(terminal, "\n== {} ({}) ==", profile.name, profile.model)?;
         requests(run, &decisions, terminal)?;
-        let score = Score::of(&cases, &sample, limits.min_speak);
+        let score = Score::of(&cases, limits.min_speak);
         print_score(limits.min_speak, &score, terminal)?;
         print_calibration(&cases, terminal)?;
-        sweep(
-            profile, &file, &cases, &sample, &replay, &limits, targets, terminal,
-        )?;
+        sweep(profile, &file, &cases, &replay, &limits, targets, terminal)?;
         answered.push((profile, decisions));
     }
     disagreements(&answered, limits.min_speak, terminal)?;
@@ -74,41 +72,56 @@ pub fn run(
     Ok(())
 }
 
-fn cases<'a>(file: &'a RunFile, decisions: &[Option<&Decision>]) -> Result<Vec<Case<'a>>> {
+fn cases<'a>(
+    file: &'a RunFile,
+    sample: &Sample,
+    decisions: &[Option<&Decision>],
+) -> Result<Vec<Case<'a>>> {
     let mut cases = Vec::new();
     for (batch, decision) in file.batches()?.iter().zip(decisions) {
-        let (Some(stratum), Some(decision)) = (
-            Stratum::of(file, batch)?,
-            decision.filter(|decision| decision.is_answer()),
-        ) else {
+        let Some(decision) = decision.filter(|decision| decision.is_answer()) else {
             continue;
         };
         cases.push(Case {
-            stratum,
+            weight: sample.weight(file, &batch.sha256),
             speak: decision.speak(),
             judgment: file
                 .judgment(&batch.sha256)
                 .filter(|judgment| judgment.rating != Rating::Skip),
+            messages: decision.candidates.len(),
         });
     }
     Ok(cases)
 }
 
-/// Never a rate without its counts.
-fn rate(part: usize, whole: usize) -> String {
-    if whole == 0 {
+/// Never a rate without its counts and what else it could be.
+fn rate(share: &Share, is_unknown: bool) -> String {
+    let (Some(value), Some((low, high))) = (share.value(), share.range()) else {
         return "unknown (no verdicts)".to_owned();
+    };
+    if is_unknown {
+        return "unknown (some batches are of a kind without a verdict)".to_owned();
     }
-    let percent = 100.0 * part as f64 / whole as f64;
-    let warning = if whole < ENOUGH {
+    format!(
+        "{:.0}% ({} of {}{}, likely {:.0} to {:.0}%)",
+        100.0 * value,
+        share.yes,
+        share.all,
+        warning(share.all),
+        100.0 * low,
+        100.0 * high
+    )
+}
+
+fn warning(verdicts: usize) -> &'static str {
+    if verdicts < ENOUGH {
         ", too few to rely on"
     } else {
         ""
-    };
-    format!("{percent:.0}% ({part} of {whole}{warning})")
+    }
 }
 
-fn print_sample(sample: &Sample, terminal: &mut impl Write) -> Result<()> {
+fn print_sample(sample: &Sample, is_unplaced: bool, terminal: &mut impl Write) -> Result<()> {
     for (what, group) in [
         ("a model wanted to speak", sample.picked),
         ("every model stayed silent", sample.ignored),
@@ -137,8 +150,21 @@ fn print_sample(sample: &Sample, terminal: &mut impl Write) -> Result<()> {
     }
     writeln!(
         terminal,
-        "Verdicts are opinions, and these days need not be typical. Review after the last classification: a later one can move batches between the groups."
+        "Verdicts are opinions, and these days need not be typical. Each verdict counts for the batches it stands for, so rates can differ from the plain counts next to them."
     )?;
+    if is_unplaced {
+        writeln!(
+            terminal,
+            "This file has verdicts from an older version, and nobody knows how many batches they stand for. No rates and no recommendation; review again with a new file."
+        )?;
+    } else if sample.unknown > 0 && sample.unknown < sample.picked.batches + sample.ignored.batches
+    {
+        writeln!(
+            terminal,
+            "{} batches are of a kind without a verdict, for example after another classification. A review shows one of each kind first.",
+            sample.unknown
+        )?;
+    }
     Ok(())
 }
 
@@ -215,24 +241,31 @@ fn requests(run: &Run, decisions: &[Option<&Decision>], terminal: &mut impl Writ
     Ok(())
 }
 
+/// What nobody found is only known from the silent batches in the review, and
+/// those are few.
 fn recall(score: &Score) -> String {
-    match score.recall {
-        None => "unknown (needs verdicts from both groups)".to_owned(),
-        Some(recall) => {
-            let positive = score.right + score.missed;
-            let warning = if positive < ENOUGH {
-                ", too few to rely on"
-            } else {
-                ""
-            };
-            format!(
-                "about {:.0}% (estimated from {} found and {} missed{warning})",
-                100.0 * recall,
-                score.right,
-                score.missed
-            )
-        }
+    let Some(value) = score.recall.value() else {
+        return "unknown (no good moment in the review)".to_owned();
+    };
+    if score.is_recall_unknown {
+        return "unknown (some batches are of a kind without a verdict)".to_owned();
     }
+    let reviewed = score.silent_verdicts;
+    let each = match reviewed {
+        0 => String::new(),
+        _ => format!(
+            ", each stands for about {:.0}",
+            score.silent as f64 / reviewed as f64
+        ),
+    };
+    format!(
+        "about {:.0}% ({} found, {} missed{}; {reviewed} of {} silent batches reviewed{each})",
+        100.0 * value,
+        score.recall.yes,
+        score.recall.all - score.recall.yes,
+        warning(score.recall.all.min(reviewed)),
+        score.silent,
+    )
 }
 
 fn print_score(min_speak: u8, score: &Score, terminal: &mut impl Write) -> Result<()> {
@@ -240,24 +273,23 @@ fn print_score(min_speak: u8, score: &Score, terminal: &mut impl Write) -> Resul
     writeln!(
         terminal,
         "  Wants to speak: {} times, {} of them reviewed",
-        score.speaks,
-        score.reviewed()
+        score.speaks, score.precision.all
     )?;
     writeln!(
         terminal,
         "  Precision, right to speak: {}",
-        rate(score.right, score.reviewed())
+        rate(&score.precision, score.is_precision_unknown)
     )?;
     writeln!(terminal, "  Recall, good moments found: {}", recall(score))?;
     writeln!(
         terminal,
         "  Missed good moments in the review: {}",
-        score.missed
+        score.recall.all - score.recall.yes
     )?;
     writeln!(
         terminal,
-        "  Selected a suitable message: {}",
-        rate(score.selected_right, score.marked)
+        "  Selected a suitable message, if there were several: {}",
+        rate(&score.selection, score.is_precision_unknown)
     )?;
     Ok(())
 }
@@ -275,18 +307,16 @@ fn print_calibration(cases: &[Case<'_>], terminal: &mut impl Write) -> Result<()
             bin.claimed(),
             bin.from,
             bin.from + 10,
-            rate(bin.right, bin.verdicts)
+            rate(&bin.right, bin.is_unknown)
         )?;
     }
     Ok(())
 }
 
-#[expect(clippy::too_many_arguments, reason = "one table from everything")]
 fn sweep(
     profile: &Profile,
     file: &RunFile,
     cases: &[Case<'_>],
-    sample: &Sample,
     replay: &Result<Replay>,
     limits: &Limits,
     targets: &[u8],
@@ -299,11 +329,11 @@ fn sweep(
     writeln!(terminal, "Thresholds:")?;
     let mut scores = Vec::new();
     for min_speak in SWEEP.step_by(5) {
-        let score = Score::of(cases, sample, min_speak);
+        let score = Score::of(cases, min_speak);
         let mut line = format!(
             "  {min_speak}%: speaks {}, precision {}, recall {}",
             score.speaks,
-            rate(score.right, score.reviewed()),
+            rate(&score.precision, score.is_precision_unknown),
             recall(&score)
         );
         if let Some((replay, Ok(steps))) = &steps {
@@ -326,19 +356,24 @@ fn sweep(
         let advice = match advise(&scores, target) {
             Advice::Threshold(at, score) => format!(
                 "{at}%, with precision {} and recall {}",
-                rate(score.right, score.reviewed()),
+                rate(&score.precision, score.is_precision_unknown),
                 recall(&score)
             ),
+            Advice::Unknown => "none, it speaks on batches of a kind without a verdict".to_owned(),
             Advice::TooFewVerdicts(most) => format!(
                 "none, not enough verdicts: {most} on messages it wanted to send, {ENOUGH} are needed"
             ),
             Advice::TooImprecise(at, score) => format!(
                 "none reaches it with {ENOUGH} verdicts. The best is {at}% with precision {}",
-                rate(score.right, score.reviewed())
+                rate(&score.precision, score.is_precision_unknown)
             ),
         };
         writeln!(terminal, "  {name} ({target}% right): {advice}")?;
     }
+    writeln!(
+        terminal,
+        "They are chosen and measured on the same verdicts, so expect less in live chat."
+    )?;
     match steps {
         Some((replay, Ok(steps))) => {
             let totals = replay.simulate(&steps, limits);
@@ -381,4 +416,71 @@ fn disagreements(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inputs::Position;
+
+    #[test]
+    fn disagreements_count_other_messages_only_if_both_speak() {
+        let decision = |speaks: Option<usize>, probability| Decision {
+            profile: String::new(),
+            request_sha256: String::new(),
+            at: "2026-12-29T12:00:00Z".parse().unwrap(),
+            candidates: Vec::new(),
+            latency_ms: 0,
+            input_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+            result: Outcome::Answered {
+                choice: if speaks.is_some() { "speak" } else { "ignore" }.into(),
+                probability,
+                probabilities: Default::default(),
+                selected: speaks.map(|line| Position {
+                    date: "2026-12-29".parse().unwrap(),
+                    line,
+                }),
+            },
+        };
+        let failed = Decision {
+            result: Outcome::Failed {
+                reason: "timeout".into(),
+            },
+            ..decision(None, 0.9)
+        };
+        let of_a = [
+            decision(Some(1), 0.9),
+            decision(Some(1), 0.9),
+            decision(Some(1), 0.9),
+            decision(None, 0.9),
+            decision(Some(1), 0.9),
+        ];
+        let of_b = [
+            decision(Some(1), 0.9),
+            decision(Some(2), 0.9),
+            // Not sure enough.
+            decision(Some(2), 0.7),
+            decision(Some(2), 0.9),
+            failed,
+        ];
+        let profile = |name: &str| Profile {
+            name: name.into(),
+            model: String::new(),
+            endpoint: None,
+        };
+        let (a, b) = (profile("a"), profile("b"));
+        let answered = [
+            (&a, of_a.iter().map(Some).collect()),
+            (&b, of_b.iter().map(Some).collect()),
+        ];
+        let mut out = Vec::new();
+        disagreements(&answered, 80, &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.contains("of 4 batches, only a speaks in 1, only b in 1, both but about different messages in 1."),
+            "{out}"
+        );
+    }
 }
