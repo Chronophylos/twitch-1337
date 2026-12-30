@@ -116,7 +116,11 @@ impl Inputs {
         let mut watchlist = None;
         let mut watchlist_note = None;
         if path.exists() {
-            let parsed = frontmatter::parse(&read(&path)?).map_err(eyre::Report::from);
+            let bytes =
+                std::fs::read(&path).wrap_err_with(|| format!("read {}", path.display()))?;
+            // Strictly, like the bot.
+            let text = std::str::from_utf8(&bytes).map_err(eyre::Report::from);
+            let parsed = text.and_then(|text| Ok(frontmatter::parse(text)?));
             let usable = parsed.and_then(|(frontmatter, body)| {
                 let file = MemoryFile {
                     kind,

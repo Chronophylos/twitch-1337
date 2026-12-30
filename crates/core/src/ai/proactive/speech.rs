@@ -27,12 +27,11 @@ pub fn is_command(text: &str) -> bool {
     if !NEVER_DOUBLED.contains(mark)
         && let Some(doubled) = rest.strip_prefix(mark)
     {
-        // Supibot also reads `$$ alias`. For other marks, a space means text.
-        rest = if mark == '$' {
-            doubled.trim_start()
-        } else {
-            doubled
-        };
+        rest = doubled;
+    }
+    // Supibot ignores spaces after it. For other marks, a space means text.
+    if mark == '$' {
+        rest = rest.trim_start();
     }
     if !SIGNS.contains(mark) {
         rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -114,6 +113,7 @@ mod tests {
             "\\x",
             "`x",
             "$übung",
+            "$ suggest x",
             "$$ alias x",
             "$$alias x",
             "??help",
@@ -151,6 +151,8 @@ mod tests {
             "*hust*",
             "_so_",
             "$50 dafür",
+            "$ 50 dafür",
+            "$",
             "#1 im chat",
             "+1",
             "-5 grad",
