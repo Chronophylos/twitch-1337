@@ -49,7 +49,7 @@ impl Fixture {
             .await
             .unwrap_or_default()
             .iter()
-            .filter(|r| r.url.path() == "/api/alpha/decisions")
+            .filter(|r| r.url.path() == "/api/v1/decisions")
             .map(|r| serde_json::from_slice(&r.body).expect("decision body is JSON"))
             .collect()
     }
@@ -77,7 +77,7 @@ async fn spawn_with(
 
     let decision_server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/alpha/decisions"))
+        .and(path("/api/v1/decisions"))
         .respond_with(decision)
         .mount(&decision_server)
         .await;

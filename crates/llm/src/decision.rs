@@ -1,4 +1,4 @@
-//! Client for OpenRouter's alpha Decisions API (`/api/alpha/decisions`).
+//! Client for OpenRouter's Decisions API (`/api/v1/decisions`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -105,7 +105,7 @@ pub enum Answer {
 }
 
 /// Decisions endpoint for a profile base URL: its origin plus
-/// `/api/alpha/decisions`.
+/// `/api/v1/decisions`.
 pub fn decisions_endpoint(base_url: &str) -> Result<String> {
     let url = Url::parse(base_url).map_err(|e| LlmError::Provider {
         status: 0,
@@ -118,7 +118,7 @@ pub fn decisions_endpoint(base_url: &str) -> Result<String> {
         });
     }
     Ok(format!(
-        "{}/api/alpha/decisions",
+        "{}/api/v1/decisions",
         url.origin().ascii_serialization()
     ))
 }
@@ -240,11 +240,11 @@ mod tests {
     fn endpoint_uses_origin() {
         assert_eq!(
             decisions_endpoint("https://openrouter.ai/api/v1").unwrap(),
-            "https://openrouter.ai/api/alpha/decisions"
+            "https://openrouter.ai/api/v1/decisions"
         );
         assert_eq!(
             decisions_endpoint("http://127.0.0.1:1234/v1").unwrap(),
-            "http://127.0.0.1:1234/api/alpha/decisions"
+            "http://127.0.0.1:1234/api/v1/decisions"
         );
         assert!(decisions_endpoint("not a url").is_err());
     }
@@ -271,7 +271,7 @@ mod tests {
     async fn server_with(resp: ResponseTemplate) -> (MockServer, String) {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/api/alpha/decisions"))
+            .and(path("/api/v1/decisions"))
             .and(header("authorization", "Bearer k"))
             .respond_with(resp)
             .mount(&server)

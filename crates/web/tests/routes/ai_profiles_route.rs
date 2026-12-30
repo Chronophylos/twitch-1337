@@ -799,7 +799,7 @@ async fn test_connection_asks_a_decision_profile_for_a_decision() {
     install_crypto();
     let upstream = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/alpha/decisions"))
+        .and(path("/api/v1/decisions"))
         .and(body_partial_json(
             serde_json::json!({ "model": "draft-decision" }),
         ))
