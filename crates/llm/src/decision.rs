@@ -11,7 +11,7 @@ use twitch_1337_outbound::{BodyError, SendTraced as _};
 
 use crate::error::{LlmError, Result};
 use crate::usage::TokenUsage;
-use crate::util::{ChatOutcome, truncate_for_echo};
+use crate::util::ChatOutcome;
 
 /// Request body for a decision call.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -107,15 +107,11 @@ pub enum Answer {
 /// Decisions endpoint for a profile base URL: its origin plus
 /// `/api/v1/decisions`.
 pub fn decisions_endpoint(base_url: &str) -> Result<String> {
-    let url = Url::parse(base_url).map_err(|e| LlmError::Provider {
-        status: 0,
-        body: format!("invalid base url {base_url:?}: {e}"),
-    })?;
+    let url = Url::parse(base_url)
+        .map_err(|e| LlmError::provider(0, format!("invalid base url {base_url:?}: {e}")))?;
     if !url.has_host() {
-        return Err(LlmError::Provider {
-            status: 0,
-            body: format!("base url {base_url:?} has no host"),
-        });
+        let message = format!("base url {base_url:?} has no host");
+        return Err(LlmError::provider(0, message));
     }
     Ok(format!(
         "{}/api/v1/decisions",
@@ -171,20 +167,20 @@ async fn decide_untraced(
         builder = builder.bearer_auth(key);
     }
     let resp = builder.send_traced().await.map_err(map_transport)?;
-    let status = resp.status();
+    let api_key = api_key.unwrap_or_default();
+    if !resp.status().is_success() {
+        return Err(LlmError::from_response(resp, api_key).await);
+    }
     let body = resp.text().await.map_err(|error| match error {
         BodyError::Read(error) => map_transport(error),
         too_large @ BodyError::TooLarge { .. } => too_large.into(),
     })?;
-    if !status.is_success() {
-        return Err(LlmError::Provider {
-            status: status.as_u16(),
-            body: truncate_for_echo(&body, 2000),
-        });
-    }
-    serde_json::from_str(&body).map_err(|source| LlmError::Decode {
-        stage: "decision response",
-        source,
+    serde_json::from_str(&body).map_err(|source| {
+        // An error after the 200 was sent has no `answers`.
+        serde_json::from_str(&body)
+            .ok()
+            .and_then(|body| LlmError::in_answer(&body, api_key))
+            .unwrap_or_else(|| LlmError::decode("decision response", source))
     })
 }
 

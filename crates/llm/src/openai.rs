@@ -286,56 +286,6 @@ fn parse_tool_call_arguments(
     }
 }
 
-/// Extract the diagnostic detail from a 2xx response body that carries an
-/// API-level error (e.g. OpenRouter rate-limit: `{"error":{"message":"..."}}`,
-/// or an upstream provider failure: `{"error":{"message":"Provider returned
-/// error","code":...,"metadata":{...}}}`).
-///
-/// Composes `message` + `code` + `metadata` when present so the resulting
-/// `LlmError::Provider { body }` carries enough to diagnose the failure. Returns
-/// `None` when there is no `error` object (a normal success response).
-fn extract_api_error(body: &serde_json::Value) -> Option<String> {
-    let error = body.get("error")?;
-    let message = error.get("message").and_then(|m| m.as_str());
-    let code = error.get("code");
-    let metadata = error.get("metadata");
-
-    // An `error` object with nothing useful inside is not an error.
-    if message.is_none() && code.is_none() && metadata.is_none() {
-        return None;
-    }
-
-    let mut parts = Vec::new();
-    if let Some(message) = message {
-        parts.push(message.to_owned());
-    }
-    if let Some(code) = code {
-        parts.push(format!("code={code}"));
-    }
-    if let Some(metadata) = metadata {
-        parts.push(format!("metadata={metadata}"));
-    }
-    Some(without_base64(&parts.join(" ")))
-}
-
-/// Status of an error that came with HTTP 200: its `code` if that is an HTTP
-/// error status, as on OpenRouter, else 200.
-fn api_error_status(body: &serde_json::Value) -> u16 {
-    body["error"]["code"]
-        .as_u64()
-        .and_then(|code| u16::try_from(code).ok())
-        .filter(|code| (400..=599).contains(code))
-        .unwrap_or(200)
-}
-
-/// Build the `LlmError::Provider` error for a non-success HTTP response,
-/// consuming the body for diagnostics. Shared by both request paths.
-async fn provider_error(response: TracedResponse) -> LlmError {
-    let status = response.status().as_u16();
-    let body = without_base64(&response.text().await.unwrap_or_default());
-    LlmError::Provider { status, body }
-}
-
 async fn read_json(response: TracedResponse, stage: &'static str) -> Result<serde_json::Value> {
     response.json().await.map_err(|error| match error {
         JsonError::Body(error) => error.into(),
@@ -347,8 +297,16 @@ async fn read_json(response: TracedResponse, stage: &'static str) -> Result<serd
 /// JSON so a provider 5xx can be replayed. Opt-in: the body carries chat and
 /// memory. Structural fields are always logged. Images and other unbroken runs
 /// over 256 characters are cut out: put data back in before a replay.
-fn log_failed_request(url: &str, model: &str, n_messages: usize, n_tools: usize, req_json: &str) {
+fn log_failed_request(
+    error: &LlmError,
+    url: &str,
+    model: &str,
+    n_messages: usize,
+    n_tools: usize,
+    req_json: &str,
+) {
     error!(
+        ?error,
         url,
         model,
         n_messages,
@@ -379,6 +337,8 @@ fn log_failed_request(url: &str, model: &str, n_messages: usize, n_tools: usize,
 pub struct OpenAiClient {
     http: reqwest::Client,
     base_url: String,
+    /// `Bearer <key>`, marked as sensitive, so `Debug` hides it.
+    auth: HeaderValue,
     is_openrouter: bool,
     /// `gen_ai.provider.name` span attribute.
     provider_name: &'static str,
@@ -421,7 +381,7 @@ impl OpenAiClient {
 
         let mut auth_value = HeaderValue::from_str(&format!("Bearer {api_key}"))?;
         auth_value.set_sensitive(true);
-        headers.insert(header::AUTHORIZATION, auth_value);
+        headers.insert(header::AUTHORIZATION, auth_value.clone());
 
         // OpenRouter headers — harmless for other providers, required for OpenRouter
         headers.insert(
@@ -438,9 +398,16 @@ impl OpenAiClient {
         Ok(Self {
             http,
             base_url: base_url.to_string(),
+            auth: auth_value,
             is_openrouter,
             provider_name,
         })
+    }
+
+    /// To cut it out of what a provider answers.
+    fn api_key(&self) -> &str {
+        let auth = self.auth.to_str().unwrap_or_default();
+        auth.trim_start_matches("Bearer ")
     }
 
     async fn chat_completion_untraced(
@@ -483,28 +450,24 @@ impl OpenAiClient {
             .await?;
 
         if !response.status().is_success() {
+            let error = LlmError::from_response(response, self.api_key()).await;
             log_failed_request(
+                &error,
                 &url,
                 &api_request.model,
                 api_request.messages.len(),
                 0,
                 &req_json,
             );
-            return Err(provider_error(response).await);
+            return Err(error);
         }
 
         let body = read_json(response, "openai chat response").await?;
-        if let Some(msg) = extract_api_error(&body) {
-            return Err(LlmError::Provider {
-                status: api_error_status(&body),
-                body: msg,
-            });
+        if let Some(error) = LlmError::in_answer(&body, self.api_key()) {
+            return Err(error);
         }
-        let api_response: ApiResponse =
-            serde_json::from_value(body).map_err(|source| LlmError::Decode {
-                stage: "openai chat response",
-                source,
-            })?;
+        let api_response: ApiResponse = serde_json::from_value(body)
+            .map_err(|source| LlmError::decode("openai chat response", source))?;
         let usage = api_response
             .usage
             .as_ref()
@@ -585,29 +548,25 @@ impl OpenAiClient {
             .await?;
 
         if !response.status().is_success() {
+            let error = LlmError::from_response(response, self.api_key()).await;
             log_failed_request(
+                &error,
                 &url,
                 &api_request.model,
                 api_request.messages.len(),
                 api_request.tools.len(),
                 &req_json(),
             );
-            return Err(provider_error(response).await);
+            return Err(error);
         }
 
         let body = read_json(response, "openai tool response").await?;
         trace!(response_body = %without_base64(&body.to_string()), "OpenAI-compatible API raw tool response");
-        if let Some(msg) = extract_api_error(&body) {
-            return Err(LlmError::Provider {
-                status: api_error_status(&body),
-                body: msg,
-            });
+        if let Some(error) = LlmError::in_answer(&body, self.api_key()) {
+            return Err(error);
         }
-        let api_response: ApiToolResponse =
-            serde_json::from_value(body).map_err(|source| LlmError::Decode {
-                stage: "openai tool response",
-                source,
-            })?;
+        let api_response: ApiToolResponse = serde_json::from_value(body)
+            .map_err(|source| LlmError::decode("openai tool response", source))?;
         let usage = api_response
             .usage
             .as_ref()
@@ -1232,22 +1191,6 @@ mod tests {
         assert!(raw.starts_with(&"x".repeat(512)), "{raw}");
         assert!(raw.contains("more chars"), "{raw}");
         assert!(raw.chars().count() < 1024, "{raw}");
-    }
-
-    #[test]
-    fn extract_api_error_includes_code_and_metadata() {
-        let body = serde_json::json!({
-            "error": {
-                "message": "Provider returned error",
-                "code": 502,
-                "metadata": {"raw": "upstream boom", "provider_name": "acme"}
-            }
-        });
-        let detail = extract_api_error(&body).expect("error body");
-        assert!(detail.contains("Provider returned error"));
-        assert!(detail.contains("502"));
-        assert!(detail.contains("upstream boom"));
-        assert!(detail.contains("acme"));
     }
 
     #[test]

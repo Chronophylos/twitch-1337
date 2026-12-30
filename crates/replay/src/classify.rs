@@ -347,7 +347,7 @@ pub fn position(entries: &[Entry], line: &Arc<Line>) -> Result<Position> {
         .ok_or_else(|| eyre::eyre!("a candidate has no source"))
 }
 
-/// Never the error itself: a provider can quote the chat it was sent.
+/// Of an error only what is safe: a provider can quote the chat it was sent.
 fn outcome(
     response: &llm::Result<DecisionResponse>,
     request: &DecisionRequest,
@@ -359,7 +359,9 @@ fn outcome(
     };
     let response = match response {
         Ok(response) => response,
-        Err(LlmError::Provider { status, .. }) => return failed(&format!("HTTP {status}")),
+        Err(LlmError::Provider { status, reason }) => {
+            return failed(&format!("HTTP {status}: {reason}"));
+        }
         Err(LlmError::Timeout) => return failed("timeout"),
         Err(LlmError::Http(_)) => return failed("connection"),
         Err(_) => return failed("unreadable answer"),

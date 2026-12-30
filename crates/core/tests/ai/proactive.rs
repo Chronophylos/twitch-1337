@@ -46,7 +46,7 @@ pub struct Fixture {
 
 /// A bot that observes, with a Mouth for Aurora. `configure` runs last.
 async fn spawn(
-    response: ResponseTemplate,
+    response: impl wiremock::Respond + 'static,
     configure: impl FnOnce(&mut SettingsOverrides) + 'static,
 ) -> Fixture {
     let builder =
@@ -56,7 +56,7 @@ async fn spawn(
 
 pub async fn spawn_with(
     builder: TestBotBuilder,
-    response: ResponseTemplate,
+    response: impl wiremock::Respond + 'static,
     configure: impl FnOnce(&mut SettingsOverrides) + 'static,
 ) -> Fixture {
     let provider = MockServer::start().await;
@@ -533,6 +533,75 @@ async fn failed_requests_are_silent_and_leave_no_chat_in_the_log() {
     assert!(log.contains("Decision request refused"), "{log}");
     assert!(log.contains("Decision answer unusable"), "{log}");
     assert!(!log.contains("geheimnis"), "{log}");
+}
+
+/// A new reason is news, the same one is not, and the end is logged once.
+#[tokio::test]
+async fn an_outage_is_logged_per_reason_and_when_it_ends() {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_env_filter("twitch_1337_core::twitch::handlers::proactive=info")
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    let limit = |source: &str, wait: &str| {
+        ResponseTemplate::new(429)
+            .insert_header("Retry-After", wait)
+            .set_body_json(json!({"error": {"code": 429, "metadata": {"limit_source": source}}}))
+    };
+    let upstream = |name: &str| {
+        ResponseTemplate::new(429)
+            .set_body_json(json!({"error": {"code": 429, "metadata": {"provider_name": name}}}))
+    };
+    let responses = [
+        ResponseTemplate::new(404).set_body_json(json!({"error": {"code": 404}})),
+        limit("openrouter_new_account", "50"),
+        limit("openrouter_new_account", "40"),
+        limit("openrouter_guardrail_rate_limit", "30"),
+        upstream("DeepInfra"),
+        upstream("Novita"),
+        answer("ignore", 0.9, "m1"),
+        answer("ignore", 0.9, "m1"),
+    ];
+    let count = responses.len();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let f = spawn(
+        move |_: &wiremock::Request| {
+            responses[next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)].clone()
+        },
+        |_| {},
+    )
+    .await;
+    for n in 1..=count {
+        f.judge("bob", "frage").await;
+        f.evaluation(n).await;
+    }
+    f.bot.shutdown().await;
+
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("Decision request"))
+        .collect();
+    let expected = [
+        ["ERROR", "status=404", "error_code=404"],
+        ["WARN", "openrouter_new_account", "retry_after_secs=50"],
+        [
+            "WARN",
+            "openrouter_guardrail_rate_limit",
+            "retry_after_secs=30",
+        ],
+        ["WARN", "status=429", "provider_name=\"DeepInfra\""],
+        ["INFO", "work again", "failures=6"],
+    ];
+    assert_eq!(lines.len(), expected.len(), "{log}");
+    for (line, parts) in lines.iter().zip(expected) {
+        assert!(parts.iter().all(|part| line.contains(part)), "{line}");
+    }
+    assert!(!lines[4].contains("outage_secs=0"), "{log}");
 }
 
 /// Skipped messages can include a removal. A second task with its own channel,

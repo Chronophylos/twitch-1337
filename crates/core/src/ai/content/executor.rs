@@ -6,7 +6,7 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use tracing::{debug, error};
 
-use llm::{ToolCall, ToolImage, TraceIds};
+use llm::{LlmError, ToolCall, ToolImage, TraceIds};
 
 use super::cache::TtlCache;
 use super::client::{
@@ -463,7 +463,15 @@ impl ContentToolExecutor {
                 crate::log_handled!(warn, err, url, "read_url media upstream flake");
                 "analysis_failed"
             }
+            MediaError::Provider(LlmError::Provider {
+                status: 429 | 500..,
+                ..
+            }) => {
+                crate::log_handled!(warn, err, url, "read_url media upstream flake");
+                "analysis_failed"
+            }
             MediaError::Upstream(_)
+            | MediaError::Provider(_)
             | MediaError::Body(_)
             | MediaError::Decode(_)
             | MediaError::EmptyAnswer => {

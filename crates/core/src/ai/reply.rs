@@ -245,10 +245,7 @@ mod tests {
                     tokio::time::sleep(d).await;
                     Ok(ToolChatCompletionResponse::Message("late".into()))
                 }
-                None => Err(LlmError::Provider {
-                    status: 0,
-                    body: "no response queued".into(),
-                }),
+                None => Err(LlmError::provider(0, "no response queued")),
             }
         }
     }

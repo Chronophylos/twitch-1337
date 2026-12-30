@@ -1054,19 +1054,13 @@ mod turn_tests {
                 }
                 Answer::ReadUrls { refuse_images, .. } => {
                     if *refuse_images && has_images {
-                        return Err(LlmError::Provider {
-                            status: 400,
-                            body: "no images".into(),
-                        });
+                        return Err(LlmError::provider(400, "no images"));
                     }
                     Ok(ToolChatCompletionResponse::Message("lang ".repeat(200)))
                 }
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
                 Answer::Pending => std::future::pending().await,
-                Answer::Provider(status) => Err(LlmError::Provider {
-                    status: *status,
-                    body: "nope".into(),
-                }),
+                Answer::Provider(status) => Err(LlmError::provider(*status, "nope")),
                 Answer::Calls(..)
                 | Answer::Scripts(_)
                 | Answer::ScratchWrites(_)

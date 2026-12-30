@@ -723,10 +723,7 @@ async fn commands_and_empty_answers_are_not_sent() {
 /// Nobody asked, so nobody hears that something went wrong.
 #[tokio::test]
 async fn a_failed_turn_is_shown_as_failed_and_says_nothing() {
-    let provider = |status| llm::LlmError::Provider {
-        status,
-        body: "nope".into(),
-    };
+    let provider = |status| llm::LlmError::provider(status, "nope");
     for (error, outcome) in [
         // A viewer would get "KI-Konto leer".
         (provider(402), Outcome::TurnFailed),

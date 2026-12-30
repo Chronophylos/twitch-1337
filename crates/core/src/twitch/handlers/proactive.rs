@@ -178,6 +178,23 @@ enum Failure {
     Request(LlmError),
 }
 
+impl Failure {
+    fn is_same_reason(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Soul(_), Self::Soul(_)) => true,
+            (Self::Request(error), Self::Request(other)) => error.is_same_reason(other),
+            _ => false,
+        }
+    }
+}
+
+/// Failures since the last answer.
+struct Outage {
+    since: Timestamp,
+    failures: u32,
+    last: Failure,
+}
+
 async fn answer(running: &mut Option<Running>) -> Result<DecisionResponse, Failure> {
     match running {
         Some(running) => running.response.as_mut().await,
@@ -230,8 +247,7 @@ struct Observer {
     daily: DailyFile,
     /// Twitch's id of the main channel, from the last message in it.
     channel_id: String,
-    /// The last request failed, so the next failure is not logged again.
-    failing: bool,
+    outage: Option<Outage>,
 }
 
 impl Observer {
@@ -259,7 +275,7 @@ impl Observer {
             blocking_work: CommandTaskGroup::new(),
             daily,
             channel_id: String::new(),
-            failing: false,
+            outage: None,
         }
     }
 
@@ -574,12 +590,18 @@ impl Observer {
         let response = match response {
             Ok(response) => response,
             Err(failure) => {
-                self.log_failure(&failure);
+                self.log_failure(failure);
                 self.conclude(running, None, Outcome::Failed);
                 return;
             }
         };
-        self.failing = false;
+        if let Some(outage) = self.outage.take() {
+            info!(
+                failures = outage.failures,
+                outage_secs = self.now().duration_since(outage.since).as_secs(),
+                "Decision requests work again"
+            );
+        }
         if running.priced == self.priced
             && let Some(cost) = response.usage.as_ref().and_then(|usage| usage.cost)
         {
@@ -893,27 +915,39 @@ impl Observer {
         }
     }
 
-    /// Logged once until a request works again: a wrong key would otherwise
-    /// repeat every interval. Never the error itself, because a provider can
-    /// quote the chat it was sent.
-    fn log_failure(&mut self, failure: &Failure) {
-        let repeated = std::mem::replace(&mut self.failing, true);
-        match failure {
+    /// Each reason is logged once until it changes or a request works again: a
+    /// wrong key would otherwise repeat every interval. Of an error only what
+    /// holds no chat, because a provider can quote what it was sent.
+    fn log_failure(&mut self, failure: Failure) {
+        let (since, failures, repeated) = match &self.outage {
+            Some(outage) => (
+                outage.since,
+                outage.failures + 1,
+                outage.last.is_same_reason(&failure),
+            ),
+            None => (self.now(), 1, false),
+        };
+        match &failure {
             _ if repeated => debug!("Decision request failed again"),
             Failure::Soul(error) => error!(?error, "SOUL not readable, chat not judged"),
             Failure::Request(error) => {
                 let kind = error.variant_name();
                 match error {
-                    LlmError::Provider { status, .. } if *status < 500 && *status != 429 => {
-                        error!(kind, status, "Decision request refused");
+                    LlmError::Provider { status, reason } if *status < 500 && *status != 429 => {
+                        error!(kind, status, %reason, "Decision request refused");
                     }
-                    LlmError::Provider { status, .. } => {
-                        warn!(kind, status, "Decision request failed");
+                    LlmError::Provider { status, reason } => {
+                        warn!(kind, status, %reason, "Decision request failed");
                     }
                     _ => warn!(kind, "Decision request failed"),
                 }
             }
         }
+        self.outage = Some(Outage {
+            since,
+            failures,
+            last: failure,
+        });
     }
 }
 

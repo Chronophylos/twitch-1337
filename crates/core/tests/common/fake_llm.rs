@@ -116,10 +116,7 @@ impl LlmClient for FakeLlm {
             .lock()
             .unwrap()
             .pop_front()
-            .ok_or_else(|| LlmError::Provider {
-                status: 0,
-                body: "FakeLlm: no chat response queued".to_string(),
-            })
+            .ok_or_else(|| LlmError::provider(0, "FakeLlm: no chat response queued"))
     }
 
     async fn chat_completion_with_tools(
@@ -133,10 +130,7 @@ impl LlmClient for FakeLlm {
             .lock()
             .unwrap()
             .pop_front()
-            .ok_or_else(|| LlmError::Provider {
-                status: 0,
-                body: "FakeLlm: no tool response queued".to_string(),
-            })?;
+            .ok_or_else(|| LlmError::provider(0, "FakeLlm: no tool response queued"))?;
         match step {
             ToolStep::Response(response) => Ok(response),
             ToolStep::Error(error) => Err(error),

@@ -824,6 +824,40 @@ async fn test_connection_asks_a_decision_profile_for_a_decision() {
     assert_eq!(res.status(), StatusCode::OK);
 }
 
+/// The wait is only in a header, so the answer alone does not show it.
+#[tokio::test]
+async fn test_connection_says_why_the_provider_refused() {
+    install_crypto();
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("Retry-After", "42")
+                .set_body_json(serde_json::json!({"error": {"code": 429, "metadata": {
+                    "limit_source": "openrouter_new_account",
+                }}})),
+        )
+        .mount(&upstream)
+        .await;
+
+    let (mut state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    use_listing_key(&mut state);
+    let (sid, cc, csrf) =
+        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+    let body = format!(
+        "_csrf={}&name=draft&kind=decision&provider=open_router&base_url={}&model=m&timeout=30&key=k",
+        urlencoding::encode(&csrf),
+        urlencoding::encode(&upstream.uri()),
+    );
+    let res = post_form(build_router(state), &sid, &cc, "/ai-profiles/test", body).await;
+
+    let html = body_string(res).await;
+    assert!(
+        html.contains("limit_source=openrouter_new_account retry_after_secs=42"),
+        "{html}"
+    );
+}
+
 #[tokio::test]
 async fn test_connection_sends_openrouter_credentials_and_advanced_options() {
     install_crypto();
