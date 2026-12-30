@@ -1240,8 +1240,6 @@ mod tests {
             .unwrap();
     }
 
-    /// Without the retry, a restart brings back a track whose removal was not
-    /// written. Volanta is disabled, so no poll could write it either.
     /// A closed browser tab drops the request in the middle of the write.
     #[tokio::test]
     async fn a_track_dropped_while_saving_is_saved_later() {
@@ -1265,6 +1263,8 @@ mod tests {
         assert!(state.unsaved);
     }
 
+    /// Without the retry, a restart brings back a track whose removal was not
+    /// written. Volanta is disabled, so no poll could write it either.
     #[tokio::test]
     async fn failed_save_is_retried_on_the_next_wake() {
         let (_server, client, dir, hub) = setup().await;
