@@ -326,7 +326,7 @@ fn note_excerpt(body: &str) -> String {
     line.chars().take(140).collect()
 }
 
-const SLUG_VALIDATION_MSG: &str = "The slug needs 1 to 64 characters: letters, digits, dots, dashes and underscores. It can't be \"new\" or \"delete\" or contain \"..\".";
+const SLUG_VALIDATION_MSG: &str = "needs 1 to 64 characters: letters, digits, dots, dashes and underscores. It can't be \"new\" or \"delete\" or contain \"..\".";
 
 /// `..` is the security-critical case: without it a `/memory/scratch/..` URL would
 /// reach `read_kind` and could escape `memories/scratch/` to leak SOUL.md or
@@ -1177,7 +1177,7 @@ async fn create_scratch(
             StatusCode::BAD_REQUEST,
             &form.slug,
             &form.body,
-            Some(SLUG_VALIDATION_MSG.to_owned()),
+            Some(format!("The slug {SLUG_VALIDATION_MSG}")),
             cap,
             &csrf_hex,
             &session.user_login,

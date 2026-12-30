@@ -51,7 +51,7 @@
         <p class="meaning-id">{{ row.emote_id }}</p>
       </div>
     </header>
-    <p class="meaning-meta">{% if row.has_row %}Last generated: {{ row.generated_at }}{% else %}Nothing generated yet{% endif %} · Uses in 30 days after the try-out: {{ row.usage_count }}</p>
+    <p class="meaning-meta">{% if row.has_row %}Last generated: {{ row.generated_at }}{% else %}Nothing generated yet{% endif %} · Uses in the last 30 days, without the try-out: {{ row.usage_count }}</p>
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/edit">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {% for field in row.fields %}

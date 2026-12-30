@@ -264,9 +264,9 @@ fn audit_row_view(ev: SetEventRow) -> AuditRowView {
         .new_name
         .clone()
         .or(ev.old_name.clone())
-        .unwrap_or_else(|| "—".into());
+        .unwrap_or_default();
     let actor = if is_gap {
-        "—".into()
+        String::new()
     } else {
         format_actor_display(
             ev.actor_display_name.as_deref(),

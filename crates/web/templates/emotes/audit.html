@@ -59,7 +59,7 @@
       <div class="tr{% if row.is_gap %} row-gap{% endif %}" data-filter="{{ row.filter_blob }}">
         <div class="td mono{% if row.is_gap %} muted{% endif %}" data-label="Time">{{ row.at_berlin }}</div>
         <div class="td mono{% if row.is_gap %} muted{% endif %}" data-label="Kind">{{ row.kind }}</div>
-        <div class="td col-name{% if row.is_gap %} muted{% endif %}" data-label="Name">{% call img::emote_image(row.emote_id) %}{% endcall %}{{ row.name }}</div>
+        <div class="td col-name{% if row.is_gap %} muted{% endif %}" data-label="Name">{% if !row.is_gap %}{% call img::emote_image(row.emote_id) %}{% endcall %}{% endif %}{{ row.name }}</div>
         <div class="td mono{% if row.is_gap %} muted{% endif %}" data-label="Emote id">{{ row.emote_id }}</div>
         <div class="td{% if row.is_gap %} muted{% endif %}" data-label="Actor">{{ row.actor }}</div>
         <div class="td{% if row.is_gap %} muted{% endif %}" data-label="Attribution">{{ row.attribution }}</div>

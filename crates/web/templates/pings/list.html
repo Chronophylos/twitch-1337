@@ -49,7 +49,8 @@
       <div class="tr" data-filter="{{ row.name }} {{ row.template }} {{ row.created_by }}">
         <div class="td col-name" data-label="Name">
           <span class="ping-bullet">!</span>
-          <a class="ping-name" href="/pings/{{ row.name }}">{{ row.name }}</a>
+          {# Only Mods may open the ping editor. #}
+          {% if is_mod %}<a class="ping-name" href="/pings/{{ row.name }}">{{ row.name }}</a>{% else %}<span class="ping-name">{{ row.name }}</span>{% endif %}
           {% if show_fired %}
             {% if let Some(ago) = row.last_fired %}
             <span class="ping-fired" title="Last fired {{ ago }} · fire count {{ row.fire_count }}">{{ ago }} · {{ row.fire_count }}×</span>

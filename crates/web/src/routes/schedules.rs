@@ -77,8 +77,9 @@ fn control(field: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// An error of a saved schedule, for places without its form.
-fn schedule_error(rows: &[Schedule], error: &FieldError) -> String {
+/// An error of a saved schedule, for places without its form. `rows` must
+/// be the list the store validated: the error holds an index into it.
+pub(crate) fn schedule_error(rows: &[Schedule], error: &FieldError) -> String {
     let (row, field) = split_row(&error.field);
     let label = control(field).map_or(field, |(_, label)| label);
     match row.and_then(|i| rows.get(i)) {
@@ -642,7 +643,7 @@ async fn create(
                 state.settings.load().schedules.clone(),
                 errs,
                 None,
-                Some(submitted),
+                submitted,
             );
         }
     };
@@ -658,7 +659,7 @@ async fn create(
             Ok(())
         }),
         None,
-        Some(submitted),
+        submitted,
     )
     .await
 }
@@ -682,7 +683,7 @@ async fn update(
                 state.settings.load().schedules.clone(),
                 errs,
                 Some(name),
-                Some(submitted),
+                submitted,
             );
         }
     };
@@ -702,7 +703,7 @@ async fn update(
             Ok(())
         }),
         Some(name),
-        Some(submitted),
+        submitted,
     )
     .await
 }
@@ -718,25 +719,26 @@ async fn delete(
     if !csrf::verify(&form._csrf, &session.csrf_value) {
         return Err(WebError::CsrfMismatch);
     }
+    let target = name.clone();
     let mutate: Mutator = Box::new(move |o| {
-        let next: Vec<Schedule> = o
-            .schedules
-            .clone()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|s| s.name != name)
-            .collect();
+        let mut next = o.schedules.clone().unwrap_or_default();
+        next.retain(|s| s.name != target);
         o.schedules = Some(next);
         Ok(())
     });
-    if !is_htmx(&headers) {
-        return apply_or_rerender(&state, &session, cookies, mutate, None, None).await;
-    }
     state
         .settings_store
         .apply_with(mutate, actor_of(&session))
         .await
-        .map_err(|e| card_action_error(&state.settings.load().schedules, e))?;
+        .map_err(|e| {
+            let mut rows = state.settings.load().schedules.clone();
+            rows.retain(|s| s.name != name);
+            card_action_error(&rows, e)
+        })?;
+    if !is_htmx(&headers) {
+        flash::set(&cookies, "Schedules saved.");
+        return Ok(Redirect::to("/schedules").into_response());
+    }
     render(&swap_tpl(&state, &session, None).await)
 }
 
@@ -818,7 +820,7 @@ async fn apply_or_rerender(
     cookies: Cookies,
     mutate: Mutator,
     edit_on_error: Option<String>,
-    submitted: Option<FormState>,
+    submitted: FormState,
 ) -> Result<Response, WebError> {
     let actor = actor_of(session);
     match state.settings_store.apply_with(mutate, actor).await {
@@ -865,12 +867,12 @@ fn render_validation(
     session: &Session,
     rows: Vec<Schedule>,
     errs: Vec<FieldError>,
-    edit_on_error: Option<String>,
-    submitted: Option<FormState>,
+    edit_target: Option<String>,
+    submitted: FormState,
 ) -> Result<Response, WebError> {
     // The submitted row: the one being edited, or the index past the saved
     // rows for a new one.
-    let own_index = edit_on_error
+    let own_index = edit_target
         .as_ref()
         .and_then(|name| rows.iter().position(|r| r.name == *name))
         .unwrap_or(rows.len());
@@ -882,12 +884,10 @@ fn render_validation(
         // name to change is the submitted one.
         let own = row.is_none_or(|i| {
             i == own_index
-                || field == "name"
-                    && rows.get(i).map(|r| r.name.as_str())
-                        == submitted.as_ref().map(|form| form.name.as_str())
+                || field == "name" && rows.get(i).is_some_and(|r| r.name == submitted.name)
         });
         match control(field) {
-            Some((control, _)) if own && submitted.is_some() => {
+            Some((control, _)) if own => {
                 form_errors.push(control, &error.message);
             }
             _ => global_errors.push(schedule_error(&rows, &error)),
@@ -904,21 +904,10 @@ fn render_validation(
         .map(|s| card_view(s, None, now_utc, &now_berlin))
         .collect();
 
-    // When re-rendering on validation failure, restore the user's submitted
-    // form state (if available) for the edit or new form so they don't lose
-    // their input.
-    let edit_target = edit_on_error.clone();
-    let (edit_form, new_form) = match (edit_on_error, submitted) {
-        (Some(_), Some(fs)) => (Some(fs), None),
-        (Some(name), None) => (
-            Some(FormState {
-                name,
-                ..FormState::default()
-            }),
-            None,
-        ),
-        (None, Some(fs)) => (None, Some(fs)),
-        (None, None) => (None, None),
+    // Reopen the form with the submitted input.
+    let (edit_form, new_form) = match edit_target {
+        Some(_) => (Some(submitted), None),
+        None => (None, Some(submitted)),
     };
 
     let resp = ListTpl {

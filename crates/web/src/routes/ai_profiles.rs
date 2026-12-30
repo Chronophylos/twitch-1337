@@ -27,6 +27,7 @@ use llm::LlmError;
 use serde::Deserialize;
 use tower_cookies::Cookies;
 use twitch_1337_core::llm_factory::{ListedModel, ModelListingError, ProfileTestError};
+use twitch_1337_core::schedule::Schedule;
 use twitch_1337_core::settings::{
     Actor, AiProfile, AiProvider, Efforts, FieldError, ProfileKind, ProviderCaps, Settings,
     SettingsError,
@@ -36,6 +37,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::WebError;
 use crate::flash;
+use crate::routes::schedules::schedule_error;
 use crate::routes::{capitalize, render, sentence};
 use crate::state::WebState;
 
@@ -180,10 +182,16 @@ impl PageErrors {
 fn classify_errors(
     errs: Vec<FieldError>,
     rows: &[AiProfile],
+    schedules: &[Schedule],
     submitted: Option<&SubmittedRow<'_>>,
 ) -> PageErrors {
     let mut out = PageErrors::default();
-    for FieldError { field, message } in errs {
+    for error in errs {
+        if error.field.starts_with("schedules[") {
+            out.global.push(schedule_error(schedules, &error));
+            continue;
+        }
+        let FieldError { field, message } = error;
         if let Some(f) = field.strip_prefix("form.") {
             match submitted {
                 Some(s) => out.push_form_field(f, message, s.form),
@@ -1112,7 +1120,7 @@ fn render_page(
     let PageErrors {
         form: form_errors,
         global: global_errors,
-    } = classify_errors(errs, &rows, submitted_row.as_ref());
+    } = classify_errors(errs, &rows, &settings.schedules, submitted_row.as_ref());
     let total = rows.len();
     let cards: Vec<CardView> = rows.iter().map(|p| card_view(p, &settings)).collect();
 
