@@ -48,14 +48,36 @@ pub struct Sample {
     pub skipped: usize,
     /// Batches of a kind without any verdict, so nothing is known about them.
     pub unknown: usize,
+    /// Batches of a kind where every one was skipped. No review can change that.
+    pub left_out: usize,
+    /// Verdicts from an older version, so none of them has a weight.
+    pub is_old: bool,
     /// By [`RunFile::history`]. Verdicts can be older than the current groups,
     /// after another model was added.
-    kinds: HashMap<Vec<Option<Stratum>>, Group>,
+    kinds: HashMap<Vec<Option<Stratum>>, Kind>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Kind {
+    batches: usize,
+    verdicts: usize,
+    skipped: usize,
+}
+
+/// Why a verdict has no weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unknown {
+    /// Nobody has reviewed a batch of this kind.
+    Unreviewed,
+    OldVersion,
 }
 
 impl Sample {
     pub fn of(file: &RunFile) -> Result<Self> {
-        let mut sample = Self::default();
+        let mut sample = Self {
+            is_old: file.has_unplaced_verdict(),
+            ..Self::default()
+        };
         for batch in file.batches()? {
             let Some(stratum) = Stratum::of(file, batch)? else {
                 continue;
@@ -68,7 +90,10 @@ impl Sample {
             group.batches += 1;
             kind.batches += 1;
             match file.judgment(&batch.sha256).map(|j| j.rating) {
-                Some(Rating::Skip) => sample.skipped += 1,
+                Some(Rating::Skip) => {
+                    sample.skipped += 1;
+                    kind.skipped += 1;
+                }
                 Some(_) => {
                     group.verdicts += 1;
                     kind.verdicts += 1;
@@ -76,28 +101,34 @@ impl Sample {
                 None => {}
             }
         }
-        if file.has_unplaced_verdict() {
-            for kind in sample.kinds.values_mut() {
-                kind.verdicts = 0;
+        for kind in sample.kinds.values().filter(|kind| kind.verdicts == 0) {
+            if kind.skipped == kind.batches {
+                sample.left_out += kind.batches;
+            } else {
+                sample.unknown += kind.batches;
             }
         }
-        let without = sample.kinds.values().filter(|kind| kind.verdicts == 0);
-        sample.unknown = without.map(|kind| kind.batches).sum();
         Ok(sample)
     }
 
-    /// How many batches a verdict on this one stands for. `None` if none of its
-    /// kind has a verdict.
-    pub fn weight(&self, file: &RunFile, batch_sha256: &str) -> Option<f64> {
-        let kind = self.kinds.get(&file.history(batch_sha256))?;
-        (kind.verdicts > 0).then(|| kind.batches as f64 / kind.verdicts as f64)
+    /// How many batches a verdict on this one stands for.
+    pub fn weight(&self, file: &RunFile, batch_sha256: &str) -> Result<f64, Unknown> {
+        if self.is_old {
+            return Err(Unknown::OldVersion);
+        }
+        match self.kinds.get(&file.history(batch_sha256)) {
+            Some(kind) if kind.verdicts > 0 => Ok(kind.batches as f64 / kind.verdicts as f64),
+            // Left out: there is no verdict to weigh.
+            Some(kind) if kind.skipped == kind.batches => Ok(0.0),
+            _ => Err(Unknown::Unreviewed),
+        }
     }
 }
 
 /// One batch that a profile answered.
 pub struct Case<'a> {
     /// [`Sample::weight`].
-    pub weight: Option<f64>,
+    pub weight: Result<f64, Unknown>,
     pub speak: Option<Speak>,
     /// Without skipped ones.
     pub judgment: Option<&'a Judgment>,
@@ -164,15 +195,17 @@ pub struct Score {
     pub speaks: usize,
     /// Right among the reviewed speaks.
     pub precision: Share,
-    /// It speaks on batches of a kind nobody has reviewed.
-    pub is_precision_unknown: bool,
+    /// It speaks on batches whose verdicts have no weight.
+    pub precision_unknown: Option<Unknown>,
     /// Found among the reviewed good moments.
     pub recall: Share,
     /// Like for precision, for any batch.
-    pub is_recall_unknown: bool,
+    pub recall_unknown: Option<Unknown>,
     /// Batches where it stays silent, and those with a verdict.
     pub silent: usize,
     pub silent_verdicts: usize,
+    /// The most batches one of those verdicts stands for.
+    pub silent_weight: f64,
     /// The model's message among the marked ones. Only where it had a choice and
     /// was right to speak.
     pub selection: Share,
@@ -188,10 +221,15 @@ impl Score {
             } else {
                 score.silent += 1;
             }
-            let Some(weight) = case.weight else {
-                score.is_recall_unknown = true;
-                score.is_precision_unknown |= speak.is_some();
-                continue;
+            let weight = match case.weight {
+                Ok(weight) => weight,
+                Err(why) => {
+                    score.recall_unknown = Some(why);
+                    if speak.is_some() {
+                        score.precision_unknown = Some(why);
+                    }
+                    continue;
+                }
             };
             let Some(judgment) = case.judgment else {
                 continue;
@@ -202,6 +240,7 @@ impl Score {
             }
             let Some(speak) = speak else {
                 score.silent_verdicts += 1;
+                score.silent_weight = score.silent_weight.max(weight);
                 continue;
             };
             score.precision.add(weight, is_positive);
@@ -213,6 +252,11 @@ impl Score {
             }
         }
         score
+    }
+
+    /// Recall if one of the silent verdicts had been a missed good moment.
+    pub fn recall_with_a_miss(&self) -> f64 {
+        self.recall.yes_weight / (self.recall.weight + self.silent_weight)
     }
 }
 
@@ -233,7 +277,7 @@ pub fn advise(sweep: &[(u8, Score)], target: u8) -> Advice {
     let value = |share: &Share| share.value().unwrap_or_default();
     let enough: Vec<_> = sweep
         .iter()
-        .filter(|(_, score)| !score.is_precision_unknown && score.precision.all >= ENOUGH)
+        .filter(|(_, score)| score.precision_unknown.is_none() && score.precision.all >= ENOUGH)
         .collect();
     let fits = enough.iter().filter(|(_, s)| s.precision.reaches(target));
     // Recall can be unknown, but a lower threshold never finds less.
@@ -252,7 +296,12 @@ pub fn advise(sweep: &[(u8, Score)], target: u8) -> Advice {
     });
     match most_precise {
         Some((at, score)) => Advice::TooImprecise(*at, *score),
-        None if sweep.iter().any(|(_, score)| score.is_precision_unknown) => Advice::Unknown,
+        None if sweep
+            .iter()
+            .any(|(_, score)| score.precision_unknown.is_some()) =>
+        {
+            Advice::Unknown
+        }
         None => {
             let most = sweep.iter().map(|(_, score)| score.precision.all).max();
             Advice::TooFewVerdicts(most.unwrap_or_default())
@@ -274,8 +323,8 @@ pub fn calibration(cases: &[Case<'_>]) -> Vec<Bin> {
         // threshold itself.
         let bin = bins.iter_mut().rev().find(|bin| speak.reaches(bin.from));
         match (bin, case.weight, case.judgment) {
-            (Some(bin), None, _) => bin.is_unknown = true,
-            (Some(bin), Some(weight), Some(judgment)) => {
+            (Some(bin), Err(why), _) => bin.unknown = Some(why),
+            (Some(bin), Ok(weight), Some(judgment)) => {
                 bin.right.add(weight, judgment.is_positive());
                 bin.probabilities += weight * speak.probability;
             }
@@ -291,8 +340,8 @@ pub struct Bin {
     /// Percent.
     pub from: u8,
     pub right: Share,
-    /// Like [`Score::is_precision_unknown`].
-    pub is_unknown: bool,
+    /// Like [`Score::precision_unknown`].
+    pub unknown: Option<Unknown>,
     probabilities: f64,
 }
 
@@ -332,7 +381,7 @@ mod tests {
 
     fn case(weight: f64, speak: Option<f64>, judgment: Option<&Judgment>) -> Case<'_> {
         Case {
-            weight: Some(weight),
+            weight: Ok(weight),
             speak: speak.map(|probability| Speak {
                 probability,
                 selected: Some(line(1)),
@@ -405,16 +454,16 @@ mod tests {
 
         // A kind without a verdict.
         cases.push(Case {
-            weight: None,
+            weight: Err(Unknown::Unreviewed),
             ..case(1.0, None, None)
         });
         let score = Score::of(&cases, 50);
-        assert!(score.is_recall_unknown && !score.is_precision_unknown);
+        assert!(score.recall_unknown.is_some() && score.precision_unknown.is_none());
         cases.push(Case {
-            weight: None,
+            weight: Err(Unknown::Unreviewed),
             ..case(1.0, Some(0.9), None)
         });
-        assert!(Score::of(&cases, 50).is_precision_unknown);
+        assert!(Score::of(&cases, 50).precision_unknown.is_some());
     }
 
     /// 60 verdicts each on 115 picked and 1,085 ignored batches, as reviews by
@@ -486,7 +535,7 @@ mod tests {
         let same = [(50, score(30, 0, 5)), (55, score(30, 0, 5))];
         assert_eq!(advise(&same, 75), Advice::Threshold(50, same[0].1));
         let unknown = Score {
-            is_precision_unknown: true,
+            precision_unknown: Some(Unknown::Unreviewed),
             ..same[0].1
         };
         assert_eq!(advise(&[(50, unknown)], 75), Advice::Unknown);

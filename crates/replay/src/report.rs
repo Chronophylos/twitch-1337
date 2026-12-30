@@ -8,7 +8,9 @@ use eyre::Result;
 use twitch_1337_core::ai::proactive::Limits;
 
 use crate::limits::LimitArgs;
-use crate::metrics::{Advice, Case, ENOUGH, Sample, Score, Share, advise, calibration, latency};
+use crate::metrics::{
+    Advice, Case, ENOUGH, Sample, Score, Share, Unknown, advise, calibration, latency,
+};
 use crate::run_file::{Decision, Outcome, Profile, Rating, Run, RunFile};
 use crate::simulate::{ASSUMPTIONS, Replay};
 use crate::{InputArgs, LIMITS_OF_REPLAY};
@@ -36,7 +38,7 @@ pub fn run(
         batches.len(),
         run.prompt_version
     )?;
-    print_sample(&sample, file.has_unplaced_verdict(), terminal)?;
+    print_sample(&sample, terminal)?;
 
     let replay = match input {
         Some(input) => Replay::load(input, &file, &limits),
@@ -95,22 +97,31 @@ fn cases<'a>(
 }
 
 /// Never a rate without its counts and what else it could be.
-fn rate(share: &Share, is_unknown: bool) -> String {
+fn rate(share: &Share, unknown: Option<Unknown>) -> String {
+    if let Some(why) = unknown {
+        return why_unknown(why, "it also speaks on");
+    }
     let (Some(value), Some((low, high))) = (share.value(), share.range()) else {
         return "unknown (no verdicts)".to_owned();
     };
-    if is_unknown {
-        return "unknown (some batches are of a kind without a verdict)".to_owned();
-    }
     format!(
-        "{:.0}% ({} of {}{}, likely {:.0} to {:.0}%)",
+        "about {:.0}%, likely {:.0} to {:.0}% (weighted; {} of the {} reviewed were right{})",
         100.0 * value,
+        100.0 * low,
+        100.0 * high,
         share.yes,
         share.all,
-        warning(share.all),
-        100.0 * low,
-        100.0 * high
+        warning(share.all)
     )
+}
+
+fn why_unknown(why: Unknown, does: &str) -> String {
+    match why {
+        Unknown::Unreviewed => {
+            format!("unknown until the next review: {does} batches nobody has rated yet")
+        }
+        Unknown::OldVersion => "unknown (verdicts from an older version)".to_owned(),
+    }
 }
 
 fn warning(verdicts: usize) -> &'static str {
@@ -121,7 +132,7 @@ fn warning(verdicts: usize) -> &'static str {
     }
 }
 
-fn print_sample(sample: &Sample, is_unplaced: bool, terminal: &mut impl Write) -> Result<()> {
+fn print_sample(sample: &Sample, terminal: &mut impl Write) -> Result<()> {
     for (what, group) in [
         ("a model wanted to speak", sample.picked),
         ("every model stayed silent", sample.ignored),
@@ -152,7 +163,7 @@ fn print_sample(sample: &Sample, is_unplaced: bool, terminal: &mut impl Write) -
         terminal,
         "Verdicts are opinions, and these days need not be typical. Each verdict counts for the batches it stands for, so rates can differ from the plain counts next to them."
     )?;
-    if is_unplaced {
+    if sample.is_old {
         writeln!(
             terminal,
             "This file has verdicts from an older version, and nobody knows how many batches they stand for. No rates and no recommendation; review again with a new file."
@@ -163,6 +174,13 @@ fn print_sample(sample: &Sample, is_unplaced: bool, terminal: &mut impl Write) -
             terminal,
             "{} batches are of a kind without a verdict, for example after another classification. A review shows one of each kind first.",
             sample.unknown
+        )?;
+    }
+    if sample.left_out > 0 {
+        writeln!(
+            terminal,
+            "{} batches are left out of all rates, because every one of their kind was skipped.",
+            sample.left_out
         )?;
     }
     Ok(())
@@ -244,25 +262,38 @@ fn requests(run: &Run, decisions: &[Option<&Decision>], terminal: &mut impl Writ
 /// What nobody found is only known from the silent batches in the review, and
 /// those are few.
 fn recall(score: &Score) -> String {
+    if score.recall_unknown != Some(Unknown::OldVersion) && score.speaks > 0 && score.silent == 0 {
+        return "100%, it speaks on every batch".to_owned();
+    }
+    if let Some(why) = score.recall_unknown {
+        let does = match score.precision_unknown {
+            Some(_) => "it also speaks on",
+            None => "it stays silent on",
+        };
+        return why_unknown(why, does);
+    }
     let Some(value) = score.recall.value() else {
         return "unknown (no good moment in the review)".to_owned();
     };
-    if score.is_recall_unknown {
-        return "unknown (some batches are of a kind without a verdict)".to_owned();
-    }
     let reviewed = score.silent_verdicts;
-    let each = match reviewed {
-        0 => String::new(),
-        _ => format!(
+    let missed = score.recall.all - score.recall.yes;
+    let mut each = String::new();
+    if reviewed > 0 {
+        each = format!(
             ", each stands for about {:.0}",
             score.silent as f64 / reviewed as f64
-        ),
-    };
+        );
+        if missed == 0 {
+            each += &format!(
+                "; one missed moment among them would make it about {:.0}%",
+                100.0 * score.recall_with_a_miss()
+            );
+        }
+    }
     format!(
-        "about {:.0}% ({} found, {} missed{}; {reviewed} of {} silent batches reviewed{each})",
+        "about {:.0}% ({} found, {missed} missed{}; {reviewed} of {} silent batches reviewed{each})",
         100.0 * value,
         score.recall.yes,
-        score.recall.all - score.recall.yes,
         warning(score.recall.all.min(reviewed)),
         score.silent,
     )
@@ -278,7 +309,7 @@ fn print_score(min_speak: u8, score: &Score, terminal: &mut impl Write) -> Resul
     writeln!(
         terminal,
         "  Precision, right to speak: {}",
-        rate(&score.precision, score.is_precision_unknown)
+        rate(&score.precision, score.precision_unknown)
     )?;
     writeln!(terminal, "  Recall, good moments found: {}", recall(score))?;
     writeln!(
@@ -289,7 +320,7 @@ fn print_score(min_speak: u8, score: &Score, terminal: &mut impl Write) -> Resul
     writeln!(
         terminal,
         "  Selected a suitable message, if there were several: {}",
-        rate(&score.selection, score.is_precision_unknown)
+        rate(&score.selection, score.precision_unknown)
     )?;
     Ok(())
 }
@@ -298,7 +329,11 @@ fn print_calibration(cases: &[Case<'_>], terminal: &mut impl Write) -> Result<()
     writeln!(terminal, "Calibration, how often it was right to speak:")?;
     let bins = calibration(cases);
     if bins.is_empty() {
-        writeln!(terminal, "  unknown (no verdicts)")?;
+        let is_old = cases
+            .iter()
+            .any(|case| case.weight == Err(Unknown::OldVersion));
+        let why = rate(&Share::default(), is_old.then_some(Unknown::OldVersion));
+        writeln!(terminal, "  {why}")?;
     }
     for bin in bins {
         writeln!(
@@ -307,7 +342,7 @@ fn print_calibration(cases: &[Case<'_>], terminal: &mut impl Write) -> Result<()
             bin.claimed(),
             bin.from,
             bin.from + 10,
-            rate(&bin.right, bin.is_unknown)
+            rate(&bin.right, bin.unknown)
         )?;
     }
     Ok(())
@@ -333,7 +368,7 @@ fn sweep(
         let mut line = format!(
             "  {min_speak}%: speaks {}, precision {}, recall {}",
             score.speaks,
-            rate(&score.precision, score.is_precision_unknown),
+            rate(&score.precision, score.precision_unknown),
             recall(&score)
         );
         if let Some((replay, Ok(steps))) = &steps {
@@ -356,16 +391,19 @@ fn sweep(
         let advice = match advise(&scores, target) {
             Advice::Threshold(at, score) => format!(
                 "{at}%, with precision {} and recall {}",
-                rate(&score.precision, score.is_precision_unknown),
+                rate(&score.precision, score.precision_unknown),
                 recall(&score)
             ),
-            Advice::Unknown => "none, it speaks on batches of a kind without a verdict".to_owned(),
+            Advice::Unknown => {
+                "none until the next review: it also speaks on batches nobody has rated yet"
+                    .to_owned()
+            }
             Advice::TooFewVerdicts(most) => format!(
                 "none, not enough verdicts: {most} on messages it wanted to send, {ENOUGH} are needed"
             ),
             Advice::TooImprecise(at, score) => format!(
                 "none reaches it with {ENOUGH} verdicts. The best is {at}% with precision {}",
-                rate(&score.precision, score.is_precision_unknown)
+                rate(&score.precision, score.precision_unknown)
             ),
         };
         writeln!(terminal, "  {name} ({target}% right): {advice}")?;

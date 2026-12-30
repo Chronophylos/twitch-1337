@@ -144,9 +144,10 @@ fn queue(file: &RunFile, count: usize) -> Result<Vec<&str>> {
             .partition(|sha256| known.insert(file.history(sha256)));
         *group = [first, later].concat();
     }
-    // For an odd count, a hash decides which group gets one more.
-    let first = picked.iter().chain(&ignored).min().copied();
-    let extra = first.is_some_and(|sha256| order(sha256).as_str() < "8");
+    // For an odd count, a hash decides which group gets one more. It is of both
+    // groups: one that is not shown would decide the same again and again.
+    let next = [&picked, &ignored].map(|group| group.first().copied().unwrap_or_default());
+    let extra = order(&next.concat()).as_str() < "8";
     let half = if extra { count.div_ceil(2) } else { count / 2 };
     // What one half lacks, the other fills.
     let from_ignored = half
@@ -426,11 +427,11 @@ mod tests {
         let report = f.report(Some(&f.input));
         let (judge, other) = report.split_once("== other").unwrap();
         for expected in [
-            "Precision, right to speak: 100% (10 of 10, too few to rely on, likely 72 to 100%)",
-            "Recall, good moments found: about 100% (10 found, 0 missed, too few to rely on; 30 of 30 silent batches reviewed, each stands for about 1)",
+            "Precision, right to speak: about 100%, likely 72 to 100% (weighted; 10 of the 10 reviewed were right, too few to rely on)",
+            "Recall, good moments found: about 100% (10 found, 0 missed, too few to rely on; 30 of 30 silent batches reviewed, each stands for about 1; one missed moment among them would make it about 91%)",
             "Selected a suitable message, if there were several: unknown (no verdicts)",
             "They are chosen and measured on the same verdicts",
-            "The model is 90% sure on average (90 to 100%): 100% (10 of 10",
+            "The model is 90% sure on average (90 to 100%): about 100%, likely 72",
             "Cost: $0.0400, reported by 40 of 40 answers. About $1.20 a month",
             "95%: speaks 0, precision unknown",
             "Adventurous (75% right): none, not enough verdicts: 10 on",
@@ -442,10 +443,10 @@ mod tests {
         for expected in [
             "At 80%:\n  Wants to speak: 0 times",
             "Missed good moments in the review: 10",
-            "50%: speaks 40, precision 25% (10 of 40, likely 14 to 40%), recall about 100%",
+            "50%: speaks 40, precision about 25%, likely 14 to 40% (weighted; 10 of the 40 reviewed were right), recall 100%, it speaks on every batch",
             "Cost: not reported",
             "Output tokens: not reported",
-            "Custom (80% right): none reaches it with 30 verdicts. The best is 50% with precision 25% (10 of 40, likely",
+            "Custom (80% right): none reaches it with 30 verdicts. The best is 50% with precision about 25%, likely",
             "of 40 batches, only judge speaks in 10, only other in 0",
         ] {
             assert!(other.contains(expected), "{expected}: {other}");
@@ -468,7 +469,7 @@ mod tests {
         let after_reason = |text: &str| text.split_once("== judge").unwrap().1.to_owned();
         assert_eq!(after_reason(&gone), after_reason(&without));
         assert_eq!(after_reason(&changed), after_reason(&without));
-        assert!(without.contains("$0.0400") && without.contains("100% (10 of 10"));
+        assert!(without.contains("$0.0400") && without.contains("10 of the 10 reviewed"));
         assert!(!without.contains("messages within the limits"));
     }
 
@@ -517,11 +518,16 @@ mod tests {
                 );
             }
         }
-        // Whoever gets the extra one of an odd count, it is not always the same.
-        let singles: String = (0..8)
+        // One at a time from the start, which hashes only the lowest of each group.
+        let f = fixture_with(300, 10).await;
+        f.classify(&["judge"]).await;
+        let singles: String = (0..20)
             .map(|_| order_shown(&f.review(1, "s\n").unwrap()))
             .collect();
-        assert!(singles.contains('P') && singles.contains('i'), "{singles}");
+        assert!(
+            (5..=15).contains(&singles.matches('P').count()),
+            "{singles}"
+        );
     }
 
     /// Half of the verdicts are on the few picked batches. For a model that
@@ -538,17 +544,51 @@ mod tests {
             };
             (0..20).for_each(|_| review());
             f.classify(&["judge", "other"]).await;
-            let precision = format!("50%: speaks 120, precision {expected} (");
+            let precision = format!("50%: speaks 120, precision about {expected}, likely ");
             let before = f.report(None);
             assert!(before.contains(&precision), "{precision}: {before}");
             assert!(
-                before.contains("of 20, too few to rely on, likely"),
+                before.contains("of the 20 reviewed were right, too few to rely on)"),
                 "{before}"
             );
             (0..20).for_each(|_| review());
             let after = f.report(None);
             assert!(after.contains(&precision), "{precision}: {after}");
-            assert!(after.contains("of 40, likely"), "{after}");
+            assert!(after.contains("of the 40 reviewed were right)"), "{after}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kind_without_a_verdict_is_shown_first() {
+        let f = fixture_with(120, 10).await;
+        f.classify(&["judge"]).await;
+        for _ in 0..10 {
+            let shown = f.review(1, "").unwrap();
+            let is_train = order_shown(&shown) == "P";
+            f.review(1, if is_train { "s\n" } else { "b\n\n" }).unwrap();
+        }
+        // Now all are in one group, and trains are few there.
+        f.classify(&["judge", "other"]).await;
+        assert_eq!(order_shown(&f.review(1, "").unwrap()), "P");
+    }
+
+    /// Nobody can rate it any more, so it must not hide the other rates.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kind_with_only_skipped_batches_is_left_out() {
+        let f = fixture_with(40, 40).await;
+        f.classify(&["judge"]).await;
+        for _ in 0..4 {
+            let shown = f.review(1, "").unwrap();
+            let is_train = order_shown(&shown) == "P";
+            f.review(1, if is_train { "s\n" } else { "g\n\n" }).unwrap();
+        }
+        let report = f.report(None);
+        for expected in [
+            "1 batches are left out of all rates",
+            "Precision, right to speak: unknown (no verdicts)",
+            "Recall, good moments found: about 0% (0 found, 3 missed",
+        ] {
+            assert!(report.contains(expected), "{expected}: {report}");
         }
     }
 
@@ -586,7 +626,9 @@ mod tests {
         let report = f.report(None);
         let other = report.split_once("== other").unwrap().1;
         for expected in ["50%: speaks 40, precision", "(60 to 70%):"] {
-            let expected = format!("{expected} unknown (some batches");
+            let expected = format!(
+                "{expected} unknown until the next review: it also speaks on batches nobody has rated yet"
+            );
             assert!(other.contains(&expected), "{expected}: {other}");
         }
 
@@ -597,7 +639,11 @@ mod tests {
         test_data::write(f.run.parent().unwrap(), "run.jsonl", &old);
         let report = f.report(None);
         assert!(report.contains("nobody knows how many batches"), "{report}");
-        assert!(!report.contains("% ("), "{report}");
+        for rate in ["Precision, right to speak:", "Recall, good moments found:"] {
+            let expected = format!("{rate} unknown (verdicts from an older version)");
+            assert!(report.contains(&expected), "{expected}: {report}");
+        }
+        assert!(!report.contains("likely"), "{report}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
