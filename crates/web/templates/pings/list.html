@@ -59,33 +59,27 @@
           {% endif %}
         </div>
         <div class="td col-tpl" data-label="Template">
-          <code class="tpl">{{ row.template }}</code>
+          <code class="tpl">{% for (text, var) in crate::routes::pings::template_parts(row.template.as_str()) %}{% if var %}<span class="tpl-var">{{ text }}</span>{% else %}{{ text }}{% endif %}{% endfor %}</code>
         </div>
         <div class="td col-members" data-label="Members">
           {% if row.members == 0 %}
             <span class="muted">—</span>
           {% else %}
-            <span class="member-dots">
-              {% for _ in 0..row.member_dots %}<span class="dot"></span>{% endfor %}
-              <span class="member-count">{{ row.members }}</span>
-            </span>
+            <span class="member-count">{{ row.members }}</span>
           {% endif %}
         </div>
         <div class="td col-by" data-label="Created by">
-          <span class="by">
-            <span class="avatar avatar-sm avatar-initial">{{ row.created_initial }}</span>
-            {{ row.created_by }}
-          </span>
+          <span class="by">{{ row.created_by }}</span>
         </div>
         <div class="td col-act">
           {% if is_mod %}
-          <a class="row-act" href="/pings/{{ row.name }}" title="Edit">✎</a>
+          <a class="row-act" href="/pings/{{ row.name }}" title="Edit"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg></a>
           <button type="button" class="row-act danger" title="Delete"
                   hx-post="/pings/{{ row.name }}/delete"
                   hx-confirm="Delete ping {{ row.name }}?"
                   hx-target="closest .tr"
                   hx-swap="outerHTML"
-                  hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'>✕</button>
+                  hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
           {% endif %}
         </div>
       </div>

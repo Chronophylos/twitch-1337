@@ -1,8 +1,6 @@
 {% macro nav_item(slug, href, label) %}
 <li{% if current_page == slug %} class="active"{% endif %}>
-  <a class="nav-item" href="{{ href }}">
-    <span class="nav-dot" aria-hidden="true"></span>{{ label }}<span class="nav-marker" aria-hidden="true">·</span>
-  </a>
+  <a class="nav-item" href="{{ href }}"{% if current_page == slug %} aria-current="page"{% endif %}>{{ label }}</a>
 </li>
 {% endmacro %}
 
@@ -32,7 +30,7 @@
 
     {% if is_mod %}
     <div class="nav-group">
-      <a class="nav-group-label nav-group-link{% if current_page == "memory" %} active{% endif %}" href="/memory">Memory</a>
+      <a class="nav-group-label nav-group-link{% if current_page == "memory" %} active{% endif %}" href="/memory"{% if current_page == "memory" %} aria-current="page"{% endif %}>Memory</a>
       <ul class="nav-list">
         {% call nav_item("memory_soul", "/memory/soul", "SOUL") %}{% endcall %}
         {% call nav_item("memory_lore", "/memory/lore", "LORE") %}{% endcall %}
@@ -70,11 +68,11 @@
       {% when Some(url) %}
         <img class="avatar avatar-img" src="{{ url }}" alt="" loading="lazy" width="28" height="28">
       {% when None %}
-        <span class="avatar avatar-md avatar-me">{{ user_login.chars().next().unwrap_or('?') }}</span>
+        <span class="avatar avatar-md">{{ user_login.chars().next().unwrap_or('?') }}</span>
       {% endmatch %}
       <div class="me-meta">
         <span class="me-name">{{ user_login }}</span>
-        <span class="me-role">{% if is_owner %}owner{% else if is_broadcaster %}broadcaster{% else if is_mod %}mod{% else %}viewer{% endif %}</span>
+        <span class="me-role">{% if is_owner %}Owner{% else if is_broadcaster %}Broadcaster{% else if is_mod %}Mod{% else %}Viewer{% endif %}</span>
       </div>
     </div>
     <form class="logout-form" method="post" action="/logout">

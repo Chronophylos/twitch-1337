@@ -31,7 +31,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::{WebError, is_htmx};
 use crate::flash;
-use crate::routes::{humanize_delta, initial_of, render, render_with};
+use crate::routes::{humanize_delta, render, render_with};
 use crate::state::WebState;
 use crate::user_facing::ping_error_for_form;
 use twitch_1337_core::ping::PingError;
@@ -57,18 +57,31 @@ pub fn mod_router() -> Router<WebState> {
         )
 }
 
-/// Member dots drawn per row; the count beside them carries the real number.
-const MAX_MEMBER_DOTS: usize = 4;
+/// Splits a template into text and placeholders (`true`), so the list can set
+/// the placeholders apart.
+fn template_parts(template: &str) -> Vec<(&str, bool)> {
+    let mut parts = Vec::new();
+    let mut rest = template;
+    while let Some((at, len)) = ["{mentions}", "{sender}"]
+        .iter()
+        .filter_map(|var| rest.find(var).map(|at| (at, var.len())))
+        .min()
+    {
+        let (text, tail) = rest.split_at(at);
+        let (var, tail) = tail.split_at(len);
+        parts.extend([(text, false), (var, true)]);
+        rest = tail;
+    }
+    parts.push((rest, false));
+    parts
+}
 
 #[derive(Clone)]
 struct RowView {
     name: String,
     template: String,
     members: usize,
-    /// `members` capped at [`MAX_MEMBER_DOTS`].
-    member_dots: usize,
     created_by: String,
-    created_initial: String,
     /// Relative time of the last fire (`3m ago`), `None` if never fired.
     last_fired: Option<String>,
     fire_count: u64,
@@ -386,8 +399,6 @@ async fn list(
             name: view.name.clone(),
             template: view.template.clone(),
             members: view.members.len(),
-            member_dots: view.members.len().min(MAX_MEMBER_DOTS),
-            created_initial: initial_of(&view.created_by),
             created_by: view.created_by.clone(),
             last_fired: view
                 .last_fired_at
@@ -796,4 +807,23 @@ async fn delete(
     render(&CountsTpl {
         counts: CountsView::new(&views, &session),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::template_parts;
+
+    #[test]
+    fn template_parts_keeps_text_and_unknown_braces() {
+        assert_eq!(
+            template_parts("{sender} {x} {mentions}!"),
+            [
+                ("", false),
+                ("{sender}", true),
+                (" {x} ", false),
+                ("{mentions}", true),
+                ("!", false),
+            ]
+        );
+    }
 }

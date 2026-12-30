@@ -11,10 +11,13 @@ For wording, see [writing.md](writing.md). For settings rows, the contract is th
 
 ## Principles
 
-- **Quiet until something changes.** Greys carry the page. Violet marks the active item, the one
-  main action, links, focus and unsaved work.
+- **Quiet until something changes.** Greys carry the page. Violet marks the page you are on, the
+  one main action, toggle switches that are on, links, focus and unsaved work. Never use it for
+  decoration, metadata or a card's title.
+- **The colon is the signature.** The two dots of the Ɛ:3 mark, and of 13:37, mark the active page in
+  the sidebar and sit in the countdown. Use them nowhere else.
 - **Mono for data, sans for language.** Names, ids, numbers, times, setting keys and chat
-  templates use `--mono`. Titles, descriptions and buttons use `--sans`.
+  templates use `--mono`. Titles, labels, descriptions and buttons use `--sans`.
 - **Say it in words too.** Colour never carries a state alone; pair it with a label or position.
 - **Reuse before adding.** Look for an existing class first. A new value needs a token only once
   it repeats.
@@ -27,24 +30,35 @@ For wording, see [writing.md](writing.md). For settings rows, the contract is th
 | Content, secondary, hint, label or count | `--fg`, `--fg-2`, `--fg-3`, `--fg-4` |
 | Hairline, control border, hovered or focused field border | `--line`, `--line-2`, `--line-strong` |
 | Accent fill and the text on it | `--accent`, `--accent-ink` |
-| Selected fill, selected border | `--accent-fade`, `--accent-soft` |
-| Caution or restriction, destructive or failed | `--warn`, `--danger` |
-| Controls, containers, chips and switches, badges and key caps | `--r-sm`, `--r`, `--r-pill`, `--r-tag` |
+| Success or unsaved fill, its border | `--accent-fade`, `--accent-soft` |
+| Caution or restriction and its fill, destructive or failed | `--warn`, `--warn-soft`, `--danger` |
+| Controls and filter chips, containers, list pills and switches, badges and key caps | `--r-sm`, `--r`, `--r-pill`, `--r-tag` |
 | Toast, save bar, palette | `--shadow-toast`, `--shadow-bar`, `--shadow-dialog` |
 | Table row, sidebar, content width | `--row-h`, `--rail-w`, `--page-w` |
 
 There is one theme, dark. The four text colours reach 4.5:1 on all four grounds; keep that when
-changing either. There is no success colour: success uses the accent.
+changing either. There is no success colour: a success banner uses the accent, a success toast stays grey.
 
-**Spacing.** Use `--space-<px>` for gaps, paddings and margins: 8 inside a component, 14 between
-cards, 18 between stacked blocks, 22 under the page head and inside large cards, 28 for the page
-gutter. One-off optical values such as `7px` stay literal.
+**Spacing.** Use `--space-<px>` for gaps, paddings and margins, in steps of 4: 8 inside a component,
+12 between cards, 16 between stacked blocks and inside cards, 24 under the page head and inside
+large cards, 28 for the page gutter. 2, 6 and 10 are only for the inside of small controls.
 
 **Shape.** Containers are flat: a `--line` border on a lighter ground. Only things that float cast
-a shadow.
+a shadow. No gradients, glows or coloured side bars; the login scene is the one exception.
 
-**Type.** Body is 14px. Column heads, field labels and stat labels are 10.5px mono, uppercase,
-tracked 0.1em, in `--fg-4`. Use tabular figures where numbers line up or tick.
+**Selection.** The selected filter, section or option gets a lighter ground and `--fg` text, not
+violet, plus `aria-current`, `aria-selected` or a checked input.
+
+**Type.** The sizes are 12, 13, 14, 16, 18, 22, 24 and 28px. 14 is body, navigation and table text,
+13 is controls and hints, 12 is labels, counts and metadata, 28 is the page title (22 on phones).
+Column heads, field labels and stat labels are 12px `--sans` in `--fg-4`. Everything is in sentence
+case, never in capitals or tracked. Titles and names are weight 500; 600 is for section headings.
+Use tabular figures where numbers line up or tick, and align a column of counts, such as Members, right.
+
+**Icons.** The set is [`_icons.html`](../crates/web/templates/_icons.html): 16px, 1.5 stroke, in the
+colour of the text beside them. Use one only where it replaces a word on a control, and name the
+control with `title` or `aria-label`. In `app.js`, call `icon(name)`. No emoji and no Unicode
+characters as icons.
 
 ## Components
 
@@ -71,7 +85,7 @@ Examples are under `crates/web/templates/`.
 - Hover raises the ground one step. Focus is a 2px `--accent` ring; on a framed control the frame
   gets it.
 - Hover and focus changes take 0.12s; bars and drawers slide in 0.22s. Reduced motion stops
-  animations.
+  both, and nothing loops outside the login scene.
 - Inactive content (a paused card, the rows of a switched-off settings card) turns `--fg-4`, never
   translucent, so it stays readable.
 - The phone layout starts at 860px, in `app.css` and the drawer in `app.js`. Settings rows stack

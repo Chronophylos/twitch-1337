@@ -64,7 +64,7 @@
                   hx-confirm="Remove {{ login }} from {{ name }}?"
                   hx-target="closest .tr"
                   hx-swap="outerHTML"
-                  hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'>✕</button>
+                  hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
         </div>
       </div>
       {% endfor %}

@@ -138,11 +138,10 @@ async fn schedules_create_toggle_delete() {
     // `enabled` left untouched => the new-schedule default (checked) applies.
     s.click("button[type=\"submit\"].btn.primary").await;
 
-    // Card appears, active. CSS `text-transform` may uppercase the rendered
-    // "off"/"on", so normalise to lowercase before comparing.
+    // Card appears, active.
     let toggle_btn = "article.schedule-card form.card-toggle button.toggle-switch";
-    let before = s.wait_text(toggle_btn).await.to_lowercase();
-    assert_eq!(before, "on", "new schedule should start enabled");
+    let before = s.wait_text(toggle_btn).await;
+    assert_eq!(before, "On", "new schedule should start enabled");
 
     // Toggle off via htmx: only the card is swapped, so a marker set on the
     // window before the click survives (a reload would wipe it). No paused
@@ -150,8 +149,8 @@ async fn schedules_create_toggle_delete() {
     s.exec("window.__e2eMarker = true;").await;
     s.click(toggle_btn).await;
     s.wait_for("article.schedule-card.paused").await;
-    let after = s.wait_text(toggle_btn).await.to_lowercase();
-    assert_eq!(after, "off", "toggle did not disable the schedule");
+    let after = s.wait_text(toggle_btn).await;
+    assert_eq!(after, "Off", "toggle did not disable the schedule");
     assert_eq!(
         s.eval("return window.__e2eMarker === true;").await,
         serde_json::Value::Bool(true),
@@ -890,6 +889,16 @@ async fn phone_width_routes_have_no_horizontal_scroll() {
     .await;
     s.click("button[type=\"submit\"].btn.primary").await;
     s.wait_for("a.ping-name").await;
+    s.goto("/schedules?new=true").await;
+    s.wait_and_fill(
+        "input[name=\"name\"]",
+        "a_very_long_schedule_name_that_never_breaks_and_leaves_the_card",
+    )
+    .await;
+    s.fill("textarea[name=\"message\"]", "hydrate").await;
+    s.fill("input[name=\"interval_hours\"]", "1").await;
+    s.click("button[type=\"submit\"].btn.primary").await;
+    s.wait_for("article.schedule-card").await;
 
     s.set_window_size(390, 844).await;
     let paths = [
@@ -1859,7 +1868,7 @@ async fn berlin_timer_counts_down_and_ticks() {
     let first = s.eval(&format!("return {TIMER};")).await;
     let first = first.as_str().unwrap().to_owned();
     let (label, clock) = first.rsplit_once(' ').unwrap();
-    assert!(label == "T-MINUS" || label == "1337 ARMED", "{first}");
+    assert!(label == "T-minus" || label == "1337 armed", "{first}");
     assert!(
         clock.len() == 8
             && clock

@@ -51,15 +51,15 @@
         <p class="meaning-id">{{ row.emote_id }}</p>
       </div>
     </header>
-    <p class="meaning-meta">Last generated: {{ row.generated_at }} · Post-window usage (30 days): {{ row.usage_count }}{% if !row.has_row %} <span class="badge">no row</span>{% endif %}</p>
+    <p class="meaning-meta">Last generated: {{ row.generated_at }} · Post-window usage (30 days): {{ row.usage_count }}{% if !row.has_row %} <span class="badge">No row</span>{% endif %}</p>
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/edit">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {% for field in row.fields %}
       <input type="hidden" name="original_{{ field.key }}" value="{{ field.value }}">
       <div class="field">
         <label class="field-label" for="{{ row.emote_id }}-{{ field.key }}">
-          {{ field.key }}
-          {% if field.curated %}<span class="badge">curated</span>{% else %}<span class="badge">auto</span>{% endif %}
+          {{ field.key|capitalize }}
+          {% if field.curated %}<span class="badge">Curated</span>{% else %}<span class="badge">Auto</span>{% endif %}
         </label>
         <textarea class="input" id="{{ row.emote_id }}-{{ field.key }}" name="{{ field.key }}" rows="2" maxlength="300"{% if field.key == "appearance" %} required{% endif %}>{{ field.value }}</textarea>
 

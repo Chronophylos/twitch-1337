@@ -7,6 +7,18 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
   }
 });
 
+// An icon of templates/_icons.html.
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(NS, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 (function berlinTimer() {
   const root = document.getElementById('berlin-timer');
   if (!root) return;
@@ -42,6 +54,11 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
     return String(n).padStart(2, '0');
   }
 
+  // Digits only, so markup is safe here.
+  function showClock(...parts) {
+    clockEl.innerHTML = parts.join('<span class="timer-colon">:</span>');
+  }
+
   function tick() {
     const now = new Date();
     if (tzEl) tzEl.textContent = berlinTzAbbr(now);
@@ -49,8 +66,8 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
     const armed = h === 13 && m === 37;
     if (armed) {
       root.classList.add('armed');
-      labelEl.textContent = '1337 ARMED';
-      clockEl.textContent = `13:37:${pad(s)}`;
+      labelEl.textContent = '1337 armed';
+      showClock('13', '37', pad(s));
     } else {
       root.classList.remove('armed');
       const nowSec = h * 3600 + m * 60 + s;
@@ -60,8 +77,8 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
       const dh = Math.floor(delta / 3600);
       const dm = Math.floor((delta % 3600) / 60);
       const ds = delta % 60;
-      labelEl.textContent = 'T-MINUS';
-      clockEl.textContent = `${pad(dh)}:${pad(dm)}:${pad(ds)}`;
+      labelEl.textContent = 'T-minus';
+      showClock(pad(dh), pad(dm), pad(ds));
     }
   }
   tick();
@@ -330,13 +347,13 @@ const unsavedGuards = [];
     p.feedback.textContent = '';
   }
 
-  function pillButton(action, label, text, disabled = false) {
+  function pillButton(action, label, name, disabled = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `pill-${action}`;
     button.dataset.pillAction = action;
     button.setAttribute('aria-label', label);
-    button.textContent = text;
+    button.append(icon(name));
     button.disabled = disabled;
     return button;
   }
@@ -355,11 +372,11 @@ const unsavedGuards = [];
 
     if (p.reorder) {
       pill.append(
-        pillButton('earlier', `Move ${value} earlier in ${p.label}`, '↑', index === 0),
-        pillButton('later', `Move ${value} later in ${p.label}`, '↓', index === p.values.length - 1),
+        pillButton('earlier', `Move ${value} earlier in ${p.label}`, 'up', index === 0),
+        pillButton('later', `Move ${value} later in ${p.label}`, 'down', index === p.values.length - 1),
       );
     }
-    pill.append(pillButton('remove', `Remove ${value} from ${p.label}`, '×'));
+    pill.append(pillButton('remove', `Remove ${value} from ${p.label}`, 'x'));
     return pill;
   }
 
@@ -702,10 +719,13 @@ const unsavedGuards = [];
     let active = null;
     const setActive = (section) => {
       if (section === active) return;
-      if (active) byId.get(active)?.classList.remove('active');
+      const previous = byId.get(active);
+      previous?.classList.remove('active');
+      previous?.removeAttribute('aria-current');
       active = section;
-      byId.get(section)?.classList.add('active');
       const activeItem = byId.get(section);
+      activeItem?.classList.add('active');
+      activeItem?.setAttribute('aria-current', 'true');
       const activeGroup = activeItem?.closest('.settings-nav-group');
       for (const g of navGroups) {
         g.el.classList.toggle('has-active', g.el === activeGroup);
@@ -839,7 +859,7 @@ const showToast = (function toast() {
     close.type = 'button';
     close.className = 'toast-close';
     close.setAttribute('aria-label', 'Dismiss');
-    close.textContent = '✕';
+    close.append(icon('x'));
     close.addEventListener('click', hide);
     card.append(msg, close);
     region.append(card);
@@ -891,7 +911,7 @@ const showToast = (function toast() {
   showToast(flash.textContent.trim(), 'ok');
 })();
 
-// Error page "← Back": history.back() keeps the user's form input. A tab
+// Error page "Back": history.back() keeps the user's form input. A tab
 // with no earlier entry (new tab, bookmark) would make Back a no-op, so go
 // home instead.
 document.addEventListener('click', (evt) => {
@@ -972,9 +992,9 @@ window.addEventListener('beforeunload', (evt) => {
 })();
 
 // ─── Phone nav drawer ────────────────────────────────────────────────────────
-// Below the app.css phone breakpoint the sidebar is off-canvas. ☰ opens it;
+// Below the app.css phone breakpoint the sidebar is off-canvas. The menu button opens it;
 // Esc and the scrim close it. Focus moves into the drawer on open and back to
-// ☰ on close; the page behind is inert while the drawer is up.
+// that button on close; the page behind is inert while the drawer is up.
 (function navDrawer() {
   const toggle = document.querySelector('[data-drawer-toggle]');
   const drawer = document.getElementById('sidebar');
@@ -1194,7 +1214,7 @@ for (const form of document.querySelectorAll('form.profile-form')) {
   let returnFocus = null;
 
   // Visible text of `el`, skipping `hidden` / `aria-hidden` decorations
-  // (nav dots, dirty counters). A non-empty `data-palette` value wins.
+  // (icons, dirty counters). A non-empty `data-palette` value wins.
   function labelOf(el) {
     if (el.dataset.palette) return el.dataset.palette;
     let out = '';
