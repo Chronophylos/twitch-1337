@@ -76,7 +76,7 @@ struct Live {
 
 struct StatusView {
     label: &'static str,
-    hint: &'static str,
+    hint: String,
     decisions: usize,
     turns: usize,
     messages: Option<u32>,
@@ -285,7 +285,21 @@ fn live(snapshot: Snapshot, mode: Mode) -> Live {
     Live {
         simulated,
         status: snapshot.status.map(|status| {
-            let (label, hint) = state_text(status.state, status.paused, status.writing);
+            let (label, hint) = match status.limited_until {
+                Some(until) if !status.paused => {
+                    // Rounded up to the full minute.
+                    let until = to_berlin(until + jiff::SignedDuration::from_secs(59));
+                    let until = until.strftime("%H:%M");
+                    (
+                        "Paused",
+                        format!("Waiting until {until} because of the provider's limit."),
+                    )
+                }
+                _ => {
+                    let (label, hint) = state_text(status.state, status.paused, status.writing);
+                    (label, hint.to_owned())
+                }
+            };
             // Decisions are always real.
             let Remaining {
                 turns,

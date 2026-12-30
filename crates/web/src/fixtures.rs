@@ -310,6 +310,7 @@ pub fn seed_proactive(state: &WebState) {
     state.proactive.publish(Status {
         state: RunState::Observing,
         paused: false,
+        limited_until: None,
         waiting: 2,
         writing: false,
         real: remaining(10, SignedDuration::ZERO),

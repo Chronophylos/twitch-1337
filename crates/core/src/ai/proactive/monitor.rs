@@ -46,6 +46,8 @@ pub struct Status {
     pub state: RunState,
     /// An explicit Turn runs.
     pub paused: bool,
+    /// Until then no requests, because the provider's limit is reached.
+    pub limited_until: Option<Timestamp>,
     /// Candidates kept for the next batch.
     pub waiting: usize,
     /// A Proactive Turn runs, or its message is on its way.

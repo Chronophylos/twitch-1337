@@ -51,6 +51,11 @@ use crate::util::observability::metrics;
 /// How long an explicit Turn may have to wait for a message on its way.
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The pause after a 429 that does not say how long to wait.
+const DEFAULT_PAUSE: Duration = Duration::from_mins(1);
+/// The provider's wait counts up to here, so an odd one cannot silence her for days.
+const MAX_PAUSE: Duration = Duration::from_hours(1);
+
 /// What Active needs on top of Observe.
 #[derive(Clone)]
 pub struct Active {
@@ -187,12 +192,25 @@ impl Failure {
             _ => false,
         }
     }
+
+    /// How long to ask nothing after it.
+    fn pause(&self) -> Option<Duration> {
+        match self {
+            Self::Request(LlmError::Provider {
+                status: 429,
+                reason,
+            }) => Some(reason.retry_after().unwrap_or(DEFAULT_PAUSE).min(MAX_PAUSE)),
+            _ => None,
+        }
+    }
 }
 
 /// Failures of one profile since its last answer.
 struct Outage {
     since: Timestamp,
     failures: u32,
+    /// End of the pause after the last 429.
+    limited_until: Option<Timestamp>,
     /// One of each reason, at most [`MAX_LOGGED_REASONS`].
     logged: Vec<Failure>,
 }
@@ -296,6 +314,11 @@ impl Observer {
         matches!(self.state, RunState::Observing | RunState::Active)
     }
 
+    /// The end of the running pause.
+    fn limited_until(&self, now: Timestamp) -> Option<Timestamp> {
+        self.outage.as_ref()?.limited_until.filter(|end| now < *end)
+    }
+
     fn publish(&self) {
         let now = self.now();
         let limits = self.engine.limits();
@@ -306,6 +329,7 @@ impl Observer {
                 self.state
             },
             paused: self.engine.is_paused(),
+            limited_until: self.limited_until(now),
             waiting: self.engine.waiting(),
             writing: self.turn.is_some(),
             real: self.engine.real().remaining(limits, now),
@@ -535,7 +559,12 @@ impl Observer {
         if self.engine.stop_if_stale(now) {
             self.stop();
         }
-        match self.engine.tick(now) {
+        let tick = if self.limited_until(now).is_some() {
+            self.engine.tick_limited(now)
+        } else {
+            self.engine.tick(now)
+        };
+        match tick {
             Tick::Nothing => {}
             Tick::Skipped(block) => {
                 debug!(?block, "Candidates not judged");
@@ -611,7 +640,7 @@ impl Observer {
             Ok(response) => response,
             Err(failure) => {
                 if current {
-                    self.log_failure(failure);
+                    self.request_failed(failure);
                 } else {
                     debug!("Decision request of the previous profile failed");
                 }
@@ -939,17 +968,24 @@ impl Observer {
         }
     }
 
+    /// Count and log it, and pause after a 429.
+    ///
     /// Each reason is logged once per outage: a wrong key would otherwise repeat
     /// every interval, and so would two reasons that take turns. Of an error
     /// only what holds no chat, because a provider can quote what it was sent.
-    fn log_failure(&mut self, failure: Failure) {
+    fn request_failed(&mut self, failure: Failure) {
         let now = self.now();
+        let pause = failure.pause();
         let outage = self.outage.get_or_insert_with(|| Outage {
             since: now,
             failures: 0,
+            limited_until: None,
             logged: Vec::new(),
         });
         outage.failures += 1;
+        if let Some(pause) = pause {
+            outage.limited_until = Some(now + pause);
+        }
         if outage.logged.len() >= MAX_LOGGED_REASONS
             || outage
                 .logged
@@ -968,7 +1004,8 @@ impl Observer {
                         error!(kind, status, %reason, "Decision request refused");
                     }
                     LlmError::Provider { status, reason } => {
-                        warn!(kind, status, %reason, "Decision request failed");
+                        let pause_secs = pause.map(|pause| pause.as_millis().div_ceil(1000));
+                        warn!(kind, status, %reason, pause_secs, "Decision request failed");
                     }
                     _ => warn!(kind, "Decision request failed"),
                 }
