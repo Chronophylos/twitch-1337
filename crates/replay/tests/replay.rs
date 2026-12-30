@@ -413,6 +413,26 @@ async fn a_failed_run_stops_early_and_can_be_continued() {
     assert!(simulated.out.contains("0 failed"), "{}", simulated.out);
 }
 
+/// The bot leaves such a note out, so replay must too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unusable_watchlist_is_not_sent() {
+    let head = "---\nupdated_at: 2026-12-01T00:00:00.000Z\ncreated_by: aurora\n---\n";
+    for (note, sent) in [
+        (format!("{head}{}", "x".repeat(1024)), true),
+        (format!("{head}{}", "x".repeat(1025)), false),
+        ("---\nupdated_at: geheim\n---\ngeheim".to_owned(), false),
+    ] {
+        let f = fixture(speak(0.9)).await;
+        write(f.data.path(), "memories/scratch/aurora-watchlist.md", &note);
+        let ran = f.classify(&f.run_file(), &["--send-to-provider"]);
+        assert!(ran.ok, "{}", ran.out);
+        assert_eq!(ran.out.contains("The Watchlist is damaged or over"), !sent);
+        for request in f.requests().await {
+            assert_eq!(request["state"][0].get("watchlist").is_some(), sent);
+        }
+    }
+}
+
 /// An unusable answer was paid for, so it is not asked for again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unusable_answer_is_kept() {

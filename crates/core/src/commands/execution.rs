@@ -1116,7 +1116,7 @@ impl CommandTaskGroup {
     /// Register blocking work with this group and return its result receiver.
     /// Dropping or aborting the command parent does not detach the blocking
     /// handle: `join_all` / `abort_and_join` still own and join it.
-    pub(crate) fn spawn_blocking<F, R>(
+    pub fn spawn_blocking<F, R>(
         &self,
         task: F,
     ) -> std::result::Result<oneshot::Receiver<R>, TaskGroupError>
@@ -1138,7 +1138,7 @@ impl CommandTaskGroup {
         Ok(receiver)
     }
 
-    pub(crate) fn current() -> Option<Self> {
+    pub fn current() -> Option<Self> {
         CURRENT_COMMAND_TASK_GROUP.try_with(Clone::clone).ok()
     }
 

@@ -7,15 +7,18 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::BoxFuture;
 use jiff::SignedDuration;
-use llm::{Role, ToolCall, ToolChatCompletionRequest, ToolChatCompletionResponse};
+use llm::{Role, ToolCall, ToolChatCompletionRequest, ToolChatCompletionResponse, ToolDefinition};
 use serde_json::json;
 use tokio::sync::broadcast;
 use twitch_1337::ai::model_catalog::ModelCatalog;
 use twitch_1337::ai::proactive::{
     Block, Mode, Outcome, ProactiveHandle, RunState, Selected, Trace,
 };
-use twitch_1337::ai::toolbox::Toolbox;
+use twitch_1337::ai::toolbox::{
+    AiTool, Audience, Limit, OnShutdown, ToolRules, Toolbox, TurnScope,
+};
 use twitch_1337::ai::turn::{TurnDeps, TurnRunner};
+use twitch_1337::commands::CommandTaskGroup;
 use twitch_1337::lifecycle::Lifecycle;
 use twitch_1337::settings::SettingsOverrides;
 use twitch_1337::settings::SettingsStore;
@@ -805,5 +808,117 @@ async fn a_send_without_an_answer_ends_and_counts() {
         request.contains("wer kocht heute") && !request.contains("ich nicht"),
         "{request}"
     );
+    f.bot.shutdown().await;
+}
+
+/// Leaves work on a blocking thread behind, like a parse nobody waits for.
+struct BlockingTool(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+#[async_trait]
+impl AiTool for BlockingTool {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: "block".into(),
+            description: String::new(),
+            parameters: json!({"type": "object"}),
+        }
+    }
+
+    fn rules(&self) -> ToolRules {
+        ToolRules {
+            audience: Audience::Aurora,
+            needs_viewer: false,
+            limit: Limit::None,
+            on_shutdown: OnShutdown::Drop,
+            public: None,
+        }
+    }
+
+    async fn run(&self, _call: &ToolCall, _turn: &TurnScope<'_>) -> String {
+        let work = self.0.lock().unwrap().take().unwrap();
+        let group = CommandTaskGroup::current().unwrap();
+        drop(group.spawn_blocking(work).unwrap());
+        "ok".into()
+    }
+}
+
+/// A second task whose Turn has started `work` and now waits for its model.
+async fn turn_with_blocking_work(
+    work: impl FnOnce() + Send + 'static,
+) -> (
+    Fixture,
+    Lifecycle,
+    tokio::task::JoinHandle<eyre::Result<()>>,
+) {
+    let mut f = Box::pin(spawn_with(builder(), answer("speak", 0.9, "m1"), |o| {
+        o.ai.proactive.mode = Some(Mode::Active);
+    }))
+    .await;
+    f.bot.llm.push_tool(tool_call("block", json!({})));
+    f.bot
+        .llm
+        .push_delayed_tool_message(Duration::from_secs(600), "zu spät");
+    f.bot.proactive = Arc::default();
+    let mut services = f.bot.services.clone();
+    services.proactive = f.bot.proactive.clone();
+    let mut deps = turn_deps(&services);
+    deps.toolbox
+        .add(BlockingTool(Mutex::new(Some(Box::new(work)))));
+    let active = Active {
+        turns: Arc::new(TurnRunner::new(deps)),
+        channel: Arc::new(LastMoment {
+            joined: true,
+            event: Mutex::default(),
+            data_dir: f.bot.data_dir.path().to_path_buf(),
+            count: Mutex::default(),
+        }),
+    };
+    let echo = services.echo.clone();
+    let (tx, rx) = broadcast::channel(8);
+    let lifecycle = Lifecycle::new();
+    let task = tokio::spawn(run_proactive(
+        Arc::new(services),
+        rx,
+        Some(active),
+        lifecycle.clone(),
+    ));
+    f.status("the second task", |s| s.state == RunState::Active)
+        .await;
+    f.bot.clock.advance(SignedDuration::from_secs(1));
+    let line = privmsg_with(&f.bot.channel, "bob", "frage", &[]);
+    let message = IRCMessage::parse(line.trim_end()).unwrap();
+    tx.send(Inbound::new(message.try_into().unwrap(), echo))
+        .unwrap();
+    f.status("a waiting candidate", |s| s.waiting > 0).await;
+    f.bot.clock.advance(SignedDuration::from_secs(10));
+    f.model_calls(1).await;
+    // The task ends when its chat closes, so keep that open.
+    std::mem::forget(tx);
+    (f, lifecycle, task)
+}
+
+/// ADR-0012. The Turn itself knows nothing of it and would go on.
+#[tokio::test]
+async fn a_panic_on_a_blocking_thread_ends_the_runtime() {
+    let (f, _lifecycle, task) = turn_with_blocking_work(|| panic!("scripted panic")).await;
+    let ended = tokio::time::timeout(Duration::from_secs(10), task).await;
+    let error = ended.expect("the task goes on").unwrap().unwrap_err();
+    assert!(format!("{error:#}").contains("blocking work"), "{error:#}");
+    f.bot.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_shutdown_waits_for_blocking_work() {
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (f, lifecycle, mut task) = turn_with_blocking_work(move || {
+        released.recv().ok();
+    })
+    .await;
+    f.model_calls(2).await;
+    lifecycle.request_graceful_stop();
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut task).await;
+    drop(release);
+    assert!(early.is_err(), "did not wait: {early:?}");
+    task.await.unwrap().unwrap();
     f.bot.shutdown().await;
 }

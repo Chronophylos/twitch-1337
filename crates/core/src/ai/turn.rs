@@ -1904,6 +1904,30 @@ mod turn_tests {
         }
     }
 
+    /// Whoever asks gets the answer, whatever it looks like.
+    #[tokio::test]
+    async fn only_an_unasked_turn_reads_an_answer_as_silence() {
+        for answer in [
+            "(schweigt)",
+            "[silent]",
+            "...",
+            "leer",
+            "\"\"",
+            "!gamba all",
+        ] {
+            let f = fixture(Answer::Text(answer.into()), 30).await;
+            let asked = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+            let TurnOutcome::Reply { text, .. } = asked else {
+                panic!("{answer}: {asked:?}");
+            };
+            assert_eq!(text, answer);
+            // Commands are stopped later, right before the send.
+            let unasked = f.runner.run_turn(observed_now()).await.unwrap();
+            let is_silent = unasked == TurnOutcome::Silent;
+            assert_eq!(is_silent, answer != "!gamba all", "{answer}: {unasked:?}");
+        }
+    }
+
     /// The stop comes while the file is locked by someone else.
     #[tokio::test]
     async fn a_memory_write_that_has_started_is_finished_and_counted() {
