@@ -19,6 +19,10 @@ pub const PRESET_FILES: &[(&str, &str)] = &[
         include_str!("../assets/prompts/aurora/instructions.md"),
     ),
     (
+        "aurora/observed.md",
+        include_str!("../assets/prompts/aurora/observed.md"),
+    ),
+    (
         "grok/core.md",
         include_str!("../assets/prompts/grok/core.md"),
     ),

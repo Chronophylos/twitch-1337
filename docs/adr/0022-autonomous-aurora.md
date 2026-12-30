@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-12-15
 summary: Proactive Turns act as Autonomous Aurora, never as the observed viewer
-relates: [ADR-0003, ADR-0010, "#864"]
+relates: [ADR-0003, ADR-0010, ADR-0026, "#864"]
 ---
 
 # ADR-0022: Autonomous Aurora
@@ -42,3 +42,8 @@ Decision Profile; neither model can change Hard Policy or require a send.
   and merely suppressing its output would still allow writes.
 - Explicit Turns keep their viewer permissions outside the Watchlist. No
   synthetic Twitch user or elevated viewer role stands in for Aurora.
+
+## Amendments
+
+- 2026-12-30 (#864): "normal tools" leaves out the tools that act as the viewer who asked or on something of theirs: `run_command`, `set_reminder`, `track_flight`, `untrack_flight` and `set_flight_ping`. They would charge or credit the author of the selected message, and what they start is posted later, outside Hard Policy. Giving Aurora her own Reminders and Tracked Flights would need new ownership rules for the same problem. A Proactive Turn is not offered them, and a call anyway is refused. Every tool states this in `ToolRules::needs_viewer`.
+- 2026-12-30 (#864): the Watchlist is the Scratch note `aurora-watchlist` with `created_by: aurora`. A note someone else made under that name is not the Watchlist, and Aurora cannot overwrite it. Mods edit or delete hers on the dashboard, but cannot start one.

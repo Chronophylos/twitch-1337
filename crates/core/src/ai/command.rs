@@ -9,7 +9,7 @@ use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use crate::ai::memory::types::Role;
 use crate::ai::turn::{TurnDeps, TurnOutcome, TurnRunner};
-use crate::ai::turn_input::{TurnInput, TurnReplyParent, TurnSpeaker};
+use crate::ai::turn_input::{TurnInput, TurnOrigin, TurnReplyParent, TurnSpeaker, ViewerRequest};
 use crate::commands::{
     Command, CommandContext, CommandInfo, CommandKind, ExecutionClass, Permission,
     delegate::{DelegateCell, ViewerCommands},
@@ -193,7 +193,7 @@ where
             .turn
             .trigger_seq(&ctx.privmsg.sender.id, ctx.privmsg.server_timestamp)
             .await;
-        let input = TurnInput {
+        let request = ViewerRequest {
             agent,
             instruction,
             speaker: TurnSpeaker {
@@ -202,8 +202,6 @@ where
                 user_id: ctx.privmsg.sender.id.clone(),
                 role: classify_role(&ctx.privmsg.badges),
             },
-            channel_login: ctx.privmsg.channel_login.clone(),
-            channel_id: ctx.privmsg.channel_id.clone(),
             reply_parent: ctx.privmsg.reply_parent.as_ref().map(|p| TurnReplyParent {
                 user_id: p.reply_parent_user.id.clone(),
                 login: p.reply_parent_user.login.clone(),
@@ -215,6 +213,11 @@ where
                 .get()
                 .filter(|_| agent == Agent::Aurora)
                 .map(|delegate| ViewerCommands::new(delegate.clone(), &ctx)),
+        };
+        let input = TurnInput {
+            origin: TurnOrigin::Viewer(Box::new(request)),
+            channel_login: ctx.privmsg.channel_login.clone(),
+            channel_id: ctx.privmsg.channel_id.clone(),
             cancellation: ctx.cancellation.clone(),
         };
 

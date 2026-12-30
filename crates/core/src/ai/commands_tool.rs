@@ -28,6 +28,7 @@ impl AiTool for ListCommandsTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Both,
+            needs_viewer: false,
             limit: Limit::None,
             on_shutdown: OnShutdown::Finish,
             public: None,

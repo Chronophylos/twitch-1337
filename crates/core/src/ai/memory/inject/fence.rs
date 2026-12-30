@@ -39,6 +39,8 @@ pub enum FenceLabel<'a> {
     Transcript {
         date: &'a str,
     },
+    /// The chat message a Proactive Turn starts from.
+    Observed,
     /// Recap Notes for one channel: chat-derived, rendered in the user slot.
     Recap {
         channel: &'a str,
@@ -80,6 +82,7 @@ pub(super) fn render_label_attrs(label: &FenceLabel<'_>) -> String {
         FenceLabel::Scratch { slug, updated } => {
             format!("kind=scratch slug={slug} updated={updated}")
         }
+        FenceLabel::Observed => "kind=message".into(),
         FenceLabel::Transcript { date } => format!("kind=transcript date={date}"),
         FenceLabel::Recap { channel } => {
             format!("kind=recap channel={}", sanitize_attr_value(channel))

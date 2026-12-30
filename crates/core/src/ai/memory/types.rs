@@ -39,6 +39,16 @@ pub enum FileKind {
 }
 
 impl FileKind {
+    /// `memory.kind` of signals.
+    pub fn metric_label(&self) -> &'static str {
+        match self {
+            FileKind::Soul => "soul",
+            FileKind::Lore => "lore",
+            FileKind::User { .. } => "character_sheet",
+            FileKind::Scratch { .. } => "scratch",
+        }
+    }
+
     pub fn relative_path(&self) -> PathBuf {
         match self {
             FileKind::Soul => PathBuf::from("SOUL.md"),
@@ -76,6 +86,9 @@ pub struct MemoryFile {
     pub body: String,
 }
 
+/// Aurora's Watchlist is the Scratch note with this name that she owns.
+pub const WATCHLIST_SLUG: &str = "aurora-watchlist";
+
 /// Per-file byte caps and the global scratch-file count cap.
 ///
 /// Byte caps apply to the *full emitted file* (frontmatter + body), so the
@@ -89,6 +102,8 @@ pub struct Caps {
     pub lore_bytes: usize,
     pub user_bytes: usize,
     pub scratch_bytes: usize,
+    /// Text of the Watchlist, without frontmatter. `scratch_bytes` applies too.
+    pub watchlist_bytes: usize,
     /// Max number of `scratch/<slug>.md` files that may exist at once.
     /// Enforced inside `MemoryStore::write_scratch` under a global
     /// scratch-create lock so two concurrent new-slug writes can't both pass
@@ -103,6 +118,7 @@ impl Default for Caps {
             lore_bytes: 12_288,
             user_bytes: 4096,
             scratch_bytes: 2048,
+            watchlist_bytes: 1024,
             max_scratch_files: 16,
         }
     }
@@ -114,6 +130,9 @@ impl Caps {
             FileKind::Soul => self.soul_bytes,
             FileKind::Lore => self.lore_bytes,
             FileKind::User { .. } => self.user_bytes,
+            FileKind::Scratch { slug } if slug == WATCHLIST_SLUG => {
+                self.watchlist_bytes.min(self.scratch_bytes)
+            }
             FileKind::Scratch { .. } => self.scratch_bytes,
         }
     }
@@ -128,6 +147,7 @@ impl Caps {
             lore_bytes: m.lore_bytes,
             user_bytes: m.user_bytes,
             scratch_bytes: m.scratch_bytes,
+            watchlist_bytes: m.watchlist_bytes,
             max_scratch_files: m.max_scratch_files,
         }
     }

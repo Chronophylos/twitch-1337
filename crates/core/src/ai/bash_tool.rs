@@ -68,6 +68,7 @@ impl AiTool for RunBashTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             // Each run may hold a shared permit for up to `bash.timeout_ms`, so
             // one Turn must not be able to keep chat out of the sandbox.
             limit: Limit::PerTurn(3),

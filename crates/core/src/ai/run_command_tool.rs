@@ -44,6 +44,7 @@ impl AiTool for RunCommandTool {
         ToolRules {
             // ADR-0026: Grok must never get this tool.
             audience: Audience::Aurora,
+            needs_viewer: true,
             limit: Limit::Shared(COMMAND_LIMIT, MAX_COMMANDS_PER_TURN),
             // A command may write. It gets the cancellation and stops itself.
             on_shutdown: OnShutdown::Finish,
@@ -57,7 +58,8 @@ impl AiTool for RunCommandTool {
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
         let input = turn.input;
-        execute_run_command(input.commands.as_ref(), call, &input.cancellation)
+        let commands = input.viewer().and_then(|viewer| viewer.commands.as_ref());
+        execute_run_command(commands, call, &input.cancellation)
             .await
             .content
     }

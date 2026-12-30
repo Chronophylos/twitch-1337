@@ -7,7 +7,11 @@
 
 use crate::ai::memory::store::WriteCondition;
 use crate::ai::memory::tools::msg;
-use crate::ai::memory::types::Role;
+use crate::ai::memory::types::{Role, WATCHLIST_SLUG};
+
+/// `created_by` of what Aurora owns herself. Twitch ids are numbers, so no
+/// viewer can have it.
+pub const AURORA_ID: &str = "aurora";
 
 /// On whose authority a memory tool acts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,14 +20,22 @@ pub enum Writer {
     Viewer { user_id: String, role: Role },
     /// The nightly Ritual. No Twitch user.
     Dreamer,
+    /// Aurora in a Proactive Turn, on her own behalf (ADR-0022). `turn_id` is
+    /// the session id of the Turn; every change is logged with it.
+    Aurora { turn_id: String },
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Target<'a> {
     Soul,
     Lore,
-    Sheet { user_id: &'a str, state: SheetState },
+    Sheet {
+        user_id: &'a str,
+        state: SheetState,
+    },
     Scratch,
+    /// The Scratch note [`WATCHLIST_SLUG`].
+    Watchlist,
 }
 
 /// What this run knows about a Character Sheet.
@@ -46,6 +58,15 @@ impl Writer {
         match self {
             Self::Viewer { user_id, .. } => user_id,
             Self::Dreamer => "dreamer",
+            Self::Aurora { .. } => AURORA_ID,
+        }
+    }
+
+    pub(crate) fn scratch_target(slug: &str) -> Target<'static> {
+        if slug == WATCHLIST_SLUG {
+            Target::Watchlist
+        } else {
+            Target::Scratch
         }
     }
 
@@ -64,6 +85,14 @@ impl Writer {
                 Target::Lore,
             ) => Ok(WriteCondition::Always),
             (Self::Viewer { .. }, Target::Soul) => denied(msg::DENY_SOUL),
+            (Self::Aurora { .. }, Target::Soul | Target::Lore) => denied(msg::DENY_PROACTIVE),
+            (
+                Self::Aurora { .. },
+                Target::Sheet {
+                    state: SheetState::New,
+                    ..
+                },
+            ) => denied(msg::DENY_NEW_SHEET),
             (Self::Viewer { role: Regular, .. }, Target::Lore) => denied(msg::DENY_LORE),
             (
                 Self::Viewer {
@@ -73,7 +102,8 @@ impl Writer {
                 Target::Sheet { user_id, .. },
             ) if own != user_id => denied(msg::DENY_OTHER_USER),
             (
-                Self::Dreamer
+                Self::Aurora { .. }
+                | Self::Dreamer
                 | Self::Viewer {
                     role: Regular | Moderator | Broadcaster,
                     ..
@@ -92,6 +122,12 @@ impl Writer {
                 },
                 Target::Scratch,
             ) => Ok(WriteCondition::OwnedBy(user_id)),
+            (Self::Aurora { .. }, Target::Scratch) => Ok(WriteCondition::OwnedBy(AURORA_ID)),
+            // Hers in every Turn. A note someone else made with this name is not
+            // the Watchlist, and only the dashboard can remove it.
+            (Self::Viewer { .. } | Self::Dreamer | Self::Aurora { .. }, Target::Watchlist) => {
+                Ok(WriteCondition::OwnedBy(AURORA_ID))
+            }
             (
                 Self::Dreamer
                 | Self::Viewer {

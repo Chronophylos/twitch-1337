@@ -62,6 +62,7 @@ impl AiTool for LookupNetworkTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             // RDAP is rate-limited per client IP and the ipinfo free tier is a
             // monthly quota, so one Turn must not be able to loop the tool.
             limit: Limit::PerTurn(3),

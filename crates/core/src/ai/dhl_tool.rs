@@ -40,6 +40,7 @@ impl AiTool for ShipmentTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             // The DHL free tier is 250 calls a day, shared by every viewer, so
             // one Turn must not be able to spend it.
             limit: Limit::PerTurn(3),

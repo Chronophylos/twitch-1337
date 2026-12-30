@@ -653,3 +653,44 @@ async fn conflict_resubmit_preserves_character_sheet_frontmatter() {
         assert!(html.contains(needle), "missing {needle}; got {html}");
     }
 }
+
+/// Mods edit Aurora's Watchlist but cannot start one or take it over.
+#[tokio::test]
+async fn the_watchlist_stays_auroras_on_the_dashboard() {
+    let (state, sid, csrf, bare_csrf, _tdp, _tdm) = authed_setup().await;
+    let kind = FileKind::Scratch {
+        slug: "aurora-watchlist".into(),
+    };
+    let store = &state.memory_store;
+    let post = async |uri: &str, fields: String| {
+        let body = format!("_csrf={}&{fields}", urlencoding::encode(&bare_csrf));
+        let req = post_form(uri, &sid, &csrf, body);
+        build_router(state.clone()).oneshot(req).await.unwrap()
+    };
+    let page = "/memory/scratch/aurora-watchlist";
+    for (uri, fields) in [
+        (
+            "/memory/scratch",
+            "slug=aurora-watchlist&body=mein".to_owned(),
+        ),
+        (page, "mtime=0&body=mein&fm_created_by=aurora".to_owned()),
+    ] {
+        let res = post(uri, fields).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{uri}");
+        assert!(store.list_scratch().await.unwrap().is_empty(), "{uri}");
+    }
+
+    store.write_scratch(&kind, "Züge", None).await.unwrap();
+    let mtime = async || store.current_mtime(&kind).await.unwrap();
+    let save = async |body: &str| {
+        let fields = format!("mtime={}&fm_created_by=9001&body={body}", mtime().await);
+        post(page, fields).await.status()
+    };
+    assert_eq!(save("Schiffe").await, StatusCode::SEE_OTHER);
+    let hers = store.watchlist().await.unwrap().unwrap();
+    assert_eq!(hers.body, "Schiffe");
+    let too_long = "x".repeat(1025);
+    assert_eq!(save(&too_long).await, StatusCode::BAD_REQUEST);
+    assert_eq!(save("").await, StatusCode::SEE_OTHER);
+    assert!(store.watchlist().await.unwrap().is_none());
+}

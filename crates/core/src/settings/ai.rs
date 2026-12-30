@@ -228,6 +228,9 @@ pub struct AiMemory {
     #[serde(alias = "state_bytes")]
     #[knob(min = 1)]
     pub scratch_bytes: usize,
+    /// Text of Aurora's Watchlist, a Scratch note.
+    #[knob(min = 1)]
+    pub watchlist_bytes: usize,
     #[knob(min = 1)]
     pub inject_byte_budget: usize,
     #[serde(alias = "max_state_files")]
@@ -438,6 +441,7 @@ impl Default for AiMemory {
             lore_bytes: 12_288,
             user_bytes: 4096,
             scratch_bytes: 2048,
+            watchlist_bytes: 1024,
             inject_byte_budget: 24_576,
             max_scratch_files: 16,
         }
@@ -555,6 +559,7 @@ mod tests {
             lore_bytes: 2,
             user_bytes: 3,
             state_bytes: 4,
+            watchlist_bytes: 7,
             inject_byte_budget: 5,
             max_state_files: 6,
         )"#;

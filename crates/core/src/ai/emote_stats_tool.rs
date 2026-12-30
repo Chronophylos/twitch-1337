@@ -140,6 +140,7 @@ impl AiTool for EmoteStatsTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Both,
+            needs_viewer: false,
             limit: Limit::None,
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {

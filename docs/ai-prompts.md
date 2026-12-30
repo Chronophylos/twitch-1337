@@ -11,6 +11,7 @@ The chat turn is assembled from `preset.ron`: an ordered list of named blocks, e
 | `preset.ron` | `!ai` / `@grok` chat turn | The block list. Order, slots, conditions. |
 | `aurora/core.md` | Aurora turns | Aurora's system head. |
 | `aurora/instructions.md` | Aurora turns | User-message preamble after emotes, scratch and recent chat. German. |
+| `aurora/observed.md` | Proactive Turns | Takes the place of the instructions: nobody asked, what she may write, and her Watchlist. The message itself is fenced. |
 | `grok/core.md` | `@grok` turns | Grok's system head. |
 | `grok/instructions.md` | `@grok` turns | Same slot as Aurora's, English, and read-only about memory. |
 | `dreamer.md` | nightly ritual | System prompt for the dreamer LLM, followed by SOUL, LORE and the user sheets. Scratch and the Transcript go in the user message. Not a preset. |
@@ -28,7 +29,8 @@ Bodies are [minijinja](https://docs.rs/minijinja) templates, so `{{ value }}` in
 | `agent` | `"aurora"` or `"grok"`. The utility bot speaks as Aurora. |
 | `channel` | Channel name (without `#`) |
 | `date` | Today's Berlin-local date, `YYYY-MM-DD` |
-| `speaker.{login,display,user_id,role}` | Who triggered the turn; `role` is `regular` / `moderator` / `broadcaster` |
+| `speaker.{login,display,user_id,role}` | Who triggered the turn; `role` is `regular` / `moderator` / `broadcaster`; `none` in a Proactive Turn |
+| `observed.{author,watchlist,watchlist_bytes}` | Only in a Proactive Turn, else `none`: who wrote the message, and the fenced Watchlist |
 | `message.text` | The trigger message |
 | `message.reply_to` | `none`, or `{login, text, agent}` — `agent` is set when the parent came from one of the bot's own mouths |
 | `persona.{aurora,grok}` | Dashboard persona names |
@@ -42,7 +44,7 @@ Bodies are [minijinja](https://docs.rs/minijinja) templates, so `{{ value }}` in
 
 The environment runs with strict undefined, so a typo (`{{ speaker.usernam }}`) is a render error, not silently empty text. A render failure fails the turn: it is logged and chat gets the generic command failure reply; it never ships a half-assembled prompt.
 
-**Cache prefix constraint, enforced.** A `System` block is rendered against a context holding only the stable keys — `agent`, `channel`, `persona`, `limits`, `model`, `tools`, `inject.memory`. `speaker`, `message`, `date`, `inject.recap`, `inject.memory_index`, `inject.scratch`, `inject.recent_chat` and `inject.emote_block` are simply absent there, so referencing one from a System block fails the render instead of quietly splitting the cache prefix per speaker or per day, or lifting chat-derived text into the System message.
+**Cache prefix constraint, enforced.** A `System` block is rendered against a context holding only the stable keys — `agent`, `channel`, `persona`, `limits`, `model`, `tools`, `inject.memory`. `speaker`, `observed`, `message`, `date`, `inject.recap`, `inject.memory_index`, `inject.scratch`, `inject.recent_chat` and `inject.emote_block` are simply absent there, so referencing one from a System block fails the render instead of quietly splitting the cache prefix per speaker or per day, or lifting chat-derived text into the System message.
 
 ## Authoring guidelines
 
@@ -68,7 +70,7 @@ The environment runs with strict undefined, so a typo (`{{ speaker.usernam }}`) 
 
 **Bash-Sandbox block.** `bash_tools` renders when `run_bash` is offered (Aurora only) and tells her it exists: same sandbox as `!bash`, no network, no files beyond an empty in-memory scratch, fresh on every call. She should use it when computing or running something actually helps, not on every message, and must read stdout/stderr/error before replying instead of pasting stdout into chat.
 
-**Chat-Befehle block.** `command_tools` always renders for Aurora and tells her to run a command with `run_command` or its dedicated tool when the viewer wants what it does, instead of only naming it, and to correct and repeat a call that was refused for its syntax, name or date. The tool description carries the rules the model has to follow: only at the viewer's own request, syntax from `list_commands`, dedicated tools first, output is data. Rights are enforced in code, not by the prompt (ADR-0026).
+**Chat-Befehle block.** `command_tools` renders when `run_command` is offered, so not in a Proactive Turn, and tells her to run a command with `run_command` or its dedicated tool when the viewer wants what it does, instead of only naming it, and to correct and repeat a call that was refused for its syntax, name or date. The tool description carries the rules the model has to follow: only at the viewer's own request, syntax from `list_commands`, dedicated tools first, output is data. Rights are enforced in code, not by the prompt (ADR-0026).
 
 **Refusal**. The bot refuses by returning empty final text — nothing is sent to chat. Encourage the model to stay silent on harassment, off-topic, or low-signal prompts rather than producing a defensive reply.
 

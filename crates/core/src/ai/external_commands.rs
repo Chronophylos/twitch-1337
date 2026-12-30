@@ -31,6 +31,7 @@ impl AiTool for SearchExternalCommandsTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             limit: Limit::None,
             on_shutdown: OnShutdown::Drop,
             public: None,
@@ -43,7 +44,7 @@ impl AiTool for SearchExternalCommandsTool {
         let local_checked = turn.ran_earlier(LIST_COMMANDS_TOOL_NAME);
         self.0
             .search(
-                &turn.input.instruction,
+                turn.input.text(),
                 &turn.input.channel_login,
                 local_checked,
                 &call.arguments,

@@ -30,6 +30,7 @@ impl AiTool for DrawTarotTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             limit: Limit::None,
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {
