@@ -193,6 +193,51 @@ async fn mod_session_without_refresh_token_sends_moderator_to_login() {
     assert!(state.sessions.get(&sid).is_none());
 }
 
+/// Only a completed login may say that the account has no access: that page
+/// names the channel, the one for a reloaded or broken callback does not.
+#[tokio::test]
+async fn login_without_access_differs_from_a_failed_login() {
+    install_crypto();
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth2/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "at-login",
+            "refresh_token": "rt-login",
+            "token_type": "bearer",
+        })))
+        .expect(1)
+        .mount(&upstream)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/helix/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": USER_ID, "login": "alice", "display_name": "Alice" }],
+        })))
+        .mount(&upstream)
+        .await;
+    mount_moderated_channels(&upstream, "at-login", false).await;
+    let (state, _td_p, _td_m) = build_state_rechecking_against(&upstream.uri()).await;
+    let channel = state.channel.clone();
+    let app = build_router(state);
+
+    // The reload comes without the cookie the first response cleared.
+    for (cookie, names_channel) in [("tw1337_oauth_state=s", true), ("", false)] {
+        let req = Request::builder()
+            .uri("/auth/callback?code=c&state=s")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(res.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert_eq!(html.contains(&*channel), names_channel, "cookie {cookie:?}");
+    }
+}
+
 /// End to end: the refresh token Twitch issues at login is the one the next
 /// recheck spends.
 #[tokio::test]

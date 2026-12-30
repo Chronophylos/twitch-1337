@@ -309,10 +309,12 @@ async fn auth_start(
     Redirect::to(&state.oauth.authorize_url(&oauth_state)).into_response()
 }
 
+/// Twitch sends `code` after a login and `error` when it did not happen.
 #[derive(Deserialize)]
 struct CallbackParams {
-    code: String,
-    state: String,
+    code: Option<String>,
+    error: Option<String>,
+    state: Option<String>,
 }
 
 async fn callback(
@@ -320,23 +322,38 @@ async fn callback(
     Query(params): Query<CallbackParams>,
     cookies: Cookies,
 ) -> Result<Response, WebError> {
-    let forbidden = || WebError::Forbidden {
-        channel: state.channel.clone(),
-    };
-    let stored = cookies.get(OAUTH_STATE_COOKIE).ok_or_else(forbidden)?;
+    let stored = cookies
+        .get(OAUTH_STATE_COOKIE)
+        .ok_or(WebError::OAuthState)?;
+    let returned = params.state.ok_or(WebError::OAuthState)?;
     if aws_lc_rs::constant_time::verify_slices_are_equal(
         stored.value().as_bytes(),
-        params.state.as_bytes(),
+        returned.as_bytes(),
     )
     .is_err()
     {
-        return Err(forbidden());
+        return Err(WebError::OAuthState);
     }
     cookies.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/").build());
 
+    let code = match (params.error.as_deref(), params.code) {
+        (Some("access_denied"), _) => return Err(WebError::LoginCancelled),
+        (Some(error), _) => {
+            return Err(WebError::OAuthExchange(eyre::eyre!(
+                "twitch returned error {error:?}"
+            )));
+        }
+        (None, None) => {
+            return Err(WebError::OAuthExchange(eyre::eyre!(
+                "callback has neither code nor error"
+            )));
+        }
+        (None, Some(code)) => code,
+    };
+
     let user_tokens = state
         .oauth
-        .exchange_code(&params.code)
+        .exchange_code(&code)
         .await
         .map_err(|e| WebError::OAuthExchange(e.wrap_err("token exchange")))?;
     let me = fetch_caller_user(&state, &user_tokens.access_token)
@@ -377,7 +394,9 @@ async fn callback(
                         action = "login",
                         result = "denied",
                     );
-                    return Err(forbidden());
+                    return Err(WebError::Forbidden {
+                        channel: state.channel.clone(),
+                    });
                 }
             },
         }

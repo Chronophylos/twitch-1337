@@ -71,4 +71,7 @@ Examples are under `crates/web/templates/`.
   gets it.
 - Hover and focus changes take 0.12s; bars and drawers slide in 0.22s. Reduced motion stops
   animations.
-- The phone layout starts at 860px, in `app.css` and the drawer in `app.js`.
+- Inactive content (a paused card, the rows of a switched-off settings card) turns `--fg-4`, never
+  translucent, so it stays readable.
+- The phone layout starts at 860px, in `app.css` and the drawer in `app.js`. Settings rows stack
+  already below 1280px.

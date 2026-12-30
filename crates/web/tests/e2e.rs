@@ -1275,6 +1275,49 @@ async fn palette_slash_opens_and_esc_restores_focus() {
     s.close().await;
 }
 
+/// Every settings card that can be switched off can be switched back on with
+/// the mouse, while its other rows ignore clicks as long as it is off.
+#[tokio::test]
+async fn settings_card_switches_work_by_mouse() {
+    let s = E2eSession::start_as_owner().await;
+    s.goto("/settings").await;
+    s.wait_for("#settings-form").await;
+    let ids: Vec<String> = serde_json::from_value(
+        s.eval("return [...document.querySelectorAll('[data-card-toggle]')].map((t) => t.id);")
+            .await,
+    )
+    .unwrap();
+    assert!(!ids.is_empty());
+
+    for id in ids {
+        let toggle = format!("[id=\"{id}\"]");
+        // WebDriver clicks at the element's position, so a switch that ignores
+        // the pointer fails here; a scripted `.click()` would not notice.
+        s.exec(&format!(
+            "document.querySelector('{toggle}').scrollIntoView({{ block: 'center' }});"
+        ))
+        .await;
+        let state = format!(
+            "const t = document.querySelector('{toggle}'); \
+             const off = t.closest('.settings-card').classList.contains('is-card-off'); \
+             const rows = [...t.closest('.settings-card').querySelectorAll('[data-card-enabled-by]')]; \
+             const inert = rows.length > 0 \
+               && rows.every((r) => getComputedStyle(r).pointerEvents === 'none');"
+        );
+        let on = format!("{state} return t.checked && !off && !inert;");
+        let off = format!("{state} return !t.checked && off && inert;");
+
+        if s.eval(&on).await == serde_json::Value::Bool(true) {
+            s.click(&toggle).await;
+        }
+        s.wait_js(&off).await;
+        s.click(&toggle).await;
+        s.wait_js(&on).await;
+    }
+
+    s.close().await;
+}
+
 /// The inline Filter input above the table live-filters `[data-filter]` rows.
 #[tokio::test]
 async fn inline_filter_hides_non_matching_rows() {
