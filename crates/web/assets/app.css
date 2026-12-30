@@ -767,6 +767,7 @@ kbd {
 .row-act.danger:hover { color: var(--danger); }
 
 .empty { padding: 30px; text-align: center; color: var(--fg-4); }
+[data-filter-empty]:empty { display: none; }
 
 /* Avatar */
 .avatar {
@@ -860,6 +861,7 @@ kbd {
   resize: vertical;
   display: block;
 }
+.editor .editor-field textarea { min-height: 0; padding: var(--space-12) var(--space-16); }
 
 .editor-foot {
   display: flex; justify-content: space-between; align-items: center;
@@ -932,7 +934,7 @@ kbd {
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 .input:focus { border-color: var(--line-strong); background: var(--bg-2); }
-textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
+textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 1.6; }
 
 .form-actions {
   display: flex;
@@ -1003,7 +1005,7 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   overflow: hidden;
 }
 .user-card-foot {
-  display: flex; gap: var(--space-14);
+  display: flex; align-items: baseline; gap: var(--space-14);
   padding-top: var(--space-8);
   border-top: 1px solid var(--line);
 }
@@ -1214,6 +1216,8 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
 .wing-dot-t { top: 0; --dy: calc(10.4 * var(--u)); }
 .wing-dot-b { bottom: 0; --dy: calc(-10.4 * var(--u)); }
 .wing-body { animation: card-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 1.5s both; }
+/* Error text must not wait for the mark to open. */
+.wings:not(.wings-opening) :is(.wing, .wing path, .wing-dot, .wing-body) { animation: none; }
 @keyframes wing-open { from { transform: translateX(var(--dx)); } }
 @keyframes wing-thin { from { stroke-width: 6.5; } }
 @keyframes dot-open { from { transform: translateY(var(--dy)) scale(1); } }
@@ -1580,6 +1584,11 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
 .settings-row:hover .row-right,
 .settings-row:focus-within .row-right,
 .settings-row.is-dirty .row-right { opacity: 1; }
+/* Without hover nothing would ever reveal these. */
+@media (hover: none) {
+  .row-act,
+  .row-right { opacity: 1; }
+}
 .row-default { overflow-wrap: anywhere; }
 .row-default .mono { color: var(--fg-2); }
 .row-reset {
@@ -1706,6 +1715,7 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.6; }
   font-size: 13.5px;
   padding: 7px var(--space-12);
 }
+.text-input::placeholder { color: var(--fg-4); opacity: 1; }
 .row-control-cell select { color-scheme: dark; }
 /* List knobs: at least four lines, full control width, vertical resize. */
 textarea.text-input {
@@ -1948,11 +1958,17 @@ textarea.text-input {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
 
-/* ─── Card-off state (Task 21) ──────────────────────────────────────────── */
-.settings-card.is-card-off .settings-rows {
-  opacity: 0.5;
+/* ─── Card-off state ─────────────────────────────────────────────────────
+   Every row but the card's own switch goes inactive. Greyed by colour, not
+   opacity, so the text keeps its contrast. */
+.settings-card.is-card-off [data-card-enabled-by] {
+  --fg: var(--fg-4);
+  --fg-2: var(--fg-4);
+  --fg-3: var(--fg-4);
+  accent-color: var(--fg-4);
   pointer-events: none;
 }
+.settings-card.is-card-off [data-card-enabled-by] .toggle:has(input:checked) { background: var(--fg-4); }
 
 /* ─── Restart-required badge (Task 21) ──────────────────────────────────── */
 .restart-required {
@@ -2007,7 +2023,8 @@ textarea.text-input {
   width: 3px;
   background: var(--accent);
 }
-.schedule-card.paused { opacity: 0.65; }
+/* Greyed by colour, not opacity, so the text keeps its contrast. */
+.schedule-card.paused { --fg: var(--fg-4); --fg-2: var(--fg-4); --fg-3: var(--fg-4); }
 .schedule-card.paused::before { background: var(--fg-4); }
 
 .schedule-card .card-head {
@@ -2083,6 +2100,11 @@ textarea.text-input {
   cursor: pointer;
   color: var(--danger);
   border-color: oklch(0.7 0.16 25 / 0.3);
+}
+.schedule-card.paused .chip:is(.window, .next) {
+  color: var(--fg-4);
+  background: transparent;
+  border-color: var(--line-2);
 }
 .schedule-card .chip.danger:hover { background: oklch(0.7 0.16 25 / 0.12); }
 .schedule-card .chip.warning {
@@ -2207,7 +2229,7 @@ textarea.text-input {
   font-size: 12.5px;
   color: var(--fg-3);
 }
-.schedule-form .row > label:has(> input[type="checkbox"]),
+.schedule-form .row > label:has(> :is(input[type="checkbox"], input[type="radio"])),
 .profile-form .row > label:has(> input[type="checkbox"]) {
   flex-direction: row;
   align-items: center;

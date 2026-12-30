@@ -84,14 +84,23 @@ for (const el of document.querySelectorAll('[data-mod-key]')) {
 (function liveFilter() {
   const input = document.querySelector('[data-row-filter]');
   if (!input) return;
+  const none = document.createElement('div');
+  none.className = 'empty';
+  none.dataset.filterEmpty = '';
+  none.setAttribute('role', 'status');
+  document.querySelector('[data-filter]')?.parentElement.after(none);
   // Rows are looked up on every pass: htmx polls and "Load more" swap new
   // `[data-filter]` rows in after page load.
   function apply() {
     const q = input.value.trim().toLowerCase();
+    let shown = 0;
     for (const el of document.querySelectorAll('[data-filter]')) {
       const hay = (el.getAttribute('data-filter') || '').toLowerCase();
-      el.style.display = !q || hay.includes(q) ? '' : 'none';
+      const match = !q || hay.includes(q);
+      el.style.display = match ? '' : 'none';
+      if (match) shown += 1;
     }
+    none.textContent = q && !shown ? 'Nothing on this page matches the filter.' : '';
   }
   input.addEventListener('input', apply);
   document.body.addEventListener('htmx:afterSettle', () => {

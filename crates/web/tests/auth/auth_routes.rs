@@ -106,6 +106,53 @@ async fn auth_start_redirects_to_twitch() {
     );
 }
 
+/// Twitch comes back without a `code` when the login did not happen. Each case
+/// gets a full page, only a valid state gets past the state check, and nothing
+/// from the URL shows up in the page.
+#[tokio::test]
+async fn callback_without_a_code_renders_an_auth_page() {
+    let app = app().await;
+    let get = async |query: &str, cookie: Option<&str>| {
+        let mut req = Request::builder().uri(format!("/auth/callback?{query}"));
+        if let Some(value) = cookie {
+            req = req.header(header::COOKIE, format!("tw1337_oauth_state={value}"));
+        }
+        let res = app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let body = axum::body::to_bytes(res.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        assert!(html.contains("href=\"/login\""), "{query}: no way to retry");
+        assert!(!html.contains("REFLECTED"), "{query}: reflects the URL");
+        (status, html)
+    };
+
+    let cancelled = get(
+        "error=access_denied&error_description=REFLECTED&state=s",
+        Some("s"),
+    )
+    .await;
+    assert_eq!(cancelled.0, StatusCode::FORBIDDEN);
+
+    let unknown = get("error=REFLECTED&state=s", Some("s")).await;
+    assert_eq!(unknown.0, StatusCode::BAD_GATEWAY);
+    assert_eq!(get("state=s", Some("s")).await, unknown);
+
+    let wrong_state = get("error=access_denied&state=REFLECTED", Some("s")).await;
+    assert_eq!(wrong_state.0, StatusCode::FORBIDDEN);
+    assert_ne!(
+        wrong_state, cancelled,
+        "a bad state must not count as a cancel"
+    );
+    assert_eq!(get("error=access_denied", Some("s")).await, wrong_state);
+    assert_eq!(get("error=access_denied&state=s", None).await, wrong_state);
+}
+
 #[tokio::test]
 async fn operational_probes_are_public() {
     let app = app().await;

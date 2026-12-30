@@ -1,8 +1,10 @@
 {% extends "base.html" %}
-{# Standalone auth/error pages: the Ɛ:3 mark opens up and the card sits in
-   its colon. Pages fill `card`; motion and the phone fallback live in app.css. #}
+{# Standalone auth/error pages: the card sits in the colon of the Ɛ:3 mark.
+   Pages fill `card`; motion and the phone fallback live in app.css. Only a
+   page that sets `opening` plays the opening, which hides the card until the
+   mark is open; error text must be readable at once. #}
 {% block layout %}
-<main class="shell-solo wings">
+<main class="shell-solo wings{% block opening %}{% endblock %}">
   <svg class="wing wing-l" viewBox="9 10 24 44" aria-hidden="true"><path d="M23 15 A10.5 8.5 0 0 0 23 32 A10.5 8.5 0 0 0 23 49"/></svg>
   <div class="auth-card">
     <span class="wing-dot wing-dot-t" aria-hidden="true"></span>

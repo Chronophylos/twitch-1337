@@ -45,6 +45,9 @@ pub enum WebError {
     /// 502 has a matching server-side trace.
     #[error("oauth exchange: {0}")]
     OAuthExchange(eyre::Report),
+    /// The user pressed Cancel on Twitch's consent page.
+    #[error("login cancelled on twitch")]
+    LoginCancelled,
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("internal: {0}")]
@@ -105,6 +108,10 @@ struct DeniedTpl<'a> {
 #[derive(Template)]
 #[template(path = "auth/oauth_failed.html")]
 struct OAuthFailedTpl;
+
+#[derive(Template)]
+#[template(path = "auth/cancelled.html")]
+struct LoginCancelledTpl;
 
 #[derive(Template)]
 #[template(path = "memory/conflict.html")]
@@ -307,6 +314,7 @@ impl IntoResponse for WebError {
                 // Almost always a stale/reused auth code (refresh, double-tab); offer retry instead of bare 502.
                 render(StatusCode::BAD_GATEWAY, &OAuthFailedTpl)
             }
+            WebError::LoginCancelled => render(StatusCode::FORBIDDEN, &LoginCancelledTpl),
             WebError::MethodNotAllowed => {
                 (StatusCode::METHOD_NOT_ALLOWED, "method not allowed").into_response()
             }
