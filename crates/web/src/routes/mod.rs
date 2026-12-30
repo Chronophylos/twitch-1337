@@ -57,6 +57,15 @@ pub(crate) fn capitalize(s: &str) -> String {
     }
 }
 
+/// Validation messages are lowercase fragments; forms show sentences.
+pub(crate) fn sentence(message: &str) -> String {
+    let mut text = capitalize(message);
+    if !text.ends_with('.') {
+        text.push('.');
+    }
+    text
+}
+
 /// Compact past-relative label (`42s ago`, `5m ago`, `3h ago`, `2d ago`) for
 /// last-fired columns.
 pub(crate) fn humanize_delta(d: jiff::SignedDuration) -> String {

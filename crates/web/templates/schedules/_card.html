@@ -14,15 +14,15 @@
     </form>
   </header>
   <p class="card-message">{{ card.message }}</p>
-  <p class="meta">
+  <p class="meta-line">
     <span>{{ card.trigger_label }}</span>
     {% if let Some(w) = card.schedule_window_label.as_ref() %}<span>{{ w }}</span>{% endif %}
     {% if let Some(p) = card.ping.as_ref() %}<span>with !{{ p }}</span>{% endif %}
   </p>
-  <p class="meta">
+  <p class="meta-line">
     {% if let Some(n) = card.next_fire_human.as_ref() %}<span>Next {{ n }}</span>{% endif %}
     {% if let Some(last) = card.last_fired_human.as_ref() %}<span>Last {{ last }}</span>{% endif %}
-    <span>{{ card.fires_today }} today</span>
+    <span>{% if card.fires_today == 0 %}Not posted today{% else %}Posted {{ card.fires_today }}× today{% endif %}</span>
   </p>
   <footer class="card-footer">
     <a class="link" href="/schedules?edit={{ card.name|urlencode_strict }}">Edit</a>

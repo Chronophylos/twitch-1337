@@ -29,7 +29,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::{WebError, is_htmx};
 use crate::flash;
-use crate::routes::{capitalize, humanize_delta, render};
+use crate::routes::{humanize_delta, render, sentence};
 use crate::state::WebState;
 
 /// Errors beside the form's controls, keyed by the control names of
@@ -75,15 +75,6 @@ fn control(field: &str) -> Option<(&'static str, &'static str)> {
         "end_date" => ("end_date", "Last day"),
         _ => return None,
     })
-}
-
-/// Validation messages are lowercase fragments; the form shows sentences.
-fn sentence(message: &str) -> String {
-    let mut text = capitalize(message);
-    if !text.ends_with('.') {
-        text.push('.');
-    }
-    text
 }
 
 /// An error of a saved schedule, for places without its form.
@@ -536,11 +527,11 @@ fn trigger_human(t: &Trigger) -> (String, Option<String>) {
         } => {
             let secs = every.as_secs();
             let mut main = if secs % 3600 == 0 {
-                format!("every {} h", secs / 3600)
+                format!("Every {} h", secs / 3600)
             } else if secs >= 3600 {
-                format!("every {}h{}m", secs / 3600, (secs / 60) % 60)
+                format!("Every {}h{}m", secs / 3600, (secs / 60) % 60)
             } else {
-                format!("every {} min", secs / 60)
+                format!("Every {} min", secs / 60)
             };
             if !days.is_empty() {
                 main.push_str(&format!(" · {}", weekdays_short(days)));
@@ -557,7 +548,7 @@ fn trigger_human(t: &Trigger) -> (String, Option<String>) {
         }
         Trigger::Calendar { days, at } => {
             let main = if days.is_empty() {
-                format!("daily at {}", at.strftime("%H:%M"))
+                format!("Daily at {}", at.strftime("%H:%M"))
             } else {
                 format!("{} at {}", weekdays_short(days), at.strftime("%H:%M"))
             };
@@ -567,7 +558,7 @@ fn trigger_human(t: &Trigger) -> (String, Option<String>) {
 }
 
 fn weekdays_short(days: &WeekdaySet) -> String {
-    days.iter().map(weekday_abbr).collect::<Vec<_>>().join("·")
+    days.iter().map(weekday_abbr).collect::<Vec<_>>().join(", ")
 }
 
 fn form_state_from_schedule(s: &Schedule) -> FormState {

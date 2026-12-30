@@ -275,10 +275,10 @@ fn audit_row_view(ev: SetEventRow) -> AuditRowView {
         )
     };
     let attribution = if is_gap {
-        "—".into()
+        String::new()
     } else {
         format_set_event_attribution(ev.requester_login.as_deref(), ev.via.as_deref())
-            .unwrap_or_else(|| "—".into())
+            .unwrap_or_default()
     };
     let gap_range = match (ev.gap_from, ev.gap_to) {
         (Some(from), Some(to)) => format!(

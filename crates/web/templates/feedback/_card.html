@@ -7,7 +7,7 @@
 <article class="schedule-card feedback-card{% if card.state == "dismissed" %} paused{% endif %}" id="feedback-{{ card.id }}">
   <header class="card-head">
     <span class="card-title">F{{ card.id }}</span>
-    <p class="meta">
+    <p class="meta-line">
       <span>{{ card.login }}</span>
       <span>{{ card.created }}</span>
     </p>
@@ -17,12 +17,12 @@
 
   <div class="card-badges">
     {% if let Some(c) = card.classification %}
-      <p class="meta">
+      <p class="meta-line">
         <span title="Classifier kind and confidence">{{ c.kind }} {{ c.kind_pct }}%</span>
         <span title="Classifier system and confidence">system:{{ c.system }} {{ c.system_pct }}%</span>
       </p>
     {% else %}
-      <p class="meta">Not classified</p>
+      <p class="meta-line">Not classified</p>
       {% if card.can_classify() %}
       <form method="post" action="/feedback/{{ card.id }}/classify" class="card-toggle"
             hx-post="/feedback/{{ card.id }}/classify" hx-target="closest .feedback-card" hx-swap="outerHTML">
@@ -41,12 +41,12 @@
         {% if let Some(url) = card.issue_url %}
           <a class="link" href="{{ url }}" target="_blank" rel="noopener noreferrer">#{{ n }} <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
         {% else %}
-          <span class="meta">#{{ n }}</span>
+          <span class="meta-line">#{{ n }}</span>
         {% endif %}
       {% endif %}
-      {% if let Some(close) = card.close %}<span class="meta">{{ close }}</span>{% endif %}
+      {% if let Some(close) = card.close %}<span class="meta-line">{{ close }}</span>{% endif %}
     {% endif %}
-    {% if let Some(left) = card.deletion_label() %}<span class="meta warning">{{ left }}</span>{% endif %}
+    {% if let Some(left) = card.deletion_label() %}<span class="meta-line warning">{{ left }}</span>{% endif %}
   </div>
   {% endif %}
 

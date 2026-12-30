@@ -18,6 +18,8 @@ For wording, see [writing.md](writing.md). For settings rows, the contract is th
   the sidebar and sit in the countdown. Use them nowhere else.
 - **Mono for data, sans for language.** Names, ids, numbers, times, setting keys and chat
   templates use `--mono`. Titles, labels, descriptions and buttons use `--sans`.
+- **One main action.** At most one `.primary` button per page. While a form is open, its Save is the
+  main action and the page's own button is plain.
 - **Say it in words too.** Colour never carries a state alone; pair it with a label or position.
 - **Reuse before adding.** Look for an existing class first. A new value needs a token only once
   it repeats.
@@ -65,18 +67,22 @@ characters as icons.
 | Need | Class | Example |
 | --- | --- | --- |
 | Page title, count, main action | `.page-head` | `pings/list.html` |
-| Action | `.btn` with `.primary` (one per page or form), `.ghost`, `.danger` | `settings/index.html` |
+| Action | `.btn` with `.primary` (one per page), `.ghost`, `.danger` | `settings/index.html` |
 | Small text action | `.link` | `memory/users_list.html` |
 | Icon action in a row | `.row-act`, always with a `title` | `pings/list.html` |
-| Filter or metadata | `.chip` | `pings/list.html`, `schedules/_card.html` |
+| Search, filters and sort above a list | `.bar` with `.row-filter` and `.filters` | `pings/list.html` |
+| Filter or sort option | `.chip` | `pings/list.html` |
+| Metadata, as plain text with dots between the parts | `.meta-line` | `schedules/_card.html` |
 | Rows to compare | `.table`, with `data-label` on each cell for phones | `flights/_rows.html` |
 | One object to manage | `.schedule-card` | `ai_profiles/_card.html` |
-| Headline numbers | `.stat-strip` | `schedules/_stats.html` |
+| Counts of a list, under its title | `.stats` | `schedules/_stats.html` |
+| Numbers that are the page's content | `.stat-strip` | `aurora/_live.html` |
 | Result of an action | `.flash`, `.error`, or `showToast` without a reload | `settings/index.html` |
 | Nothing to show | `.empty` | `flights/_rows.html` |
 | Emote picture beside its name | `emote_image` macro (`.emote-img`) | `emotes/catalog.html` |
 | Setting | `.settings-card` and the row macros | `settings/cards/` |
 | Form | `.field` in `.form-card` | `pings/form.html` |
+| Rejected field | `.field-error` below the control, `aria-invalid` on it | `schedules/_form.html` |
 
 Examples are under `crates/web/templates/`.
 
@@ -88,5 +94,8 @@ Examples are under `crates/web/templates/`.
   both, and nothing loops outside the login scene.
 - Inactive content (a paused card, the rows of a switched-off settings card) turns `--fg-4`, never
   translucent, so it stays readable.
+- On phones a table row becomes a card: the first cell is its title without a label, the actions sit
+  beside it, and empty cells disappear. A cell may only be hidden (`.phone-hide`) if the reader can
+  open the same information elsewhere.
 - The phone layout starts at 860px, in `app.css` and the drawer in `app.js`. Settings rows stack
   already below 1280px.

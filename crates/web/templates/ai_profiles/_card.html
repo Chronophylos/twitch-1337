@@ -6,7 +6,7 @@
   <div class="profile-model">
     <span class="field-label">Model</span>
     {% if card.model.trim().is_empty() %}
-      <span class="meta warning">No model configured</span>
+      <span class="meta-line warning">No model configured</span>
     {% else %}
       <code class="profile-model-value">{{ card.model }}</code>
     {% endif %}
@@ -55,7 +55,7 @@
       </div>
     {% endif %}
   </dl>
-  <p class="meta">
+  <p class="meta-line">
     {% if card.assignments.is_empty() %}Not assigned{% else %}Used by
       {% for assignment in card.assignments %}<a class="link" href="/settings#{{ assignment.settings_anchor }}">{{ assignment.label }}</a>{% if !loop.last %}, {% endif %}{% endfor %}
     {% endif %}

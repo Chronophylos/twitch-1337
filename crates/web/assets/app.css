@@ -247,7 +247,7 @@ kbd {
 .main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 
 .topbar {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-16);
   height: 64px;
   padding: 0 var(--space-28);
   border-bottom: 1px solid var(--line);
@@ -255,7 +255,7 @@ kbd {
   position: relative;
   z-index: 2;
 }
-.crumbs { display: flex; align-items: baseline; gap: var(--space-8); font-family: var(--mono); }
+.crumbs { display: flex; align-items: baseline; gap: var(--space-8); min-width: 0; overflow: hidden; white-space: nowrap; font-family: var(--mono); }
 .crumb-root,
 .crumb-link { color: var(--fg-4); text-decoration: none; }
 .crumb-root:hover,
@@ -263,7 +263,7 @@ kbd {
 .crumb-sep  { color: var(--fg-4); }
 .crumb-current { color: var(--fg); font-weight: 500; }
 
-.topbar-right { display: flex; align-items: center; gap: var(--space-12); }
+.topbar-right { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-12); }
 
 .search {
   display: flex; align-items: center; gap: var(--space-8);
@@ -448,6 +448,7 @@ kbd {
   font-size: 13px;
   color: var(--fg-3);
 }
+.stats > span { min-width: 0; overflow-wrap: anywhere; }
 .stats strong { font-family: var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; }
 
 /* Stat strip */
@@ -550,7 +551,7 @@ kbd {
 .table.volanta .thead, .table.volanta .tr {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr) 144px;
 }
-:is(.table.flights, .table.volanta) .td { overflow-wrap: anywhere; }
+:is(.table.flights, .table.volanta, .table.leaderboard) .td { overflow-wrap: anywhere; }
 /* Room for the focus ring. */
 :is(.table.flights, .table.volanta) .col-act { overflow: visible; }
 .table.emotes-catalog .thead, .table.emotes-catalog .tr {
@@ -1885,10 +1886,7 @@ textarea.text-input {
   padding: var(--space-2) var(--space-8);
   border-radius: var(--r-tag);
   font-size: 12px;
-  margin-left: var(--space-8);
 }
-/* The card-tag row spaces its children with `gap`. */
-.settings-card-tag .restart-required { margin-left: 0; }
 
 /* ====================== /schedules — card grid + variant form ===========
    The dashboard renders schedules as a responsive card grid. The form is
@@ -1976,9 +1974,9 @@ textarea.text-input {
 
 .schedule-card .card-footer .link { padding: var(--space-4) 0; }
 /* Metadata as text; dots between the parts. */
-.meta { margin: 0; font-size: 13px; color: var(--fg-3); overflow-wrap: anywhere; }
-.meta > span + span::before { content: "\00b7\00a0"; color: var(--fg-4); }
-.meta.warning { color: var(--warn); }
+.meta-line { margin: 0; font-size: 13px; color: var(--fg-3); overflow-wrap: anywhere; }
+.meta-line > span + span::before { content: "\00b7\00a0"; color: var(--fg-4); }
+.meta-line.warning { color: var(--warn); }
 
 /* AI profiles reuse the schedule card shell and shared labels and buttons,
    with definition lists for connection metadata instead of metadata chips. */
@@ -2051,7 +2049,6 @@ textarea.text-input {
   padding: 0;
   border: 0;
 }
-:is(.feedback-form, .schedule-form) :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
 .feedback-form [role="group"][aria-invalid="true"],
 .feedback-form [role="radiogroup"][aria-invalid="true"] {
   outline: 1px solid var(--danger);
@@ -2115,6 +2112,8 @@ textarea.text-input {
   border-color: var(--line-strong);
   background: var(--bg-2);
 }
+/* After the base borders above, also for a focused control. */
+:is(.feedback-form, .schedule-form) :is(input, textarea)[aria-invalid="true"]:is(:focus, *) { border-color: var(--danger); }
 .schedule-form textarea {
   resize: vertical;
   min-height: 56px;
@@ -2418,8 +2417,7 @@ textarea.text-input {
     background: var(--bg-1);
   }
   .nav-toggle:hover { background: var(--bg-2); }
-  .crumbs { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
-  .topbar-right { flex-shrink: 0; }
+  .crumbs { flex: 1; }
   .timer-label,
   .timer-tz { display: none; }
 
@@ -2473,8 +2471,8 @@ textarea.text-input {
 
   /* Tables become one card per row; each cell leads with its column label. */
   .table .thead { display: none; }
-  /* Doubled class: beats the desktop columns of each table. */
-  .table.table .tr { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-8); padding: var(--space-10) var(--space-16); }
+  /* Repeated class: beats the desktop columns of each table. */
+  .table.table.table .tr { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-8); padding: var(--space-10) var(--space-16); }
   .table .td {
     grid-column: 1 / -1;
     display: flex;
@@ -2497,6 +2495,7 @@ textarea.text-input {
   .phone-hide.td { display: none; }
   /* The first cell names the row; its actions sit beside it. */
   .table .td:first-child { grid-column: 1; }
+  .table:is(.emotes-catalog, .emotes-audit, .emotes-usage) .mono { font-size: 13px; }
   .table .td.col-act { grid-area: 1 / 2; align-self: start; padding: 0; }
   .table .td:first-child::before,
   .table.pings .col-tpl::before,

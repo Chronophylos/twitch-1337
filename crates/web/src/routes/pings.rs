@@ -31,7 +31,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::{WebError, is_htmx};
 use crate::flash;
-use crate::routes::{humanize_delta, render, render_with};
+use crate::routes::{humanize_delta, render, render_with, sentence};
 use crate::state::WebState;
 use crate::user_facing::ping_error_for_form;
 use twitch_1337_core::ping::PingError;
@@ -496,7 +496,7 @@ async fn create(
                 name: &name,
                 template_text: &template,
                 csrf: &csrf_hex,
-                error: Some(msg),
+                error: Some(sentence(&msg)),
                 user_login: &session.user_login,
                 user_avatar_url: session.avatar_url.as_deref(),
                 current_page: crate::nav::PINGS,
@@ -602,7 +602,7 @@ async fn update(
                 name: &name,
                 template_text: &template,
                 csrf: &csrf_hex,
-                error: Some(msg),
+                error: Some(sentence(&msg)),
                 user_login: &session.user_login,
                 user_avatar_url: session.avatar_url.as_deref(),
                 current_page: crate::nav::PINGS,
@@ -716,7 +716,7 @@ async fn add_member(
                     is_owner: matches!(session.role, crate::auth::Role::Owner),
                     created_by,
                     members,
-                    member_error: Some(msg),
+                    member_error: Some(sentence(&msg)),
                 },
             )
         }

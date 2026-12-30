@@ -36,7 +36,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::WebError;
 use crate::flash;
-use crate::routes::{capitalize, render};
+use crate::routes::{capitalize, render, sentence};
 use crate::state::WebState;
 
 /// Inline errors for the profile form, one slot per control. A slot is
@@ -158,11 +158,12 @@ struct PageErrors {
 
 impl PageErrors {
     fn push_form_field(&mut self, field: &str, message: String, form: &FormState) {
+        let message = sentence(&message);
         if control_visible(field, form)
             && let Some(slot) = self.form.slot(field)
         {
             *slot = Some(match slot.take() {
-                Some(previous) => format!("{previous}; {message}"),
+                Some(previous) => format!("{previous} {message}"),
                 None => message,
             });
             return;

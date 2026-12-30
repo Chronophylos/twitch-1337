@@ -1927,6 +1927,30 @@ async fn bot_fed_pages_render_seeded_rows() {
         assert!(problems.is_empty(), "{path}: {problems:#?}");
     }
 
+    // The narrowest window with a sidebar: no cell may lose text.
+    s.set_window_size(1024, 768).await;
+    for path in [
+        "/leaderboard",
+        "/flights",
+        "/emotes",
+        "/emotes/audit",
+        "/emotes/usage",
+    ] {
+        s.goto(path).await;
+        s.wait_for(".table .td").await;
+        let cut = s
+            .eval(
+                "return [...document.querySelectorAll('.table')].flatMap((t) => { \
+                     const right = t.getBoundingClientRect().right; \
+                     return [...t.querySelectorAll('.th, .td')] \
+                         .filter((c) => c.scrollWidth > c.clientWidth + 1 \
+                             || c.getBoundingClientRect().right > right) \
+                         .map((c) => c.textContent.trim()); });",
+            )
+            .await;
+        assert_eq!(cut, serde_json::json!([]), "{path}: cells are cut");
+    }
+
     s.close().await;
 }
 
