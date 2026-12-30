@@ -93,6 +93,7 @@ pub use util::{
 /// Test-overridable services injected into [`run_bot`].
 ///
 /// Production wires real implementations; integration tests wire fakes.
+#[derive(Clone)]
 pub struct Services {
     pub clock: Arc<dyn Clock>,
     /// Resolves an AI profile name to a live client on every turn, so a
@@ -237,6 +238,8 @@ pub struct Services {
     pub echo: Arc<crate::twitch::echo::EchoGuard>,
     /// Command suspension state (`!suspend` / `!unsuspend`).
     pub suspension: Arc<crate::suspend::SuspensionManager>,
+    /// Connects the proactive task with explicit Turns and `/aurora`.
+    pub proactive: Arc<crate::ai::proactive::ProactiveHandle>,
 
     /// Shared chat-recap handle. `None` when AI / LLM is disabled.
     pub recap: Option<Arc<crate::ai::recap::RecapHandle>>,

@@ -6,6 +6,7 @@ use crate::error::WebError;
 
 pub mod ai_profiles;
 pub mod assets;
+pub mod aurora;
 pub mod commands;
 pub mod emotes;
 pub mod feedback;

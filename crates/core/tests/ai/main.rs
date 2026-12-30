@@ -14,6 +14,7 @@ mod ai_profile_switching;
 mod grok;
 mod helix_mouth;
 mod memory_v2;
+mod proactive;
 mod reminders;
 mod run_command;
 mod spoiler;

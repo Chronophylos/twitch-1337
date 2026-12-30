@@ -1,0 +1,61 @@
+{# Polled by `#aurora-live` via `/aurora?partial=live`. #}
+{% if let Some(status) = live.status %}
+<div class="stat-strip">
+  <div class="stat">
+    <div class="stat-label">State</div>
+    <div class="stat-value">{{ status.label }}</div>
+    <div class="stat-hint">{{ status.hint }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Decisions left</div>
+    <div class="stat-value">{{ status.decisions }}<span class="stat-unit">this hour</span></div>
+    <div class="stat-hint">{{ status.waiting }} {% if status.waiting == 1 %}message{% else %}messages{% endif %} waiting</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Simulated messages left</div>
+    <div class="stat-value">{% if let Some(n) = status.messages %}{{ n }}<span class="stat-unit">today</span>{% else %}No limit{% endif %}</div>
+    <div class="stat-hint">{{ status.turns }} {% if status.turns == 1 %}turn{% else %}turns{% endif %} left this hour</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Simulated cooldown</div>
+    <div class="stat-value">{% if let Some(left) = status.cooldown %}{{ left }}{% else %}None{% endif %}</div>
+    <div class="stat-hint">Also starts when Aurora answers someone</div>
+  </div>
+</div>
+{% else %}
+<div class="table"><div class="empty">AI is not set up on this bot, so no mode has an effect.</div></div>
+{% endif %}
+
+<h2 class="aurora-heading">Recent decisions</h2>
+<p class="page-sub">The last 50 since the bot started. A message disappears from here when a mod removes it from chat. After a reconnect all earlier messages disappear, because a removal may have been missed.</p>
+{% if !live.skipped.is_empty() %}
+<p class="page-sub">Not judged:{% for (reason, count) in &live.skipped %} {{ reason }} ({{ count }}){% if !loop.last %},{% endif %}{% endfor %}.</p>
+{% endif %}
+<div class="table aurora">
+  {% if live.rows.is_empty() %}
+  <div class="empty">No decisions yet.</div>
+  {% else %}
+  <div class="thead">
+    <div class="th">Time</div>
+    <div class="th">Result</div>
+    <div class="th">Model</div>
+    <div class="th">Judged</div>
+    <div class="th">Selected message</div>
+  </div>
+  <div class="tbody">
+  {% for r in &live.rows %}
+    <div class="tr">
+      <div class="td mono" data-label="Time">{{ r.time }}</div>
+      <div class="td" data-label="Result"><div>{{ r.result }}{% if let Some(reason) = r.reason %}<div class="muted">{{ reason }}</div>{% endif %}</div></div>
+      <div class="td mono" data-label="Model">{% if let Some(answer) = r.answer %}{{ answer }}{% else %}—{% endif %}</div>
+      <div class="td mono" data-label="Judged">{{ r.candidates }}</div>
+      <div class="td aurora-line" data-label="Selected">
+        {% if let Some((name, text)) = r.line %}<div><span class="mono">{{ name }}:</span> {{ text }}</div>
+        {% else if r.removed %}<span class="muted">Message removed</span>
+        {% else %}—{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  {% endif %}
+</div>

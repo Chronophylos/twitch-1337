@@ -8,6 +8,7 @@ use super::knob::Knobs;
 use super::provider::Efforts;
 use super::spoiler::is_valid_game_name;
 use super::{AiProvider, AiSettings, FieldError, ProfileKind, ReplyEmotesSettings, Settings};
+use crate::ai::proactive::Mode;
 use crate::util::net::is_blocked_host_literal;
 
 /// Bootstrap-side context required for cross-field validation. `channel`
@@ -49,6 +50,7 @@ impl Settings {
         validate_ai(&self.ai, validate_agent_profile_targets, &mut errs);
         validate_spoiler(self, validate_agent_profile_targets, &mut errs);
         validate_feedback(self, validate_agent_profile_targets, &mut errs);
+        validate_proactive(self, validate_agent_profile_targets, &mut errs);
         validate_council(self, validate_agent_profile_targets, &mut errs);
         if !super::reupload::EXPIRES_DAYS_CHOICES.contains(&self.reupload.expires_days) {
             errs.push(FieldError {
@@ -618,6 +620,35 @@ fn validate_feedback(s: &Settings, validate_profile_target: bool, errs: &mut Vec
     }
 }
 
+/// A running mode needs a Decision profile with a model. Whether its key
+/// exists is only known at runtime, where a missing one stops the mode.
+fn validate_proactive(s: &Settings, validate_profile_target: bool, errs: &mut Vec<FieldError>) {
+    if !validate_profile_target {
+        return;
+    }
+    let proactive = &s.ai.proactive;
+    let field = "ai.proactive.profile";
+    validate_decision_pointer(s, field, &proactive.profile, errs);
+    if proactive.mode == Mode::Disabled {
+        return;
+    }
+    let problem = if proactive.profile.is_empty() {
+        "must name a decision profile while the mode on /aurora is not Disabled"
+    } else if s
+        .ai
+        .by_name(&proactive.profile)
+        .is_some_and(|p| p.model.trim().is_empty())
+    {
+        "this profile has no model"
+    } else {
+        return;
+    };
+    errs.push(FieldError {
+        field: field.into(),
+        message: problem.into(),
+    });
+}
+
 /// Empty means the feature is off. Like the agent pointers, the target check
 /// only gates saves; boot load stays lenient.
 fn validate_decision_pointer(s: &Settings, field: &str, name: &str, errs: &mut Vec<FieldError>) {
@@ -1108,7 +1139,14 @@ mod tests {
     fn profile_pointers_need_an_existing_profile_of_the_right_kind_on_save_only() {
         type Point = fn(&mut Settings, String);
         // (field, setter, a profile of the right kind, one of the wrong kind, may be empty)
-        let pointers: [(&str, Point, &str, &str, bool); 9] = [
+        let pointers: [(&str, Point, &str, &str, bool); 10] = [
+            (
+                "ai.proactive.profile",
+                |s, to| s.ai.proactive.profile = to,
+                "d",
+                "p",
+                true,
+            ),
             (
                 "ai.aurora.profile",
                 |s, to| s.ai.aurora.profile = to,
@@ -1197,6 +1235,28 @@ mod tests {
                 s.validate_for_load(&ctx())
                     .unwrap_or_else(|e| panic!("{field} -> {target:?}: {e:?}"));
             }
+        }
+    }
+
+    #[test]
+    fn a_running_proactive_mode_needs_a_profile_with_a_model_on_save_only() {
+        for (mode, target, model, ok) in [
+            (Mode::Disabled, "", "m", true),
+            (Mode::Observe, "d", "m", true),
+            (Mode::Observe, "", "m", false),
+            (Mode::Observe, "d", " ", false),
+            (Mode::Active, "", "m", false),
+        ] {
+            let mut decision = decision_profile();
+            decision.model = model.into();
+            let mut s = with_profiles(vec![profile(AiProvider::OpenRouter), decision], "p");
+            s.ai.recap.profile = Some("p".into());
+            s.ai.proactive.mode = mode;
+            s.ai.proactive.profile = target.into();
+            let errs = field_errors(&s);
+            let refused = errs.iter().any(|e| e.field == "ai.proactive.profile");
+            assert_eq!(refused, !ok, "{mode:?} {target:?} {model:?}: {errs:?}");
+            s.validate_for_load(&ctx()).unwrap();
         }
     }
 

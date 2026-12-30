@@ -1,0 +1,66 @@
+{# crates/web/templates/settings/cards/ai_proactive.html #}
+{% import "settings/_macros.html" as m %}
+
+<section id="sec-ai_proactive" class="settings-card" data-section="ai_proactive">
+  <header class="settings-card-head">
+    <div>
+      <h2>Proactive Aurora</h2>
+      <p>When Aurora may join chat without being asked. Mods switch the mode on <a href="/aurora">/aurora</a>. Changes apply immediately.</p>
+    </div>
+    <div class="settings-card-tag">
+      <span class="card-dirty" hidden>0 modified</span>
+    </div>
+  </header>
+  <div class="settings-rows">
+    {% let proactive_profile = current.ai.proactive.profile.as_str() %}
+    <div class="settings-row" data-section="ai_proactive">
+      {% call m::row_head(self.knob("ai.proactive.profile").label(), "Decision profile that judges ordinary chat. It receives messages from everyone. Needed while a mode is on.", "ai.proactive.profile") %}{% endcall %}
+      <div class="row-control-cell">
+        <select id="ai.proactive.profile" name="ai.proactive.profile" data-key="ai.proactive.profile" data-default="{{ defaults.ai.proactive.profile }}">
+          <option value="">(none)</option>
+          {% for p in current.ai.profiles %}
+          {% if p.kind.as_str() == "decision" %}<option value="{{ p.name }}"{% if proactive_profile == p.name %} selected{% endif %}>{{ p.name }}</option>{% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="row-right">
+        {% call m::restart_badge(self.knob("ai.proactive.profile")) %}{% endcall %}
+        {% call m::row_reset("ai.proactive.profile") %}{% endcall %}
+        <span class="row-default">default <span class="mono">(none)</span></span>
+      </div>
+    </div>
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.min_speak"),
+       "Confidence the model needs before Aurora speaks.",
+       current.ai.proactive.min_speak, defaults.ai.proactive.min_speak, "%") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.interval_secs"),
+       "Time between two decisions. New messages are collected and judged together.",
+       current.ai.proactive.interval_secs, defaults.ai.proactive.interval_secs, "s") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.max_candidates"),
+       "New messages in one decision. With more, only the newest are judged.",
+       current.ai.proactive.max_candidates, defaults.ai.proactive.max_candidates, "") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.candidate_age_secs"),
+       "Older messages are no longer answered.",
+       current.ai.proactive.candidate_age_secs, defaults.ai.proactive.candidate_age_secs, "s") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.fast_chat_max"),
+       "With more new messages than this in one interval, chat is too fast and nothing is judged. 0 turns the check off.",
+       current.ai.proactive.fast_chat_max, defaults.ai.proactive.fast_chat_max, "") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.context_messages"),
+       "Earlier messages the model sees as context.",
+       current.ai.proactive.context_messages, defaults.ai.proactive.context_messages, "") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.context_age_mins"),
+       "Older messages are left out of the context.",
+       current.ai.proactive.context_age_mins, defaults.ai.proactive.context_age_mins, "min") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.decisions_per_hour"),
+       "Decision requests in any 60 minutes. Failed ones count. This limits the cost.",
+       current.ai.proactive.decisions_per_hour, defaults.ai.proactive.decisions_per_hour, "/h") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.turns_per_hour"),
+       "Replies Aurora may start writing in any 60 minutes. Observe only simulates them.",
+       current.ai.proactive.turns_per_hour, defaults.ai.proactive.turns_per_hour, "/h") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.cooldown_mins"),
+       "Silence after each message from Aurora, also after an answer to !ai.",
+       current.ai.proactive.cooldown_mins, defaults.ai.proactive.cooldown_mins, "min") %}{% endcall %}
+    {% call m::num_row("ai_proactive", self.knob("ai.proactive.daily_messages"),
+       "Unasked messages per Berlin day. 0 means unlimited.",
+       current.ai.proactive.daily_messages, defaults.ai.proactive.daily_messages, "/day") %}{% endcall %}
+  </div>
+</section>

@@ -253,11 +253,12 @@ async fn delete_refuses_every_referenced_agent_pointer() {
         "recap",
         "spoiler",
         "feedback",
+        "proactive",
     ] {
         install_crypto();
         let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
         let b = match pointer {
-            "spoiler" | "feedback" => decision("b"),
+            "spoiler" | "feedback" | "proactive" => decision("b"),
             _ => profile("b"),
         };
         Box::pin(seed_profiles(&state, vec![profile("a"), b], "a")).await;
@@ -270,6 +271,7 @@ async fn delete_refuses_every_referenced_agent_pointer() {
             "emotes_agent" => ai.emotes_agent.profile = Some(Some("b".into())),
             "media" => ai.media.profile = Some(Some("b".into())),
             "recap" => ai.recap.profile = Some(Some("b".into())),
+            "proactive" => ai.proactive.profile = Some("b".into()),
             "spoiler" => overrides.spoiler.profile = Some("b".into()),
             "feedback" => overrides.feedback.profile = Some("b".into()),
             _ => unreachable!(),
@@ -702,7 +704,7 @@ async fn edit_form_preselects_the_profile_kind() {
 }
 
 #[tokio::test]
-async fn renaming_a_decision_profile_rewrites_spoiler_and_feedback_pointers() {
+async fn renaming_a_decision_profile_rewrites_its_pointers() {
     install_crypto();
     let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
     Box::pin(seed_profiles(
@@ -712,7 +714,7 @@ async fn renaming_a_decision_profile_rewrites_spoiler_and_feedback_pointers() {
     ))
     .await;
     Box::pin(point_spoiler_at(&state, "dec")).await;
-    Box::pin(point_feedback_at(&state, "dec")).await;
+    Box::pin(point_feedback_and_proactive_at(&state, "dec")).await;
     let (sid, cc, csrf) =
         insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
     let body = format!(
@@ -731,11 +733,13 @@ async fn renaming_a_decision_profile_rewrites_spoiler_and_feedback_pointers() {
     assert_eq!(status, StatusCode::SEE_OTHER, "{}", body_string(res).await);
     assert_eq!(state.settings.load().spoiler.profile, "dec2");
     assert_eq!(state.settings.load().feedback.profile, "dec2");
+    assert_eq!(state.settings.load().ai.proactive.profile, "dec2");
 }
 
-async fn point_feedback_at(state: &twitch_1337_web::WebState, name: &str) {
+async fn point_feedback_and_proactive_at(state: &twitch_1337_web::WebState, name: &str) {
     let mut o = SettingsOverrides::default();
     o.feedback.profile = Some(name.to_owned());
+    o.ai.proactive.profile = Some(name.to_owned());
     state
         .settings_store
         .apply(
@@ -746,7 +750,7 @@ async fn point_feedback_at(state: &twitch_1337_web::WebState, name: &str) {
             },
         )
         .await
-        .expect("point feedback");
+        .expect("point feedback and proactive");
 }
 
 #[tokio::test]

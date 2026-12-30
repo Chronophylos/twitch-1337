@@ -1,14 +1,17 @@
 //! Made-up data for the dashboard pages the running bot normally fills: the
 //! `/commands` catalog with Aurora tools and the Rat section, the
-//! leaderboard, the feedback inbox, tracked flights and the emote tracker.
+//! leaderboard, the feedback inbox, proactive decisions, tracked flights and the emote tracker.
 //! The browser e2e tests (`testing`) and the `web-dev` bin (`dev-login`)
 //! seed from here, so both render the same rows. Never in production.
 
 use std::sync::Arc;
 
-use jiff::Timestamp;
 use jiff::civil::date;
+use jiff::{SignedDuration, Timestamp};
 use tokio::sync::mpsc;
+use twitch_1337_core::ai::proactive::{
+    Author, Block, Choice, Evaluation, Line, Outcome, Remaining, RunState, Selected, Status,
+};
 use twitch_1337_core::ai::toolbox::ViewerToolInfo;
 use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
 use twitch_1337_core::commands::leaderboard::PersonalBest;
@@ -232,6 +235,72 @@ pub async fn seed_feedback(state: &WebState) {
             })
             .await;
     }
+}
+
+/// One proactive decision per outcome Mods can meet on `/aurora`.
+pub fn seed_proactive(state: &WebState) {
+    let now = Timestamp::now();
+    let line = |login: &str, text: &str| {
+        Selected::Line(Arc::new(Line {
+            at: now,
+            message_id: None,
+            author: Author::Chatter { user_id: None },
+            login: login.to_owned(),
+            display_name: login.to_owned(),
+            text: text.to_owned(),
+        }))
+    };
+    let speak = |probability| Some((Choice::Speak, probability));
+    let rows = [
+        (None, Selected::Nothing, Outcome::Failed),
+        (
+            Some((Choice::Ignore, 0.97)),
+            Selected::Nothing,
+            Outcome::Silent,
+        ),
+        (speak(0.88), Selected::Removed, Outcome::WouldSpeak),
+        (
+            speak(0.91),
+            line(
+                "lena_mit_einem_sehr_langen_namen",
+                "Weiß jemand, warum der Zug nach Hamburg heute schon wieder eine Stunde Verspätung hat? Ich stehe hier seit Ewigkeiten <b>rum</b>.",
+            ),
+            Outcome::Suppressed(Block::Cooldown),
+        ),
+        (
+            speak(0.94),
+            line("anna", "was kocht man aus Reis und Kichererbsen"),
+            Outcome::WouldSpeak,
+        ),
+    ];
+    let count = rows.len() as i64;
+    for (i, (answer, selected, outcome)) in (0..).zip(rows) {
+        state.proactive.record(Evaluation {
+            at: now - SignedDuration::from_mins((count - i) * 3),
+            candidates: 4,
+            answer,
+            selected,
+            outcome,
+        });
+        state.proactive.count_request();
+        state.proactive.count_cost(0.0002);
+    }
+    for block in [Block::FastChat, Block::FastChat, Block::DecisionBudget] {
+        state.proactive.count_skip(block);
+    }
+    let remaining = |messages, cooldown| Remaining {
+        decisions: 55,
+        turns: 14,
+        messages: Some(messages),
+        cooldown,
+    };
+    state.proactive.publish(Status {
+        state: RunState::Observing,
+        paused: false,
+        waiting: 2,
+        real: remaining(10, SignedDuration::ZERO),
+        simulated: remaining(9, SignedDuration::from_secs(130)),
+    });
 }
 
 /// What a `TrackerCommand::Snapshot` reply looks like for `/flights`.

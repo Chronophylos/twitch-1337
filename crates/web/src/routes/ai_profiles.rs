@@ -127,6 +127,7 @@ fn control_visible(field: &str, form: &FormState) -> bool {
 fn reference_label(field: &str) -> Option<&'static str> {
     Some(match field {
         "ai.aurora.profile" => "Aurora",
+        "ai.proactive.profile" => "Proactive Aurora",
         "ai.grok.profile" => "Grok",
         "ai.dreamer.profile" => "Dreamer",
         "ai.emotes_agent.profile" => "Emotes agent",
@@ -544,6 +545,11 @@ fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
             "sec-ai_aurora",
             settings.ai.aurora.profile.as_str(),
         ),
+        (
+            "Proactive Aurora",
+            "sec-ai_proactive",
+            settings.ai.proactive.profile.as_str(),
+        ),
         ("Grok", "sec-ai_grok", settings.ai.grok.profile.as_str()),
         (
             "Dreamer",
@@ -925,6 +931,7 @@ async fn update(
             // this HTTP request began; rename only pointers that are current.
             let current = Settings::resolve(&defaults, o);
             let rewrite_aurora = current.ai.aurora.profile == target;
+            let rewrite_proactive = current.ai.proactive.profile == target;
             let rewrite_grok = current.ai.grok.profile == target;
             let rewrite_dreamer = current.ai.dreamer.profile == target;
             let rewrite_emotes = current.ai.emotes_agent.profile == target;
@@ -941,6 +948,9 @@ async fn update(
             let renamed = edited_for_mutate.name.clone();
             if rewrite_aurora {
                 o.ai.aurora.profile = Some(Some(renamed.clone()));
+            }
+            if rewrite_proactive {
+                o.ai.proactive.profile = Some(renamed.clone());
             }
             if rewrite_grok {
                 o.ai.grok.profile = Some(Some(renamed.clone()));

@@ -1,8 +1,9 @@
 //! Deciding when Aurora joins ordinary chat unasked (#864, ADR-0022).
 //!
-//! Everything here is pure: no I/O and no clock. Time comes in as an argument
-//! or as [`Line::at`], so live operation and replay of a Transcript run the
-//! same code. Nothing calls it yet.
+//! The rules are pure: no I/O and no clock. Time comes in as an argument or as
+//! [`Line::at`], so live operation and replay of a Transcript run the same
+//! code. The live task is `twitch::handlers::proactive`; [`ProactiveHandle`]
+//! connects it with explicit Turns and the dashboard. So far it only observes.
 //!
 //! [`Engine`] is the live state machine. It owns a [`Batcher`] (which lines are
 //! judged together), two [`Policy`] values (real and simulated limits) and the
@@ -22,18 +23,25 @@ pub mod decision;
 pub mod eligibility;
 pub mod engine;
 pub mod moderation;
+mod monitor;
 pub mod policy;
 
 use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
 
 pub use batch::{Batch, Batcher, is_fast};
 pub use decision::{Choice, InvalidAnswer, Verdict};
 pub use engine::{Decided, Engine, Tick};
 pub use moderation::{Hidden, Moderation};
+pub use monitor::{
+    AgentEvent, Billing, Evaluation, ExplicitTurn, Outcome, ProactiveHandle, RunState, Selected,
+    Snapshot, Status,
+};
 pub use policy::{DayCount, Policy, Remaining};
 
 /// Chosen by a Mod. Observe decides but never runs a Turn.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
     #[default]
     Disabled,
@@ -81,7 +89,7 @@ impl Default for Limits {
 }
 
 /// Why nothing was judged, started or sent.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Block {
     ModeChanged,
     Suspended,

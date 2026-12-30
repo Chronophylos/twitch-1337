@@ -105,6 +105,10 @@ pub struct TestBot {
     /// The Feedback Inbox `!fb` files into (`Services::feedback`).
     pub feedback: Arc<twitch_1337::feedback::FeedbackHub>,
     pub reminders: twitch_1337::reminders::ReminderHandle,
+    /// What the bot runs on, for a test that starts one handler itself.
+    pub services: Services,
+    /// What `/aurora` shows (`Services::proactive`).
+    pub proactive: Arc<twitch_1337::ai::proactive::ProactiveHandle>,
     pub leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>>,
     /// Address the dashboard listener actually bound (`with_web`), so a test
     /// can bind port 0 and still reach it.
@@ -676,6 +680,7 @@ impl TestBotBuilder {
             );
 
             let suspension = Arc::new(twitch_1337::suspend::SuspensionManager::new());
+            let proactive: Arc<twitch_1337::ai::proactive::ProactiveHandle> = Arc::default();
             let started_at = std::time::Instant::now();
 
             // Shared latency cell, seeded from the (already-applied) settings.
@@ -783,7 +788,9 @@ impl TestBotBuilder {
                 github: None,
                 feedback: feedback_hub.clone(),
                 log_ring: Default::default(),
+                proactive: proactive.clone(),
             };
+            let shared_services = services.clone();
             let mut web_addr = None;
             let web_spawner = if self.config.web.enabled {
                 let bind_addr: std::net::SocketAddr = self
@@ -901,6 +908,8 @@ impl TestBotBuilder {
                 bash_permits,
                 feedback: feedback_hub,
                 reminders,
+                services: shared_services,
+                proactive,
                 leaderboard,
                 web_addr,
                 shutdown: Some(shutdown_tx),

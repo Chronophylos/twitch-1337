@@ -258,6 +258,13 @@ viewer's permissions. She may update existing Character Sheets and manage her
 own Scratch, but cannot write Lore, Soul or viewer-owned Scratch.
 _Avoid_: acting as the selected viewer, Dreamer.
 
+**Observe**:
+The proactive mode in which a Decision model judges ordinary chat and Mods see
+which message Aurora would have reacted to. No Turn runs, so there is no answer
+to see. Mods switch between Disabled and Observe on `/aurora`; Active is not
+available yet.
+_Avoid_: dry run, shadow mode.
+
 **Hard Policy**:
 The dashboard-controlled rules limiting when Aurora may consider or post a
 proactive message. Aurora cannot change them.

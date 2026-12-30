@@ -82,7 +82,8 @@ impl Moderation {
                 text,
             } => match &line.message_id {
                 Some(id) => id == message_id,
-                None => line.login.eq_ignore_ascii_case(login) && line.text == *text,
+                // Twitch puts `@name` in front of a reply, we store it without.
+                None => line.login.eq_ignore_ascii_case(login) && text.ends_with(&line.text),
             },
             Self::UserRemoved { user_id, login } => match &line.author {
                 Author::Chatter { user_id: Some(id) } => id == user_id,
@@ -131,6 +132,11 @@ mod tests {
             author: Author::Chatter { user_id: None },
             ..mine.clone()
         };
+        let deleted_reply = Moderation::Deleted {
+            message_id: "other".into(),
+            login: "alice".into(),
+            text: "@bob moin".into(),
+        };
         let later = line(30, "alice", "moin");
         let until = START + 20.seconds();
         let own_id = mine.message_id.clone().unwrap();
@@ -139,6 +145,7 @@ mod tests {
             // Same author and text, but another message.
             (deleted("other"), &mine, false),
             (deleted("other"), &without_id, true),
+            (deleted_reply, &without_id, true),
             (removed.clone(), &renamed, true),
             (removed.clone(), &without_user_id, true),
             (removed.clone(), &line(10, "bob", "moin"), false),

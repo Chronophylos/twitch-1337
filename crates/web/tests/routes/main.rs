@@ -9,6 +9,7 @@ mod helpers;
 
 mod ai_profiles_route;
 mod assets_smoke;
+mod aurora_route;
 mod commands_json;
 mod commands_page;
 mod emotes_routes;
