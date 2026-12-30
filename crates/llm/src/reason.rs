@@ -3,8 +3,9 @@
 //! A provider can quote the chat it was sent, in its message and in its
 //! metadata (`flagged_input`, `patterns`, `raw`). So this is an allowlist:
 //!
-//! - Codes, the limit, the upstream's name and the wait are always kept. A
-//!   code must look like one, so a sentence in its place is dropped.
+//! - Codes, the parameter, the limit, the upstream's name and the wait are
+//!   always kept. A code must look like one, so a sentence in its place is
+//!   dropped.
 //! - The message is kept only for statuses about the account, a limit or the
 //!   model. The provider writes those before or without reading the input.
 //! - The answer itself is only available through [`ProviderReason::answer`].
@@ -32,6 +33,7 @@ const MIN_KEY: usize = 8;
 #[derive(Default)]
 pub struct ProviderReason {
     code: Option<String>,
+    param: Option<String>,
     limit_source: Option<String>,
     error_type: Option<String>,
     blocked_by: Option<&'static str>,
@@ -60,23 +62,35 @@ impl ProviderReason {
         answer: &str,
         api_key: &str,
     ) -> Self {
+        // As it is, and as JSON writes it, with `/` escaped or not.
+        let key_json = Value::from(api_key).to_string();
+        let key_json = key_json.trim_matches('"');
         let clean = |text: &str| {
             if api_key.len() < MIN_KEY {
-                text.to_owned()
-            } else {
-                text.replace(api_key, "<key>")
+                return text.to_owned();
             }
+            text.replace(api_key, "<key>")
+                .replace(key_json, "<key>")
+                .replace(&key_json.replace('/', "\\/"), "<key>")
         };
         let code = |value: &Value| match value {
             Value::Number(number) => Some(number.to_string()),
-            Value::String(text) => Some(clean(text)).filter(|text| is_code(text)),
+            Value::String(text) => Some(clean(text)).filter(|text| is_code(text, "")),
             _ => None,
         };
+        // Can be a path like `tools[3].function.parameters`.
+        let param = |value: &Value| Some(clean(value.as_str()?)).filter(|text| is_code(text, "[]"));
         let text = |value: &Value, max| {
             let text = clean(value.as_str()?.trim());
             (!text.is_empty()).then(|| truncate_for_echo(&text, max))
         };
         let metadata = &error["metadata"];
+        // The upstream's own answer. Its message can quote the request.
+        let raw: Value = metadata["raw"]
+            .as_str()
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        let raw = &raw["error"];
         // `type` is where OpenAI and its clones put it.
         let error_type = code(&metadata["error_type"]).or_else(|| code(&error["type"]));
         // A missing image is named by its URL, which can come from chat.
@@ -84,10 +98,12 @@ impl ProviderReason {
             .as_ref()
             .is_some_and(|error_type| error_type.starts_with("image_"));
         let message = (matches!(status, 401 | 402 | 404 | 429) && !about_input)
-            .then(|| text(&error["message"], MAX_MESSAGE))
+            // Some providers send just a string.
+            .then(|| text(&error["message"], MAX_MESSAGE).or_else(|| text(error, MAX_MESSAGE)))
             .flatten();
         Self {
             code: code(&error["code"]),
+            param: param(&error["param"]).or_else(|| param(&raw["param"])),
             limit_source: code(&metadata["limit_source"]),
             error_type,
             // OpenRouter names neither of them, but only they have these.
@@ -100,7 +116,7 @@ impl ProviderReason {
             },
             provider_name: text(&metadata["provider_name"], MAX_NAME)
                 .or_else(|| text(&body["provider"], MAX_NAME)),
-            provider_code: code(&metadata["provider_code"]),
+            provider_code: code(&metadata["provider_code"]).or_else(|| code(&raw["code"])),
             retry_after: retry_after(headers, metadata),
             should_retry: header(headers, "x-should-retry"),
             message,
@@ -114,6 +130,16 @@ impl ProviderReason {
         &self.answer
     }
 
+    /// Whether the content of the prompt was refused, not the key or the
+    /// account.
+    pub fn is_content_block(&self) -> bool {
+        self.blocked_by.is_some()
+            || matches!(
+                self.error_type.as_deref(),
+                Some("content_policy_violation" | "refusal")
+            )
+    }
+
     /// Whether both are the same trouble. The wait and the message hold
     /// numbers that change. OpenRouter may try another upstream each time, so
     /// it only counts whether there was one.
@@ -121,6 +147,7 @@ impl ProviderReason {
         let from_upstream =
             |reason: &Self| reason.provider_name.is_some() || reason.provider_code.is_some();
         self.code == other.code
+            && self.param == other.param
             && self.limit_source == other.limit_source
             && self.error_type == other.error_type
             && self.blocked_by == other.blocked_by
@@ -138,11 +165,12 @@ impl From<String> for ProviderReason {
     }
 }
 
-fn is_code(text: &str) -> bool {
+/// `also` are characters it may hold besides those of a normal code.
+fn is_code(text: &str, also: &str) -> bool {
     (1..=MAX_NAME).contains(&text.len())
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        && text.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || b"_-.".contains(&b) || also.as_bytes().contains(&b)
+        })
 }
 
 fn header<T: std::str::FromStr>(headers: &HeaderMap, name: &str) -> Option<T> {
@@ -170,6 +198,7 @@ impl fmt::Display for ProviderReason {
         // Not `code`: the log redacts the value of that name.
         let fields = [
             ("error_code", self.code.clone()),
+            ("param", self.param.clone()),
             ("limit_source", self.limit_source.clone()),
             ("error_type", self.error_type.clone()),
             ("blocked_by", self.blocked_by.map(str::to_owned)),
@@ -489,6 +518,61 @@ mod tests {
         assert!(log.contains("limit_source=openrouter_new_account"), "{log}");
         assert!(!log.contains("geheimnis"), "{log}");
         assert!(!log.contains(KEY), "{log}");
+    }
+
+    /// The log of a 400 names the parameter, also behind OpenRouter.
+    #[test]
+    fn a_wrong_parameter_is_named() {
+        let raw = |error: Value| {
+            json!({"code": 400, "message": "Provider returned error", "metadata": {
+                "provider_name": "OpenAI", "raw": json!({"error": error}).to_string(),
+            }})
+        };
+        for (error, logged) in [
+            (
+                json!({"code": "unsupported_value", "param": "reasoning_effort", "message": CHAT}),
+                "error_code=unsupported_value param=reasoning_effort",
+            ),
+            (
+                raw(json!({
+                    "code": "invalid_schema", "param": "tools[3].function.parameters",
+                    "message": CHAT,
+                })),
+                "error_code=400 param=tools[3].function.parameters provider_name=\"OpenAI\" \
+                 provider_code=invalid_schema",
+            ),
+            (
+                raw(json!({"code": CHAT, "param": CHAT})),
+                "error_code=400 provider_name=\"OpenAI\"",
+            ),
+        ] {
+            let answer = json!({ "error": error }).to_string();
+            let reason = ProviderReason::new(400, &HeaderMap::new(), &answer, KEY);
+            assert_eq!(reason.to_string(), logged);
+        }
+    }
+
+    #[test]
+    fn a_key_escaped_as_json_is_cut_out() {
+        let key = "abc/def\"ghi/jkl";
+        for escaped in [r#"abc/def\"ghi/jkl"#, r#"abc\/def\"ghi\/jkl"#] {
+            let answer = format!(r#"{{"error": {{"message": "no {escaped}"}}}}"#);
+            let reason = ProviderReason::new(401, &HeaderMap::new(), &answer, key);
+            assert_eq!(reason.answer(), r#"{"error": {"message": "no <key>"}}"#);
+            assert_eq!(reason.to_string(), r#"message="no <key>""#);
+        }
+    }
+
+    #[test]
+    fn an_error_that_is_a_string_is_the_message() {
+        let answer = r#"{"error": "model 'x' not found"}"#;
+        for (status, logged) in [
+            (404, r#"message="model 'x' not found""#),
+            (400, "no reason given"),
+        ] {
+            let reason = ProviderReason::new(status, &HeaderMap::new(), answer, KEY);
+            assert_eq!(reason.to_string(), logged);
+        }
     }
 
     /// serde quotes a string that has the wrong type.

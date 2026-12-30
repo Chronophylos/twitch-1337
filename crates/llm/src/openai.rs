@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use reqwest::header::{self, HeaderValue};
 use serde::{Deserialize, Serialize};
 use tracing::field::Empty;
-use tracing::{debug, error, instrument, trace, warn};
+use tracing::{Span, debug, error, instrument, trace, warn};
 use twitch_1337_outbound::{JsonError, SendTraced as _, TracedResponse};
 
 use crate::client::LlmClient;
@@ -13,8 +13,8 @@ use crate::types::{
 };
 use crate::usage::TokenUsage;
 use crate::util::{
-    ChatOutcome, record_completion, record_prompt, reported_usage, tool_response_text,
-    truncate_for_echo, without_base64,
+    ChatOutcome, record_completion, record_prompt, record_usage, reported_usage,
+    tool_response_text, truncate_for_echo, without_base64,
 };
 
 // --- Internal serde types for OpenAI-compatible API ---
@@ -297,16 +297,10 @@ async fn read_json(response: TracedResponse, stage: &'static str) -> Result<serd
 /// JSON so a provider 5xx can be replayed. Opt-in: the body carries chat and
 /// memory. Structural fields are always logged. Images and other unbroken runs
 /// over 256 characters are cut out: put data back in before a replay.
-fn log_failed_request(
-    error: &LlmError,
-    url: &str,
-    model: &str,
-    n_messages: usize,
-    n_tools: usize,
-    req_json: &str,
-) {
+///
+/// Not the reason: whoever handles the error logs that.
+fn log_failed_request(url: &str, model: &str, n_messages: usize, n_tools: usize, req_json: &str) {
     error!(
-        ?error,
         url,
         model,
         n_messages,
@@ -404,6 +398,17 @@ impl OpenAiClient {
         })
     }
 
+    /// The model may have worked before the error, so its usage counts.
+    fn error_in_answer(&self, body: &serde_json::Value) -> Option<LlmError> {
+        let error = LlmError::in_answer(body, self.api_key())?;
+        if let Ok(usage) = ApiUsage::deserialize(&body["usage"])
+            && let Some(usage) = usage.to_token_usage()
+        {
+            record_usage(&Span::current(), &usage);
+        }
+        Some(error)
+    }
+
     /// To cut it out of what a provider answers.
     fn api_key(&self) -> &str {
         let auth = self.auth.to_str().unwrap_or_default();
@@ -450,20 +455,18 @@ impl OpenAiClient {
             .await?;
 
         if !response.status().is_success() {
-            let error = LlmError::from_response(response, self.api_key()).await;
             log_failed_request(
-                &error,
                 &url,
                 &api_request.model,
                 api_request.messages.len(),
                 0,
                 &req_json,
             );
-            return Err(error);
+            return Err(LlmError::from_response(response, self.api_key()).await);
         }
 
         let body = read_json(response, "openai chat response").await?;
-        if let Some(error) = LlmError::in_answer(&body, self.api_key()) {
+        if let Some(error) = self.error_in_answer(&body) {
             return Err(error);
         }
         let api_response: ApiResponse = serde_json::from_value(body)
@@ -548,21 +551,19 @@ impl OpenAiClient {
             .await?;
 
         if !response.status().is_success() {
-            let error = LlmError::from_response(response, self.api_key()).await;
             log_failed_request(
-                &error,
                 &url,
                 &api_request.model,
                 api_request.messages.len(),
                 api_request.tools.len(),
                 &req_json(),
             );
-            return Err(error);
+            return Err(LlmError::from_response(response, self.api_key()).await);
         }
 
         let body = read_json(response, "openai tool response").await?;
         trace!(response_body = %without_base64(&body.to_string()), "OpenAI-compatible API raw tool response");
-        if let Some(error) = LlmError::in_answer(&body, self.api_key()) {
+        if let Some(error) = self.error_in_answer(&body) {
             return Err(error);
         }
         let api_response: ApiToolResponse = serde_json::from_value(body)
@@ -792,6 +793,52 @@ mod tests {
             "{:?}",
             chat.attributes
         );
+    }
+
+    /// A provider error after the model has worked is paid for.
+    #[tokio::test]
+    async fn an_error_on_the_choice_still_reports_its_usage() {
+        use opentelemetry::trace::TracerProvider as _;
+        use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        ensure_crypto_provider();
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [{ "message": { "content": "" }, "error": { "code": 502 } }],
+                    "usage": { "prompt_tokens": 7, "completion_tokens": 3, "cost": 0.5 },
+                })),
+            )
+            .mount(&server)
+            .await;
+        let client = OpenAiClient::new("k", Some(&server.uri()), true, "open_router").unwrap();
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        let error = client
+            .chat_completion_with_tools(req_with_rounds(vec![]))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(error, LlmError::Provider { status: 502, .. }),
+            "{error:?}"
+        );
+        let spans = exporter.get_finished_spans().unwrap();
+        let chat = spans.iter().find(|s| s.name == "chat").expect("chat span");
+        let value = |key: &str| {
+            let found = chat.attributes.iter().find(|kv| kv.key.as_str() == key);
+            found.map(|kv| kv.value.to_string())
+        };
+        assert_eq!(value("gen_ai.usage.cost").as_deref(), Some("0.5"));
+        assert_eq!(value("gen_ai.usage.input_tokens").as_deref(), Some("7"));
     }
 
     fn wire_json(req: &ToolChatCompletionRequest) -> Vec<serde_json::Value> {

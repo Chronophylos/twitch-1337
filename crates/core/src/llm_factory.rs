@@ -291,11 +291,19 @@ impl LlmRegistry {
     /// resolving or mutating saved settings. Returns the provider round-trip
     /// latency; request construction and response parsing use the same clients
     /// as normal turns, including reasoning effort and service tier.
+    pub async fn test_profile(&self, prof: &AiProfile) -> Result<Duration, ProfileTestError> {
+        let result = self.send_test(prof).await;
+        if let Err(ProfileTestError::Llm(error)) = &result {
+            warn!(?error, profile = %prof.name, "AI profile test failed");
+        }
+        result
+    }
+
     #[expect(
         clippy::map_err_ignore,
         reason = "tokio Elapsed carries no information beyond the profile timeout"
     )]
-    pub async fn test_profile(&self, prof: &AiProfile) -> Result<Duration, ProfileTestError> {
+    async fn send_test(&self, prof: &AiProfile) -> Result<Duration, ProfileTestError> {
         if prof.kind == ProfileKind::Decision {
             return self.test_decision_profile(prof).await;
         }
@@ -799,6 +807,33 @@ mod tests {
         let error = listing_registry().list_models(&prof).await.unwrap_err();
         assert_eq!(error, ModelListingError::ResponseTooLarge);
         server.await.unwrap();
+    }
+
+    /// The client logs that a request failed, its caller logs why.
+    #[tokio::test]
+    async fn a_failed_test_logs_its_reason_once() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        crate::install_crypto_provider();
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({
+                "error": {"code": 429, "metadata": {"limit_source": "openrouter_new_account"}},
+            })))
+            .mount(&server)
+            .await;
+        let mut prof = p("draft", AiProvider::OpenAi, "m");
+        prof.base_url = Some(server.uri());
+        let ring = Arc::new(crate::util::log_ring::LogRing::new(10));
+        let subscriber = tracing_subscriber::registry()
+            .with(crate::util::log_ring::LogRingLayer::new(ring.clone()));
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        listing_registry().test_profile(&prof).await.unwrap_err();
+
+        let logs = format!("{:?}", ring.snapshot());
+        assert_eq!(logs.matches("status: 429").count(), 1, "{logs}");
+        assert_eq!(logs.matches("openrouter_new_account").count(), 1, "{logs}");
     }
 
     #[tokio::test]

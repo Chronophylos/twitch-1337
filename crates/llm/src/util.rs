@@ -129,12 +129,7 @@ impl ChatOutcome {
         self.finished = true;
         let span = &self.span;
         if let Some(usage) = usage {
-            span.record("gen_ai.usage.input_tokens", usage.input_tokens);
-            span.record("gen_ai.usage.output_tokens", usage.output_tokens);
-            if let Some(cost) = usage.cost_usd {
-                span.set_attribute(GEN_AI_USAGE_COST, cost);
-            }
-            usage::report(&usage);
+            record_usage(span, &usage);
         }
         if let Err(error) = result {
             span.record("error.type", error.variant_name());
@@ -150,6 +145,16 @@ impl Drop for ChatOutcome {
             self.span.set_status(Status::error("dropped"));
         }
     }
+}
+
+/// Token counts and cost on a `chat` span and to the usage hook.
+pub(crate) fn record_usage(span: &Span, usage: &TokenUsage) {
+    span.record("gen_ai.usage.input_tokens", usage.input_tokens);
+    span.record("gen_ai.usage.output_tokens", usage.output_tokens);
+    if let Some(cost) = usage.cost_usd {
+        span.set_attribute(GEN_AI_USAGE_COST, cost);
+    }
+    usage::report(usage);
 }
 
 /// Usage of a finished completion, if the provider reported it.
