@@ -493,3 +493,32 @@ async fn broken_settings_are_reported_without_their_values() {
         write(f.data.path(), name, &original);
     }
 }
+
+/// Old chat must not end up in a file, and a report needs no data dir.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_needs_a_terminal_and_report_only_the_run_file() {
+    let f = fixture(speak(0.9)).await;
+    let before = snapshot(f.data.path());
+    let file = f.run_file();
+    assert!(f.classify(&file, &["--send-to-provider"]).ok);
+    let stored = std::fs::read(&file).unwrap();
+    let run = file.to_str().unwrap();
+    let refused = f.run(&["review", run]);
+    assert!(!refused.ok && refused.out.contains("only runs on a terminal"));
+    let full = f.run(&["report", run]);
+    assert!(
+        full.ok && full.out.contains("Not judged, cooldown: 2"),
+        "{}",
+        full.out
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_aurora-replay"))
+        .args(["report", run, "--target", "80"])
+        .output()
+        .unwrap();
+    let alone = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success() && alone.contains("Custom (80% right)"));
+    assert!(alone.contains("no --data-dir"), "{alone}");
+    assert_eq!(f.requests().await.len(), 6);
+    assert_eq!(std::fs::read(&file).unwrap(), stored);
+    assert_eq!(snapshot(f.data.path()), before);
+}
