@@ -20,6 +20,9 @@ impl UserFacing for WriteError {
             WriteError::Full { limit, actual } => {
                 format!("exceeds byte cap ({actual} bytes, cap {limit})")
             }
+            WriteError::WatchlistFull { available, actual } => {
+                format!("the Watchlist text has {actual} bytes, {available} are available")
+            }
             WriteError::ScratchFull => "scratch collection full".to_owned(),
             WriteError::InvalidSlug => "invalid slug".to_owned(),
             WriteError::ReservedSlug => "reserved slug".to_owned(),

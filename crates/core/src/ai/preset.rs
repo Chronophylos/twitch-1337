@@ -206,7 +206,9 @@ pub struct PromptContext<'a> {
     pub agent: &'a str,
     pub channel: &'a str,
     pub date: &'a str,
-    pub speaker: Speaker<'a>,
+    /// Who asked. `None` in a Proactive Turn, which has `observed` instead.
+    pub speaker: Option<Speaker<'a>>,
+    pub observed: Option<Observed<'a>>,
     pub message: TriggerMessage<'a>,
     pub persona: Persona<'a>,
     pub limits: Limits,
@@ -221,6 +223,14 @@ pub struct Speaker<'a> {
     pub display: &'a str,
     pub user_id: &'a str,
     pub role: &'a str,
+}
+
+/// What a Proactive Turn starts from. The message itself is `message.text`.
+pub struct Observed<'a> {
+    pub author: &'a str,
+    /// Fenced. Empty without one.
+    pub watchlist: &'a str,
+    pub watchlist_bytes: usize,
 }
 
 pub struct TriggerMessage<'a> {
@@ -311,17 +321,28 @@ impl PromptContext<'_> {
                 agent => p.agent,
             }
         });
+        let speaker = self.speaker.as_ref().map(|s| {
+            context! {
+                login => s.login,
+                display => s.display,
+                user_id => s.user_id,
+                role => s.role,
+            }
+        });
+        let observed = self.observed.as_ref().map(|o| {
+            context! {
+                author => o.author,
+                watchlist => o.watchlist,
+                watchlist_bytes => o.watchlist_bytes,
+            }
+        });
         // Volatile first: on a key collision the earlier map wins, and the
         // volatile `inject` is the superset.
         context! {
             ..context! {
                 date => self.date,
-                speaker => context! {
-                    login => self.speaker.login,
-                    display => self.speaker.display,
-                    user_id => self.speaker.user_id,
-                    role => self.speaker.role,
-                },
+                speaker => speaker,
+                observed => observed,
                 message => context! {
                     text => self.message.text,
                     reply_to => reply_to,
@@ -349,12 +370,13 @@ mod tests {
             agent,
             channel: "chan",
             date: "2026-09-15",
-            speaker: Speaker {
+            speaker: Some(Speaker {
                 login: "alice",
                 display: "Alice",
                 user_id: "1",
                 role: "regular",
-            },
+            }),
+            observed: None,
             message: TriggerMessage {
                 text: "hi",
                 reply_to: None,
@@ -395,6 +417,7 @@ mod tests {
             "emote_stats",
             "track_shipment",
             "run_bash",
+            "run_command",
             "web_search",
         ]
     }
@@ -487,7 +510,12 @@ mod tests {
         c.inject.memory_index = "VOLATILE-INDEX";
         c.inject.scratch = "VOLATILE-SCRATCH";
         c.inject.emote_block = "VOLATILE-EMOTES";
-        c.speaker.login = "VOLATILE-SPEAKER";
+        c.speaker = Some(Speaker {
+            login: "VOLATILE-SPEAKER",
+            display: "",
+            user_id: "",
+            role: "",
+        });
         c.message.text = "VOLATILE-TRIGGER";
         c.date = "VOLATILE-DATE";
         let msgs = preset().render(&c).expect("render");

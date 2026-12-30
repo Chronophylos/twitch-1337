@@ -861,7 +861,7 @@ async fn malformed_media_size_returns_400_and_keeps_saved_value() {
     }
 }
 
-const BYTE_SIZE_PATHS: [&str; 10] = [
+const BYTE_SIZE_PATHS: [&str; 11] = [
     "ai.media.max_image_size",
     "ai.media.max_pdf_size",
     "ai.media.max_audio_size",
@@ -871,11 +871,12 @@ const BYTE_SIZE_PATHS: [&str; 10] = [
     "ai.memory.lore_bytes",
     "ai.memory.user_bytes",
     "ai.memory.scratch_bytes",
+    "ai.memory.watchlist_bytes",
     "ai.memory.inject_byte_budget",
 ];
 
 /// #640: a 0 byte-size limit rejects every fetch or memory write, so each of
-/// the ten byte-size knobs must refuse 0 with a field error and keep the
+/// the byte-size knobs must refuse 0 with a field error and keep the
 /// stored settings untouched.
 #[tokio::test]
 async fn zero_byte_size_returns_400_with_field_error() {

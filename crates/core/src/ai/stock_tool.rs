@@ -136,6 +136,7 @@ impl AiTool for StockTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             // Each call costs up to three Finnhub requests against the 60
             // calls/min free tier.
             limit: Limit::PerTurn(3),

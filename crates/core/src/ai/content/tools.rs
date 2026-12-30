@@ -36,6 +36,7 @@ pub(crate) const READ_URL_INFO: ViewerToolInfo = ViewerToolInfo {
 fn rules(web: &ContentToolExecutor, public: ViewerToolInfo) -> ToolRules {
     ToolRules {
         audience: Audience::Both,
+        needs_viewer: false,
         limit: Limit::Shared(WEB_LIMIT, web.max_rounds()),
         on_shutdown: OnShutdown::Drop,
         public: Some(public),

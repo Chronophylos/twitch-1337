@@ -34,6 +34,7 @@ impl AiTool for SearchEmotesTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Both,
+            needs_viewer: false,
             limit: Limit::None,
             // A search can wait on 7TV to refresh the catalog.
             on_shutdown: OnShutdown::Drop,

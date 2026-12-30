@@ -168,9 +168,10 @@ _Avoid_: state (reserved for the persisted flight record), volatile state,
 working memory, cache.
 
 **Watchlist**:
-A bounded Scratch note describing what Aurora currently wants to notice in chat.
-Aurora owns it and can revise or clear it in any of her Turns. The Dreamer
-curates it during the Ritual. It never overrides Hard Policy.
+A bounded Scratch note, `aurora-watchlist`, describing what Aurora currently
+wants to notice in chat. Aurora owns it and can revise or clear it in any of her
+Turns. The Dreamer curates it during the Ritual. A note by anyone else under
+that name is not the Watchlist. It never overrides Hard Policy.
 _Avoid_: interest profile, trigger list, policy.
 
 **Transcript**:

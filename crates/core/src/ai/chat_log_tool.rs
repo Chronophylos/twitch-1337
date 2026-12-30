@@ -99,6 +99,7 @@ impl AiTool for SearchChatTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Both,
+            needs_viewer: false,
             limit: Limit::None,
             on_shutdown: OnShutdown::Finish,
             public: Some(SEARCH_CHAT_INFO),
@@ -106,7 +107,7 @@ impl AiTool for SearchChatTool {
     }
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
-        execute_search_chat(&self.0, turn.input.agent, turn.nonce, call)
+        execute_search_chat(&self.0, turn.input.agent(), turn.nonce, call)
             .await
             .content
     }
@@ -123,6 +124,7 @@ impl AiTool for SearchChatArchiveTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Both,
+            needs_viewer: false,
             // Each call costs a ~1.5 s third-party request; enough to search,
             // page back and read the day around a hit.
             limit: Limit::PerTurn(4),

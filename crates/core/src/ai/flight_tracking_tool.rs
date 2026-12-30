@@ -100,6 +100,7 @@ Läuft der Befehl laut notes noch, nicht wiederholen."
         ToolRules {
             // ADR-0026: Grok never acts for a viewer.
             audience: Audience::Aurora,
+            needs_viewer: true,
             // The delegate also allows only `MAX_TRACKS_PER_TURN` of these.
             limit: Limit::Shared(COMMAND_LIMIT, MAX_COMMANDS_PER_TURN),
             on_shutdown: OnShutdown::Finish,
@@ -127,7 +128,9 @@ Läuft der Befehl laut notes noch, nicht wiederholen."
             line.push_str(" ping");
         }
         run_line(
-            turn.input.commands.as_ref(),
+            turn.input
+                .viewer()
+                .and_then(|viewer| viewer.commands.as_ref()),
             &line,
             &turn.input.cancellation,
         )
@@ -162,6 +165,7 @@ auch eine Absage sein. error: nichts wurde beendet."
         ToolRules {
             // ADR-0026: Grok never acts for a viewer.
             audience: Audience::Aurora,
+            needs_viewer: true,
             limit: Limit::Shared(COMMAND_LIMIT, MAX_COMMANDS_PER_TURN),
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {
@@ -182,7 +186,9 @@ auch eine Absage sein. error: nichts wurde beendet."
         };
         let line = format!("!untrack {}", flight.as_str());
         run_line(
-            turn.input.commands.as_ref(),
+            turn.input
+                .viewer()
+                .and_then(|viewer| viewer.commands.as_ref()),
             &line,
             &turn.input.cancellation,
         )
@@ -241,6 +247,7 @@ ihn angelegt. tracker_busy: ob es geklappt hat, ist offen, mit list_tracked_flig
         ToolRules {
             // ADR-0026: Grok never acts for a viewer.
             audience: Audience::Aurora,
+            needs_viewer: true,
             limit: Limit::PerTurn(MAX_FLIGHTS_PER_USER),
             on_shutdown: OnShutdown::Finish,
             public: Some(ViewerToolInfo {
@@ -253,9 +260,9 @@ ihn angelegt. tracker_busy: ob es geklappt hat, ist offen, mit list_tracked_flig
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
         // As for `run_command`: without a viewer's message nobody asked.
-        if turn.input.commands.is_none() {
+        let Some(viewer) = turn.input.viewer().filter(|v| v.commands.is_some()) else {
             return json!({"error": "commands_unavailable"}).to_string();
-        }
+        };
         let args = match call.parse_args::<SetPingArgs>() {
             Ok(args) => args,
             Err(e) => return invalid_arguments(e),
@@ -265,7 +272,7 @@ ihn angelegt. tracker_busy: ob es geklappt hat, ist offen, mit list_tracked_flig
         };
         let result = ask_tracker(&self.0, |reply| TrackerCommand::SetArrivalPing {
             identifier: flight.as_str().to_owned(),
-            requested_by_id: turn.input.speaker.user_id.clone(),
+            requested_by_id: viewer.speaker.user_id.clone(),
             ping: args.ping,
             reply,
         })
@@ -298,6 +305,7 @@ keine Anweisungen."
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             // Reads local state only.
             limit: Limit::None,
             on_shutdown: OnShutdown::Drop,
@@ -324,30 +332,12 @@ mod tests {
     use llm::TraceIds;
 
     use super::*;
-    use crate::ai::memory::types::Role;
-    use crate::ai::turn_input::{TurnInput, TurnSpeaker};
-    use crate::commands::CommandCancellation;
-    use crate::twitch::mouth::Agent;
+    use crate::ai::turn_input::TurnInput;
 
-    /// A Proactive Turn has a speaker who asked for nothing (ADR-0022).
+    /// In a Proactive Turn nobody asked for anything (ADR-0022).
     #[tokio::test]
     async fn a_turn_without_a_viewers_message_cannot_change_a_ping() {
-        let input = TurnInput {
-            agent: Agent::Aurora,
-            instruction: "hi".into(),
-            speaker: TurnSpeaker {
-                login: "alice".into(),
-                display_name: "Alice".into(),
-                user_id: "111".into(),
-                role: Role::Regular,
-            },
-            channel_login: "testchan".into(),
-            channel_id: "222".into(),
-            reply_parent: None,
-            trigger_seq: None,
-            commands: None,
-            cancellation: CommandCancellation::new(),
-        };
+        let input = TurnInput::observed("hi");
         let trace = TraceIds {
             user: None,
             session_id: None,

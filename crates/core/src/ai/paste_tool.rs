@@ -103,6 +103,7 @@ Leerzeichen drumherum. Den Link nie in Memory schreiben. error: es gibt keinen P
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             // One paste, and one retry: a refused call counts too.
             limit: Limit::PerTurn(2),
             on_shutdown: OnShutdown::Finish,
@@ -313,9 +314,7 @@ mod tests {
 
     use super::*;
     use crate::ai::content::client::public_service_client;
-    use crate::ai::memory::types::Role;
-    use crate::ai::turn_input::{TurnInput, TurnSpeaker};
-    use crate::commands::CommandCancellation;
+    use crate::ai::turn_input::TurnInput;
     use crate::settings::Settings;
     use crate::twitch::mouth::Agent;
 
@@ -340,22 +339,7 @@ mod tests {
             http: public_service_client().unwrap(),
             settings: SettingsHandle::from_settings(settings),
         };
-        let input = TurnInput {
-            agent: Agent::Aurora,
-            instruction: "hi".into(),
-            speaker: TurnSpeaker {
-                login: "alice".into(),
-                display_name: "Alice".into(),
-                user_id: "111".into(),
-                role: Role::Regular,
-            },
-            channel_login: "testchan".into(),
-            channel_id: "222".into(),
-            reply_parent: None,
-            trigger_seq: None,
-            commands: None,
-            cancellation: CommandCancellation::new(),
-        };
+        let input = TurnInput::asked(Agent::Aurora, "hi");
         let call = ToolCall {
             id: "c1".into(),
             name: CREATE_PASTE_TOOL_NAME.into(),

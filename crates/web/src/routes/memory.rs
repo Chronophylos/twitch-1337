@@ -926,7 +926,13 @@ async fn save_kind(
                 Some(form.body.len()),
             );
             flash::set(cookies, &format!("{label} saved"));
-            Ok(Redirect::to(&redirect_to).into_response())
+            // Saving an empty Watchlist deletes it.
+            let target = if new_mtime == 0 {
+                cancel_url
+            } else {
+                &redirect_to
+            };
+            Ok(Redirect::to(target).into_response())
         }
         Ok(WriteOutcome::Conflict {
             current_body,
@@ -1127,12 +1133,13 @@ async fn save_scratch(
     validate_scratch_slug(&slug).map_err(|_| slug_err())?;
     let redirect = format!("/memory/scratch/{slug}");
     let delete_url = format!("/memory/scratch/{slug}/delete");
-    let cap = state.memory_store.caps().scratch_bytes;
+    let kind = FileKind::Scratch { slug: slug.clone() };
+    let cap = state.memory_store.caps().limit_for(&kind);
     save_kind(
         &state,
         &session,
         &cookies,
-        FileKind::Scratch { slug: slug.clone() },
+        kind,
         format!("scratch {slug}"),
         slug,
         form,

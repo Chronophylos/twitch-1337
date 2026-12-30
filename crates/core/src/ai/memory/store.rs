@@ -15,7 +15,8 @@ use tracing::{info, warn};
 
 use crate::ai::memory::frontmatter;
 use crate::ai::memory::sanitize::{SlugError, normalize_display_name};
-use crate::ai::memory::types::{Caps, FileKind, Frontmatter, MemoryFile};
+use crate::ai::memory::types::{Caps, FileKind, Frontmatter, MemoryFile, WATCHLIST_SLUG};
+use crate::ai::memory::writer::AURORA_ID;
 use crate::settings::SettingsHandle;
 use crate::util::persist::atomic_write_bytes_async;
 
@@ -309,6 +310,17 @@ impl MemoryStore {
         .map_err(WriteError::Io)
     }
 
+    /// Aurora's Watchlist. `None` without one, also when the note with this name
+    /// belongs to someone else.
+    pub async fn watchlist(&self) -> Result<Option<MemoryFile>> {
+        let kind = FileKind::Scratch {
+            slug: WATCHLIST_SLUG.to_owned(),
+        };
+        let file = self.read_kind(&kind).await?;
+        let is_hers = file.frontmatter.created_by.as_deref() == Some(AURORA_ID);
+        Ok(is_hers.then_some(file))
+    }
+
     /// Read a file together with its concurrency token. Under the write lock,
     /// so an old body never carries the token of a newer write.
     pub async fn read_with_mtime(&self, kind: &FileKind) -> Result<(MemoryFile, Mtime)> {
@@ -543,6 +555,9 @@ impl MemoryStore {
 
     /// `created_by_override`: `Some(non_empty)` replaces the on-disk
     /// `created_by`; `Some("")` and `None` both fall back to preserve-or-init.
+    ///
+    /// A note named [`WATCHLIST_SLUG`] never changes its owner, and a new one is
+    /// Aurora's. Hers has its own cap, and an empty text deletes it.
     async fn write_scratch_inner(
         &self,
         kind: &FileKind,
@@ -560,7 +575,8 @@ impl MemoryStore {
         // dashboard, and the dreamer all funnel through this method, so the
         // slug rule lives here rather than at any one call site.
         validate_scratch_slug(slug).map_err(slug_write_err)?;
-        let limit = self.caps().scratch_bytes;
+        let caps = self.caps();
+        let limit = caps.scratch_bytes;
 
         let rel = kind.relative_path();
         let abs = self.inner.memories_dir.join(&rel);
@@ -574,10 +590,24 @@ impl MemoryStore {
             .as_deref()
             .and_then(|raw| frontmatter::parse(raw).ok())
             .and_then(|(fm, _)| fm.created_by);
-        let created_by = match created_by_override {
-            Some(s) if !s.is_empty() => Some(s.to_string()),
-            _ => prior_created_by.or_else(|| creator_user_id.map(std::string::ToString::to_string)),
+        let created_by = if slug == WATCHLIST_SLUG {
+            if is_new {
+                Some(AURORA_ID.to_owned())
+            } else {
+                prior_created_by
+            }
+        } else {
+            match created_by_override {
+                Some(s) if !s.is_empty() => Some(s.to_string()),
+                _ => prior_created_by
+                    .or_else(|| creator_user_id.map(std::string::ToString::to_string)),
+            }
         };
+        let is_watchlist = slug == WATCHLIST_SLUG && created_by.as_deref() == Some(AURORA_ID);
+        if is_watchlist && body.trim().is_empty() {
+            remove_if_exists(&abs).await?;
+            return Ok(());
+        }
 
         let fm = Frontmatter {
             updated_at: Timestamp::now(),
@@ -588,6 +618,16 @@ impl MemoryStore {
             links: BTreeMap::new(),
         };
         let raw = frontmatter::emit(&fm, body);
+        if is_watchlist {
+            let frontmatter = raw.len() - body.len();
+            let available = caps.watchlist_bytes.min(limit.saturating_sub(frontmatter));
+            if body.len() > available {
+                return Err(WriteError::WatchlistFull {
+                    available,
+                    actual: body.len(),
+                });
+            }
+        }
         if raw.len() > limit {
             tracing::warn!(
                 path = %rel.display(),
@@ -693,6 +733,13 @@ impl MemoryStore {
                     current_mtime: current,
                 });
             }
+        }
+
+        if matches!(&kind, FileKind::Scratch { slug } if slug == WATCHLIST_SLUG)
+            && self.current_mtime(&kind).await? == 0
+        {
+            // Only Aurora starts her Watchlist; mods edit the one she has.
+            return Err(WriteError::ReservedSlug);
         }
 
         drop(g);
@@ -933,6 +980,9 @@ pub enum WriteCondition<'a> {
 pub enum WriteError {
     #[error("file_full")]
     Full { limit: usize, actual: usize },
+    /// Bytes of the text alone, unlike [`Self::Full`].
+    #[error("watchlist_full")]
+    WatchlistFull { available: usize, actual: usize },
     #[error("scratch_full")]
     ScratchFull,
     #[error("invalid_slug")]
@@ -1012,6 +1062,7 @@ mod tests {
         s.ai.memory.lore_bytes = caps.lore_bytes;
         s.ai.memory.user_bytes = caps.user_bytes;
         s.ai.memory.scratch_bytes = caps.scratch_bytes;
+        s.ai.memory.watchlist_bytes = caps.watchlist_bytes;
         s.ai.memory.max_scratch_files = caps.max_scratch_files;
         SettingsHandle::from_settings(s)
     }
@@ -1659,5 +1710,37 @@ mod tests {
 
         let err = store.delete_scratch("legacy-2026-05-08").await.unwrap_err();
         assert!(matches!(err, WriteError::InvalidSlug));
+    }
+
+    /// The smaller of the two caps counts, and the note takes a Scratch slot.
+    #[tokio::test]
+    async fn the_watchlist_shares_the_scratch_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = handle_with_caps(Caps {
+            scratch_bytes: 100,
+            max_scratch_files: 1,
+            ..Caps::default()
+        });
+        let store = MemoryStore::open(dir.path(), handle).await.unwrap();
+        let watchlist = FileKind::Scratch {
+            slug: WATCHLIST_SLUG.into(),
+        };
+        let write = async |body: &str| store.write_scratch(&watchlist, body, None).await;
+        let Err(WriteError::WatchlistFull { available, .. }) = write(&"x".repeat(101)).await else {
+            panic!("over the cap");
+        };
+        // The number has to be right: the next try uses it.
+        assert!(matches!(
+            write(&"x".repeat(available + 1)).await,
+            Err(WriteError::WatchlistFull { .. })
+        ));
+        write(&"x".repeat(available)).await.unwrap();
+        let other = FileKind::Scratch {
+            slug: "quiz".into(),
+        };
+        assert!(matches!(
+            store.write_scratch(&other, "x", Some("1")).await,
+            Err(WriteError::ScratchFull)
+        ));
     }
 }

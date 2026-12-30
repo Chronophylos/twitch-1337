@@ -22,6 +22,9 @@
     {% call m::bytesize_row("ai_memory", self.knob("ai.memory.scratch_bytes"),
        "Hard cap on each per-scratch file.",
        current.ai.memory.scratch_bytes, defaults.ai.memory.scratch_bytes) %}{% endcall %}
+    {% call m::bytesize_row("ai_memory", self.knob("ai.memory.watchlist_bytes"),
+       "Hard cap on the text of Aurora's Watchlist, the scratch note aurora-watchlist.",
+       current.ai.memory.watchlist_bytes, defaults.ai.memory.watchlist_bytes) %}{% endcall %}
     {% call m::bytesize_row("ai_memory", self.knob("ai.memory.inject_byte_budget"),
        "Total memory bytes injected into a single !ai prompt.",
        current.ai.memory.inject_byte_budget, defaults.ai.memory.inject_byte_budget) %}{% endcall %}

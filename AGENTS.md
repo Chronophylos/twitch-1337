@@ -193,6 +193,7 @@ Only when needed: a prompt section in `preset.ron`, opened with `{% if "<tool>" 
 The compiler makes you write every field of `ToolRules`, but only a review catches a wrong value:
 
 - `audience`: `Both` also gives the tool to Grok.
+- `needs_viewer`: `false` on a tool that acts as the viewer or on something of theirs lets a Proactive Turn act for someone who never asked (ADR-0022).
 - `limit`: `Limit::None` on a paid or rate-limited service lets one Turn use it up.
 - `on_shutdown`: `Drop` cuts a running call, so never use it on a tool that writes.
 - `public`: `None` hides the tool from `/commands`; a Viewer-Facing Tool needs its public text here.

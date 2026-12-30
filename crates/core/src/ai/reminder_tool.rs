@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::ai::toolbox::{
-    AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
+    self, AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
 };
 use crate::ai::turn_input::TurnSpeaker;
 use crate::reminders::{
@@ -37,6 +37,7 @@ impl AiTool for SetReminderTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: true,
             // The store limits Reminders per setter.
             limit: Limit::None,
             on_shutdown: OnShutdown::Finish,
@@ -49,9 +50,13 @@ impl AiTool for SetReminderTool {
     }
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
+        // A Reminder belongs to the person who asked for it.
+        let Some(viewer) = turn.input.viewer() else {
+            return toolbox::msg::UNKNOWN_TOOL.to_owned();
+        };
         execute_set_reminder(
             &self.reminders,
-            &turn.input.speaker,
+            &viewer.speaker,
             turn.recent_users,
             &self.bot_username,
             &self.echo,

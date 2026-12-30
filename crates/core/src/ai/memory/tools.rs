@@ -16,7 +16,7 @@ use crate::ai::memory::sanitize::{
     validate_scratch_slug, write_path_to_kind,
 };
 use crate::ai::memory::store::{MemoryStore, UserIdentity, WriteError};
-use crate::ai::memory::types::FileKind;
+use crate::ai::memory::types::{FileKind, Role};
 use crate::ai::memory::writer::{SheetState, Target, Writer};
 use crate::pronouns::PronounsClient;
 
@@ -34,6 +34,10 @@ pub mod msg {
         "scratch_full: the maximum number of scratch files already exists";
     pub const NOT_OWNER: &str =
         "permission_denied: regulars may only overwrite or delete scratch files they created";
+    pub const NOT_YOURS: &str =
+        "permission_denied: this note belongs to someone else, leave it as it is";
+    pub const DENY_PROACTIVE: &str = "nobody asked you, so SOUL.md and LORE.md stay as they are";
+    pub const DENY_NEW_SHEET: &str = "you can only update user files that already exist";
     pub const DENY_SOUL: &str = "SOUL.md is rewritten only by the daily dreamer ritual";
     pub const DENY_LORE: &str = "editing LORE.md requires moderator or higher";
     pub const DENY_OTHER_USER: &str = "regulars may only edit their own user memory file";
@@ -54,6 +58,13 @@ pub mod msg {
         format!(
             "file_full: the file is {actual} bytes with frontmatter, cap is {limit}. \
              Rewrite it under the cap without dropping facts you can compress instead."
+        )
+    }
+
+    pub fn watchlist_full(actual: impl Display, available: impl Display) -> String {
+        format!(
+            "file_full: the Watchlist text is {actual} bytes, {available} are available. \
+             Shorten it and write it again; nothing was changed."
         )
     }
 
@@ -91,13 +102,22 @@ fn map_slug_err(err: SlugError) -> String {
     }
 }
 
-fn map_write_err(err: WriteError) -> String {
+fn map_write_err(err: WriteError, writer: &Writer) -> String {
     match err {
         WriteError::Full { limit, actual } => msg::file_full(actual, limit),
+        WriteError::WatchlistFull { available, actual } => msg::watchlist_full(actual, available),
         WriteError::ScratchFull => msg::SCRATCH_FULL.into(),
         WriteError::InvalidSlug => msg::INVALID_SLUG.into(),
         WriteError::ReservedSlug => msg::RESERVED_SLUG.into(),
-        WriteError::NotOwner => msg::NOT_OWNER.into(),
+        WriteError::NotOwner => match writer {
+            Writer::Viewer {
+                role: Role::Regular,
+                ..
+            } => msg::NOT_OWNER.into(),
+            Writer::Viewer { .. } | Writer::Dreamer | Writer::Aurora { .. } => {
+                msg::NOT_YOURS.into()
+            }
+        },
         WriteError::Gone => msg::SHEET_GONE.into(),
         // Only the dashboard sets identity overrides; kept for exhaustiveness.
         WriteError::InvalidField { field } => msg::invalid_field(field),
@@ -268,10 +288,18 @@ impl MemoryExecutor {
     }
 
     /// The tool result for a store call that took a quota slot.
-    fn finish_write(&self, result: Result<(), WriteError>) -> String {
+    fn finish_write(&self, kind: &FileKind, result: Result<(), WriteError>) -> String {
         match result {
             Ok(()) => {
                 self.applied.fetch_add(1, Ordering::SeqCst);
+                if let Writer::Aurora { turn_id } = &self.opts.writer {
+                    // Nobody asked for it, so it must be possible to trace.
+                    tracing::info!(
+                        memory.kind = kind.metric_label(),
+                        ai.turn.session_id = %turn_id,
+                        "Aurora changed a memory file in a Proactive Turn"
+                    );
+                }
                 "ok".into()
             }
             Err(e) => {
@@ -279,7 +307,7 @@ impl MemoryExecutor {
                     // A denied write is not a write: hand the quota slot back.
                     self.write_count.fetch_sub(1, Ordering::SeqCst);
                 }
-                map_write_err(e)
+                map_write_err(e, &self.opts.writer)
             }
         }
     }
@@ -337,6 +365,7 @@ impl MemoryExecutor {
             pronouns: pronouns.as_deref(),
         };
         self.finish_write(
+            &kind,
             self.opts
                 .store
                 .write_if(&kind, &args.body, ident, condition)
@@ -357,7 +386,11 @@ impl MemoryExecutor {
         if check_body(&args.body).is_err() {
             return msg::INVALID_BODY.into();
         }
-        let condition = match self.opts.writer.may_write(Target::Scratch) {
+        let condition = match self
+            .opts
+            .writer
+            .may_write(Writer::scratch_target(&args.slug))
+        {
             Ok(condition) => condition,
             Err(denied) => return denied,
         };
@@ -368,6 +401,7 @@ impl MemoryExecutor {
         let kind = FileKind::Scratch { slug: args.slug };
         let creator = Some(self.opts.writer.id());
         self.finish_write(
+            &kind,
             self.opts
                 .store
                 .write_scratch_if(&kind, &args.body, creator, condition)
@@ -383,7 +417,11 @@ impl MemoryExecutor {
         if let Err(e) = validate_scratch_slug(&args.slug) {
             return map_slug_err(e);
         }
-        let condition = match self.opts.writer.may_write(Target::Scratch) {
+        let condition = match self
+            .opts
+            .writer
+            .may_write(Writer::scratch_target(&args.slug))
+        {
             Ok(condition) => condition,
             Err(denied) => return denied,
         };
@@ -391,7 +429,11 @@ impl MemoryExecutor {
             return msg::WRITE_QUOTA_EXHAUSTED.into();
         }
 
+        let kind = FileKind::Scratch {
+            slug: args.slug.clone(),
+        };
         self.finish_write(
+            &kind,
             self.opts
                 .store
                 .delete_scratch_if(&args.slug, condition)
@@ -481,7 +523,7 @@ mod exec_tests {
 
     use super::*;
     use crate::ai::memory::store::MemoryStore;
-    use crate::ai::memory::types::Role;
+    use crate::ai::memory::types::{Role, WATCHLIST_SLUG};
     use crate::settings::Settings;
 
     fn test_handle() -> crate::settings::SettingsHandle {
@@ -1125,5 +1167,143 @@ mod exec_tests {
         // A later run may start a fresh sheet.
         let exec = make_executor(Role::Regular, store.clone(), 8).await;
         assert_eq!(exec.execute(&write).await.content, "ok");
+    }
+
+    /// ADR-0022, for every kind of target. The three other writers keep their
+    /// rules; what is new for them is only the Watchlist.
+    #[tokio::test]
+    async fn aurora_on_her_own_changes_only_what_is_hers_or_already_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+        let sheet = |id: &str| FileKind::User { user_id: id.into() };
+        let note = |slug: &str| FileKind::Scratch { slug: slug.into() };
+        for id in ["77", "88"] {
+            let ident = UserIdentity::default();
+            store.write(&sheet(id), "alt", ident).await.unwrap();
+        }
+        for (slug, owner) in [
+            ("hers", "aurora"),
+            ("viewers", "12345"),
+            ("night", "dreamer"),
+        ] {
+            store
+                .write_scratch(&note(slug), "alt", Some(owner))
+                .await
+                .unwrap();
+        }
+        let exec = MemoryExecutor::new(MemoryExecutorOpts {
+            store: store.clone(),
+            writer: Writer::Aurora {
+                turn_id: "t".into(),
+            },
+            max_writes_per_turn: 32,
+            readable_paths: BTreeSet::new(),
+            inject_nonce: String::new(),
+            // Bob spoke but has no sheet.
+            known_identities: HashMap::from([(
+                "99".to_owned(),
+                ("bob".to_owned(), "Bob".to_owned()),
+            )]),
+            pronouns: None,
+            existing_sheets: store.list_user_ids().await.unwrap(),
+            unseen_sheets: BTreeSet::from(["88".to_owned()]),
+        });
+        let file = |path: &str| {
+            let args = serde_json::json!({"path": path, "body": "neu"});
+            call("write_file", args)
+        };
+        let write = |slug: &str| {
+            let args = serde_json::json!({"slug": slug, "body": "neu"});
+            call("write_scratch", args)
+        };
+        let delete = |slug: &str| call("delete_scratch", serde_json::json!({"slug": slug}));
+        for (call, expected) in [
+            (file("SOUL.md"), msg::permission_denied(msg::DENY_PROACTIVE)),
+            (file("LORE.md"), msg::permission_denied(msg::DENY_PROACTIVE)),
+            (file("users/77.md"), "ok".to_owned()),
+            (file("users/88.md"), msg::sheet_not_loaded("88")),
+            (
+                file("users/99.md"),
+                msg::permission_denied(msg::DENY_NEW_SHEET),
+            ),
+            (file("users/11.md"), msg::unknown_user_id("11")),
+            (write("viewers"), msg::NOT_YOURS.to_owned()),
+            (delete("viewers"), msg::NOT_YOURS.to_owned()),
+            (write("night"), msg::NOT_YOURS.to_owned()),
+            (write("fresh"), "ok".to_owned()),
+            (write("hers"), "ok".to_owned()),
+            (delete("hers"), "ok".to_owned()),
+        ] {
+            let result = exec.execute(&call).await.content;
+            assert_eq!(result, expected, "{} {}", call.name, call.arguments);
+        }
+        let fresh = store.read_kind(&note("fresh")).await.unwrap();
+        assert_eq!(fresh.frontmatter.created_by.as_deref(), Some("aurora"));
+        assert_eq!(exec.writes(), 4);
+    }
+
+    /// Every writer edits the same Watchlist, and it stays Aurora's.
+    #[tokio::test]
+    async fn the_watchlist_is_auroras_whoever_asks() {
+        for writer in [
+            viewer("12345", Role::Regular),
+            viewer("12345", Role::Moderator),
+            Writer::Dreamer,
+            Writer::Aurora {
+                turn_id: "t".into(),
+            },
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+            let run = async |name: &str, body: Option<&str>| {
+                let exec = MemoryExecutor::new(MemoryExecutorOpts {
+                    store: store.clone(),
+                    writer: writer.clone(),
+                    max_writes_per_turn: 1,
+                    readable_paths: BTreeSet::new(),
+                    inject_nonce: String::new(),
+                    known_identities: HashMap::new(),
+                    pronouns: None,
+                    existing_sheets: BTreeSet::new(),
+                    unseen_sheets: BTreeSet::new(),
+                });
+                let args = serde_json::json!({"slug": WATCHLIST_SLUG, "body": body});
+                exec.execute(&call(name, args)).await.content
+            };
+            let text = async || Some(store.watchlist().await.unwrap()?.body);
+
+            assert_eq!(run("write_scratch", Some("Züge")).await, "ok");
+            assert_eq!(text().await.as_deref(), Some("Züge"));
+            // 513 characters, 1,026 bytes.
+            let long = "ü".repeat(513);
+            assert_eq!(
+                run("write_scratch", Some(&long)).await,
+                msg::watchlist_full(1026, 1024)
+            );
+            assert_eq!(text().await.as_deref(), Some("Züge"), "{writer:?}");
+            assert_eq!(run("write_scratch", Some(" \n")).await, "ok");
+            assert_eq!(text().await, None);
+            assert_eq!(run("write_scratch", Some("Käse")).await, "ok");
+            assert_eq!(run("delete_scratch", None).await, "ok");
+            assert_eq!(text().await, None);
+
+            // From before the name had a meaning.
+            #[expect(clippy::disallowed_methods, reason = "test seeds a foreign note")]
+            std::fs::write(
+                store.memories_dir().join("scratch/aurora-watchlist.md"),
+                "---\nupdated_at: 2026-12-01T00:00:00Z\ncreated_by: 12345\n---\nfremd",
+            )
+            .unwrap();
+            assert_eq!(text().await, None, "{writer:?}");
+            for refused in [
+                run("write_scratch", Some("neu")).await,
+                run("write_scratch", Some("")).await,
+                run("delete_scratch", None).await,
+            ] {
+                assert!(refused.starts_with("permission_denied"), "{refused}");
+            }
+            let left = store.read_scratch(WATCHLIST_SLUG).await.unwrap();
+            assert_eq!(left.body, "fremd");
+        }
     }
 }

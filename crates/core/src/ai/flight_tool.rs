@@ -30,6 +30,7 @@ impl AiTool for PlanFlightTool {
     fn rules(&self) -> ToolRules {
         ToolRules {
             audience: Audience::Aurora,
+            needs_viewer: false,
             limit: Limit::None,
             // Drops only the wait: the command task group still joins the
             // generator.

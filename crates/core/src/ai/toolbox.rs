@@ -79,10 +79,20 @@ pub trait AiTool: Send + Sync {
 #[derive(Clone, Copy, Debug)]
 pub struct ToolRules {
     pub audience: Audience,
+    /// The tool acts as the viewer who asked, or on something that is theirs. A
+    /// Proactive Turn has no such viewer, so it is not offered there and a call
+    /// anyway is refused (ADR-0022).
+    pub needs_viewer: bool,
     pub limit: Limit,
     pub on_shutdown: OnShutdown,
     /// Entry on the public `/commands` page; `None` for an internal tool.
     pub public: Option<ViewerToolInfo>,
+}
+
+impl ToolRules {
+    fn offered_in(&self, input: &TurnInput) -> bool {
+        self.audience.includes(input.agent()) && (!self.needs_viewer || input.viewer().is_some())
+    }
 }
 
 /// Which agents are offered a tool.
@@ -236,13 +246,13 @@ impl Toolbox {
     }
 
     /// The definitions for one request: `rest` first, then every tool for this
-    /// agent in [`Self::add`] order.
-    pub fn definitions(&self, agent: Agent, rest: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
+    /// Turn in [`Self::add`] order.
+    pub fn definitions(&self, input: &TurnInput, rest: Vec<ToolDefinition>) -> Vec<ToolDefinition> {
         let mut definitions = rest;
         definitions.extend(
             self.tools
                 .iter()
-                .filter(|entry| entry.tool.enabled() && entry.tool.rules().audience.includes(agent))
+                .filter(|entry| entry.tool.enabled() && entry.tool.rules().offered_in(input))
                 .map(|entry| entry.definition.clone()),
         );
         definitions
@@ -404,9 +414,6 @@ impl ToolExecutor for TurnTools<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::memory::types::Role;
-    use crate::ai::turn_input::TurnSpeaker;
-    use crate::commands::CommandCancellation;
 
     const DONE: &str = "done";
     const REST: &str = "rest";
@@ -420,6 +427,7 @@ mod tests {
     struct FakeTool {
         name: &'static str,
         audience: Audience,
+        needs_viewer: bool,
         limit: Limit,
         on_shutdown: OnShutdown,
         stops_bot: bool,
@@ -431,6 +439,7 @@ mod tests {
             Self {
                 name,
                 audience: Audience::Both,
+                needs_viewer: false,
                 limit: Limit::None,
                 on_shutdown: OnShutdown::Finish,
                 stops_bot: false,
@@ -456,6 +465,7 @@ mod tests {
         fn rules(&self) -> ToolRules {
             ToolRules {
                 audience: self.audience,
+                needs_viewer: self.needs_viewer,
                 limit: self.limit,
                 on_shutdown: self.on_shutdown,
                 public: None,
@@ -487,22 +497,7 @@ mod tests {
     }
 
     fn input(agent: Agent) -> TurnInput {
-        TurnInput {
-            agent,
-            instruction: "hi".into(),
-            speaker: TurnSpeaker {
-                login: "alice".into(),
-                display_name: "Alice".into(),
-                user_id: "111".into(),
-                role: Role::Regular,
-            },
-            channel_login: "testchan".into(),
-            channel_id: "222".into(),
-            reply_parent: None,
-            trigger_seq: None,
-            commands: None,
-            cancellation: CommandCancellation::new(),
-        }
+        TurnInput::asked(agent, "hi")
     }
 
     /// One Turn's tools, with `rest` as the tools outside the toolbox.
@@ -514,7 +509,7 @@ mod tests {
     ) -> TurnTools<'a> {
         let rest_definitions = rest_names.iter().map(|name| definition(name)).collect();
         let scope = TurnScope::new(input, &RECENT_USERS, &TRACE, "n");
-        let offered = toolbox.definitions(input.agent, rest_definitions);
+        let offered = toolbox.definitions(input, rest_definitions);
         toolbox.for_turn(scope, &offered, rest)
     }
 
@@ -549,15 +544,29 @@ mod tests {
             audience: Audience::Aurora,
             ..FakeTool::new("only_aurora")
         });
+        toolbox.add(FakeTool {
+            needs_viewer: true,
+            ..FakeTool::new("for_viewer")
+        });
         toolbox.add(FakeTool::new("ant"));
 
-        for (agent, expected) in [
-            (Agent::Aurora, vec!["memory", "zebra", "only_aurora", "ant"]),
-            (Agent::Grok, vec!["memory", "zebra", "ant"]),
+        for (input, expected) in [
+            (
+                input(Agent::Aurora),
+                vec!["memory", "zebra", "only_aurora", "for_viewer", "ant"],
+            ),
+            (
+                input(Agent::Grok),
+                vec!["memory", "zebra", "for_viewer", "ant"],
+            ),
+            (
+                TurnInput::observed("hi"),
+                vec!["memory", "zebra", "only_aurora", "ant"],
+            ),
         ] {
-            let definitions = toolbox.definitions(agent, vec![definition("memory")]);
+            let definitions = toolbox.definitions(&input, vec![definition("memory")]);
             let names: Vec<_> = definitions.iter().map(|d| d.name.as_str()).collect();
-            assert_eq!(names, expected, "{agent:?}");
+            assert_eq!(names, expected);
         }
     }
 
@@ -701,7 +710,7 @@ mod tests {
         toolbox.add(ImageTool);
         let input = input(Agent::Aurora);
         let rest = Rest::default();
-        let offered = toolbox.definitions(input.agent, Vec::new());
+        let offered = toolbox.definitions(&input, Vec::new());
         let scope = TurnScope::new(&input, &RECENT_USERS, &TRACE, "n").with_images(true);
         let tools = toolbox.for_turn(scope, &offered, &rest);
         let call = ToolCall {
