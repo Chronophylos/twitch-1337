@@ -35,14 +35,14 @@ jobs:
       # Minted last so the update scripts never run while a write token exists.
       - name: Mint data-refresh App token
         id: app-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ vars.DATA_REFRESH_APP_ID }}
           private-key: ${{ secrets.DATA_REFRESH_APP_KEY }}
           permission-contents: write
           permission-pull-requests: write
 
-      - uses: peter-evans/create-pull-request@v8.1.4
+      - uses: peter-evans/create-pull-request@v8.1.5
         with:
           token: ${{ steps.app-token.outputs.token }}
           sign-commits: true
