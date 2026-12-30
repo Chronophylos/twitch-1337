@@ -594,7 +594,7 @@ kbd {
   grid-template-columns: 144px 90px minmax(184px, 1fr) minmax(120px, 180px) minmax(100px, 1fr) minmax(120px, 1fr) minmax(172px, 260px);
 }
 .table.emotes-usage .thead, .table.emotes-usage .tr {
-  grid-template-columns: 144px minmax(156px, 1fr) minmax(120px, 180px) minmax(100px, 1fr) 90px;
+  grid-template-columns: 144px minmax(184px, 1fr) minmax(92px, 180px) minmax(100px, 1fr) 90px;
 }
 .tr.row-gap { background: oklch(0.18 0.02 280 / 0.35); }
 .tr.row-flagged { background: oklch(0.22 0.04 25 / 0.35); }

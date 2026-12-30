@@ -241,6 +241,18 @@ impl E2eSession {
         self.client.goto(&url).await.expect("goto");
     }
 
+    /// Emulate `prefers-reduced-motion: reduce` for the rest of the session.
+    pub async fn prefer_reduced_motion(&self) {
+        self.client
+            .cdp()
+            .send_raw(
+                "Emulation.setEmulatedMedia",
+                json!({ "features": [{ "name": "prefers-reduced-motion", "value": "reduce" }] }),
+            )
+            .await
+            .expect("emulate reduced motion");
+    }
+
     /// Resize the browser window (headless Chrome: the viewport).
     pub async fn set_window_size(&self, width: u32, height: u32) {
         self.client
