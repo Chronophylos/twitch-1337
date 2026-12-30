@@ -1890,6 +1890,7 @@ async fn bot_fed_pages_render_seeded_rows() {
         let (tx, rx) = tokio::sync::mpsc::channel(8);
         state.tracker_tx = Some(Arc::new(tx));
         tokio::spawn(fixtures::answer_flight_snapshots(rx));
+        fixtures::seed_volanta(state, db_dir.path());
     })
     .await;
 
@@ -1897,6 +1898,7 @@ async fn bot_fed_pages_render_seeded_rows() {
         ("/leaderboard", "lena_mit_einem_sehr_langen_namen"),
         ("/1337", "anna"),
         ("/flights", "DLH123"),
+        ("/flights", "BorisB737"),
         ("/feedback", "viewer2"),
         ("/aurora", "Message removed"),
         ("/emotes", "RatShake"),
@@ -1916,5 +1918,57 @@ async fn bot_fed_pages_render_seeded_rows() {
         assert!(problems.is_empty(), "{path}: {problems:#?}");
     }
 
+    s.close().await;
+}
+
+/// The 15s poll of `/flights` replaces both tables, but neither takes the
+/// keyboard focus away nor swallows a click that is halfway done.
+#[tokio::test]
+async fn flights_poll_keeps_focus_and_a_click_in_progress() {
+    use thirtyfour::Key;
+
+    const BUTTON: &str = "#volanta-BorisB737";
+    /// Polls once and marks the end of it.
+    const POLL: &str = "window.__polled = false; \
+         document.body.addEventListener('htmx:afterRequest', () => { \
+           setTimeout(() => { window.__polled = true; }, 50); }, { once: true }); \
+         document.dispatchEvent(new Event('visibilitychange'));";
+    let wants = |track: bool| {
+        format!("return document.querySelector('{BUTTON}').form.track.value === '{track}';")
+    };
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let s = E2eSession::start_as_owner_with(async |state| {
+        fixtures::seed_volanta(state, dir.path());
+        let mut settings = (*state.settings.load()).clone();
+        settings.cooldowns.vol = 0;
+        state.settings.store(Arc::new(settings));
+    })
+    .await;
+    s.goto("/flights").await;
+    s.wait_js(&wants(true)).await;
+
+    s.exec(&format!(
+        "const b = document.querySelector('{BUTTON}'); b.focus(); window.__old = b;"
+    ))
+    .await;
+    s.exec(POLL).await;
+    s.wait_js("return window.__polled && !window.__old.isConnected;")
+        .await;
+    let focused = format!("return document.activeElement === document.querySelector('{BUTTON}');");
+    s.wait_js(&focused).await;
+
+    s.find(BUTTON).await.send_keys(Key::Enter).await.unwrap();
+    s.wait_js(&wants(false)).await;
+    s.wait_js(&focused).await;
+
+    s.press(BUTTON).await;
+    s.exec(POLL).await;
+    s.wait_js("return window.__polled;").await;
+    s.release().await;
+    s.wait_js(&wants(true)).await;
+
+    let problems = s.problems().await;
+    assert!(problems.is_empty(), "{problems:#?}");
     s.close().await;
 }

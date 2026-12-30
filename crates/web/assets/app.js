@@ -1377,3 +1377,10 @@ for (const form of document.querySelectorAll('form.profile-form')) {
 document.body.addEventListener('htmx:beforeRequest', (evt) => {
   if (document.hidden && evt.detail.elt.matches?.('[data-poll-visible]')) evt.preventDefault();
 });
+// A poll must not replace a control between press and release (the click would
+// be lost) or while its own request runs. The next tick catches up.
+document.body.addEventListener('htmx:beforeSwap', (evt) => {
+  const { target, requestConfig } = evt.detail;
+  if (requestConfig.verb !== 'get' || !target.matches('[data-poll-visible]')) return;
+  if (target.matches(':active') || target.querySelector('.htmx-request')) evt.detail.shouldSwap = false;
+});

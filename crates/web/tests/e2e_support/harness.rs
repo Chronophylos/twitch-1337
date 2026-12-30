@@ -308,6 +308,24 @@ impl E2eSession {
         self.find(css).await.click().await.expect("click");
     }
 
+    /// Press the mouse on the element and keep holding it; see [`release`](Self::release).
+    pub async fn press(&self, css: &str) {
+        let el = self.find(css).await;
+        let chain = self.client.action_chain();
+        chain
+            .move_to_element_center(&el)
+            .click_and_hold()
+            .perform()
+            .await
+            .expect("press");
+    }
+
+    /// Release the mouse where it is.
+    pub async fn release(&self) {
+        let chain = self.client.action_chain();
+        chain.release().perform().await.expect("release");
+    }
+
     /// Pick the `<option>` with `value` in the `<select>` matching `css`.
     pub async fn select_by_value(&self, css: &str, value: &str) {
         SelectElement::new(&self.find(css).await)

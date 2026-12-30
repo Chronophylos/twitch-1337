@@ -43,7 +43,7 @@ pub enum VolantaError {
 
 /// One flight in the live feed. Every field but `id` is optional: the API is
 /// undocumented and a missing field must not drop the whole feed.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveFlight {
     pub id: String,
@@ -70,7 +70,7 @@ pub struct LiveFlight {
     pub position: Option<LivePosition>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LivePosition {
     /// Feet MSL.

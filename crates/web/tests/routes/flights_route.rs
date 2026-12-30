@@ -7,17 +7,25 @@
 
 use super::helpers;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
-use helpers::{FakeHelix, build_state_with_dirs, cookie_header, insert_session, install_crypto};
+use helpers::{
+    FakeHelix, build_state_with_dirs, cookie_header, insert_session, insert_session_as,
+    install_crypto,
+};
 use tokio::sync::mpsc;
 use tower::ServiceExt as _;
 use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
-use twitch_1337_web::auth::require_mod;
+use twitch_1337_core::aviation::volanta::VolantaHub;
+use twitch_1337_core::aviation::volanta::client::LiveFlight;
+use twitch_1337_core::aviation::volanta::state::{Track, VolantaState};
+use twitch_1337_web::auth::{Role, require_mod};
 use twitch_1337_web::routes::flights;
+use twitch_1337_web::{WebState, build_router};
 
 fn mod_helix() -> Arc<FakeHelix> {
     Arc::new(FakeHelix {
@@ -115,7 +123,7 @@ fn rows_request(sid: &str, csrf: &str, htmx: bool) -> Request<Body> {
     req.body(Body::empty()).unwrap()
 }
 
-/// The 15s poll gets only the table body plus the out-of-band count.
+/// The 15s poll gets only the tables plus the out-of-band count.
 #[tokio::test]
 async fn flights_partial_rows_via_htmx_returns_fragment() {
     install_crypto();
@@ -130,7 +138,6 @@ async fn flights_partial_rows_via_htmx_returns_fragment() {
     assert_eq!(res.headers().get(header::VARY).unwrap(), "HX-Request");
     let html = body_string(res).await;
     assert!(!html.contains("<html"), "fragment only; got {html}");
-    assert!(!html.contains("class=\"thead\""), "body only; got {html}");
     assert!(html.contains("DLH123"), "got {html}");
     assert!(html.contains(">7s<"), "fresh seen age; got {html}");
     assert!(
@@ -179,4 +186,183 @@ async fn flights_without_tracker_renders_without_polling() {
     assert_eq!(res.status(), StatusCode::OK);
     let html = body_string(res).await;
     assert!(!html.contains("hx-get=\"/flights"), "got {html}");
+}
+
+/// Who presses the button: `(role, user id, login)`.
+type Actor = (Role, &'static str, &'static str);
+const ALICE: Actor = (Role::Viewer, "1", "alice");
+const BOB: Actor = (Role::Viewer, "2", "bob");
+/// Took over the login `bob` after a rename.
+const OTHER_BOB: Actor = (Role::Viewer, "3", "bob");
+const MOD: Actor = (Role::Mod, "4", "carol");
+
+/// Volanta on, without a cooldown. Anna is flying and tracked by Bob, Emil is
+/// not flying, Nobody has no user id, and Gone left the watchlist while Bob
+/// tracked them.
+async fn volanta_state() -> (WebState, [tempfile::TempDir; 3]) {
+    install_crypto();
+    let (mut state, pings, memory) = build_state_with_dirs(mod_helix()).await;
+    let mut settings = (*state.settings.load()).clone();
+    settings.volanta.enabled = true;
+    settings.volanta.pilots = ["Anna", "Emil", "Nobody"].map(str::to_owned).into();
+    settings.cooldowns.vol = 0;
+    state.settings.store(Arc::new(settings));
+
+    let now = state.clock.now();
+    let track = |pilot: &str| Track {
+        pilot: pilot.into(),
+        requested_by: "bob".into(),
+        requested_by_id: Some("2".into()),
+        tracked_at: now,
+        flight: None,
+    };
+    let volanta = VolantaState {
+        ids: ["anna", "emil", "gone"]
+            .map(|n| (n.to_owned(), format!("id-{n}")))
+            .into(),
+        tracks: ["anna", "gone"]
+            .map(|n| (format!("id-{n}"), track(n)))
+            .into(),
+        unsaved: false,
+    };
+    let anna = LiveFlight {
+        id: "f1".into(),
+        flight_number: Some("VY1179".into()),
+        ..LiveFlight::default()
+    };
+    let live = HashMap::from([("id-anna".to_owned(), anna)]);
+    let dir = tempfile::tempdir().unwrap();
+    state.volanta = Arc::new(VolantaHub::for_tests(dir.path(), volanta, Some(live), now));
+    (state, [pings, memory, dir])
+}
+
+/// The login that tracks `pilot`.
+async fn tracked_by(state: &WebState, pilot: &str) -> Option<String> {
+    let views = state
+        .volanta
+        .pilots(&[pilot.to_owned()], state.clock.now())
+        .await;
+    views[0].track.as_ref().map(|t| t.requested_by.clone())
+}
+
+/// Posts the wanted state; `csrf` replaces the valid token.
+async fn press(
+    state: &WebState,
+    (role, id, login): Actor,
+    pilot: &str,
+    track: bool,
+    htmx: bool,
+    csrf: Option<&str>,
+) -> axum::http::Response<Body> {
+    let (sid, cookie, token) = insert_session_as(state, id, login, role);
+    let mut req = Request::post("/flights/volanta")
+        .header(header::COOKIE, cookie_header(&sid, &cookie))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if htmx {
+        req = req.header("HX-Request", "true");
+    }
+    let body = format!(
+        "_csrf={}&pilot={pilot}&track={track}",
+        csrf.unwrap_or(&token)
+    );
+    build_router(state.clone())
+        .oneshot(req.body(Body::from(body)).unwrap())
+        .await
+        .unwrap()
+}
+
+/// The rights of `!vol track` and `!vol untrack`, and a wanted state that a
+/// second press does not undo. The steps share one state.
+#[tokio::test]
+async fn volanta_button_follows_chat_rights_and_sets_the_wanted_state() {
+    let (state, _dirs) = volanta_state().await;
+    for (step, actor, pilot, track, status, by) in [
+        ("someone else's", ALICE, "Anna", false, 403, Some("bob")),
+        (
+            "same login, other user",
+            OTHER_BOB,
+            "Anna",
+            false,
+            403,
+            Some("bob"),
+        ),
+        ("already tracked", ALICE, "Anna", true, 200, Some("bob")),
+        ("their own", BOB, "Anna", false, 200, None),
+        ("their own again", BOB, "Anna", false, 200, None),
+        ("a viewer tracks", ALICE, "emil", true, 200, Some("alice")),
+        ("the same again", ALICE, "Emil", true, 200, Some("alice")),
+        ("and someone else", BOB, "Emil", true, 200, Some("alice")),
+        ("a mod stops", MOD, "Emil", false, 200, None),
+        ("no user id", MOD, "Nobody", true, 409, None),
+        ("off the watchlist", BOB, "Gone", false, 404, Some("bob")),
+        ("unknown pilot", MOD, "Stranger", true, 404, None),
+    ] {
+        let res = press(&state, actor, pilot, track, true, None).await;
+        assert_eq!(res.status(), status, "{step}");
+        assert_eq!(tracked_by(&state, pilot).await.as_deref(), by, "{step}");
+    }
+}
+
+#[tokio::test]
+async fn volanta_button_needs_a_session_a_token_and_volanta() {
+    let (state, _dirs) = volanta_state().await;
+
+    let res = press(&state, MOD, "Emil", true, true, Some("forged")).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let res = build_router(state.clone())
+        .oneshot(
+            Request::post("/flights/volanta")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from("_csrf=x&pilot=Emil&track=true"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let location = res.headers()[header::LOCATION].to_str().unwrap();
+    assert!(location.starts_with("/login"), "logged out: {location}");
+    assert_eq!(tracked_by(&state, "Emil").await, None);
+
+    // Without JavaScript the form goes back to the page.
+    let res = press(&state, ALICE, "Emil", true, false, None).await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(res.headers()[header::LOCATION], "/flights");
+    assert_eq!(tracked_by(&state, "Emil").await.as_deref(), Some("alice"));
+
+    let mut settings = (*state.settings.load()).clone();
+    settings.cooldowns.vol = 60;
+    state.settings.store(Arc::new(settings.clone()));
+    let res = press(&state, ALICE, "Emil", false, true, None).await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    let res = press(&state, MOD, "Anna", false, true, None).await;
+    assert_eq!(res.status(), StatusCode::OK, "the cooldown is per user");
+
+    settings.cooldowns.vol = 0;
+    settings.volanta.enabled = false;
+    state.settings.store(Arc::new(settings));
+    let res = press(&state, MOD, "Emil", false, true, None).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert_eq!(tracked_by(&state, "Emil").await.as_deref(), Some("alice"));
+}
+
+/// Each user only gets the buttons the server would accept, and the page is
+/// polled for Volanta alone too.
+#[tokio::test]
+async fn volanta_table_offers_only_what_the_user_may_do() {
+    let (state, _dirs) = volanta_state().await;
+    let button = |pilot: &str| format!("id=\"volanta-{pilot}\"");
+    for (actor, stops_anna) in [(ALICE, false), (OTHER_BOB, false), (BOB, true), (MOD, true)] {
+        let (role, id, login) = actor;
+        let (sid, csrf, _) = insert_session_as(&state, id, login, role);
+        let req = Request::get("/flights")
+            .header(header::COOKIE, cookie_header(&sid, &csrf))
+            .body(Body::empty())
+            .unwrap();
+        let res = build_router(state.clone()).oneshot(req).await.unwrap();
+        let html = body_string(res).await;
+        assert!(html.contains("VY1179"), "{html}");
+        assert_eq!(html.contains(&button("Anna")), stops_anna, "{id} {login}");
+        assert!(html.contains(&button("Emil")), "{id} {login}");
+        assert!(!html.contains(&button("Nobody")), "{id} {login}");
+        assert!(html.contains("hx-get=\"/flights"), "{html}");
+    }
 }

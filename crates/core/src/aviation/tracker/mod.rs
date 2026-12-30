@@ -385,9 +385,40 @@ pub struct TrackedFlightView {
     pub requested: String,
     pub route: Option<(String, String)>,
     pub flight_date: Option<Date>,
-    /// Berlin time, `YYYY-MM-DD HH:MM`.
-    pub scheduled_departure: Option<String>,
+    /// Serialized as Berlin time, `YYYY-MM-DD HH:MM`.
+    #[serde(serialize_with = "serialize_berlin")]
+    pub scheduled_departure: Option<Timestamp>,
     pub arrival_ping: bool,
+    /// The schedule for `flight_date` was looked up at least once.
+    #[serde(skip)]
+    pub schedule_checked: bool,
+    #[serde(skip)]
+    pub expected_arrival: Option<Timestamp>,
+    #[serde(skip)]
+    pub arrival: ArrivalProgress,
+}
+
+/// What chat already heard about a flight's arrival, so what an Arrival Ping
+/// is still for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ArrivalProgress {
+    #[default]
+    Ahead,
+    /// Descent or approach was announced.
+    Announced,
+    Landed,
+}
+
+fn serialize_berlin<S: serde::Serializer>(
+    at: &Option<Timestamp>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    at.map(|at| {
+        crate::util::to_berlin(at)
+            .strftime("%Y-%m-%d %H:%M")
+            .to_string()
+    })
+    .serialize(serializer)
 }
 
 /// Converts the tracked flights in `state` into a snapshot of [`TrackedFlightView`]s.
@@ -416,12 +447,15 @@ pub fn build_flight_view(state: &FlightTrackerState, now: Timestamp) -> Vec<Trac
             requested: f.identifier.to_string(),
             route: f.route.clone(),
             flight_date: f.flight_date,
-            scheduled_departure: f.scheduled_departure_at.map(|at| {
-                crate::util::to_berlin(at)
-                    .strftime("%Y-%m-%d %H:%M")
-                    .to_string()
-            }),
+            scheduled_departure: f.scheduled_departure_at,
             arrival_ping: f.ping_owner,
+            schedule_checked: f.schedule_checked_at.is_some(),
+            expected_arrival: f.expected_arrival_at,
+            arrival: match (f.arrival_announced, f.phase) {
+                (false, _) => ArrivalProgress::Ahead,
+                (true, FlightPhase::Ground) => ArrivalProgress::Landed,
+                (true, _) => ArrivalProgress::Announced,
+            },
         })
         .collect()
 }
@@ -813,5 +847,38 @@ mod tests {
 
         assert_eq!(views[0].identifier, "RYR42");
         assert_eq!(views[0].last_seen_secs_ago, Some(60));
+    }
+
+    #[test]
+    fn build_flight_view_reports_what_an_arrival_ping_is_still_for() {
+        for (arrival_announced, phase, expected) in [
+            (false, FlightPhase::Cruise, ArrivalProgress::Ahead),
+            // Before departure, not landed.
+            (false, FlightPhase::Ground, ArrivalProgress::Ahead),
+            (true, FlightPhase::Descent, ArrivalProgress::Announced),
+            (true, FlightPhase::Ground, ArrivalProgress::Landed),
+        ] {
+            let state = FlightTrackerState {
+                flights: vec![TrackedFlight {
+                    phase,
+                    arrival_announced,
+                    ..pending_flight()
+                }],
+                ..FlightTrackerState::default()
+            };
+            let views = build_flight_view(&state, dt("2026-05-12T10:00:00Z"));
+            assert_eq!(views[0].arrival, expected, "{arrival_announced} {phase}");
+        }
+    }
+
+    /// Aurora's tool reads this JSON and is told the time is Berlin's.
+    #[test]
+    fn a_serialized_view_has_the_departure_in_berlin_time() {
+        let view = TrackedFlightView {
+            scheduled_departure: Some(dt("2026-05-12T10:00:00Z")),
+            ..TrackedFlightView::default()
+        };
+        let json = serde_json::to_value(view).unwrap();
+        assert_eq!(json["scheduled_departure"], "2026-05-12 12:00");
     }
 }

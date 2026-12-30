@@ -18,7 +18,9 @@ use tower_cookies::Key;
 use twitch_1337_core::ai::memory::store::MemoryStore;
 use twitch_1337_core::ai::recap::RecapHandle;
 use twitch_1337_core::aviation::TrackerCommand;
+use twitch_1337_core::aviation::volanta::VolantaHub;
 use twitch_1337_core::commands::leaderboard::PersonalBest;
+use twitch_1337_core::cooldown::PerUserCooldown;
 use twitch_1337_core::ping::PingHandle;
 use twitch_1337_core::settings::FileAuditLog;
 use twitch_1337_core::{LeaderboardSeason, PersonalWorst};
@@ -83,6 +85,11 @@ pub struct WebState {
     /// aviation is disabled at startup; the `/flights` handler then renders
     /// the disabled placeholder instead of awaiting a snapshot.
     pub tracker_tx: Option<Arc<tokio::sync::mpsc::Sender<TrackerCommand>>>,
+    /// Volanta tracks and the last feed snapshot (same `Arc` the poller and
+    /// `!vol` use).
+    pub volanta: Arc<VolantaHub>,
+    /// Per user, as long as the one of `!vol`.
+    pub volanta_cooldown: Arc<PerUserCooldown>,
     /// Shared emote-tracker handle (same `Arc` the bot's usage ingest writes
     /// through). `None` when SQLite open/migrate failed at startup; emote
     /// dashboard routes then render the disabled placeholder.
@@ -153,6 +160,12 @@ pub struct WebBoot {
     pub memory_audit: Arc<FileAuditLog>,
 }
 
+fn volanta_cooldown(settings: twitch_1337_core::settings::SettingsHandle) -> Arc<PerUserCooldown> {
+    Arc::new(PerUserCooldown::live(settings, |s| {
+        std::time::Duration::from_secs(s.cooldowns.vol)
+    }))
+}
+
 impl WebState {
     /// Build the dashboard state from the bot's `Services` plus the
     /// web-owned inputs. Every bot handle (settings, ping, memory,
@@ -181,6 +194,8 @@ impl WebState {
             hall_of_shame: core.hall_of_shame.clone(),
             leaderboard_seasons: core.leaderboard_seasons.clone(),
             tracker_tx: core.aviation_tracker_tx.clone(),
+            volanta: core.volanta.clone(),
+            volanta_cooldown: volanta_cooldown(core.settings.clone()),
             emote_tracker: core.emote_tracker.clone(),
             emotes_agent: core.emotes_agent.clone(),
             avatar_cache: web.avatar_cache,
@@ -270,6 +285,8 @@ impl WebState {
             hall_of_shame: Arc::default(),
             leaderboard_seasons: Arc::default(),
             tracker_tx: None,
+            volanta: Arc::new(VolantaHub::load(&cfg.ping_dir).wrap_err("load Volanta tracks")?),
+            volanta_cooldown: volanta_cooldown(settings.clone()),
             emote_tracker: None,
             emotes_agent: Default::default(),
             avatar_cache: Arc::new(crate::helix::AvatarCache::new(

@@ -1,9 +1,11 @@
 //! Made-up data for the dashboard pages the running bot normally fills: the
 //! `/commands` catalog with Aurora tools and the Rat section, the
-//! leaderboard, the feedback inbox, proactive decisions, tracked flights and the emote tracker.
+//! leaderboard, the feedback inbox, proactive decisions, tracked flights, Volanta pilots and the emote tracker.
 //! The browser e2e tests (`testing`) and the `web-dev` bin (`dev-login`)
 //! seed from here, so both render the same rows. Never in production.
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use jiff::civil::date;
@@ -13,13 +15,17 @@ use twitch_1337_core::ai::proactive::{
     Author, Block, Choice, Evaluation, Line, Outcome, Remaining, RunState, Selected, Status,
 };
 use twitch_1337_core::ai::toolbox::ViewerToolInfo;
-use twitch_1337_core::aviation::tracker::{TrackedFlightView, TrackerCommand};
+use twitch_1337_core::aviation::tracker::{ArrivalProgress, TrackedFlightView, TrackerCommand};
+use twitch_1337_core::aviation::volanta::VolantaHub;
+use twitch_1337_core::aviation::volanta::client::{LiveFlight, LivePosition};
+use twitch_1337_core::aviation::volanta::state::{Progress, Track, VolantaState};
 use twitch_1337_core::commands::leaderboard::PersonalBest;
 use twitch_1337_core::commands::{CommandCatalog, CommandInfo, CommandKind, Permission};
 use twitch_1337_core::emote_tracker::{
     EmoteTrackerHandle, NewSetEvent, NewUsageEvent, SetEventKind,
 };
 use twitch_1337_core::feedback::{EntryState, FeedbackEntry};
+use twitch_1337_core::util::to_berlin;
 use twitch_1337_core::{LeaderboardSeason, PersonalWorst};
 
 use crate::state::WebState;
@@ -311,30 +317,138 @@ pub fn seed_proactive(state: &WebState) {
     });
 }
 
-/// What a `TrackerCommand::Snapshot` reply looks like for `/flights`.
+/// What a `TrackerCommand::Snapshot` reply looks like for `/flights`: one in
+/// the air, one with a schedule, one waiting for its day, one without anything.
 pub fn tracked_flights() -> Vec<TrackedFlightView> {
+    let now = Timestamp::now();
     vec![
         TrackedFlightView {
             identifier: "DLH123".into(),
             callsign: Some("DLH123".into()),
             owner_login: "alice".into(),
-            phase: "Cruise".into(),
-            altitude_ft: Some(34000),
-            ground_speed_kts: Some(450.0),
+            phase: "Descent".into(),
+            altitude_ft: Some(14000),
+            ground_speed_kts: Some(380.0),
             last_seen_secs_ago: Some(12),
+            scheduled_departure: Some(now - SignedDuration::from_hours(26)),
+            expected_arrival: Some(now + SignedDuration::from_mins(25)),
+            arrival_ping: true,
+            arrival: ArrivalProgress::Announced,
+            ..Default::default()
+        },
+        TrackedFlightView {
+            identifier: "RYR42AB".into(),
+            callsign: Some("RYR42AB".into()),
+            owner_login: "lena_mit_einem_sehr_langen_namen".into(),
+            phase: "Unknown".into(),
+            scheduled_departure: Some(now + SignedDuration::from_hours(3)),
+            arrival_ping: true,
+            ..Default::default()
+        },
+        TrackedFlightView {
+            identifier: "AUA77".into(),
+            callsign: Some("AUA77".into()),
+            owner_login: "alice".into(),
+            phase: "Unknown".into(),
+            flight_date: Some(to_berlin(now + SignedDuration::from_hours(48)).date()),
             ..Default::default()
         },
         TrackedFlightView {
             identifier: "N172SP".into(),
             callsign: None,
             owner_login: "bob".into(),
-            phase: "Taxi".into(),
+            phase: "Ground".into(),
             altitude_ft: None,
             ground_speed_kts: Some(8.0),
             last_seen_secs_ago: Some(240),
             ..Default::default()
         },
     ]
+}
+
+/// Turns Volanta on with one pilot per state: flying and tracked by someone
+/// else, flying untracked, on the ground, out of the feed, armed, not flying,
+/// and a name without a user id. The setting is in memory only, so a data dir
+/// keeps its stored watchlist until a `/settings` save. `dir` gets the changes
+/// made on the page.
+pub fn seed_volanta(state: &mut WebState, dir: &Path) {
+    const PILOTS: [&str; 7] = [
+        "AirAnna",
+        "BorisB737",
+        "Cessna_Carl",
+        "DoraDash8",
+        "EmilE190",
+        "Frida.Flies",
+        "GustavGone",
+    ];
+    let mut settings = (*state.settings.load()).clone();
+    settings.volanta.enabled = true;
+    settings.volanta.pilots = PILOTS.map(str::to_owned).into();
+    state.settings.store(Arc::new(settings));
+
+    let now = Timestamp::now();
+    let flight = |id: &str, number: &str, on_ground: bool| LiveFlight {
+        id: id.to_owned(),
+        flight_number: Some(number.to_owned()),
+        origin_icao: Some("EDDF".into()),
+        destination_icao: Some("KJFK".into()),
+        aircraft_icao: Some("A339".into()),
+        aircraft_registration: Some("D-ANRA".into()),
+        position: Some(LivePosition {
+            altitude: Some(if on_ground { 364.0 } else { 36012.4 }),
+            ground_speed: Some(if on_ground { 14.0 } else { 471.0 }),
+            on_ground,
+            time: Some(now),
+        }),
+        ..LiveFlight::default()
+    };
+    let live = HashMap::from([
+        ("anna".to_owned(), flight("f1", "DLH400", false)),
+        ("boris".to_owned(), flight("f2", "VY1179", false)),
+        (
+            "carl".to_owned(),
+            LiveFlight {
+                origin_icao: None,
+                destination_icao: None,
+                flight_number: None,
+                callsign: Some("DEABC".into()),
+                aircraft_icao: Some("C172".into()),
+                ..flight("f3", "", true)
+            },
+        ),
+    ]);
+    let track = |pilot: &str, flight: Option<Progress>| Track {
+        pilot: pilot.to_owned(),
+        requested_by: "alice".into(),
+        requested_by_id: Some("4242".into()),
+        tracked_at: now,
+        flight,
+    };
+    let out_of_feed = Progress {
+        missing_since: Some(now - SignedDuration::from_mins(12)),
+        ..Progress::from_sample(&flight("f4", "DH8D42", false), now)
+    };
+    let tracks = [
+        (
+            "anna",
+            track(PILOTS[0], Some(Progress::from_sample(&live["anna"], now))),
+        ),
+        ("dora", track(PILOTS[3], Some(out_of_feed))),
+        ("emil", track(PILOTS[4], None)),
+    ];
+    let volanta = VolantaState {
+        ids: PILOTS
+            .iter()
+            .zip(["anna", "boris", "carl", "dora", "emil", "frida"])
+            .map(|(name, id)| (name.to_ascii_lowercase(), id.to_owned()))
+            .collect(),
+        tracks: tracks
+            .into_iter()
+            .map(|(id, track)| (id.to_owned(), track))
+            .collect(),
+        unsaved: false,
+    };
+    state.volanta = Arc::new(VolantaHub::for_tests(dir, volanta, Some(live), now));
 }
 
 /// Answers every `TrackerCommand::Snapshot` with [`tracked_flights`] until

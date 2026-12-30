@@ -1,10 +1,11 @@
 //! Volanta pilot tracking: an owner-managed watchlist of Volanta (flight-sim
 //! tracker) pilots. `!vol` shows who is flying; `!vol track <user>` opts one
-//! pilot's current or next flight into chat announcements.
+//! pilot's current or next flight into chat announcements, and so does the
+//! dashboard's `/flights` page under the same rules.
 //!
 //! One handler task polls the live feed. The [`VolantaHub`] holds the
-//! persisted tracks plus the last feed snapshot, shared with the command, so
-//! `!vol` answers from memory and never calls Volanta itself.
+//! persisted tracks plus the last feed snapshot, shared with the command and
+//! the page, so both answer from memory and never call Volanta themselves.
 //!
 //! The API is keyless, so there is no config.toml section; every `volanta.*`
 //! setting applies live, and disabled or an empty watchlist means no
@@ -51,7 +52,7 @@ const TICK: Duration = Duration::from_secs(15);
 /// Unresolved usernames are looked up via `Profiles/{name}` at most this often.
 const RESOLVE_RETRY: SignedDuration = SignedDuration::from_hours(1);
 
-/// Tracks and the last feed snapshot, shared by the poller and `!vol`.
+/// Tracks and the last feed snapshot, shared by the poller, `!vol` and `/flights`.
 pub struct VolantaHub {
     inner: tokio::sync::Mutex<Inner>,
     data_dir: PathBuf,
@@ -85,6 +86,15 @@ pub enum PilotStatus {
     NotFlying,
 }
 
+/// One watchlisted pilot on the dashboard.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PilotView {
+    /// As spelled on the watchlist.
+    pub name: String,
+    pub status: PilotStatus,
+    pub track: Option<Track>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TrackOutcome {
     /// Following the flight in progress.
@@ -103,6 +113,32 @@ pub enum UntrackOutcome {
     NotTracked,
     NotAllowed { by: String },
     Unresolved,
+}
+
+impl Inner {
+    fn status(&self, name: &str, now: Timestamp) -> PilotStatus {
+        let Some(id) = self.state.ids.get(&name.to_ascii_lowercase()) else {
+            return PilotStatus::Unresolved;
+        };
+        if self.live_at.is_none() {
+            return PilotStatus::NoData;
+        }
+        if let Some(flight) = self.live.get(id) {
+            return PilotStatus::Flying(Box::new(flight.clone()));
+        }
+        match self
+            .state
+            .tracks
+            .get(id)
+            .and_then(|t| t.flight.as_ref())
+            .and_then(|p| p.missing_since)
+        {
+            Some(since) => PilotStatus::NoSignal {
+                minutes: (now - since).as_mins().max(0),
+            },
+            None => PilotStatus::NotFlying,
+        }
+    }
 }
 
 impl VolantaHub {
@@ -125,9 +161,11 @@ impl VolantaHub {
     }
 
     /// Persist atomically. A failed write is logged and marks the state
-    /// `unsaved`, so the handler's next wake rewrites the file.
+    /// `unsaved`, so the handler's next wake rewrites the file. Marked before
+    /// the write too: a dashboard request can be dropped in the middle of it.
     async fn save(&self, state: &mut VolantaState) {
         let path = self.data_dir.join(FILENAME);
+        state.unsaved = true;
         let saved = crate::util::persist::atomic_save_ron_async(state, &path).await;
         state.unsaved = saved.is_err();
         if let Err(error) = saved {
@@ -182,28 +220,25 @@ impl VolantaHub {
     }
 
     pub async fn status(&self, name: &str, now: Timestamp) -> PilotStatus {
+        self.inner.lock().await.status(name, now)
+    }
+
+    /// Every pilot of the watchlist, in its order.
+    pub async fn pilots(&self, pilots: &[String], now: Timestamp) -> Vec<PilotView> {
         let inner = self.inner.lock().await;
-        let Some(id) = inner.state.ids.get(&name.to_ascii_lowercase()) else {
-            return PilotStatus::Unresolved;
-        };
-        if inner.live_at.is_none() {
-            return PilotStatus::NoData;
-        }
-        if let Some(flight) = inner.live.get(id) {
-            return PilotStatus::Flying(Box::new(flight.clone()));
-        }
-        match inner
-            .state
-            .tracks
-            .get(id)
-            .and_then(|t| t.flight.as_ref())
-            .and_then(|p| p.missing_since)
-        {
-            Some(since) => PilotStatus::NoSignal {
-                minutes: (now - since).as_mins().max(0),
-            },
-            None => PilotStatus::NotFlying,
-        }
+        pilots
+            .iter()
+            .map(|name| PilotView {
+                name: name.clone(),
+                status: inner.status(name, now),
+                track: inner
+                    .state
+                    .ids
+                    .get(&name.to_ascii_lowercase())
+                    .and_then(|id| inner.state.tracks.get(id))
+                    .cloned(),
+            })
+            .collect()
     }
 
     /// Track `name`'s current flight, or arm their next one.
@@ -257,11 +292,7 @@ impl VolantaHub {
         let Some(track) = inner.state.tracks.get(&id) else {
             return UntrackOutcome::NotTracked;
         };
-        let is_owner = match &track.requested_by_id {
-            Some(id) => id == requester_id,
-            None => track.requested_by.eq_ignore_ascii_case(requester),
-        };
-        if !is_mod && !is_owner {
+        if !is_mod && !track.is_owner(requester, requester_id) {
             return UntrackOutcome::NotAllowed {
                 by: track.requested_by.clone(),
             };
@@ -269,6 +300,26 @@ impl VolantaHub {
         inner.state.tracks.remove(&id);
         self.save(&mut inner.state).await;
         UntrackOutcome::Removed
+    }
+
+    /// A hub with this state and these live flights, by user id; `live` is
+    /// `None` before the first poll.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn for_tests(
+        data_dir: &Path,
+        state: VolantaState,
+        live: Option<HashMap<String, LiveFlight>>,
+        now: Timestamp,
+    ) -> Self {
+        Self {
+            inner: tokio::sync::Mutex::new(Inner {
+                state,
+                live_at: live.is_some().then_some(now),
+                live: live.unwrap_or_default(),
+                ..Inner::default()
+            }),
+            data_dir: data_dir.to_owned(),
+        }
     }
 
     async fn any_live(&self) -> bool {

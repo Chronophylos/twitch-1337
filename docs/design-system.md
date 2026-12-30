@@ -55,7 +55,7 @@ tracked 0.1em, in `--fg-4`. Use tabular figures where numbers line up or tick.
 | Small text action | `.link` | `memory/users_list.html` |
 | Icon action in a row | `.row-act`, always with a `title` | `pings/list.html` |
 | Filter or metadata | `.chip` | `pings/list.html`, `schedules/_card.html` |
-| Rows to compare | `.table`, with `data-label` on each cell for phones | `flights/list.html` |
+| Rows to compare | `.table`, with `data-label` on each cell for phones | `flights/_rows.html` |
 | One object to manage | `.schedule-card` | `ai_profiles/_card.html` |
 | Headline numbers | `.stat-strip` | `schedules/_stats.html` |
 | Result of an action | `.flash`, `.error`, or `showToast` without a reload | `settings/index.html` |

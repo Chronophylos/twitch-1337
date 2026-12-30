@@ -26,7 +26,7 @@
 <div class="table"><div class="empty">AI is not set up on this bot, so no mode has an effect.</div></div>
 {% endif %}
 
-<h2 class="aurora-heading">Recent decisions</h2>
+<h2 class="section-heading">Recent decisions</h2>
 <p class="page-sub">The last 50 since the bot started. A message disappears from here when a mod removes it from chat. After a reconnect all earlier messages disappear, because a removal may have been missed.</p>
 {% if !live.skipped.is_empty() %}
 <p class="page-sub">Not judged:{% for (reason, count) in &live.skipped %} {{ reason }} ({{ count }}){% if !loop.last %},{% endif %}{% endfor %}.</p>
