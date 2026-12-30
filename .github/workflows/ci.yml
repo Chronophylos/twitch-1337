@@ -130,7 +130,7 @@ jobs:
         run: cargo doc --workspace --no-deps --document-private-items
 
       - name: Install cargo-machete
-        uses: taiki-e/install-action@v2.91.3
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: cargo-machete
 
@@ -165,7 +165,7 @@ jobs:
           save-if: false
 
       - name: Install nextest
-        uses: taiki-e/install-action@v2.91.3
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: nextest
 
@@ -209,7 +209,7 @@ jobs:
           shared-key: nextest
 
       - name: Install nextest
-        uses: taiki-e/install-action@v2.91.3
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: nextest
 
@@ -255,12 +255,12 @@ jobs:
       # No rust-cache: nobody waits for this job, and its instrumented build would
       # need its own 0.8 GB of the repository's 10 GB cache limit.
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@v2.91.3
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: cargo-llvm-cov
 
       - name: Install nextest
-        uses: taiki-e/install-action@v2.91.3
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: nextest
 
@@ -319,7 +319,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Install nextest
-        uses: taiki-e/install-action@v2.91.3
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: nextest
 
