@@ -659,6 +659,14 @@ async fn viewer_pings_list_has_no_mutation_controls() {
         html.contains(r#"href="/pings?sort=members""#),
         "sorting is read-only, so viewers get the sort chips too; got {html}"
     );
+    assert!(
+        !html.contains("phone-hide"),
+        "viewers have no ping editor, so phones must show them the creator; got {html}"
+    );
+    assert!(
+        !html.contains(r#"href="/pings/alpha""#),
+        "the ping editor answers viewers with a 403, so nothing may link to it; got {html}"
+    );
 }
 
 #[tokio::test]

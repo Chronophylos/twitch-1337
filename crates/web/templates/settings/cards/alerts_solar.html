@@ -21,7 +21,7 @@
        "How often the NOAA SWPC feed is polled.",
        current.alerts.solar.poll_secs, defaults.alerts.solar.poll_secs, "s") %}{% endcall %}
     {% call m::text_row("alerts_solar", self.knob("alerts.solar.min_class"),
-       "Minimum class: A, B, C, M or X — optionally with a magnitude, e.g. M6 or M6.5.",
+       "Minimum class: A, B, C, M or X, optionally with a magnitude such as M6.5.",
        current.alerts.solar.min_class, defaults.alerts.solar.min_class, defaults.alerts.solar.min_class) %}{% endcall %}
     {% call m::num_row("alerts_solar", self.knob("alerts.max_age_secs"),
        "Events older than this are marked seen silently instead of announced. Applies to earthquakes, solar flares and CMEs; each of their poll intervals must stay below it.",

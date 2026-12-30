@@ -495,8 +495,8 @@ async fn delete(
     let identifier = form.identifier.trim().to_owned();
     if identifier.is_empty() {
         return Err(WebError::Validation {
-            field: "identifier".into(),
-            msg: "required".into(),
+            field: "Flight".into(),
+            msg: "is missing".into(),
         });
     }
     let delete_result = tracker_request(&state, |reply| TrackerCommand::DeleteFromWeb {
@@ -520,7 +520,8 @@ async fn delete(
         TrackerResult::Ok(Some(label)) => format!("Untracked `{label}`."),
         TrackerResult::Ok(None) => format!("`{identifier}` not found."),
         TrackerResult::Timeout => {
-            "Flight tracker busy — refresh to check whether the delete applied.".to_owned()
+            "The flight tracker is busy. Refresh to see whether the flight was untracked."
+                .to_owned()
         }
         TrackerResult::Unavailable => "Aviation tracking disabled.".to_owned(),
     };

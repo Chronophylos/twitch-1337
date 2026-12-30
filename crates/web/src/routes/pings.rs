@@ -31,7 +31,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::{WebError, is_htmx};
 use crate::flash;
-use crate::routes::{humanize_delta, render, render_with};
+use crate::routes::{humanize_delta, render, render_with, sentence};
 use crate::state::WebState;
 use crate::user_facing::ping_error_for_form;
 use twitch_1337_core::ping::PingError;
@@ -332,6 +332,8 @@ struct FormTpl<'a> {
     is_mod: bool,
     is_broadcaster: bool,
     is_owner: bool,
+    /// Empty on the create form.
+    created_by: String,
     /// `(user id, login snapshot)`, sorted by login. Empty on the create form.
     members: Vec<(String, String)>,
     /// Inline error from a recent add/remove attempt, rendered above the
@@ -339,16 +341,16 @@ struct FormTpl<'a> {
     member_error: Option<String>,
 }
 
-/// Snapshot a ping view for the edit-form template: cloned template text + a
-/// member list sorted by login.
-fn ping_view_to_snapshot(view: &PingView) -> (String, Vec<(String, String)>) {
+/// Snapshot a ping view for the edit-form template: template text, member
+/// list sorted by login, creator.
+fn ping_view_to_snapshot(view: &PingView) -> (String, Vec<(String, String)>, String) {
     let mut members: Vec<(String, String)> = view
         .members
         .iter()
         .map(|(id, login)| (id.clone(), login.clone()))
         .collect();
     members.sort_by(|a, b| a.1.cmp(&b.1));
-    (view.template.clone(), members)
+    (view.template.clone(), members, view.created_by.clone())
 }
 
 async fn list(
@@ -441,6 +443,7 @@ async fn new_form(Extension(session): Extension<Session>) -> Result<Response, We
         is_mod: session.is_mod(),
         is_broadcaster: session.is_broadcaster,
         is_owner: matches!(session.role, crate::auth::Role::Owner),
+        created_by: String::new(),
         members: Vec::new(),
         member_error: None,
     })
@@ -493,13 +496,14 @@ async fn create(
                 name: &name,
                 template_text: &template,
                 csrf: &csrf_hex,
-                error: Some(msg),
+                error: Some(sentence(&msg)),
                 user_login: &session.user_login,
                 user_avatar_url: session.avatar_url.as_deref(),
                 current_page: crate::nav::PINGS,
                 is_mod: session.is_mod(),
                 is_broadcaster: session.is_broadcaster,
                 is_owner: matches!(session.role, crate::auth::Role::Owner),
+                created_by: String::new(),
                 members: Vec::new(),
                 member_error: None,
             },
@@ -527,10 +531,10 @@ async fn edit_form(
         .get_one(name.clone())
         .await
         .ok_or_else(|| WebError::Validation {
-            field: "name".into(),
+            field: "Name".into(),
             msg: format!("ping `{name}` does not exist"),
         })?;
-    let (template_text, members) = ping_view_to_snapshot(&view);
+    let (template_text, members, created_by) = ping_view_to_snapshot(&view);
 
     let csrf_hex = csrf::encode(&session.csrf_value);
     render(&FormTpl {
@@ -545,6 +549,7 @@ async fn edit_form(
         is_mod: session.is_mod(),
         is_broadcaster: session.is_broadcaster,
         is_owner: matches!(session.role, crate::auth::Role::Owner),
+        created_by,
         members,
         member_error: None,
     })
@@ -584,11 +589,11 @@ async fn update(
             result = "validation",
             error = ?msg,
         );
-        let members = state
+        let (_, members, created_by) = state
             .ping_actor
             .get_one(name.clone())
             .await
-            .map(|v| ping_view_to_snapshot(&v).1)
+            .map(|v| ping_view_to_snapshot(&v))
             .unwrap_or_default();
         return render_with(
             StatusCode::BAD_REQUEST,
@@ -597,13 +602,14 @@ async fn update(
                 name: &name,
                 template_text: &template,
                 csrf: &csrf_hex,
-                error: Some(msg),
+                error: Some(sentence(&msg)),
                 user_login: &session.user_login,
                 user_avatar_url: session.avatar_url.as_deref(),
                 current_page: crate::nav::PINGS,
                 is_mod: session.is_mod(),
                 is_broadcaster: session.is_broadcaster,
                 is_owner: matches!(session.role, crate::auth::Role::Owner),
+                created_by,
                 members,
                 member_error: None,
             },
@@ -656,7 +662,7 @@ async fn add_member(
                 Ok(()) => Ok(()),
                 Err(e) => Err(ping_error_for_form(e)?),
             },
-            Ok(None) => Err(format!("no Twitch user `{username}`")),
+            Ok(None) => Err(format!("There is no Twitch user `{username}`.")),
             Err(e) => return Err(WebError::Internal(e.wrap_err("resolve ping member login"))),
         }
     };
@@ -666,10 +672,10 @@ async fn add_member(
         .get_one(name.clone())
         .await
         .ok_or_else(|| WebError::Validation {
-            field: "name".into(),
+            field: "Name".into(),
             msg: format!("ping `{name}` does not exist"),
         })?;
-    let (template_text, members) = ping_view_to_snapshot(&view);
+    let (template_text, members, created_by) = ping_view_to_snapshot(&view);
 
     match result {
         Ok(()) => {
@@ -708,8 +714,9 @@ async fn add_member(
                     is_mod: session.is_mod(),
                     is_broadcaster: session.is_broadcaster,
                     is_owner: matches!(session.role, crate::auth::Role::Owner),
+                    created_by,
                     members,
-                    member_error: Some(msg),
+                    member_error: Some(sentence(&msg)),
                 },
             )
         }

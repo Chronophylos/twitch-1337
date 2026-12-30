@@ -1,85 +1,100 @@
 {# Variant-picker schedule form. `form: &FormState`, `action: &str`, `cancel_href: Option<&str>` must
-   be bound in the calling template's scope before this include. #}
+   be bound in the calling template's scope before this include, and
+   `form_errors` holds the message of each rejected control. #}
 {% import "schedules/_weekday_row.html" as wd %}
+{% import "schedules/_field_error.html" as fe %}
 <form method="post" action="{{ action }}" class="settings-rows schedule-form" data-unsaved-guard>
   <input type="hidden" name="_csrf" value="{{ csrf }}">
 
   <div class="row">
     <label>Name
-      <input type="text" name="name" value="{{ form.name }}" required>
+      <input type="text" name="name" value="{{ form.name }}" required{% call fe::attrs(form_errors, "name") %}{% endcall %}>
     </label>
+    {% call fe::text(form_errors, "name") %}{% endcall %}
   </div>
   <div class="row">
     <label>Message
-      <textarea name="message" rows="2" required maxlength="500" data-char-count>{{ form.message }}</textarea>
+      <textarea name="message" rows="2" required maxlength="500" data-char-count{% call fe::attrs(form_errors, "message") %}{% endcall %}>{{ form.message }}</textarea>
     </label>
+    {% call fe::text(form_errors, "message") %}{% endcall %}
     <output class="char-count" data-char-count-for>0 / 500</output>
   </div>
   <div class="row">
-    <label>Ping (optional, sent as a second message, respects its cooldown)
-      <input type="text" name="ping" value="{{ form.ping }}" placeholder="e.g. raid">
+    <label>Ping (optional)
+      <input type="text" name="ping" value="{{ form.ping }}" placeholder="e.g. raid" aria-describedby="schedule-ping-help">
     </label>
+    <small class="muted" id="schedule-ping-help">Sent as a second message. The ping's cooldown applies.</small>
   </div>
 
   <fieldset class="trigger-picker">
     <legend>Trigger</legend>
+    {% call fe::text(form_errors, "kind") %}{% endcall %}
 
     <label class="kind-radio">
       <input type="radio" name="kind" value="interval"
         {% if form.kind == "interval" || form.kind.is_empty() %}checked{% endif %}>
-      Interval — fires every N minutes/hours
+      Interval: every few minutes or hours
     </label>
     <div class="trigger-fields" data-for="interval">
       <div class="row">
         <span class="row-caption">Every (up to 24 h)</span>
         <div class="interval-every" role="group" aria-label="Every">
           <label class="interval-part">
-            <input type="number" name="interval_hours" min="0" max="24" step="1" inputmode="numeric" placeholder="1" value="{{ form.interval_hours }}" aria-label="Hours">
+            <input type="number" name="interval_hours" min="0" max="24" step="1" inputmode="numeric" placeholder="1" value="{{ form.interval_hours }}" aria-label="Hours"{% call fe::attrs(form_errors, "interval") %}{% endcall %}>
             h
           </label>
           <label class="interval-part">
-            <input type="number" name="interval_minutes" min="0" max="59" step="1" inputmode="numeric" placeholder="0" value="{{ form.interval_minutes }}" aria-label="Minutes">
+            <input type="number" name="interval_minutes" min="0" max="59" step="1" inputmode="numeric" placeholder="0" value="{{ form.interval_minutes }}" aria-label="Minutes"{% call fe::attrs(form_errors, "interval") %}{% endcall %}>
             min
           </label>
         </div>
+        {% call fe::text(form_errors, "interval") %}{% endcall %}
       </div>
       <div class="row">
-        <label>Active from (Berlin, optional)
-          <input type="time" name="interval_active_from" value="{{ form.interval_active_from }}">
+        <label>Active from (optional)
+          <input type="time" name="interval_active_from" value="{{ form.interval_active_from }}"{% call fe::attrs(form_errors, "interval_active_from") %}{% endcall %}>
         </label>
+        {% call fe::text(form_errors, "interval_active_from") %}{% endcall %}
       </div>
       <div class="row">
-        <label>Active to (Berlin, optional)
-          <input type="time" name="interval_active_to" value="{{ form.interval_active_to }}">
+        <label>Active to (optional)
+          <input type="time" name="interval_active_to" value="{{ form.interval_active_to }}"{% call fe::attrs(form_errors, "interval_active_to") %}{% endcall %}>
         </label>
+        {% call fe::text(form_errors, "interval_active_to") %}{% endcall %}
       </div>
       {% call wd::weekday_row("interval", form.interval_days) %}{% endcall %}
+      {% call fe::text(form_errors, "interval_days") %}{% endcall %}
     </div>
 
     <label class="kind-radio">
       <input type="radio" name="kind" value="calendar"
         {% if form.kind == "calendar" %}checked{% endif %}>
-      Calendar — fires at a fixed time
+      Calendar: at a fixed time
     </label>
     <div class="trigger-fields" data-for="calendar">
       <div class="row">
-        <label>At (Berlin local time)
-          <input type="time" name="calendar_at" value="{{ form.calendar_at }}">
+        <label>Time
+          <input type="time" name="calendar_at" value="{{ form.calendar_at }}"{% call fe::attrs(form_errors, "calendar_at") %}{% endcall %}>
         </label>
+        {% call fe::text(form_errors, "calendar_at") %}{% endcall %}
       </div>
       {% call wd::weekday_row("calendar", form.calendar_days) %}{% endcall %}
+      {% call fe::text(form_errors, "calendar_days") %}{% endcall %}
     </div>
   </fieldset>
 
   <div class="row">
-    <label>Start date (Berlin, optional — inclusive)
-      <input type="date" name="start_date" value="{{ form.start_date }}">
+    <label>First day (optional)
+      <input type="date" name="start_date" value="{{ form.start_date }}"{% call fe::attrs(form_errors, "start_date") %}{% endcall %}>
     </label>
+    {% call fe::text(form_errors, "start_date") %}{% endcall %}
   </div>
   <div class="row">
-    <label>End date (Berlin, optional — inclusive)
-      <input type="date" name="end_date" value="{{ form.end_date }}">
+    <label>Last day (optional)
+      <input type="date" name="end_date" value="{{ form.end_date }}"{% call fe::attrs(form_errors, "end_date") %}{% endcall %}>
     </label>
+    {% call fe::text(form_errors, "end_date") %}{% endcall %}
+    <small class="muted">Times and days are Berlin time.</small>
   </div>
   <div class="row">
     <label>

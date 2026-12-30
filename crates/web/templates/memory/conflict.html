@@ -1,34 +1,34 @@
 {% extends "base.html" %}
 {% import "_crumbs.html" as cr %}
-{% block title %}Conflict — Ɛ:3{% endblock %}
-{% block crumbs %}{% call cr::parents(current_page) %}{% endcall %}{% call cr::here("Edit conflict") %}{% endcall %}{% endblock %}
+{% block title %}Conflict · Ɛ:3{% endblock %}
+{% block crumbs %}{% call cr::parents(current_page) %}{% endcall %}{% call cr::here("Conflict") %}{% endcall %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Edit conflict — {{ kind }}{% if !id.is_empty() %} / {{ id }}{% endif %}</h1>
-    <p class="page-sub">File changed on disk while you were editing — likely the dreamer ritual or an AI tool wrote in between. Your draft is preserved on the right; the hidden mtime token has been refreshed so resubmitting will overwrite the current contents.</p>
+    <h1>{{ kind }} changed while you were editing</h1>
+    <p class="page-sub">Another Mod, the Dreamer or Aurora wrote to it in the meantime. Your draft is below and is not saved yet.</p>
   </div>
 </div>
 
-<div class="error">File changed since you opened it. Copy what you need from the left into the textarea on the right and resubmit.</div>
+<div class="error">Copy what you want to keep from the current version into your draft, then save. Saving replaces the current version.</div>
 
 <div class="conflict-grid">
   <div>
-    <h3 title="mtime {{ current_mtime }}">Current on-disk ({{ current_mtime_display }})</h3>
+    <h3>Current version ({{ current_mtime_display }})</h3>
     <pre class="conflict-pre">{{ current_body }}</pre>
   </div>
   <form method="post" action="">
-    <h3>Your draft (resubmit)</h3>
+    <h3>Your draft (not saved)</h3>
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <input type="hidden" name="mtime" value="{{ current_mtime }}">
     {% if show_user_fm %}
     <label class="editor-field">
       <span class="editor-field-label">Username</span>
-      <input type="text" class="editor-input" name="fm_username" value="{{ fm_username }}" placeholder="Twitch login — leave empty to preserve" autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="fm_username" value="{{ fm_username }}" placeholder="Twitch login, empty keeps the current one" autocomplete="off" spellcheck="false">
     </label>
     <label class="editor-field">
       <span class="editor-field-label">Display name</span>
-      <input type="text" class="editor-input" name="fm_display_name" value="{{ fm_display_name }}" placeholder="leave empty to preserve" autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="fm_display_name" value="{{ fm_display_name }}" placeholder="empty keeps the current one" autocomplete="off" spellcheck="false">
     </label>
     <label class="editor-field">
       <span class="editor-field-label">Links</span>
@@ -38,12 +38,12 @@
     {% if show_scratch_fm %}
     <label class="editor-field">
       <span class="editor-field-label">Created by</span>
-      <input type="text" class="editor-input" name="fm_created_by" value="{{ fm_created_by }}" placeholder="Twitch user id — leave empty to preserve" autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="fm_created_by" value="{{ fm_created_by }}" placeholder="Twitch user id, empty keeps the current one" autocomplete="off" spellcheck="false">
     </label>
     {% endif %}
     <textarea class="input" name="body" rows="24" spellcheck="false">{{ draft }}</textarea>
     <div class="form-actions">
-      <button type="submit" class="btn primary">Save (overwrite current)</button>
+      <button type="submit" class="btn primary">Replace the current version</button>
       <a href="{{ cancel_url }}" class="btn ghost">Cancel</a>
     </div>
   </form>

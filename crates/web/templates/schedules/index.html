@@ -1,31 +1,30 @@
 {% extends "base.html" %}
-{% block title %}Schedules — Ɛ:3{% endblock %}
+{% block title %}Schedules · Ɛ:3{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Schedules <span class="count" id="schedules-total">({{ stats.total }})</span></h1>
-    <p class="page-sub">Recurring announcements fired by the bot.</p>
+    <p class="page-sub">Messages the bot posts in chat on a schedule.</p>
+    {% let oob = false %}
+    {% include "schedules/_stats.html" %}
   </div>
-  <a class="btn primary" href="/schedules?new=true" data-palette>+ New schedule</a>
+  <a class="btn{% if new_form.is_none() && edit_form.is_none() %} primary{% endif %}" href="/schedules?new=true" data-palette>+ New schedule</a>
 </div>
-
-{% let oob = false %}
-{% include "schedules/_stats.html" %}
 
 {% if let Some(msg) = flash %}<div class="flash">{{ msg }}</div>{% endif %}
 
-{% if !row_errors.is_empty() || !global_errors.is_empty() %}
+{% if form_errors.any() || !global_errors.is_empty() %}
   <div class="flash error">
-    <strong>Validation failed.</strong>
+    <strong>Not saved.</strong>
+    {% if form_errors.any() %}Fix the marked fields.{% endif %}
+    {% if !global_errors.is_empty() %}
     <ul>
-      {% for err in row_errors %}
-        <li><code>row {{ err.row_index }}{% if !err.row_name.is_empty() %} ({{ err.row_name }}){% endif %}.{{ err.field }}</code>: {{ err.message }}</li>
-      {% endfor %}
-      {% for (field, msg) in global_errors %}
-        <li><code>{{ field }}</code>: {{ msg }}</li>
+      {% for msg in global_errors %}
+        <li>{{ msg }}</li>
       {% endfor %}
     </ul>
+    {% endif %}
   </div>
 {% endif %}
 
@@ -56,7 +55,7 @@
   {% endfor %}
 </section>
 {% else if new_form.is_none() && edit_form.is_none() %}
-<p class="empty">No schedules configured yet. Click <strong>+ New schedule</strong> to add one.</p>
+<p class="empty">No schedules yet. Add the first one with <strong>+ New schedule</strong>.</p>
 {% endif %}
 
 {% endblock %}

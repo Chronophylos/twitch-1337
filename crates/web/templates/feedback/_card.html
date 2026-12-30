@@ -7,25 +7,27 @@
 <article class="schedule-card feedback-card{% if card.state == "dismissed" %} paused{% endif %}" id="feedback-{{ card.id }}">
   <header class="card-head">
     <span class="card-title">F{{ card.id }}</span>
-    <div class="card-badges">
-      <span class="chip">{{ card.login }}</span>
-      <span class="chip last">{{ card.created }}</span>
-    </div>
+    <p class="meta-line">
+      <span>{{ card.login }}</span>
+      <span>{{ card.created }}</span>
+    </p>
   </header>
 
   <blockquote class="feedback-text">{{ card.text }}</blockquote>
 
   <div class="card-badges">
     {% if let Some(c) = card.classification %}
-      <span class="chip trigger" title="Classifier kind and confidence">{{ c.kind }} · {{ c.kind_pct }}%</span>
-      <span class="chip window" title="Classifier system and confidence">system:{{ c.system }} · {{ c.system_pct }}%</span>
+      <p class="meta-line">
+        <span title="Classifier kind and confidence">{{ c.kind }} {{ c.kind_pct }}%</span>
+        <span title="Classifier system and confidence">system:{{ c.system }} {{ c.system_pct }}%</span>
+      </p>
     {% else %}
-      <span class="chip last">Not classified</span>
+      <p class="meta-line">Not classified</p>
       {% if card.can_classify() %}
       <form method="post" action="/feedback/{{ card.id }}/classify" class="card-toggle"
             hx-post="/feedback/{{ card.id }}/classify" hx-target="closest .feedback-card" hx-swap="outerHTML">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button class="chip edit-link" type="submit">Classify</button>
+        <button class="link" type="submit">Classify</button>
       </form>
       {% endif %}
     {% endif %}
@@ -37,14 +39,14 @@
     {% if card.state == "linked" %}
       {% if let Some(n) = card.issue %}
         {% if let Some(url) = card.issue_url %}
-          <a class="chip edit-link" href="{{ url }}" target="_blank" rel="noopener noreferrer">#{{ n }} <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+          <a class="link" href="{{ url }}" target="_blank" rel="noopener noreferrer">#{{ n }} <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
         {% else %}
-          <span class="chip">#{{ n }}</span>
+          <span class="meta-line">#{{ n }}</span>
         {% endif %}
       {% endif %}
-      {% if let Some(close) = card.close %}<span class="chip next">{{ close }}</span>{% endif %}
+      {% if let Some(close) = card.close %}<span class="meta-line">{{ close }}</span>{% endif %}
     {% endif %}
-    {% if let Some(left) = card.deletion_label() %}<span class="chip warning">{{ left }}</span>{% endif %}
+    {% if let Some(left) = card.deletion_label() %}<span class="meta-line warning">{{ left }}</span>{% endif %}
   </div>
   {% endif %}
 
@@ -52,8 +54,6 @@
   {% if let Some(msg) = card.error %}<div class="flash error" role="alert">{{ msg }}</div>{% endif %}
 
   {% if card.actionable() %}
-    {% if !card.github_configured %}<p class="muted feedback-hint">GitHub is not configured.</p>{% endif %}
-
     {% if card.can_promote() %}
     <details class="profile-advanced"{% if card.form.open == "promote" %} open{% endif %}>
       <summary>Promote to issue</summary>
@@ -100,7 +100,7 @@
           </div>
 
           <div class="row form-actions">
-            <button type="submit" class="btn primary">{% if card.state == "promote_unknown" %}Promote again{% else %}Promote{% endif %}</button>
+            <button type="submit" class="btn">{% if card.state == "promote_unknown" %}Promote again{% else %}Promote{% endif %}</button>
           </div>
         </fieldset>
       </form>
@@ -156,13 +156,13 @@
     <form method="post" action="/feedback/{{ card.id }}/restore"
           hx-post="/feedback/{{ card.id }}/restore" hx-target="closest .feedback-card" hx-swap="outerHTML">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="chip edit-link" type="submit">Restore</button>
+      <button class="link" type="submit">Restore</button>
     </form>
     {% else %}
     <form method="post" action="/feedback/{{ card.id }}/dismiss"
           hx-post="/feedback/{{ card.id }}/dismiss" hx-target="closest .feedback-card" hx-swap="outerHTML">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="chip danger" type="submit">Dismiss</button>
+      <button class="link danger" type="submit">Dismiss</button>
     </form>
     {% endif %}
   </footer>

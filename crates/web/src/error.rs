@@ -70,7 +70,6 @@ impl From<twitch_1337_core::settings::SettingsError> for WebError {
 #[derive(Debug)]
 pub struct ConflictPayload {
     pub kind: String,
-    pub id: String,
     pub current_body: String,
     pub current_mtime: u64,
     pub current_mtime_display: String,
@@ -122,7 +121,6 @@ struct LoginCancelledTpl;
 #[template(path = "memory/conflict.html")]
 struct ConflictTpl<'a> {
     kind: &'a str,
-    id: &'a str,
     current_body: &'a str,
     current_mtime: u64,
     current_mtime_display: &'a str,
@@ -282,13 +280,12 @@ impl IntoResponse for WebError {
                 StatusCode::BAD_REQUEST,
                 "Invalid input",
                 &format!("{field}: {msg}"),
-                format!("validation: {field}: {msg}"),
+                format!("{field}: {msg}"),
             ),
             WebError::Conflict(payload) => render(
                 StatusCode::CONFLICT,
                 &ConflictTpl {
                     kind: &payload.kind,
-                    id: &payload.id,
                     current_body: &payload.current_body,
                     current_mtime: payload.current_mtime,
                     current_mtime_display: &payload.current_mtime_display,

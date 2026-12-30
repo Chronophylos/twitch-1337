@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% import "_crumbs.html" as cr %}
-{% block title %}New Character Sheet — Ɛ:3{% endblock %}
+{% block title %}New Character Sheet · Ɛ:3{% endblock %}
 {% block crumbs %}{% call cr::parents(current_page) %}{% endcall %}{% call cr::here("New") %}{% endcall %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <a href="/memory/users" class="link muted back-link"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg> Back</a>
     <h1>New Character Sheet</h1>
-    <p class="page-sub">Create a Character Sheet at <code>memories/users/&lt;id&gt;.md</code>. 4 KiB cap.</p>
+    <p class="page-sub">It is stored at <code>memories/users/&lt;id&gt;.md</code> once you save it.</p>
   </div>
 </div>
 

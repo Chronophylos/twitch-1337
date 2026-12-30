@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% import "_crumbs.html" as cr %}
-{% block title %}{% if is_new %}New ping{% else %}Edit !{{ name }}{% endif %} — Ɛ:3{% endblock %}
+{% block title %}{% if is_new %}New ping{% else %}Edit !{{ name }}{% endif %} · Ɛ:3{% endblock %}
 {% block crumbs %}{% call cr::parents(current_page) %}{% endcall %}{% if is_new %}{% call cr::here("New ping") %}{% endcall %}{% else %}{% call cr::here("Edit !" ~ name) %}{% endcall %}{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>{% if is_new %}New ping{% else %}Edit !{{ name }}{% endif %}</h1>
-    <p class="page-sub">{% if is_new %}Pick a short name and a template body.{% else %}Update the template for <code>!{{ name }}</code>.{% endif %}</p>
+    <p class="page-sub">{% if is_new %}Choose a short name and the message for chat.{% else %}Created by {{ created_by }}.{% endif %}</p>
   </div>
 </div>
 
@@ -19,14 +19,14 @@
     <div class="field">
       <label class="field-label" for="ping-name">Name</label>
       <input id="ping-name" class="input" name="name" value="{{ name }}" required autocomplete="off" spellcheck="false">
-      <div class="field-help">Letters, digits, underscores. Triggered in chat as <code>!name</code>.</div>
+      <div class="field-help">Letters, digits, underscores. In chat it is used as <code>!name</code>.</div>
     </div>
     {% endif %}
     <div class="field">
       <label class="field-label" for="ping-template">Template</label>
       <textarea id="ping-template" class="input" name="template" rows="6" required>{{ template_text }}</textarea>
       {% raw %}
-      <div class="field-help">Use <code>{mentions}</code> for the comma-joined member list and <code>{sender}</code> for the user who triggered.</div>
+      <div class="field-help"><code>{mentions}</code> becomes the list of members, <code>{sender}</code> the user who wrote the command.</div>
       {% endraw %}
     </div>
     <div class="form-actions">
@@ -50,7 +50,7 @@
 <div class="form-card flush member-list">
   <div class="tbody">
     {% if members.is_empty() %}
-      <div class="empty">No members yet — add the first one below.</div>
+      <div class="empty">No members yet. Add the first one below.</div>
     {% else %}
       {% for (id, login) in members %}
       <div class="tr">
@@ -77,10 +77,10 @@
   <div class="field">
     <label class="field-label" for="ping-add-member">Add member</label>
     <input id="ping-add-member" class="input" name="username" placeholder="twitch_login" required autocomplete="off" spellcheck="false">
-    <div class="field-help">Lowercase Twitch login (a–z, 0–9, _), max 25 chars.</div>
+    <div class="field-help">Twitch login: a-z, 0-9 and _, at most 25 characters.</div>
   </div>
   <div class="form-actions">
-    <button type="submit" class="btn primary">Add</button>
+    <button type="submit" class="btn">Add</button>
   </div>
 </form>
 {% endif %}

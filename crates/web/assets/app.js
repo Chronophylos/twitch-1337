@@ -117,7 +117,7 @@ for (const el of document.querySelectorAll('[data-mod-key]')) {
       el.style.display = match ? '' : 'none';
       if (match) shown += 1;
     }
-    const text = q && !shown ? 'Nothing on this page matches the filter.' : '';
+    const text = q && !shown ? 'Nothing in this list matches the search.' : '';
     // A screen reader may announce every write to the status, changed or not.
     if (none.textContent !== text) none.textContent = text;
   }
@@ -1214,9 +1214,10 @@ for (const form of document.querySelectorAll('form.profile-form')) {
   let returnFocus = null;
 
   // Visible text of `el`, skipping `hidden` / `aria-hidden` decorations
-  // (icons, dirty counters). A non-empty `data-palette` value wins.
+  // (icons, dirty counters). `data-palette` or `data-palette-label` wins.
   function labelOf(el) {
-    if (el.dataset.palette) return el.dataset.palette;
+    const own = el.dataset.palette || el.dataset.paletteLabel;
+    if (own) return own;
     let out = '';
     (function walk(node) {
       for (const c of node.childNodes) {

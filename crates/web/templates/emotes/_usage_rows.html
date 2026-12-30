@@ -6,14 +6,8 @@
     {% call img::emote_image(row.emote_id) %}{% endcall %}
     <span class="ping-name">{{ row.emote_name }}</span>
   </div>
-  <div class="td mono" data-label="Id">{{ row.emote_id }}</div>
+  <div class="td mono" data-label="Emote id">{{ row.emote_id }}</div>
   <div class="td" data-label="User">{{ row.user }}</div>
-  <div class="td" data-label="Flagged">
-    {% if row.flagged %}
-      <span class="badge badge-flagged">Flagged</span>
-    {% else %}
-      <span class="muted">—</span>
-    {% endif %}
-  </div>
+  <div class="td" data-label="Flagged">{% if row.flagged %}<span class="badge badge-flagged">Flagged</span>{% endif %}</div>
 </div>
 {% endfor %}

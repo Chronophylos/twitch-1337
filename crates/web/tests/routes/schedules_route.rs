@@ -12,7 +12,8 @@ use twitch_1337_web::build_router;
 
 use super::helpers;
 use helpers::{
-    FakeHelix, build_state_with_all_dirs, cookie_header, insert_session, install_crypto,
+    FakeHelix, build_state_with_all_dirs, cookie_header, insert_session, insert_session_as,
+    install_crypto,
 };
 
 fn empty_helix() -> Arc<FakeHelix> {
@@ -166,6 +167,57 @@ async fn interval_inputs_round_trip_through_create_and_edit() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK, "validation error re-renders");
     assert_eq!(interval_secs(&state, "tick"), 5400);
+}
+
+/// Errors from the form parser and from the store sit at their control, never
+/// under a storage path.
+#[tokio::test]
+async fn rejected_fields_are_marked_at_their_control() {
+    install_crypto();
+    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    let seeded = vec![
+        interval_schedule("a", "first"),
+        interval_schedule("b", "second"),
+    ];
+    Box::pin(seed_schedules(&state, seeded)).await;
+    let (sid, csrf_cookie, bare_csrf) = insert_session(&state, "999", "mod");
+    let app = build_router(state.clone());
+
+    // Renaming "a" to "b" makes the later row the duplicate, but the name to
+    // change is the submitted one.
+    for (uri, name, hours, minutes, controls) in [
+        ("/schedules/add", "b", "0", "0", &["name", "interval"][..]),
+        ("/schedules/a/edit", "b", "1", "0", &["name"]),
+        ("/schedules/a/edit", "a", "1", "75", &["interval"]),
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(interval_form_every(
+                &bare_csrf, name, "hi", hours, minutes,
+            )))
+            .unwrap();
+        let html = body_string(app.clone().oneshot(req).await.unwrap()).await;
+        let marked: Vec<_> = html
+            .split("<p class=\"field-error\" id=\"schedule-")
+            .skip(1)
+            .filter_map(|s| s.split_once("-error\""))
+            .map(|(control, _)| control)
+            .collect();
+        assert_eq!(marked, controls, "{uri} {name}: {html}");
+        for control in controls {
+            assert!(
+                html.contains(&format!(
+                    "aria-invalid=\"true\" aria-describedby=\"schedule-{control}-error\""
+                )),
+                "{control} is not marked: {html}"
+            );
+        }
+        assert!(!html.contains("trigger."), "storage path shown: {html}");
+        assert!(!html.contains("schedules["), "storage path shown: {html}");
+    }
 }
 
 /// A calendar schedule with exactly ONE weekday selected sends a single
@@ -484,6 +536,72 @@ async fn toggle_reports_a_schedule_that_no_longer_validates() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+/// The rejected list lacks the deleted row, so the error's index must not be
+/// looked up in the saved list. `/ai-profiles` saves the same file.
+#[tokio::test]
+async fn rejected_saves_name_the_broken_schedule() {
+    install_crypto();
+    let (state, _td_p, _td_m, td_s) = build_state_with_all_dirs(empty_helix()).await;
+    let mut legacy = interval_schedule("legacy", "x");
+    legacy.trigger = Trigger::Interval {
+        every: Duration::from_secs(48 * 3600),
+        days: WeekdaySet::default(),
+        active_from: None,
+        active_to: None,
+    };
+    twitch_1337_core::util::persist::atomic_save_ron_async(
+        &SettingsOverrides {
+            schedules: Some(vec![interval_schedule("innocent", "x"), legacy]),
+            ..Default::default()
+        },
+        &td_s.path().join("settings.ron"),
+    )
+    .await
+    .unwrap();
+    // The store reads the file on a save; the dashboard reads this snapshot.
+    let mut settings = (*state.settings.load()).clone();
+    settings.schedules = vec![
+        interval_schedule("innocent", "x"),
+        interval_schedule("legacy", "x"),
+    ];
+    state.settings.store(Arc::new(settings));
+    let (sid, csrf_cookie, bare_csrf) =
+        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+    let app = build_router(state);
+
+    for htmx in [true, false] {
+        let res = app
+            .clone()
+            .oneshot(card_post(
+                "/schedules/innocent/delete",
+                &sid,
+                &csrf_cookie,
+                &bare_csrf,
+                htmx,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "htmx: {htmx}");
+        let html = body_string(res).await;
+        assert!(html.contains("legacy"), "htmx: {htmx}; got {html}");
+        assert!(!html.contains("innocent"), "htmx: {htmx}; got {html}");
+    }
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/ai-profiles/add")
+        .header(header::COOKIE, cookie_header(&sid, &csrf_cookie))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(format!(
+            "_csrf={}&name=second&provider=open_router&model=m&timeout=30&key=k",
+            urlencoding::encode(&bare_csrf)
+        )))
+        .unwrap();
+    let html = body_string(app.oneshot(req).await.unwrap()).await;
+    assert!(html.contains("legacy"), "got {html}");
+    assert!(!html.contains("schedules["), "storage path shown: {html}");
 }
 
 /// htmx delete answers with no card (the `outerHTML` swap removes it) and

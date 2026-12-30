@@ -52,7 +52,7 @@
        "Minimum baseline emotes retained even when filtering by recency.",
        e.cur.min_baseline_emotes, e.def.min_baseline_emotes, "", "ai.emotes.enabled") %}{% endcall %}
     {% call m::pill_row("ai_emotes", self.knob("ai.emotes.pinned_emotes"),
-       "Emote codes always injected into the prompt — the persona's reflex emotes. Press Enter or comma to add; drag pills or use the move controls to set their order. Names not in the glossary are dropped; total must not exceed max_prompt_emotes.",
+       "Emote codes always injected into the prompt, the persona's reflex emotes. Press Enter or comma to add; drag pills or use the move controls to set their order. Names not in the glossary are dropped; total must not exceed max_prompt_emotes.",
        e.cur.pinned_emotes, e.def.pinned_emotes, "ai.emotes.enabled", true) %}{% endcall %}
     {% let emotes_base_url = e.cur.base_url.as_deref().unwrap_or("") %}
     {% let emotes_base_url_default = e.def.base_url.as_deref().unwrap_or("") %}

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Logs — Ɛ:3{% endblock %}
+{% block title %}Logs · Ɛ:3{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Logs</h1>
-    <p class="page-sub">The last 2000 events at INFO and above, live. Kept in memory only — a restart clears them; stdout keeps the full record.</p>
+    <p class="page-sub">The last 2000 events at INFO and above, live. A restart clears this list; stdout keeps the full record.</p>
   </div>
 </div>
 
@@ -19,16 +19,16 @@
   </label>
   <label class="filter-field">
     <span class="filter-label">Target</span>
-    <input type="text" name="target" class="input" value="{{ target }}" list="log-targets" placeholder="prefix" autocomplete="off" spellcheck="false">
+    <input type="text" name="target" class="input" value="{{ target }}" list="log-targets" placeholder="starts with" autocomplete="off" spellcheck="false">
   </label>
   <datalist id="log-targets">
     {% for t in targets %}<option value="{{ t }}">{% endfor %}
   </datalist>
   <label class="filter-field">
     <span class="filter-label">Text</span>
-    <input type="text" name="q" class="input" value="{{ q }}" placeholder="substring" autocomplete="off" spellcheck="false">
+    <input type="text" name="q" class="input" value="{{ q }}" placeholder="contains" autocomplete="off" spellcheck="false">
   </label>
-  <button type="submit" class="btn primary">Filter</button>
+  <button type="submit" class="btn">Apply</button>
   <span class="filters-spacer"></span>
   <button type="button" class="btn" data-log-pause aria-pressed="false">Pause</button>
 </form>
