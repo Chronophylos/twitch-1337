@@ -1584,10 +1584,22 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
 .settings-row:hover .row-right,
 .settings-row:focus-within .row-right,
 .settings-row.is-dirty .row-right { opacity: 1; }
-/* Without hover nothing would ever reveal these. */
-@media (hover: none) {
+/* Touch cannot hover, so nothing would ever reveal these. */
+@media (hover: none), (any-pointer: coarse) {
   .row-act,
   .row-right { opacity: 1; }
+}
+/* Below this the fixed columns leave the label less than its longest name. */
+@media (max-width: 1279px) {
+  .settings-row,
+  .settings-row.row-wide,
+  .settings-row.row-full {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "head" "control" "meta";
+    gap: var(--space-10);
+  }
+  .row-control-cell { padding-left: var(--space-14); flex-wrap: wrap; }
+  .row-right { opacity: 1; justify-content: flex-start; padding-left: var(--space-14); }
 }
 .row-default { overflow-wrap: anywhere; }
 .row-default .mono { color: var(--fg-2); }
@@ -2684,16 +2696,7 @@ textarea.text-input {
   }
   .settings-card { scroll-margin-top: calc(var(--topbar-h) + 70px); }
   .settings-card-head { flex-wrap: wrap; padding: var(--space-14) var(--space-16) var(--space-12); }
-  .settings-row,
-  .settings-row.row-wide,
-  .settings-row.row-full {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "head" "control" "meta";
-    gap: var(--space-10);
-    padding: var(--space-14) var(--space-16);
-  }
-  .row-control-cell { padding-left: var(--space-14); flex-wrap: wrap; }
-  .row-right { opacity: 1; justify-content: flex-start; padding-left: var(--space-14); }
+  .settings-row { padding: var(--space-14) var(--space-16); }
   .text-input.is-narrow { width: 100%; }
   .segmented { flex-wrap: wrap; }
 

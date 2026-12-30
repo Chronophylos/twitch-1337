@@ -48,6 +48,11 @@ pub enum WebError {
     /// The user pressed Cancel on Twitch's consent page.
     #[error("login cancelled on twitch")]
     LoginCancelled,
+    /// The callback's `state` is missing or does not match the cookie: a
+    /// reloaded or expired login link, or a forged one. Says nothing about
+    /// the account.
+    #[error("oauth state mismatch")]
+    OAuthState,
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("internal: {0}")]
@@ -315,6 +320,8 @@ impl IntoResponse for WebError {
                 render(StatusCode::BAD_GATEWAY, &OAuthFailedTpl)
             }
             WebError::LoginCancelled => render(StatusCode::FORBIDDEN, &LoginCancelledTpl),
+            // Not logged as an error: anyone can request the callback without a state.
+            WebError::OAuthState => render(StatusCode::FORBIDDEN, &OAuthFailedTpl),
             WebError::MethodNotAllowed => {
                 (StatusCode::METHOD_NOT_ALLOWED, "method not allowed").into_response()
             }

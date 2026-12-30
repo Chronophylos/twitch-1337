@@ -100,7 +100,9 @@ for (const el of document.querySelectorAll('[data-mod-key]')) {
       el.style.display = match ? '' : 'none';
       if (match) shown += 1;
     }
-    none.textContent = q && !shown ? 'Nothing on this page matches the filter.' : '';
+    const text = q && !shown ? 'Nothing on this page matches the filter.' : '';
+    // A screen reader may announce every write to the status, changed or not.
+    if (none.textContent !== text) none.textContent = text;
   }
   input.addEventListener('input', apply);
   document.body.addEventListener('htmx:afterSettle', () => {

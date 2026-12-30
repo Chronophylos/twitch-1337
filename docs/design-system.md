@@ -73,4 +73,5 @@ Examples are under `crates/web/templates/`.
   animations.
 - Inactive content (a paused card, the rows of a switched-off settings card) turns `--fg-4`, never
   translucent, so it stays readable.
-- The phone layout starts at 860px, in `app.css` and the drawer in `app.js`.
+- The phone layout starts at 860px, in `app.css` and the drawer in `app.js`. Settings rows stack
+  already below 1280px.
