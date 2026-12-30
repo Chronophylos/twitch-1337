@@ -9,6 +9,7 @@ use tokio::task::JoinError;
 use tracing::{Instrument as _, info, warn};
 use twitch_irc::{login::LoginCredentials, message::PrivmsgMessage, transport::Transport};
 
+use crate::aviation::location::icao_callsign;
 use crate::aviation::{AdsbProvider, AviationClient, AviationstackFlightMetadata};
 use crate::commands::reply_emotes::{ReplyEmoteCategory, error_reply};
 use crate::lifecycle::{Lifecycle, TaskCompletion, TaskGroup};
@@ -35,7 +36,7 @@ use super::{
 
 use super::advance::{
     Emit, FlightUpdate, Observation, PollOutcome, RemovalReason, apply_route_outcome,
-    candidate_callsign_matches_flight, format_emit, identifier_callsign, last_seen_age_secs,
+    flight_matches_callsign, format_emit, last_seen_age_secs,
 };
 use super::poll_cycle::{
     AdsbLookup, complete_poll_cycle, fetch_observation, fetch_route, plan_adsb_lookup,
@@ -111,19 +112,42 @@ fn find_index_by_identifier(
         .position(|flight| &flight.identifier == identifier)
 }
 
+/// The first flight that goes by `query`, as typed or as the ICAO callsign of an
+/// IATA number.
+fn find_flight_by(
+    flights: &[TrackedFlight],
+    query: &str,
+    goes_by: fn(&TrackedFlight, &str) -> bool,
+) -> Option<usize> {
+    let query = query.to_uppercase();
+    let callsign = icao_callsign(&query);
+    [Some(query.as_str()), callsign.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|name| flights.iter().position(|flight| goes_by(flight, name)))
+}
+
+fn find_flight_by_own_name(flights: &[TrackedFlight], query: &str) -> Option<usize> {
+    find_flight_by(flights, query, |flight, name| {
+        flight_matches_callsign(flight, name)
+            || flight.identifier.as_str().eq_ignore_ascii_case(name)
+            || flight
+                .hex
+                .as_deref()
+                .is_some_and(|hex| hex.eq_ignore_ascii_case(name))
+    })
+}
+
+/// Also finds a flight by the callsign its aircraft transmits.
+/// Own names come first: that callsign may be another flight's name.
 pub(crate) fn find_flight_index(flights: &[TrackedFlight], query: &str) -> Option<usize> {
-    let upper = query.to_uppercase();
-    flights.iter().position(|f| {
-        f.identifier.as_str().eq_ignore_ascii_case(&upper)
-            || f.callsign
-                .as_ref()
-                .is_some_and(|cs| cs.eq_ignore_ascii_case(&upper))
-            || f.alias_callsigns
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(&upper))
-            || f.hex
-                .as_ref()
-                .is_some_and(|h| h.eq_ignore_ascii_case(&upper))
+    find_flight_by_own_name(flights, query).or_else(|| {
+        find_flight_by(flights, query, |flight, name| {
+            flight
+                .observed_callsign
+                .as_deref()
+                .is_some_and(|observed| observed.eq_ignore_ascii_case(name))
+        })
     })
 }
 
@@ -133,18 +157,17 @@ fn duplicate_tracking_exists(
     callsign: Option<&str>,
     hex: Option<&str>,
 ) -> bool {
-    state.flights.iter().any(|f| {
-        &f.identifier == identifier
-            || identifier.matches(f.callsign.as_deref(), f.hex.as_deref())
-            || identifier_callsign(identifier)
-                .is_some_and(|candidate| candidate_callsign_matches_flight(f, candidate))
-            || callsign.is_some_and(|callsign| candidate_callsign_matches_flight(f, callsign))
-            || hex.is_some_and(|hex| {
+    [Some(identifier.as_str()), callsign]
+        .into_iter()
+        .flatten()
+        .any(|name| find_flight_index(&state.flights, name).is_some())
+        || hex.is_some_and(|hex| {
+            state.flights.iter().any(|f| {
                 f.hex
                     .as_deref()
                     .is_some_and(|existing| existing.eq_ignore_ascii_case(hex))
             })
-    })
+        })
 }
 
 /// Reply to a `!track` whose ADS-B lookup did not find the flight.
@@ -408,27 +431,29 @@ async fn lookup_aviationstack_metadata(
     }
 }
 
-pub(crate) async fn remove_flight_at(
-    state: &mut FlightTrackerState,
-    query: &str,
-    data_dir: &Path,
-    source: &str,
-    clock: &dyn Clock,
-) -> Option<String> {
-    let idx = find_flight_index(&state.flights, query)?;
-    let now = clock.now_utc();
-    let flight = &state.flights[idx];
-    let label = flight
+fn flight_label(flight: &TrackedFlight) -> &str {
+    flight
         .callsign
         .as_deref()
         .unwrap_or(flight.identifier.as_str())
-        .to_owned();
-    FlightTrackerDebugEvent::tracking_removal(flight, source, last_seen_age_secs(flight, now))
-        .emit();
+}
+
+/// Removes the flight at `idx` and returns its name.
+async fn remove_flight_at(
+    state: &mut FlightTrackerState,
+    idx: usize,
+    data_dir: &Path,
+    source: &str,
+    clock: &dyn Clock,
+) -> String {
+    let flight = &state.flights[idx];
+    let label = flight_label(flight).to_owned();
+    let last_seen_age = last_seen_age_secs(flight, clock.now_utc());
+    FlightTrackerDebugEvent::tracking_removal(flight, source, last_seen_age).emit();
     state.flights.remove(idx);
     save_tracker_state(data_dir, state).await;
-    info!(identifier = %query, source = %source, "Flight untracked");
-    Some(label)
+    info!(identifier = %label, source = %source, "Flight untracked");
+    label
 }
 
 async fn process_latency_sensitive_command(
@@ -444,7 +469,11 @@ async fn process_latency_sensitive_command(
             None
         }
         TrackerCommand::DeleteFromWeb { identifier, reply } => {
-            let removed = remove_flight_at(state, &identifier, data_dir, "web", clock).await;
+            // The row may be gone already, and its name may be what another flight's aircraft transmits.
+            let removed = match find_flight_by_own_name(&state.flights, &identifier) {
+                Some(idx) => Some(remove_flight_at(state, idx, data_dir, "web", clock).await),
+                None => None,
+            };
             reply.send(removed).ok();
             None
         }
@@ -462,7 +491,12 @@ async fn process_latency_sensitive_command(
                 Some(idx) => {
                     state.flights[idx].ping_owner = ping;
                     save_tracker_state(data_dir, state).await;
-                    Ok(())
+                    let by_own_name = find_flight_by_own_name(&state.flights, &identifier);
+                    Ok(if by_own_name.is_some() {
+                        identifier
+                    } else {
+                        flight_label(&state.flights[idx]).to_owned()
+                    })
                 }
             };
             reply.send(result).ok();
@@ -1016,10 +1050,7 @@ async fn handle_untrack<T, L>(
         return;
     }
 
-    let name = remove_flight_at(state, identifier, data_dir, requested_by, clock)
-        .await
-        .unwrap_or_else(|| identifier.to_owned());
-
+    let name = remove_flight_at(state, idx, data_dir, requested_by, clock).await;
     sender.reply(reply_to, msg::untracked(name)).await;
 }
 
@@ -1478,6 +1509,7 @@ mod tests {
     use super::*;
     use crate::aviation::tracker::advance::Emit;
     use crate::aviation::tracker::test_support::{dt, tracked_flight};
+    use crate::util::clock::SystemClock;
 
     /// Losing the signal means "landed unseen" before a landing line, and
     /// nothing after one.
@@ -1509,6 +1541,59 @@ mod tests {
             flight.ping_owner = false;
             assert!(!announcement(&flight, &emit, now).contains("@alice"));
         }
+    }
+
+    /// DLH456, and LH123 on an aircraft that still transmits `DLH456`.
+    fn flight_on_the_aircraft_of_another() -> FlightTrackerState {
+        let flight = |callsign: &str, observed: Option<&str>| TrackedFlight {
+            identifier: FlightIdentifier::Callsign(callsign.to_owned()),
+            callsign: Some(callsign.to_owned()),
+            alias_callsigns: Vec::new(),
+            observed_callsign: observed.map(str::to_owned),
+            ..tracked_flight()
+        };
+        FlightTrackerState {
+            flights: vec![flight("DLH123", Some("DLH456")), flight("DLH456", None)],
+            ..FlightTrackerState::default()
+        }
+    }
+
+    /// Two mods delete the same dashboard row.
+    #[tokio::test]
+    async fn a_repeated_dashboard_delete_leaves_other_flights_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = flight_on_the_aircraft_of_another();
+        for expected in [Some("DLH456"), None] {
+            let (reply, removed) = tokio::sync::oneshot::channel();
+            let command = TrackerCommand::DeleteFromWeb {
+                identifier: "DLH456".to_owned(),
+                reply,
+            };
+            process_latency_sensitive_command(command, &mut state, dir.path(), &SystemClock).await;
+            assert_eq!(removed.await.unwrap().as_deref(), expected);
+        }
+        assert_eq!(state.flights.len(), 1);
+    }
+
+    /// Aurora tells the viewer which flight it was.
+    #[tokio::test]
+    async fn a_ping_change_names_the_flight_that_was_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = flight_on_the_aircraft_of_another();
+        for (query, expected) in [("LH456", "LH456"), ("DLH456", "DLH123")] {
+            let (reply, changed) = tokio::sync::oneshot::channel();
+            let command = TrackerCommand::SetArrivalPing {
+                identifier: query.to_owned(),
+                requested_by_id: state.flights[0].tracked_by_id.clone(),
+                ping: true,
+                reply,
+            };
+            process_latency_sensitive_command(command, &mut state, dir.path(), &SystemClock).await;
+            assert_eq!(changed.await.unwrap().ok().as_deref(), Some(expected));
+            // Only the aircraft that transmits `DLH456` is left.
+            state.flights.truncate(1);
+        }
+        assert!(state.flights[0].ping_owner);
     }
 
     #[test]

@@ -142,14 +142,6 @@ impl FlightIdentifier {
             FlightIdentifier::Callsign(s) | FlightIdentifier::Hex(s) => s,
         }
     }
-
-    /// Check if this identifier matches a given callsign or hex.
-    pub fn matches(&self, callsign: Option<&str>, hex: Option<&str>) -> bool {
-        match self {
-            FlightIdentifier::Callsign(s) => callsign.is_some_and(|cs| cs.eq_ignore_ascii_case(s)),
-            FlightIdentifier::Hex(s) => hex.is_some_and(|h| h.eq_ignore_ascii_case(s)),
-        }
-    }
 }
 
 impl std::fmt::Display for FlightIdentifier {
@@ -468,11 +460,12 @@ pub enum TrackerCommand {
         reply: tokio::sync::oneshot::Sender<Option<String>>,
     },
     /// Switch the Arrival Ping of a flight `requested_by_id` owns.
+    /// The answer names that flight: `identifier`, unless only its aircraft transmits it.
     SetArrivalPing {
         identifier: String,
         requested_by_id: String,
         ping: bool,
-        reply: tokio::sync::oneshot::Sender<Result<(), ArrivalPingError>>,
+        reply: tokio::sync::oneshot::Sender<Result<String, ArrivalPingError>>,
     },
 }
 
@@ -750,21 +743,55 @@ mod tests {
     }
 
     #[test]
-    fn find_flight_index_matches_alias_callsigns() {
-        let mut flight = pending_flight();
-        flight.identifier = FlightIdentifier::Callsign("AF1234".to_string());
-        flight.callsign = Some("KLM1234".to_string());
-        flight.alias_callsigns = vec!["AF1234".to_string(), "AFR1234".to_string()];
-        let state = FlightTrackerState {
-            flights: vec![flight],
-            flight_info_cache: Vec::new(),
-            unsaved: false,
+    fn find_flight_index_prefers_own_names_over_the_transmitted_callsign() {
+        let flight = |identifier: &str, callsign: &str, observed: Option<&str>| TrackedFlight {
+            identifier: FlightIdentifier::parse(identifier).unwrap(),
+            callsign: Some(callsign.to_string()),
+            alias_callsigns: Vec::new(),
+            observed_callsign: observed.map(str::to_string),
+            ..pending_flight()
         };
-
-        assert_eq!(
-            crate::aviation::tracker::commands::find_flight_index(&state.flights, "afr1234"),
-            Some(0)
-        );
+        let codeshare = || TrackedFlight {
+            alias_callsigns: vec!["AFR1234".to_string()],
+            ..flight("AF1234", "KLM1234", None)
+        };
+        let seen_as_dlh9999 = || flight("DLH1929", "DLH1929", Some("DLH9999"));
+        let with_hex = || TrackedFlight {
+            hex: Some("4691C1".to_string()),
+            ..flight("AEE1234", "AEE1234", None)
+        };
+        // LH123 is listed first and flies on the aircraft of DLH456.
+        let swapped = || {
+            vec![
+                flight("LH123", "DLH123", Some("DLH456")),
+                flight("DLH456", "DLH456", None),
+            ]
+        };
+        for (flights, query, expected) in [
+            (vec![codeshare()], "afr1234", Some(0)),
+            (vec![flight("CFG1513", "CFG1513", None)], "DE1513", Some(0)),
+            (vec![with_hex()], "4691c1", Some(0)),
+            (vec![seen_as_dlh9999()], "dlh9999", Some(0)),
+            (vec![seen_as_dlh9999()], "LH9999", Some(0)),
+            (vec![seen_as_dlh9999()], "DLH8888", None),
+            (swapped(), "DLH456", Some(1)),
+            (swapped(), "LH456", Some(1)),
+            // Tracked as an aircraft, it is not Aegean 1234.
+            (
+                vec![
+                    flight("AEE1234", "AEE1234", None),
+                    flight("A31234", "N76543", None),
+                ],
+                "A31234",
+                Some(1),
+            ),
+        ] {
+            assert_eq!(
+                crate::aviation::tracker::commands::find_flight_index(&flights, query),
+                expected,
+                "{query}"
+            );
+        }
     }
 
     #[test]

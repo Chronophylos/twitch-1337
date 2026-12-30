@@ -217,8 +217,9 @@ impl AiTool for SetFlightPingTool {
             name: "set_flight_ping".into(),
             description: "Schaltet bei einem Flug, den der Sprecher schon verfolgt, die Erwähnung \
 bei Descent und Landung ein oder aus, nur auf seinen Wunsch. Geht nur bei eigenen Flügen, auch \
-für Mods. error not_tracked: der Flug wird nicht verfolgt. not_your_flight: jemand anderes hat \
-ihn angelegt. tracker_busy: ob es geklappt hat, ist offen, mit list_tracked_flights nachsehen."
+für Mods. flight: der geänderte Flug, kann anders heißen als angefragt. error not_tracked: der \
+Flug wird nicht verfolgt. not_your_flight: jemand anderes hat ihn angelegt. tracker_busy: \
+ob es geklappt hat, ist offen, mit list_tracked_flights nachsehen."
                 .into(),
             parameters: json!({
                 "type": "object",
@@ -271,7 +272,7 @@ ihn angelegt. tracker_busy: ob es geklappt hat, ist offen, mit list_tracked_flig
         })
         .await;
         match result {
-            Ok(Ok(())) => json!({"flight": flight.as_str(), "ping": args.ping}).to_string(),
+            Ok(Ok(changed)) => json!({"flight": changed, "ping": args.ping}).to_string(),
             Ok(Err(ArrivalPingError::NotTracked)) => json!({"error": "not_tracked"}).to_string(),
             Ok(Err(ArrivalPingError::NotOwner)) => json!({"error": "not_your_flight"}).to_string(),
             Err(error) => error,

@@ -1214,6 +1214,68 @@ async fn track_iata_flight_number_enriches_via_resolved_icao_query() {
     }
 }
 
+/// Whatever name `!track` refuses as a duplicate, `!untrack` finds.
+#[tokio::test]
+async fn untrack_finds_the_flight_a_duplicate_track_was_refused_for() {
+    let mut bot = aviationstack_bot().await;
+    mount_empty_adsb(&bot).await;
+    aviationstack(
+        "flight_icao",
+        "AEE1234",
+        flight_record(
+            ("A31234", "AEE1234"),
+            ("ATH", "MUC"),
+            ("2026-04-18T10:30:00Z", "2026-04-18T13:00:00Z"),
+            Some("4691c1"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
+    // Another flight that the schedule puts on the same aircraft.
+    aviationstack(
+        "flight_iata",
+        "LH1929",
+        flight_record(
+            ("LH1929", "DLH1929"),
+            ("BER", "MUC"),
+            ("2026-04-18T16:00:00Z", "2026-04-18T17:10:00Z"),
+            Some("4691c1"),
+        ),
+    )
+    .mount(&bot.adsb_mock)
+    .await;
+    // The assigned aircraft transmits another callsign.
+    get("/hex/4691C1", adsb(&[cruising("4691C1", "DLH9999")]))
+        .mount(&bot.adsb_mock)
+        .await;
+    bot.send_privmsg_as("alice", "1001", "!track AEE1234").await;
+    bot.expect_say(Duration::from_secs(10)).await;
+
+    let already = tracker_msg::already_tracked;
+    let denied = || tracker_msg::UNTRACK_DENIED.to_owned();
+    for (user, id, command, expected) in [
+        ("bob", "2002", "!track DLH9999", already("DLH9999")),
+        ("bob", "2002", "!untrack DLH9999", denied()),
+        ("carol", "3003", "!track A31234", already("A31234")),
+        ("carol", "3003", "!untrack A31234", denied()),
+        ("dave", "4004", "!track LH1929", already("LH1929")),
+        (
+            "alice",
+            "1001",
+            "!untrack DLH9999",
+            tracker_msg::untracked("AEE1234"),
+        ),
+    ] {
+        bot.send_privmsg_as(user, id, command).await;
+        let reply = bot.expect_say(Duration::from_secs(5)).await;
+        assert!(reply.contains(&expected), "{command}: {reply}");
+    }
+    assert_eq!(request_count(&bot, "/hex/A31234").await, 0);
+    assert!(persisted(&bot).await.flights.is_empty());
+
+    bot.shutdown().await;
+}
+
 #[tokio::test]
 async fn untrack_follows_owner_id_across_rename() {
     let mut bot = TestBotBuilder::new().spawn().await;
