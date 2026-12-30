@@ -62,3 +62,9 @@ and `Decision`.
 - Adding a decisions backend for another provider means widening the
   provider list for `Decision` and teaching `DecisionClient` that wire shape.
 - The API's shape is contained in one module.
+
+## Amendments
+
+- 2026-12-30 (#1088): the endpoint moved from `/api/alpha/decisions` to
+  `/api/v1/decisions`, as OpenRouter's API left alpha. Request and response are
+  unchanged.
