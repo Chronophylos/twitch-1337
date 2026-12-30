@@ -30,7 +30,7 @@ struct Fixture {
 async fn fixture(response: ResponseTemplate) -> Fixture {
     let provider = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/alpha/decisions"))
+        .and(path("/api/v1/decisions"))
         .respond_with(response)
         .mount(&provider)
         .await;

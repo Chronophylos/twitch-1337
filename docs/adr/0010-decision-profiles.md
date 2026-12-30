@@ -9,7 +9,7 @@ summary: Decision profiles are an AiProfile kind for OpenRouter's decisions API
 ## Context
 
 The spoiler check calls decision models through OpenRouter's
-`/api/alpha/decisions`. That endpoint does not speak chat completions, so it
+`/api/v1/decisions`. That endpoint does not speak chat completions, so it
 cannot sit behind `LlmClient`, and three of the four `AiProvider` backends
 have no decisions API at all.
 
@@ -52,7 +52,7 @@ and `Decision`.
 - Decision calls go through a separate module in `crates/llm`, built per
   call from the profile. It is not cached in `LlmRegistry`, but the key
   still resolves through `LlmRegistry::secret_for`, and the endpoint is the
-  origin of the profile's `base_url` + `/api/alpha/decisions`.
+  origin of the profile's `base_url` + `/api/v1/decisions`.
 - The profile's `timeout` applies to the decision call.
 
 ## Consequences
@@ -61,4 +61,10 @@ and `Decision`.
   any other.
 - Adding a decisions backend for another provider means widening the
   provider list for `Decision` and teaching `DecisionClient` that wire shape.
-- The alpha API's shape is contained in one module.
+- The API's shape is contained in one module.
+
+## Amendments
+
+- 2026-12-30 (#1088): the endpoint moved from `/api/alpha/decisions` to
+  `/api/v1/decisions`, as OpenRouter's API left alpha. Request and response are
+  unchanged.
