@@ -92,9 +92,12 @@ pub async fn spawn_with(
         .await
         .is_ok()
     {}
-    // Chat at the start time itself counts as from before the start.
-    bot.clock.advance(SignedDuration::from_secs(1));
-    Fixture { bot, provider }
+    let fixture = Fixture { bot, provider };
+    // Chat at the start time itself counts as from before the start, and the task
+    // reads that time only after it has loaded its file.
+    fixture.status("the started task", |_| true).await;
+    fixture.bot.clock.advance(SignedDuration::from_secs(1));
+    fixture
 }
 
 impl Fixture {

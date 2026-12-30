@@ -47,12 +47,12 @@ async fn active_with(
     builder: TestBotBuilder,
     configure: impl FnOnce(&mut SettingsOverrides) + 'static,
 ) -> Fixture {
-    let f = spawn_with(builder, answer("speak", 0.9, "m1"), move |o| {
+    let f = Box::pin(spawn_with(builder, answer("speak", 0.9, "m1"), move |o| {
         o.ai.proactive.mode = Some(Mode::Active);
         // A Turn that is not stopped must not end by itself first.
         o.ai.profiles.as_mut().unwrap()[0].timeout = 300;
         configure(o);
-    })
+    }))
     .await;
     // The fake server does not confirm the join by itself. It counts as a gap,
     // so nothing may arrive before it is through.
