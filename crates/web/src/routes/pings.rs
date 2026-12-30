@@ -808,3 +808,22 @@ async fn delete(
         counts: CountsView::new(&views, &session),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::template_parts;
+
+    #[test]
+    fn template_parts_keeps_text_and_unknown_braces() {
+        assert_eq!(
+            template_parts("{sender} {x} {mentions}!"),
+            [
+                ("", false),
+                ("{sender}", true),
+                (" {x} ", false),
+                ("{mentions}", true),
+                ("!", false),
+            ]
+        );
+    }
+}
