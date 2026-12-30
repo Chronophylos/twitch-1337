@@ -238,10 +238,7 @@ impl LlmClient for LifecycleLlmClient<'_> {
 
 impl LifecycleLlmClient<'_> {
     fn cancelled_error(&self) -> LlmError {
-        LlmError::Provider {
-            status: 0,
-            body: "dreamer ritual cancelled before provider request".into(),
-        }
+        LlmError::provider(0, "dreamer ritual cancelled before provider request")
     }
 }
 
@@ -825,10 +822,7 @@ not a transcript line
         #[async_trait]
         impl LlmClient for SystemRecorder {
             async fn chat_completion(&self, _req: ChatCompletionRequest) -> llm::Result<String> {
-                Err(LlmError::Provider {
-                    status: 0,
-                    body: "not used".into(),
-                })
+                Err(LlmError::provider(0, "not used"))
             }
             async fn chat_completion_with_tools(
                 &self,
@@ -911,10 +905,7 @@ not a transcript line
         #[async_trait]
         impl LlmClient for BlindWriter {
             async fn chat_completion(&self, _req: ChatCompletionRequest) -> llm::Result<String> {
-                Err(LlmError::Provider {
-                    status: 0,
-                    body: "not used".into(),
-                })
+                Err(LlmError::provider(0, "not used"))
             }
             async fn chat_completion_with_tools(
                 &self,

@@ -6,6 +6,7 @@ pub mod error;
 pub mod openai;
 
 mod client;
+mod reason;
 mod types;
 mod usage;
 mod util;
@@ -17,6 +18,7 @@ pub use agent::{
 pub use client::LlmClient;
 pub use error::{LlmError, Result};
 pub use openai::OpenAiClient;
+pub use reason::ProviderReason;
 pub use types::{
     ChatCompletionRequest, Message, Role, ToolArgsError, ToolCall, ToolCallRound,
     ToolChatCompletionRequest, ToolChatCompletionResponse, ToolDefinition, ToolImage,

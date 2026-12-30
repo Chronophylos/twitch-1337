@@ -46,7 +46,7 @@ pub struct Fixture {
 
 /// A bot that observes, with a Mouth for Aurora. `configure` runs last.
 async fn spawn(
-    response: ResponseTemplate,
+    response: impl wiremock::Respond + 'static,
     configure: impl FnOnce(&mut SettingsOverrides) + 'static,
 ) -> Fixture {
     let builder =
@@ -56,7 +56,7 @@ async fn spawn(
 
 pub async fn spawn_with(
     builder: TestBotBuilder,
-    response: ResponseTemplate,
+    response: impl wiremock::Respond + 'static,
     configure: impl FnOnce(&mut SettingsOverrides) + 'static,
 ) -> Fixture {
     let provider = MockServer::start().await;
@@ -533,6 +533,175 @@ async fn failed_requests_are_silent_and_leave_no_chat_in_the_log() {
     assert!(log.contains("Decision request refused"), "{log}");
     assert!(log.contains("Decision answer unusable"), "{log}");
     assert!(!log.contains("geheimnis"), "{log}");
+}
+
+fn limit(source: &str, wait: &str) -> ResponseTemplate {
+    ResponseTemplate::new(429)
+        .insert_header("Retry-After", wait)
+        .set_body_json(json!({"error": {"code": 429, "metadata": {"limit_source": source}}}))
+}
+
+/// Answers with one response after the other.
+fn in_turn(responses: Vec<ResponseTemplate>) -> impl wiremock::Respond + 'static {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    move |_: &wiremock::Request| {
+        responses[next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)].clone()
+    }
+}
+
+fn decision_log() -> (Log, tracing::subscriber::DefaultGuard) {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_env_filter("twitch_1337_core::twitch::handlers::proactive=info")
+        .with_writer(move || writer.clone())
+        .finish();
+    (log, tracing::subscriber::set_default(subscriber))
+}
+
+impl Log {
+    fn decisions(&self) -> Vec<String> {
+        let log = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        log.lines()
+            .filter(|line| line.contains("Decision request"))
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+/// A profile starts without the failures of the one before, and time in which
+/// nothing is asked is no outage.
+#[tokio::test]
+async fn an_outage_ends_with_its_profile_and_when_observing_stops() {
+    let (log, _guard) = decision_log();
+    let same = || limit("openrouter_new_account", "50");
+    let f = spawn(
+        in_turn(vec![
+            same(),
+            same(),
+            same(),
+            same(),
+            answer("ignore", 0.9, "m1"),
+        ]),
+        |_| {},
+    )
+    .await;
+    f.judge("bob", "eins").await;
+    f.evaluation(1).await;
+
+    let mut profiles = f.bot.services.settings.load().ai.profiles.clone();
+    profiles[1].model = "anderes".into();
+    f.apply(|o| o.ai.profiles = Some(profiles)).await;
+    f.until("the new profile", |s| {
+        (s.billing.requests == 0).then_some(())
+    })
+    .await;
+    f.judge("bob", "zwei").await;
+    f.evaluation(2).await;
+    assert_eq!(log.decisions().len(), 2, "after a new profile");
+
+    f.apply(|o| o.ai.proactive.mode = Some(Mode::Disabled))
+        .await;
+    f.status("off", |s| s.state == RunState::Disabled).await;
+    f.bot.clock.advance(SignedDuration::from_hours(24));
+    f.apply(|o| o.ai.proactive.mode = Some(Mode::Observe)).await;
+    f.status("on", |s| s.state == RunState::Observing).await;
+    f.bot.clock.advance(SignedDuration::from_secs(1));
+    f.judge("bob", "drei").await;
+    f.evaluation(3).await;
+    assert_eq!(log.decisions().len(), 3, "after off and on");
+
+    f.bot.send_as_mod("mod", "!suspend ai 60").await;
+    f.status("the suspension", |s| s.state == RunState::Suspended)
+        .await;
+    f.bot.clock.advance(SignedDuration::from_hours(24));
+    f.bot.send_as_mod("mod", "!unsuspend ai").await;
+    f.status("the resume", |s| s.state == RunState::Observing)
+        .await;
+    f.bot.clock.advance(SignedDuration::from_secs(1));
+    f.judge("bob", "vier").await;
+    f.evaluation(4).await;
+    f.judge("bob", "fünf").await;
+    f.evaluation(5).await;
+    f.bot.shutdown().await;
+
+    let lines = log.decisions();
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert!(
+        lines[4].contains("failures=1 outage_secs=10"),
+        "{}",
+        lines[4]
+    );
+}
+
+/// Its failure would hide the same one of the new profile.
+#[tokio::test]
+async fn a_late_failure_of_the_previous_profile_is_not_logged() {
+    let (log, _guard) = decision_log();
+    let same = limit("openrouter_new_account", "50").set_delay(Duration::from_millis(500));
+    let f = spawn(same, |_| {}).await;
+    f.judge("bob", "eins").await;
+    f.request_open(1).await;
+    let mut profiles = f.bot.services.settings.load().ai.profiles.clone();
+    profiles[1].model = "anderes".into();
+    f.apply(|o| o.ai.profiles = Some(profiles)).await;
+    f.evaluation(1).await;
+    assert_eq!(log.decisions(), Vec::<String>::new());
+
+    f.judge("bob", "zwei").await;
+    f.evaluation(2).await;
+    assert_eq!(log.decisions().len(), 1);
+    f.bot.shutdown().await;
+}
+
+/// A new reason is news, one that was there before is not, and the end is
+/// logged once.
+#[tokio::test]
+async fn an_outage_is_logged_per_reason_and_when_it_ends() {
+    let (log, _guard) = decision_log();
+    let upstream = |name: &str| {
+        ResponseTemplate::new(429)
+            .set_body_json(json!({"error": {"code": 429, "metadata": {"provider_name": name}}}))
+    };
+    let responses = vec![
+        ResponseTemplate::new(404).set_body_json(json!({"error": {"code": 404}})),
+        limit("openrouter_new_account", "50"),
+        limit("openrouter_new_account", "40"),
+        limit("openrouter_guardrail_rate_limit", "30"),
+        upstream("DeepInfra"),
+        upstream("Novita"),
+        limit("openrouter_new_account", "20"),
+        upstream("DeepInfra"),
+        limit("openrouter_new_account", "10"),
+        answer("ignore", 0.9, "m1"),
+        answer("ignore", 0.9, "m1"),
+    ];
+    let count = responses.len();
+    let f = spawn(in_turn(responses), |_| {}).await;
+    for n in 1..=count {
+        f.judge("bob", "frage").await;
+        f.evaluation(n).await;
+    }
+    f.bot.shutdown().await;
+
+    let lines = log.decisions();
+    let expected = [
+        ["ERROR", "status=404", "error_code=404"],
+        ["WARN", "openrouter_new_account", "retry_after_secs=50"],
+        [
+            "WARN",
+            "openrouter_guardrail_rate_limit",
+            "retry_after_secs=30",
+        ],
+        ["WARN", "status=429", "provider_name=\"DeepInfra\""],
+        ["INFO", "work again", "failures=9"],
+    ];
+    assert_eq!(lines.len(), expected.len(), "{lines:?}");
+    for (line, parts) in lines.iter().zip(expected) {
+        assert!(parts.iter().all(|part| line.contains(part)), "{line}");
+    }
+    assert!(!lines[4].contains("outage_secs=0"), "{lines:?}");
 }
 
 /// Skipped messages can include a removal. A second task with its own channel,

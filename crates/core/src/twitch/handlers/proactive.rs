@@ -168,6 +168,7 @@ struct Inputs {
 /// The running request. Dropping it is safe, it changes nothing.
 struct Running {
     batch: Batch,
+    call: Arc<DecisionCall>,
     priced: Option<Priced>,
     span: Span,
     response: BoxFuture<'static, Result<DecisionResponse, Failure>>,
@@ -177,6 +178,27 @@ enum Failure {
     Soul(eyre::Report),
     Request(LlmError),
 }
+
+impl Failure {
+    fn is_same_reason(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Soul(_), Self::Soul(_)) => true,
+            (Self::Request(error), Self::Request(other)) => error.is_same_reason(other),
+            _ => false,
+        }
+    }
+}
+
+/// Failures of one profile since its last answer.
+struct Outage {
+    since: Timestamp,
+    failures: u32,
+    /// One of each reason, at most [`MAX_LOGGED_REASONS`].
+    logged: Vec<Failure>,
+}
+
+/// Limits the lines of one outage, however often its reason changes.
+const MAX_LOGGED_REASONS: usize = 8;
 
 async fn answer(running: &mut Option<Running>) -> Result<DecisionResponse, Failure> {
     match running {
@@ -230,8 +252,7 @@ struct Observer {
     daily: DailyFile,
     /// Twitch's id of the main channel, from the last message in it.
     channel_id: String,
-    /// The last request failed, so the next failure is not logged again.
-    failing: bool,
+    outage: Option<Outage>,
 }
 
 impl Observer {
@@ -259,7 +280,7 @@ impl Observer {
             blocking_work: CommandTaskGroup::new(),
             daily,
             channel_id: String::new(),
-            failing: false,
+            outage: None,
         }
     }
 
@@ -324,6 +345,9 @@ impl Observer {
                 }
             },
         };
+        if !self.is_current(call.as_deref()) {
+            self.outage = None;
+        }
         self.call = call;
         if state != self.state {
             info!(?state, "Proactive Aurora changed state");
@@ -339,6 +363,12 @@ impl Observer {
         }
     }
 
+    /// Whether `call` uses the profile that is in use now.
+    fn is_current(&self, call: Option<&DecisionCall>) -> bool {
+        let current = self.call.as_ref().map(|current| &current.profile);
+        current == call.map(|call| &call.profile)
+    }
+
     async fn apply_suspension(&mut self) {
         let suspension = &self.services.suspension;
         let suspended = suspension.is_suspended(AI_SUSPEND_KEY).await.is_some();
@@ -346,6 +376,7 @@ impl Observer {
             return;
         }
         self.suspended = suspended;
+        self.outage = None;
         if self.engine.set_suspended(suspended) {
             self.stop();
         }
@@ -530,6 +561,7 @@ impl Observer {
         );
         let store = self.services.memory_store.clone();
         let http = self.http.clone();
+        let used = call.clone();
         let input = batch.clone();
         let response = async move {
             let soul = store
@@ -549,6 +581,7 @@ impl Observer {
         };
         self.running = Some(Running {
             batch,
+            call: used,
             priced: self.priced.clone(),
             response: Box::pin(response.instrument(span.clone())),
             span,
@@ -571,15 +604,28 @@ impl Observer {
             return;
         };
         let _entered = running.span.clone().entered();
+        // The profile may have changed since. How the old one did says nothing
+        // about the new one.
+        let current = self.is_current(Some(&running.call));
         let response = match response {
             Ok(response) => response,
             Err(failure) => {
-                self.log_failure(&failure);
+                if current {
+                    self.log_failure(failure);
+                } else {
+                    debug!("Decision request of the previous profile failed");
+                }
                 self.conclude(running, None, Outcome::Failed);
                 return;
             }
         };
-        self.failing = false;
+        if current && let Some(outage) = self.outage.take() {
+            info!(
+                failures = outage.failures,
+                outage_secs = self.now().duration_since(outage.since).as_secs(),
+                "Decision requests work again"
+            );
+        }
         if running.priced == self.priced
             && let Some(cost) = response.usage.as_ref().and_then(|usage| usage.cost)
         {
@@ -893,27 +939,42 @@ impl Observer {
         }
     }
 
-    /// Logged once until a request works again: a wrong key would otherwise
-    /// repeat every interval. Never the error itself, because a provider can
-    /// quote the chat it was sent.
-    fn log_failure(&mut self, failure: &Failure) {
-        let repeated = std::mem::replace(&mut self.failing, true);
-        match failure {
-            _ if repeated => debug!("Decision request failed again"),
+    /// Each reason is logged once per outage: a wrong key would otherwise repeat
+    /// every interval, and so would two reasons that take turns. Of an error
+    /// only what holds no chat, because a provider can quote what it was sent.
+    fn log_failure(&mut self, failure: Failure) {
+        let now = self.now();
+        let outage = self.outage.get_or_insert_with(|| Outage {
+            since: now,
+            failures: 0,
+            logged: Vec::new(),
+        });
+        outage.failures += 1;
+        if outage.logged.len() >= MAX_LOGGED_REASONS
+            || outage
+                .logged
+                .iter()
+                .any(|logged| logged.is_same_reason(&failure))
+        {
+            debug!("Decision request failed again");
+            return;
+        }
+        match &failure {
             Failure::Soul(error) => error!(?error, "SOUL not readable, chat not judged"),
             Failure::Request(error) => {
                 let kind = error.variant_name();
                 match error {
-                    LlmError::Provider { status, .. } if *status < 500 && *status != 429 => {
-                        error!(kind, status, "Decision request refused");
+                    LlmError::Provider { status, reason } if *status < 500 && *status != 429 => {
+                        error!(kind, status, %reason, "Decision request refused");
                     }
-                    LlmError::Provider { status, .. } => {
-                        warn!(kind, status, "Decision request failed");
+                    LlmError::Provider { status, reason } => {
+                        warn!(kind, status, %reason, "Decision request failed");
                     }
                     _ => warn!(kind, "Decision request failed"),
                 }
             }
         }
+        outage.logged.push(failure);
     }
 }
 

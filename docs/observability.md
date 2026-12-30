@@ -105,6 +105,34 @@ Rules:
    (`util::observability::mark_span_error` where the line is logged
    elsewhere).
 
+## Provider errors
+
+An LLM provider can quote the chat it was sent, so its answer is never logged.
+`LlmError::Provider` writes the status and an allowlist of `name=value` pairs
+(`llm::ProviderReason`), so `?error` and `%reason` are safe everywhere:
+
+|Name|Meaning|
+|---|---|
+|`error_code`|the provider's own code, on OpenRouter an HTTP status|
+|`param`|the request parameter the provider did not accept, e.g. `tools[3].function.parameters`|
+|`limit_source`|the limit that was hit, e.g. `openrouter_new_account`, `openrouter_guardrail_rate_limit`, `openrouter_credits`|
+|`error_type`|OpenRouter's typed code, e.g. `rate_limit_exceeded`; the `type` of OpenAI and its clones|
+|`blocked_by`|`moderation` or `guardrail`|
+|`provider_name`|the upstream behind OpenRouter that refused|
+|`provider_code`|that upstream's own code|
+|`retry_after_secs`|how long to wait|
+|`should_retry`|`false`: the same request will never pass|
+|`message`|the provider's words, only for 401, 402, 404 and 429, which are about the account, a limit or the model|
+
+A 429 with `provider_name` or `provider_code` comes from the upstream; one
+with `limit_source` comes from OpenRouter. A 400 or a 403 often says more in its
+message, which is not logged: the profile test on `/ai-profiles` sends no chat and
+shows its owner the whole answer.
+
+The decision requests of proactive Aurora log each reason once per outage, at
+most 8 of them, and one line when a request works again. Another profile, a
+suspension or switching it off ends the outage without a line.
+
 ## Levels
 
 ADR-0012 fixes `error` / `warn` for failures and `debug`-or-nothing for

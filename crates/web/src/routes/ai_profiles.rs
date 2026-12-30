@@ -836,7 +836,7 @@ fn connection_failure(error: ProfileTestError) -> String {
         ProfileTestError::MissingKey => {
             "This provider requires a key name from [ai.keys].".to_owned()
         }
-        ProfileTestError::Llm(LlmError::Provider { status, body }) => {
+        ProfileTestError::Llm(LlmError::Provider { status, reason }) => {
             let summary = match status {
                 401 | 403 => format!(
                     "Authentication failed (HTTP {status}). Check the selected [ai.keys] entry and its provider permissions."
@@ -853,7 +853,11 @@ fn connection_failure(error: ProfileTestError) -> String {
                 ),
                 _ => format!("Provider rejected the request (HTTP {status})."),
             };
-            format!("{summary}{}", provider_excerpt(&body))
+            // The test sends no chat, so its owner may see the whole answer.
+            format!(
+                "{summary} Reason: {reason}.{}",
+                provider_excerpt(reason.answer())
+            )
         }
         ProfileTestError::Llm(LlmError::Http(error)) if error.is_timeout() => {
             "Request timed out. Increase Timeout or check provider load.".to_owned()

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use llm::TraceIds;
-use secrecy::{ExposeSecret as _, SecretString};
+use llm::{LlmError, TraceIds};
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use tracing::{Span, field::Empty, instrument};
 
@@ -25,6 +25,8 @@ pub enum MediaError {
     Timeout(#[source] reqwest::Error),
     #[error("media chat-completions request failed")]
     Upstream(#[source] reqwest::Error),
+    #[error("media chat-completions request refused")]
+    Provider(#[source] LlmError),
     #[error("media chat-completions response could not be read")]
     Body(#[source] BodyError),
     #[error("media chat-completions response is not JSON")]
@@ -49,6 +51,7 @@ impl MediaError {
         match self {
             Self::Timeout(_) => "Timeout",
             Self::Upstream(_) => "Upstream",
+            Self::Provider(_) => "Provider",
             Self::Body(_) => "Body",
             Self::Decode(_) => "Decode",
             Self::EmptyAnswer => "EmptyAnswer",
@@ -197,10 +200,16 @@ impl MediaClient {
 
         let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
         let mut req = self.http.post(&url).timeout(self.timeout).json(&body);
-        if let Some(key) = &self.api_key {
-            req = req.bearer_auth(key.expose_secret());
+        let api_key = self.api_key.as_ref().map(ExposeSecret::expose_secret);
+        if let Some(key) = api_key {
+            req = req.bearer_auth(key);
         }
-        let response = req.send_traced().await?.error_for_status()?;
+        let api_key = api_key.unwrap_or_default();
+        let response = req.send_traced().await?;
+        if !response.status().is_success() {
+            let error = LlmError::from_response(response, api_key).await;
+            return Err(MediaError::Provider(error));
+        }
 
         let body = response.bytes().await.map_err(|error| match error {
             BodyError::Read(error) => error.into(),
@@ -239,7 +248,8 @@ impl MediaClient {
 
         match answer {
             Some(s) if !s.trim().is_empty() => Ok(s),
-            _ => Err(MediaError::EmptyAnswer),
+            _ => Err(LlmError::in_answer(&value, api_key)
+                .map_or(MediaError::EmptyAnswer, MediaError::Provider)),
         }
     }
 
@@ -479,30 +489,41 @@ mod tests {
         assert!(matches!(result, Err(MediaError::Body(_))));
     }
 
+    /// With the reason, also for an error inside a 200, but not the quote.
     #[tokio::test]
     async fn analyze_surfaces_provider_error() {
         crate::install_crypto_provider();
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("POST"))
-            .respond_with(wiremock::ResponseTemplate::new(500).set_body_string("boom"))
-            .mount(&server)
-            .await;
+        for http in [429, 200] {
+            let server = wiremock::MockServer::start().await;
+            wiremock::Mock::given(wiremock::matchers::method("POST"))
+                .respond_with(wiremock::ResponseTemplate::new(http).set_body_json(json!({
+                    "error": {"code": 429, "message": "Provider returned error", "metadata": {
+                        "provider_name": "DeepInfra", "raw": "geheimnis",
+                    }},
+                })))
+                .mount(&server)
+                .await;
 
-        let c = MediaClient::new(
-            twitch_1337_outbound::client().build().unwrap(),
-            format!("{}/v1", server.uri()),
-            None,
-            Duration::from_secs(2),
-            profile(),
-        );
-        let result = c
-            .analyze(
-                "text/plain",
-                &Payload::Text("x".into()),
+            let c = MediaClient::new(
+                twitch_1337_outbound::client().build().unwrap(),
+                format!("{}/v1", server.uri()),
                 None,
-                &TraceIds::default(),
-            )
-            .await;
-        assert!(result.is_err(), "a 5xx must surface as an error");
+                Duration::from_secs(2),
+                profile(),
+            );
+            let error = c
+                .analyze(
+                    "text/plain",
+                    &Payload::Text("geheimnis".into()),
+                    None,
+                    &TraceIds::default(),
+                )
+                .await
+                .unwrap_err();
+            let logged = format!("{error:?}");
+            assert!(logged.contains("status: 429"), "{http}: {logged}");
+            assert!(logged.contains(r#"provider_name="DeepInfra""#), "{logged}");
+            assert!(!logged.contains("geheimnis"), "{logged}");
+        }
     }
 }

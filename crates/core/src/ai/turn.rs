@@ -875,9 +875,11 @@ fn recap_enabled_for_profile(recap_profile: Option<&str>, parked: bool) -> bool 
 /// 5xx and decode/transport errors stay silent — they are already logged at
 /// error! and are usually transient. Authentication, payment, and rate-limit
 /// problems get a hint in chat so the bot doesn't appear to silently swallow
-/// `!ai` requests when, e.g., the OpenRouter wallet is empty.
+/// `!ai` requests when, e.g., the OpenRouter wallet is empty. A prompt blocked
+/// for its content is none of these, although it is a 403 as well.
 fn user_facing_provider_message(err: &LlmError) -> Option<(&'static str, ReplyEmoteCategory)> {
     match err {
+        LlmError::Provider { reason, .. } if reason.is_content_block() => None,
         LlmError::Provider { status, .. } => match *status {
             402 => Some((msg::PROVIDER_PAYMENT, ReplyEmoteCategory::Failure)),
             429 => Some((msg::PROVIDER_RATE_LIMITED, ReplyEmoteCategory::Limit)),
@@ -1054,19 +1056,13 @@ mod turn_tests {
                 }
                 Answer::ReadUrls { refuse_images, .. } => {
                     if *refuse_images && has_images {
-                        return Err(LlmError::Provider {
-                            status: 400,
-                            body: "no images".into(),
-                        });
+                        return Err(LlmError::provider(400, "no images"));
                     }
                     Ok(ToolChatCompletionResponse::Message("lang ".repeat(200)))
                 }
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
                 Answer::Pending => std::future::pending().await,
-                Answer::Provider(status) => Err(LlmError::Provider {
-                    status: *status,
-                    body: "nope".into(),
-                }),
+                Answer::Provider(status) => Err(LlmError::provider(*status, "nope")),
                 Answer::Calls(..)
                 | Answer::Scripts(_)
                 | Answer::ScratchWrites(_)
@@ -1470,6 +1466,43 @@ mod turn_tests {
             for path in ["LORE.md", sheet, "scratch/quiz.md"] {
                 assert!(user.contains(path), "{path} missing from user:\n{user}");
             }
+        }
+    }
+
+    #[test]
+    fn a_blocked_prompt_is_no_broken_configuration() {
+        for (error, notice) in [
+            (serde_json::json!({"code": 401}), true),
+            (serde_json::json!({"code": 403}), true),
+            (
+                serde_json::json!({"code": 403, "metadata": {"error_type": "permission_denied"}}),
+                true,
+            ),
+            (
+                serde_json::json!({"code": 403, "metadata": {"error_type": "content_policy_violation"}}),
+                false,
+            ),
+            (
+                serde_json::json!({"code": 403, "metadata": {"error_type": "refusal"}}),
+                false,
+            ),
+            (
+                serde_json::json!({"code": 403, "metadata": {"flagged_input": "x"}}),
+                false,
+            ),
+            (
+                serde_json::json!({"code": 403, "metadata": {"patterns": ["x"]}}),
+                false,
+            ),
+        ] {
+            let body = serde_json::json!({"choices": [{"error": error}]});
+            let error = LlmError::in_answer(&body, "").unwrap();
+            let expected = notice.then_some((msg::PROVIDER_AUTH, ReplyEmoteCategory::Failure));
+            assert_eq!(
+                super::user_facing_provider_message(&error),
+                expected,
+                "{error}"
+            );
         }
     }
 

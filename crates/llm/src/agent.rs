@@ -311,10 +311,7 @@ mod tests {
             let next = self.queue.lock().unwrap().remove(0);
             match next {
                 Scripted::Response(r) => Ok(r),
-                Scripted::Refuse => Err(LlmError::Provider {
-                    status: 400,
-                    body: String::new(),
-                }),
+                Scripted::Refuse => Err(LlmError::provider(400, "")),
                 Scripted::Sleep(d) => {
                     tokio::time::sleep(d).await;
                     Ok(ToolChatCompletionResponse::Message("ignored".into()))

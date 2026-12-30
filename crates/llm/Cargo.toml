@@ -10,6 +10,7 @@ description = "OpenAI-compatible LLM client used by twitch-1337"
 [dependencies]
 async-trait = { workspace = true }
 indexmap = { workspace = true }
+jiff = { workspace = true }
 # Prompt and completion go on the `chat` span as OTel attributes only.
 opentelemetry = { workspace = true }
 reqwest = { workspace = true }
