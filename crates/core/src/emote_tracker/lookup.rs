@@ -51,7 +51,7 @@ pub fn parse_emote_query<'a>(args: &'a [&'a str]) -> EmoteQueryParse<'a> {
 
 /// 7TV ids are ULIDs (26 characters of Crockford base32); older ones are 24
 /// hex digits.
-fn looks_like_emote_id(s: &str) -> bool {
+pub fn looks_like_emote_id(s: &str) -> bool {
     let ulid = |b: u8| {
         b.is_ascii_digit() || (b.is_ascii_uppercase() && !matches!(b, b'I' | b'L' | b'O' | b'U'))
     };

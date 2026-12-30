@@ -1,0 +1,10 @@
+{# Emote picture in a fixed box, always beside the emote's name, so `alt` is empty. No usable id leaves the box empty.
+   Only animated emotes have a `_static` file; app.js drops the <source> when it is missing. #}
+{% macro emote_image(emote_id) %}
+<picture class="emote-img">
+  {%- if let Some(base) = crate::routes::emotes::emote_image_base(emote_id) -%}
+  <source media="(prefers-reduced-motion: reduce)" srcset="{{ base }}/2x_static.webp">
+  <img src="{{ base }}/2x.webp" alt="" loading="lazy" decoding="async">
+  {%- endif -%}
+</picture>
+{% endmacro %}

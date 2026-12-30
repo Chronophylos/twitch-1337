@@ -447,13 +447,22 @@ pub async fn answer_flight_snapshots(mut rx: mpsc::Receiver<TrackerCommand>) {
     }
 }
 
-/// Two emotes on the set, a bootstrap event, usage (one flagged), and a
+/// Four emotes on the set with bootstrap events, usage (one flagged), and a
 /// meaning, so `/emotes`, `/emotes/audit`, `/emotes/usage` and
 /// `/emotes/meanings` all have rows.
 pub async fn seed_emote_tracker(tracker: &EmoteTrackerHandle) -> eyre::Result<()> {
-    const KAPPA: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    // Real 7TV global emotes, so their images load.
+    const DANK: &str = "01GCVYQFF00002V2TK95VWTGZJ";
+    const PETPET: &str = "01HFZ67YMR000DHPKFNKZQA9FD";
+    const WIDE: &str = "01M7E6AF64KKE728WCMJQ8M9R1";
+    // Made up: its image fails to load.
     const RAT: &str = "bbbbbbbbbbbbbbbbbbbbbbbb";
-    for (at, id, name) in [(100, KAPPA, "Kappa"), (101, RAT, "RatShake")] {
+    for (at, id, name) in [
+        (100, DANK, "FeelsDankMan"),
+        (101, RAT, "RatShake"),
+        (102, PETPET, "PETPET"),
+        (103, WIDE, "7Cinema"),
+    ] {
         tracker.upsert_emote(id, name, true, at).await?;
         tracker
             .insert_set_event(NewSetEvent {
@@ -477,10 +486,12 @@ pub async fn seed_emote_tracker(tracker: &EmoteTrackerHandle) -> eyre::Result<()
     tracker
         .insert_usage_events(
             [
-                (200, KAPPA, "1", "alice", false),
+                (200, DANK, "1", "alice", false),
                 (201, RAT, "1", "alice", false),
                 (202, RAT, "3", "bob", false),
-                (203, KAPPA, "2", "supibot", true),
+                (203, DANK, "2", "supibot", true),
+                (204, PETPET, "3", "bob", false),
+                (205, WIDE, "1", "alice", false),
             ]
             .map(|(at, emote_id, user_id, login, flagged)| NewUsageEvent {
                 message_id: None,

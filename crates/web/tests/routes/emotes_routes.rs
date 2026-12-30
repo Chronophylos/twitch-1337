@@ -212,6 +212,12 @@ async fn emotes_usage_load_more_pages_by_cursor() {
     assert!(!frag.contains("class=\"thead\""), "rows only");
     let second = usage_logins(&frag);
     assert_eq!(second.len(), 50);
+    assert_eq!(
+        frag.matches(r#"src="https://cdn.7tv.app/emote/aaaaaaaaaaaaaaaaaaaaaaaa/2x.webp""#)
+            .count(),
+        50,
+        "appended rows have their images"
+    );
     assert!(
         frag.contains(r#"id="usage-more" hx-swap-oob="true""#),
         "status swapped out of band; got {frag}"
@@ -249,7 +255,68 @@ fn form_post(uri: &str, sid: &str, csrf: &str, form: String) -> Request<Body> {
 }
 
 #[tokio::test]
-async fn meanings_are_mod_gated_and_render_image_badges_and_filters() {
+async fn emote_pages_show_images_only_for_7tv_ids() {
+    install_crypto();
+    let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
+    let (tracker, _db_dir) = seeded_tracker().await;
+    let odd = "../user/x?y";
+    tracker.upsert_emote(odd, "OddId", true, 2).await.unwrap();
+    tracker
+        .insert_set_event(NewSetEvent {
+            at: 101,
+            kind: SetEventKind::Add,
+            emote_id: Some(odd.into()),
+            old_name: None,
+            new_name: Some("OddId".into()),
+            actor_7tv_id: None,
+            actor_username: None,
+            actor_display_name: None,
+            gap_from: None,
+            gap_to: None,
+            requester_login: None,
+            requester_twitch_id: None,
+            via: None,
+            attribution_method: None,
+        })
+        .await
+        .unwrap();
+    tracker
+        .insert_usage_events(vec![NewUsageEvent {
+            message_id: None,
+            at: 202,
+            emote_id: odd.into(),
+            twitch_user_id: "1".into(),
+            login: Some("alice".into()),
+            flagged: false,
+        }])
+        .await
+        .unwrap();
+    state.emote_tracker = Some(tracker);
+    let (sid, csrf, _) = insert_session(&state, "42", "admin");
+
+    for uri in [
+        "/emotes",
+        "/emotes/audit",
+        "/emotes/usage",
+        "/emotes/meanings",
+    ] {
+        let res = app(state.clone())
+            .oneshot(get(uri, &sid, &csrf, false))
+            .await
+            .unwrap();
+        let html = body_string(res).await;
+        assert!(html.contains("OddId"), "{uri}: {html}");
+        let images: Vec<&str> = html
+            .split(r#"src="https://cdn.7tv.app/"#)
+            .skip(1)
+            .map(|s| s.split('"').next().unwrap())
+            .collect();
+        assert_eq!(images, ["emote/aaaaaaaaaaaaaaaaaaaaaaaa/2x.webp"], "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn meanings_are_mod_gated_and_render_badges_and_filters() {
     install_crypto();
     let (mut state, _td_pings, _td_mem) = build_state_with_dirs(mod_helix()).await;
     let (tracker, _db_dir) = seeded_tracker().await;
@@ -289,7 +356,6 @@ async fn meanings_are_mod_gated_and_render_image_badges_and_filters() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_string(response).await;
-    assert!(html.contains("https://cdn.7tv.app/emote/aaaaaaaaaaaaaaaaaaaaaaaa/2x.webp"));
     assert!(html.contains("Kappa"));
     assert!(html.contains("name=\"original_appearance\" value=\"grinsendes Gesicht\""));
 }

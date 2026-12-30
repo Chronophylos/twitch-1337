@@ -430,6 +430,7 @@ impl E2eSession {
 
     /// CSP violations and errors on the current page, plus every `SEVERE`
     /// browser console entry logged since the previous call (any page).
+    /// Emote images that fail to load do not count.
     pub async fn problems(&self) -> Vec<String> {
         let page = self.eval("return window.__e2eProblems ?? ['problem probe missing'];");
         let mut out: Vec<String> = serde_json::from_value(page.await).expect("probe list");
@@ -439,6 +440,9 @@ impl E2eSession {
                 out.push(format!("console: {}", entry.message));
             }
         }
+        // Emote images come from outside, and the fixtures hold one that is missing.
+        // The probe still reports a CSP block.
+        out.retain(|p| p.starts_with("csp ") || !p.contains("https://cdn.7tv.app/"));
         out
     }
 

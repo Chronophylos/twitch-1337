@@ -60,6 +60,7 @@ tracked 0.1em, in `--fg-4`. Use tabular figures where numbers line up or tick.
 | Headline numbers | `.stat-strip` | `schedules/_stats.html` |
 | Result of an action | `.flash`, `.error`, or `showToast` without a reload | `settings/index.html` |
 | Nothing to show | `.empty` | `flights/_rows.html` |
+| Emote picture beside its name | `emote_image` macro (`.emote-img`) | `emotes/catalog.html` |
 | Setting | `.settings-card` and the row macros | `settings/cards/` |
 | Form | `.field` in `.form-card` | `pings/form.html` |
 
