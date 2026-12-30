@@ -108,12 +108,12 @@ const NAV: &[NavGroup] = &[
     },
     NavGroup {
         id: "emote_tracker",
-        label: "Emote Tracker",
+        label: "Emote tracker",
         items: &[item("emote_tracker_potat", "Potat attribution")],
     },
     NavGroup {
         id: "flight_tracking",
-        label: "Flight Tracking",
+        label: "Flight tracking",
         items: &[
             item("aviationstack", "Aviationstack"),
             item("volanta", "Volanta"),
