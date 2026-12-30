@@ -223,7 +223,7 @@ field syntax needs literals, so spans and logs rely on this table).
 |`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `aurora_decision`, `grok`, `dreamer`, `emotes`, `recap`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
 |`ai.profile`|profile name; `unknown` for a call outside `with_llm_scope`|yes|
 |`aurora.candidates`|messages judged by one Decision request|no (value)|
-|`aurora.outcome`|what became of an evaluation: `Silent`, `Failed`, `Unusable`, `WouldSpeak`, `Suppressed(<reason>)`; in Active also `TurnSilent`, `TurnFailed`, `CountNotSaved`, `Sent`, `Unconfirmed`, `Refused`|yes|
+|`aurora.outcome`|what became of an evaluation: `Silent`, `Failed`, `Unusable`, `WouldSpeak`, `Suppressed(<reason>)`; in Active also `TurnSilent`, `TurnFailed`, `Command`, `CountNotSaved`, `Sent`, `Unconfirmed`, `Refused`|yes|
 |`memory.kind`|Memory / Scratch file kind: `soul`, `lore`, `character_sheet`, `scratch`|yes|
 |`ai.turn.session_id`|Turn session nonce (Langfuse session)|**no**|
 |`ai.turn.outcome`|how a Turn ended: `reply`, `notice`, `silent`, `failed`|yes|

@@ -209,9 +209,6 @@ pub struct PromptContext<'a> {
     /// Who asked. `None` in a Proactive Turn, which has `observed` instead.
     pub speaker: Option<Speaker<'a>>,
     pub observed: Option<Observed<'a>>,
-    /// Byte limit of the Watchlist. Set while Aurora may join unasked, so that she
-    /// also keeps it in explicit Turns.
-    pub watchlist_hint: Option<usize>,
     pub message: TriggerMessage<'a>,
     pub persona: Persona<'a>,
     pub limits: Limits,
@@ -279,6 +276,10 @@ pub struct Inject<'a> {
     /// viewer-chosen Scratch slugs, so User-slot only. Empty for Aurora.
     pub memory_index: &'a str,
     pub scratch: &'a str,
+    /// Aurora's own, in an explicit Turn while she may also join unasked. Empty
+    /// if it is not shown.
+    pub watchlist: &'a str,
+    pub watchlist_bytes: usize,
     pub recent_chat: &'a str,
     /// Aurora's earlier answers and the chat between them, continuing
     /// `recent_chat`. Empty for Grok and before her first answer.
@@ -346,7 +347,6 @@ impl PromptContext<'_> {
                 date => self.date,
                 speaker => speaker,
                 observed => observed,
-                watchlist_hint => self.watchlist_hint,
                 message => context! {
                     text => self.message.text,
                     reply_to => reply_to,
@@ -356,6 +356,8 @@ impl PromptContext<'_> {
                     recap => self.inject.recap,
                     memory_index => self.inject.memory_index,
                     scratch => self.inject.scratch,
+                    watchlist => self.inject.watchlist,
+                    watchlist_bytes => self.inject.watchlist_bytes,
                     recent_chat => self.inject.recent_chat,
                     emote_block => self.inject.emote_block,
                 },
@@ -381,7 +383,6 @@ mod tests {
                 role: "regular",
             }),
             observed: None,
-            watchlist_hint: None,
             message: TriggerMessage {
                 text: "hi",
                 reply_to: None,
@@ -408,6 +409,8 @@ mod tests {
                 recap: "",
                 memory_index: "",
                 scratch: "",
+                watchlist: "",
+                watchlist_bytes: 1024,
                 recent_chat: "",
                 exchanges: &[],
                 emote_block: "",
@@ -601,21 +604,5 @@ mod tests {
                 user.content
             );
         }
-    }
-
-    /// While the feature is off, the prompt must not change.
-    #[test]
-    fn the_watchlist_is_only_mentioned_while_aurora_may_join() {
-        let mut ctx = ctx("aurora", no_tools());
-        let render =
-            |ctx: &PromptContext<'_>| preset().render_block("aurora_instructions", ctx).unwrap();
-        let off = render(&ctx);
-        assert!(!off.contains("Watchlist"));
-        ctx.watchlist_hint = Some(1024);
-        let on = render(&ctx);
-        let (before, rest) = on.split_once("\n\nBringt dich").unwrap();
-        let (hint, after) = rest.split_once("Meistens ist da nichts.").unwrap();
-        assert!(hint.contains("1024 Bytes"));
-        assert_eq!(format!("{before}{after}"), off);
     }
 }

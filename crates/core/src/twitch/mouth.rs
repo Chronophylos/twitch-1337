@@ -83,11 +83,34 @@ pub enum SpeakError {
 }
 
 impl SpeakError {
-    /// Whether chat certainly did not get the message. After a timeout or a
-    /// broken answer nobody knows.
+    /// Whether chat certainly did not get the message and never will. After a
+    /// timeout or a broken answer nobody knows. A mod can still let a held
+    /// message through, and Twitch has also reported those as `msg_rejected`, so
+    /// only reasons that leave no doubt count.
+    /// <https://dev.twitch.tv/docs/api/reference/chat#send-chat-message>
     pub fn is_refusal(&self) -> bool {
         match self {
-            Self::Empty | Self::Credentials(_) | Self::MissingToken | Self::Dropped { .. } => true,
+            Self::Empty | Self::Credentials(_) | Self::MissingToken => true,
+            Self::Dropped { code, .. } => matches!(
+                code.as_deref(),
+                Some(
+                    "msg_duplicate"
+                        | "user_banned"
+                        | "user_warned"
+                        | "user_timed_out"
+                        | "emote_only_mode"
+                        | "slow_mode"
+                        | "followers_only_mode"
+                        | "subs_only_mode"
+                        | "unique_mode"
+                        | "verified_account"
+                        | "msg_bad_characters"
+                        | "banned_email_alias"
+                        | "banned_phone_alias"
+                        | "verified_phone_number"
+                        | "channel_suspended"
+                )
+            ),
             Self::Api { status, .. } => status.is_client_error(),
             Self::Http(error) => error.is_connect() || error.is_builder(),
             Self::Body(_) => false,
@@ -397,5 +420,69 @@ mod tests {
             !sent.contains('\r') && !sent.contains('\n'),
             "control chars must be stripped: {sent:?}",
         );
+    }
+
+    /// A wrong "refused" would let Aurora write more than allowed, a wrong
+    /// "unconfirmed" costs one message of the day.
+    #[tokio::test]
+    async fn only_a_certain_refusal_counts_as_one() {
+        use twitch_irc::login::StaticLoginCredentials;
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+
+        crate::install_crypto_provider();
+        let speak = async |base_url: String| {
+            let credentials = StaticLoginCredentials::new("aurora".into(), Some("t".into()));
+            let mouth = HelixMouth::new(
+                credentials,
+                "client".into(),
+                "1".into(),
+                "aurora".into(),
+                base_url,
+            );
+            mouth.await.unwrap().speak(req()).await.unwrap_err()
+        };
+        let dropped = |code: Option<&str>| {
+            let reason = code.map(|code| serde_json::json!({"code": code, "message": "x"}));
+            let body = serde_json::json!({
+                "data": [{"message_id": "", "is_sent": false, "drop_reason": reason}]
+            });
+            ResponseTemplate::new(200).set_body_json(body)
+        };
+        for (what, answer, refused) in [
+            (
+                "timeout of the account",
+                dropped(Some("user_timed_out")),
+                true,
+            ),
+            ("ban", dropped(Some("user_banned")), true),
+            ("room mode", dropped(Some("slow_mode")), true),
+            ("held", dropped(Some("automod_held")), false),
+            ("maybe held", dropped(Some("msg_rejected")), false),
+            ("settings", dropped(Some("channel_settings")), false),
+            ("new code", dropped(Some("something_new")), false),
+            ("no reason", dropped(None), false),
+            (
+                "no data",
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": []})),
+                false,
+            ),
+            (
+                "unreadable",
+                ResponseTemplate::new(200).set_body_string("ok"),
+                false,
+            ),
+            ("forbidden", ResponseTemplate::new(403), true),
+            ("rate limit", ResponseTemplate::new(429), true),
+            ("broken Twitch", ResponseTemplate::new(503), false),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(any()).respond_with(answer).mount(&server).await;
+            let error = speak(server.uri()).await;
+            assert_eq!(error.is_refusal(), refused, "{what}: {error:?}");
+        }
+        // Nobody listens there.
+        let error = speak("http://127.0.0.1:1".into()).await;
+        assert!(error.is_refusal(), "{error:?}");
+        assert!(SpeakError::Empty.is_refusal() && SpeakError::MissingToken.is_refusal());
     }
 }

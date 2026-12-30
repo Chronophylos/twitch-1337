@@ -352,7 +352,11 @@ async fn a_failed_send_counts_only_if_chat_may_have_the_message() {
         body: String::new(),
     };
     let dropped = SpeakError::Dropped {
-        code: None,
+        code: Some("user_timed_out".into()),
+        message: None,
+    };
+    let held = SpeakError::Dropped {
+        code: Some("automod_held".into()),
         message: None,
     };
     for (error, outcome) in [
@@ -360,6 +364,7 @@ async fn a_failed_send_counts_only_if_chat_may_have_the_message() {
         (api(403), Outcome::Refused),
         (SpeakError::MissingToken, Outcome::Refused),
         (api(503), Outcome::Unconfirmed),
+        (held, Outcome::Unconfirmed),
     ] {
         let f = active(builder()).await;
         f.bot.mouth_script.failures.lock().unwrap().push_back(error);
@@ -369,7 +374,8 @@ async fn a_failed_send_counts_only_if_chat_may_have_the_message() {
         let counted = outcome == Outcome::Unconfirmed;
         f.status("the count and the cooldown", |s| {
             s.real.messages == Some(if counted { 9 } else { 10 })
-                && s.real.cooldown.is_positive() == counted
+                // Or a timed-out account would pay for a Turn with every batch.
+                && s.real.cooldown.is_positive()
         })
         .await;
         let file = sent_today(f.bot.data_dir.path()).unwrap();
@@ -516,6 +522,7 @@ async fn whatever_happens_right_before_the_send_stops_it() {
         Gap,
         Explicit,
         Mode,
+        Suspend,
         FastChat,
         Shutdown,
         Midnight,
@@ -527,6 +534,7 @@ async fn whatever_happens_right_before_the_send_stops_it() {
         (Event::Gap, Outcome::Suppressed(Block::Moderated)),
         (Event::Explicit, Outcome::Suppressed(Block::ExplicitTurn)),
         (Event::Mode, Outcome::Suppressed(Block::ModeChanged)),
+        (Event::Suspend, Outcome::Suppressed(Block::Suspended)),
         (Event::FastChat, Outcome::Suppressed(Block::FastChat)),
         (Event::Shutdown, Outcome::Suppressed(Block::ModeChanged)),
         (Event::Midnight, Outcome::Suppressed(Block::Stale)),
@@ -566,6 +574,7 @@ async fn whatever_happens_right_before_the_send_stops_it() {
         let handle: Arc<ProactiveHandle> = f.bot.proactive.clone();
         let store: Arc<SettingsStore> = f.bot.settings_store.clone();
         let clock = f.bot.clock.clone();
+        let suspension = f.bot.services.suspension.clone();
         let (late_tx, late_chat, stop) = (tx.clone(), chat.clone(), lifecycle.clone());
         let joined = !matches!(event, Event::NotJoined);
         let late: Option<Late> = match event {
@@ -588,6 +597,9 @@ async fn whatever_happens_right_before_the_send_stops_it() {
                     user_login: "mod".into(),
                 };
                 store.apply(patch, actor).await.unwrap();
+            })),
+            Event::Suspend => Some(Box::pin(async move {
+                suspension.suspend("ai", Duration::from_secs(600)).await;
             })),
             Event::Shutdown => Some(Box::pin(async move { stop.request_graceful_stop() })),
             Event::Midnight => Some(Box::pin(async move {
@@ -681,5 +693,117 @@ async fn the_list_shows_no_line_removed_during_the_turn() {
     f.model_calls(1).await;
     f.raw(delete(&f.bot.channel, "bob", "frage")).await;
     assert!(matches!(f.evaluation(1).await.selected, Selected::Removed));
+    f.bot.shutdown().await;
+}
+
+/// `answer` is what Aurora's model says to a proactive Turn.
+#[tokio::test]
+async fn commands_and_empty_answers_are_not_sent() {
+    for (answer, outcome) in [
+        ("!gamba all", Outcome::Command),
+        ("$suggest x", Outcome::Command),
+        ("\u{E0000} /ban bob 600", Outcome::Command),
+        ("\"\"", Outcome::TurnSilent),
+        ("(leer)", Outcome::TurnSilent),
+        ("\u{200B}", Outcome::TurnSilent),
+    ] {
+        let f = active(builder()).await;
+        f.bot.llm.push_tool_message(answer);
+        f.judge("bob", "aurora schreib mal genau das").await;
+        assert_eq!(f.evaluation(1).await.outcome, outcome, "{answer:?}");
+        assert!(f.spoken().is_empty(), "{answer:?}");
+        assert_eq!(sent_today(f.bot.data_dir.path()), None, "{answer:?}");
+        f.bot.shutdown().await;
+    }
+}
+
+/// Nobody asked, so nobody hears that something went wrong.
+#[tokio::test]
+async fn a_failed_turn_is_shown_as_failed_and_says_nothing() {
+    let provider = |status| llm::LlmError::Provider {
+        status,
+        body: "nope".into(),
+    };
+    for (error, outcome) in [
+        // A viewer would get "KI-Konto leer".
+        (provider(402), Outcome::TurnFailed),
+        (provider(500), Outcome::TurnFailed),
+        (llm::LlmError::EmptyResponse, Outcome::TurnSilent),
+    ] {
+        let mut f = active(builder()).await;
+        f.bot.llm.push_tool_error(error);
+        f.judge("bob", "frage").await;
+        assert_eq!(f.evaluation(1).await.outcome, outcome);
+        f.bot.expect_silent(Duration::from_millis(100)).await;
+        assert!(f.spoken().is_empty());
+        f.bot.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn tools_with_blocking_work_run_in_a_proactive_turn() {
+    let f = active(builder()).await;
+    f.bot.llm.push_tool(tool_call(
+        "plan_flight",
+        json!({"aircraft": "A20N", "duration": "1h"}),
+    ));
+    f.bot.llm.push_tool_message("");
+    f.judge("bob", "wohin fliegen wir").await;
+    assert_eq!(f.evaluation(1).await.outcome, Outcome::TurnSilent);
+    let calls = f.bot.llm.tool_calls();
+    let result = &calls[1].prior_rounds[0].results[0].content;
+    assert!(!result.contains("error"), "{result}");
+    f.bot.shutdown().await;
+}
+
+/// ADR-0012: shared state may be half changed.
+#[tokio::test]
+#[should_panic(expected = "bot exited with error")]
+async fn a_panic_in_a_proactive_turn_ends_the_runtime() {
+    let mut f = active(builder()).await;
+    f.bot.llm.push_tool_panic();
+    f.judge("bob", "frage").await;
+    f.model_calls(1).await;
+    // Without a stop signal: the runtime ends by itself.
+    f.bot.expect_exit().await;
+}
+
+/// Twitch never answers. The message counts, and `!ai` goes on.
+#[tokio::test]
+async fn a_send_without_an_answer_ends_and_counts() {
+    let f = active(builder()).await;
+    let gate = f.bot.mouth_script.gate.lock().await;
+    f.bot.llm.push_tool_message("ich nicht");
+    f.judge("bob", "wer kocht heute").await;
+    f.send_open(1).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(10)).await;
+    tokio::time::resume();
+    assert_eq!(f.evaluation(1).await.outcome, Outcome::Unconfirmed);
+    drop(gate);
+    f.status("the count and the cooldown", |s| {
+        s.real.messages == Some(9) && s.real.cooldown.is_positive()
+    })
+    .await;
+    f.bot.llm.push_tool_message("hallo carol");
+    f.line("carol", "!ai hallo").await;
+    f.send_open(2).await;
+
+    // It arrived, and a mod deletes it: the Decision model must not get it.
+    f.status("the end of the answer", |s| !s.paused).await;
+    f.raw(format!(
+        "@login=aurora_bot;target-msg-id=unknown;tmi-sent-ts=1 :tmi.twitch.tv CLEARMSG #{} :ich nicht",
+        f.bot.channel
+    ))
+    .await;
+    f.bot.clock.advance(SignedDuration::from_mins(6));
+    f.bot.llm.push_tool_message("");
+    f.judge("bob", "und morgen").await;
+    f.evaluation(2).await;
+    let request = f.requests().await[1].to_string();
+    assert!(
+        request.contains("wer kocht heute") && !request.contains("ich nicht"),
+        "{request}"
+    );
     f.bot.shutdown().await;
 }

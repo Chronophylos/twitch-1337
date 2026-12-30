@@ -54,6 +54,8 @@ pub struct BuildOpts {
     /// Set in a Proactive Turn. It leaves out lines a mod removed, and the
     /// Watchlist, which has its own block there.
     pub removals: Option<Arc<ProactiveHandle>>,
+    /// Return the Watchlist apart from the other notes.
+    pub watchlist_apart: bool,
 }
 
 /// Result of [`build_chat_turn_context`].
@@ -77,6 +79,9 @@ pub struct ChatTurnContext {
     pub recent_users: BTreeMap<String, String>,
     pub memory: String,
     pub scratch: String,
+    /// Fenced, with [`BuildOpts::watchlist_apart`]. Empty if there is none or it
+    /// did not fit.
+    pub watchlist: String,
     /// Ids of the user sheets whose body made it into `memory`.
     pub packed_user_ids: BTreeSet<String>,
 }
@@ -211,6 +216,8 @@ pub async fn build_chat_turn_context(
     let packed_user_ids = user_blocks.keys().cloned().collect();
     memory_blocks.extend(user_blocks.into_values());
 
+    let watchlist_bytes = store.caps().limit_for(&FileKind::watchlist());
+    let mut watchlist = String::new();
     let mut scratch_blocks: Vec<String> = Vec::new();
     for f in states.drain(..) {
         let FileKind::Scratch { slug } = &f.kind else {
@@ -226,7 +233,12 @@ pub async fn build_chat_turn_context(
             break;
         }
         total += block.len() + 1;
-        scratch_blocks.push(block);
+        // One that is too big stays an ordinary note, she could not save it back.
+        if opts.watchlist_apart && f.is_watchlist() && f.body.len() <= watchlist_bytes {
+            watchlist = block;
+        } else {
+            scratch_blocks.push(block);
+        }
     }
 
     let memory = memory_blocks.join("\n");
@@ -238,6 +250,7 @@ pub async fn build_chat_turn_context(
         recent_users: recent.users,
         memory,
         scratch,
+        watchlist,
         packed_user_ids,
     })
 }

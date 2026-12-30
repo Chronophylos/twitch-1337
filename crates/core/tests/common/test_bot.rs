@@ -1169,6 +1169,17 @@ impl TestBot {
         }
     }
 
+    /// Wait for a bot that ends by itself. Panics with its error.
+    pub async fn expect_exit(&mut self) {
+        let handle = self.bot_task.take().expect("bot runs");
+        match tokio::time::timeout(super::GENEROUS_WAIT, handle).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(e))) => panic!("bot exited with error: {e:?}"),
+            Ok(Err(e)) => panic!("bot task panicked: {e:?}"),
+            Err(_) => panic!("bot did not exit"),
+        }
+    }
+
     /// Stop the bot and wait for it. Panics when the stop uses up the
     /// supervisor's drain window: production then aborts the leftover tasks
     /// with a warning, but here it means that some wait ignores the stop.

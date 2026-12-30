@@ -836,5 +836,16 @@ mod tests {
         assert_eq!(search(&input).await, [true, false, false]);
         let asked = TurnInput::asked(Agent::Aurora, "");
         assert_eq!(search(&asked).await, [true; 3]);
+
+        // One deleted message, and nothing else of that person.
+        let mut hidden = Hidden::new(start);
+        let deleted = Moderation::Deleted {
+            message_id: "entbannt".into(),
+            login: "eve".into(),
+            text: "entbannt".into(),
+        };
+        hidden.record(deleted, after(41));
+        input.removals().unwrap().remove_hidden(&hidden);
+        assert_eq!(search(&input).await, [true, true, false]);
     }
 }

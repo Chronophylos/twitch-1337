@@ -241,6 +241,10 @@ fn row(evaluation: Evaluation) -> Row {
         Outcome::Suppressed(block) => ("Suppressed", Some(block_text(block))),
         Outcome::TurnSilent => ("Silent", Some("Aurora had nothing to say")),
         Outcome::TurnFailed => ("Failed", Some("Aurora's own model gave no answer")),
+        Outcome::Command => (
+            "Not sent",
+            Some("Her message could be a command for another bot"),
+        ),
         Outcome::CountNotSaved => (
             "Failed",
             Some("The daily count could not be saved, so nothing was sent"),

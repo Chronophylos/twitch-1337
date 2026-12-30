@@ -113,16 +113,12 @@ fn entry_line(info: &CommandInfo) -> String {
 }
 
 /// First argument with invisible characters removed, if anything is left.
-/// Chatterino appends U+E0000 to repeated messages to dodge Twitch's
-/// duplicate filter, which would otherwise turn a bare `!help` into a lookup.
+/// They would otherwise turn a bare `!help` into a lookup.
 fn visible_query(args: &[String]) -> Option<String> {
     args.iter()
         .map(|arg| {
             arg.chars()
-                .filter(|c| {
-                    !c.is_control()
-                        && !matches!(c, '\u{E0000}'..='\u{E007F}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
-                })
+                .filter(|c| !crate::util::is_invisible(*c))
                 .collect::<String>()
         })
         .find(|arg| !arg.is_empty())

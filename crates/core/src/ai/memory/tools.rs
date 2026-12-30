@@ -1302,7 +1302,7 @@ mod exec_tests {
                 run("write_scratch", Some("")).await,
                 run("delete_scratch", None).await,
             ] {
-                assert!(refused.starts_with("permission_denied"), "{refused}");
+                assert_eq!(refused, msg::NOT_YOURS, "{writer:?}");
             }
             let left = store.read_scratch(WATCHLIST_SLUG).await.unwrap();
             assert_eq!(left.body, "fremd");

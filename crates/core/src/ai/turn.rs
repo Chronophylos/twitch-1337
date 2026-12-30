@@ -32,7 +32,7 @@ use crate::ai::memory::tools::{
 use crate::ai::memory::types::{FileKind, WATCHLIST_SLUG};
 use crate::ai::memory::writer::Writer;
 use crate::ai::model_catalog::ModelCatalog;
-use crate::ai::proactive::{ExplicitTurn, Mode, Priced, ProactiveHandle};
+use crate::ai::proactive::{ExplicitTurn, Mode, Priced, ProactiveHandle, speech};
 use crate::ai::recap::RecapHandle;
 use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
 use crate::ai::toolbox::{Toolbox, TurnScope};
@@ -194,6 +194,12 @@ impl TurnRunner {
     ) {
         self.proactive
             .agent_spoke(agent, spoken, display_name, line, ts);
+    }
+
+    /// The login Aurora speaks under.
+    pub fn aurora_login(&self) -> &str {
+        let own = self.mouths.login_for(Agent::Aurora);
+        own.unwrap_or(&self.bot_username)
     }
 
     /// Send a reply through the agent's Mouth. `Ok(Some(_))` when a Mouth
@@ -415,6 +421,7 @@ impl TurnRunner {
             recap_through_seq,
             recap_enabled,
             removals: input.removals().cloned(),
+            watchlist_apart: viewer.is_some() && proactive_mode != Mode::Disabled,
         };
 
         let scoring_chat = {
@@ -441,6 +448,7 @@ impl TurnRunner {
         let existing_sheets = mem.store.list_user_ids().await.unwrap_or_default();
         let mut memory_index = String::new();
         let mut shown_sheets = BTreeSet::new();
+        let mut shown_watchlist = String::new();
         let (recent_chat, exchanges, recent_users, memory, scratch, readable_paths) = if grok_alias
         {
             let g = inject::build_grok_turn_context(
@@ -466,6 +474,7 @@ impl TurnRunner {
         } else {
             let c = inject::build_chat_turn_context(&mem.store, build_opts).await?;
             shown_sheets = c.packed_user_ids;
+            shown_watchlist = c.watchlist;
             (
                 c.recent_chat,
                 c.exchanges,
@@ -534,7 +543,6 @@ impl TurnRunner {
                 role: v.speaker.role.as_str(),
             }),
             observed,
-            watchlist_hint: (proactive_mode != Mode::Disabled).then_some(watchlist_bytes),
             message: crate::ai::preset::TriggerMessage {
                 text: &text,
                 reply_to,
@@ -561,6 +569,8 @@ impl TurnRunner {
                 memory_index: &memory_index,
                 recap: &recap_block,
                 scratch: &scratch,
+                watchlist: &shown_watchlist,
+                watchlist_bytes,
                 recent_chat: &recent_chat,
                 exchanges: &exchanges,
                 emote_block: "",
@@ -702,6 +712,11 @@ impl TurnRunner {
                     };
                     let final_text = match run_agent(&agent_client, req, &turn_tools, opts).await {
                         Err(LlmError::Cancelled) => return TurnOutcome::Silent,
+                        // How some providers send an empty answer, which is a
+                        // normal one here.
+                        Err(LlmError::EmptyResponse) if viewer.is_none() => {
+                            return TurnOutcome::Silent;
+                        }
                         Ok(AgentOutcome::Text { text, prior_rounds }) => {
                             Ok(Some((text, prior_rounds)))
                         }
@@ -764,7 +779,7 @@ impl TurnRunner {
                                     &reply_limits,
                                 ) => line,
                             };
-                            if line.is_empty() {
+                            if line.is_empty() || viewer.is_none() && speech::is_silence(&line) {
                                 TurnOutcome::Silent
                             } else {
                                 TurnOutcome::Reply {
@@ -1674,6 +1689,174 @@ mod turn_tests {
         assert!(logged[0].contains("character_sheet") && logged[1].contains("scratch"));
         assert!(logged.iter().all(|line| line.contains(session)));
         assert!(!log.contains("geheim"), "{log}");
+    }
+
+    fn with_history(f: &mut Fixture, login: &str, id: &str) {
+        let mut history =
+            crate::ai::chat_history::ChatHistoryBuffer::new(f.runner.settings.clone());
+        history.push_user_with_identity(login, None, Some(id), "moin");
+        f.runner.chat_ctx = Some(ChatContext {
+            primary_history: Arc::new(tokio::sync::Mutex::new(history)),
+            primary_login: "testchan".into(),
+        });
+    }
+
+    fn observed_now() -> TurnInput {
+        let input = TurnInput::observed("moin");
+        let start = "2020-01-01T00:00:00Z".parse().unwrap();
+        let hidden = crate::ai::proactive::Hidden::new(start);
+        input.removals().unwrap().remove_hidden(&hidden);
+        input
+    }
+
+    /// There is room for both sheets, so only the rule keeps one out.
+    #[tokio::test]
+    async fn a_proactive_turn_loads_only_sheets_of_people_in_chat() {
+        let mut f = fixture(Answer::Text("moin".into()), 30).await;
+        with_history(&mut f, "bob", "333");
+        for (id, login, body) in [("333", "bob", "mag Tee"), ("444", "carol", "schläft")] {
+            let kind = FileKind::User { user_id: id.into() };
+            let ident = UserIdentity::of(login, login);
+            f.runner
+                .memory
+                .store
+                .write(&kind, body, ident)
+                .await
+                .unwrap();
+        }
+        f.runner.run_turn(observed_now()).await.unwrap();
+        let system = part(&f.llm.calls.lock().unwrap()[0], llm::Role::System);
+        assert!(system.contains("mag Tee"), "{system}");
+        assert!(!system.contains("schläft"), "{system}");
+    }
+
+    /// Without the note next to it, the sentence would make her replace what she
+    /// cannot see.
+    #[tokio::test]
+    async fn explicit_turns_mention_the_watchlist_only_with_the_note_and_a_running_mode() {
+        const SENTENCE: &str = "Das ist deine Watchlist";
+        let mut disabled = None;
+        for (mode, note, budget, mentioned, shown) in [
+            (Mode::Disabled, true, 65_536, false, 1),
+            (Mode::Observe, true, 65_536, true, 1),
+            (Mode::Active, true, 65_536, true, 1),
+            (Mode::Observe, false, 65_536, false, 0),
+            // No room left after SOUL and LORE.
+            (Mode::Observe, true, 1_536, false, 0),
+        ] {
+            let f = fixture(Answer::Text("moin".into()), 30).await;
+            let store = &f.runner.memory.store;
+            if note {
+                let always = crate::ai::memory::store::WriteCondition::Always;
+                let creator = Some(crate::ai::memory::writer::AURORA_ID);
+                store
+                    .write_scratch_if(&FileKind::watchlist(), "Katzenvideos", creator, always)
+                    .await
+                    .unwrap();
+            }
+            store
+                .write_scratch(
+                    &FileKind::Scratch {
+                        slug: "quiz".into(),
+                    },
+                    "Quiz",
+                    None,
+                )
+                .await
+                .unwrap();
+            if budget < 65_536 {
+                store
+                    .write(&FileKind::Lore, &"x".repeat(1_400), UserIdentity::default())
+                    .await
+                    .unwrap();
+            }
+            let mut patch = SettingsOverrides::default();
+            patch.ai.proactive.mode = Some(mode);
+            patch.ai.memory.soul_bytes = Some(512);
+            patch.ai.memory.lore_bytes = Some(1_024);
+            patch.ai.memory.scratch_bytes = Some(700);
+            patch.ai.memory.inject_byte_budget = Some(budget);
+            let mut profiles = f.runner.settings.load().ai.profiles.clone();
+            profiles.push(crate::settings::AiProfile {
+                name: "dec".into(),
+                key: profiles[0].key.clone(),
+                model: "decider".into(),
+                kind: crate::settings::ProfileKind::Decision,
+                ..Default::default()
+            });
+            patch.ai.profiles = Some(profiles);
+            patch.ai.proactive.profile = Some("dec".into());
+            f.settings_store.apply(patch, actor()).await.unwrap();
+
+            f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+            let user = part(&f.llm.calls.lock().unwrap()[0], llm::Role::User);
+            assert_eq!(
+                user.contains(SENTENCE),
+                mentioned,
+                "{mode:?} {budget}: {user}"
+            );
+            assert_eq!(
+                user.matches("Katzenvideos").count(),
+                shown,
+                "{mode:?} {budget}: {user}"
+            );
+            if mentioned {
+                // Next to the note, with the lower of the two limits.
+                let (_, rest) = user.split_once("Katzenvideos").unwrap();
+                let sentence = rest.split_once(SENTENCE).unwrap();
+                assert!(sentence.0.lines().count() <= 2, "{user}");
+                assert!(sentence.1.contains("höchstens 700 Bytes"), "{user}");
+                assert!(sentence.1.contains("ersetzt sie komplett"));
+                // Nothing else changes, whatever the mode.
+                assert!(user.contains("Quiz"));
+            }
+            if mode == Mode::Disabled {
+                disabled = Some(user);
+            }
+        }
+        assert!(!disabled.unwrap().contains("Watchlist"));
+    }
+
+    #[tokio::test]
+    async fn a_proactive_turn_tells_the_live_watchlist_limit() {
+        let f = fixture(Answer::Text("moin".into()), 30).await;
+        let mut patch = SettingsOverrides::default();
+        patch.ai.memory.scratch_bytes = Some(700);
+        f.settings_store.apply(patch, actor()).await.unwrap();
+        f.runner.run_turn(observed_now()).await.unwrap();
+        let user = part(&f.llm.calls.lock().unwrap()[0], llm::Role::User);
+        assert!(user.contains("höchstens 700 Bytes"), "{user}");
+        assert!(user.contains("Schick hier nie einen Command"), "{user}");
+    }
+
+    /// The stop comes while the file is locked by someone else.
+    #[tokio::test]
+    async fn a_memory_write_that_has_started_is_finished_and_counted() {
+        let write = serde_json::json!({"slug": "aurora-watchlist", "body": "Züge"});
+        let f = fixture(Answer::ToolCalls(vec![("write_scratch", write)]), 30).await;
+        let store = f.runner.memory.store.clone();
+        let lock = store.lock_for(&FileKind::watchlist().relative_path()).await;
+        let held = lock.lock().await;
+        let input = observed_now();
+        let cancellation = input.cancellation.clone();
+        let TurnOrigin::Autonomous(message) = &input.origin else {
+            unreachable!("observed");
+        };
+        let writes = message.writes.clone();
+        let stop = async {
+            while f.llm.calls.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            cancellation.cancel();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            drop(held);
+        };
+        let (out, ()) = tokio::join!(f.runner.run_turn(input), stop);
+        assert!(out.unwrap_err().is::<crate::commands::CommandCancelled>());
+        assert_eq!(writes.load(Ordering::Relaxed), 1);
+        assert_eq!(store.watchlist().await.unwrap().body, "Züge");
+        assert_eq!(f.llm.calls.lock().unwrap().len(), 1);
     }
 
     #[derive(Clone, Default)]

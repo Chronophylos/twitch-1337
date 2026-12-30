@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use eyre::{Result, WrapErr as _, eyre};
@@ -115,6 +115,8 @@ struct StoreInner {
     /// slugs. Held only across the count-check + write path inside
     /// `write_scratch`.
     scratch_create_lock: Mutex<()>,
+    /// A Decision reads the Watchlist every few seconds, one warning is enough.
+    warned_about_watchlist: AtomicBool,
 }
 
 impl MemoryStore {
@@ -223,6 +225,7 @@ impl MemoryStore {
                 settings,
                 locks: Mutex::new(HashMap::new()),
                 scratch_create_lock: Mutex::new(()),
+                warned_about_watchlist: AtomicBool::new(false),
             }),
         })
     }
@@ -292,7 +295,7 @@ impl MemoryStore {
         ]
     }
 
-    async fn lock_for(&self, rel: &Path) -> Arc<Mutex<()>> {
+    pub(in crate::ai) async fn lock_for(&self, rel: &Path) -> Arc<Mutex<()>> {
         let mut g = self.inner.locks.lock().await;
         g.entry(rel.to_path_buf())
             .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -311,16 +314,25 @@ impl MemoryStore {
     }
 
     /// Aurora's Watchlist. `None` without one, also when the note with this name
-    /// belongs to someone else or cannot be read: a damaged note must not keep
-    /// her from working.
+    /// belongs to someone else, is damaged or was made too big by hand: that must
+    /// not keep her from working.
     pub async fn watchlist(&self) -> Option<MemoryFile> {
-        match self.read_kind(&FileKind::watchlist()).await {
-            Ok(file) => file.is_watchlist().then_some(file),
-            Err(error) => {
-                warn!(?error, "Watchlist not readable, going on without it");
-                None
+        let kind = FileKind::watchlist();
+        let problem = match self.read_kind(&kind).await {
+            Ok(file) if !file.is_watchlist() => return None,
+            Ok(file) if file.body.len() <= self.caps().limit_for(&kind) => {
+                let warned = &self.inner.warned_about_watchlist;
+                warned.store(false, Ordering::Relaxed);
+                return Some(file);
             }
+            Ok(file) => eyre!("it has {} bytes, over its limit", file.body.len()),
+            Err(error) => error,
+        };
+        let warned = &self.inner.warned_about_watchlist;
+        if !warned.swap(true, Ordering::Relaxed) {
+            warn!(error = ?problem, "Watchlist not usable, going on without it");
         }
+        None
     }
 
     /// Read a file together with its concurrency token. Under the write lock,
@@ -1747,7 +1759,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_damaged_watchlist_counts_as_none() {
+    async fn an_unusable_watchlist_counts_as_none() {
         let dir = tempfile::tempdir().unwrap();
         let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
         assert!(store.watchlist().await.is_none());
@@ -1756,5 +1768,15 @@ mod tests {
         std::fs::write(&path, [0xff, 0xfe]).unwrap();
         assert!(store.read_scratch(WATCHLIST_SLUG).await.is_err());
         assert!(store.watchlist().await.is_none());
+        // Edited by hand, or from before the limit was lowered.
+        for (bytes, usable) in [(1024, true), (1025, false)] {
+            let note = format!(
+                "---\nupdated_at: 2026-12-01T00:00:00Z\ncreated_by: aurora\n---\n{}",
+                "x".repeat(bytes)
+            );
+            #[expect(clippy::disallowed_methods, reason = "test seeds a big note")]
+            std::fs::write(&path, note).unwrap();
+            assert_eq!(store.watchlist().await.is_some(), usable, "{bytes}");
+        }
     }
 }

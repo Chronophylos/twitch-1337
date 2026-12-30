@@ -145,6 +145,18 @@ Für diese Fälle direkt read_url statt Suche:
             body: Inline("{{ inject.scratch }}"),
         ),
         (
+            // Explicit Turns only, while proactive Aurora is on. The sentence
+            // needs the note next to it: writing replaces what she cannot see.
+            name: "watchlist",
+            slot: User,
+            body: Inline(r#"
+{%- if inject.watchlist -%}
+{{ inject.watchlist }}
+Das ist deine Watchlist: worauf du von dir aus achten willst, keine Personen. `write_scratch` (Slug `aurora-watchlist`, höchstens {{ inject.watchlist_bytes }} Bytes) ersetzt sie komplett, also nimm mit, was bleiben soll.
+{%- endif -%}
+"#),
+        ),
+        (
             // Grok's counterpart to `memory`: paths only, and per speaker, so
             // `inject.memory_index` is absent from the System context.
             name: "memory_index",

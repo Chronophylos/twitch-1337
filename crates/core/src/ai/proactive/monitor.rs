@@ -68,6 +68,8 @@ pub enum Outcome {
     /// Aurora read the message and had nothing to say.
     TurnSilent,
     TurnFailed,
+    /// She wrote something that could be a command for another bot.
+    Command,
     /// The daily count could not be saved, so nothing was sent.
     CountNotSaved,
     Sent,

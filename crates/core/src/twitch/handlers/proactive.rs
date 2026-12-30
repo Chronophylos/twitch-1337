@@ -5,7 +5,7 @@
 //! other inputs, so a moderation event is never held up by a model. Whatever
 //! leaves the task unsure ends in silence: an unusable profile switches it
 //! off, and after skipped messages or a new IRC connection older chat is
-//! treated as removed.
+//! treated as removed. A panic in a Turn ends the runtime (ADR-0012).
 //!
 //! The task also runs while Disabled, because a removed line must stay removed
 //! when a Mod switches the mode on.
@@ -33,13 +33,14 @@ use crate::ai::command::AI_SUSPEND_KEY;
 use crate::ai::memory::types::FileKind;
 use crate::ai::proactive::daily::DailyFile;
 use crate::ai::proactive::eligibility::{Message, ReplyTo, is_candidate};
+use crate::ai::proactive::speech;
 use crate::ai::proactive::{
     AgentEvent, Author, Batch, Block, DayCount, Decided, Engine, Evaluation, Line, Mode,
     Moderation, Outcome, Priced, RunState, Selected, Status, Tick, Verdict, decision,
 };
 use crate::ai::turn::{TurnOutcome, TurnRunner};
 use crate::ai::turn_input::{ObservedMessage, TurnInput, TurnOrigin};
-use crate::commands::CommandCancellation;
+use crate::commands::{CommandCancellation, CommandTaskGroup};
 use crate::lifecycle::Lifecycle;
 use crate::llm_factory::DecisionCall;
 use crate::twitch::ChatSender;
@@ -116,6 +117,7 @@ pub async fn run_proactive(
     observer.apply_settings();
     observer.apply_suspension().await;
     let mut next_tick = observer.next_tick();
+    let blocking_work = observer.blocking_work.clone();
 
     loop {
         observer.publish();
@@ -140,7 +142,12 @@ pub async fn run_proactive(
             response = answer(&mut observer.running) => {
                 observer.finish(response, &inputs.lifecycle);
             }
-            ended = turn_ended(&mut observer.turn) => observer.finish_turn(ended, &mut inputs).await,
+            ended = turn_ended(&mut observer.turn) => {
+                observer.finish_turn(ended, &mut inputs).await?;
+            }
+            error = blocking_work.blocking_failure() => {
+                return Err(error).wrap_err("blocking work of a proactive Turn");
+            }
             () = clock.sleep_until(next_tick) => {
                 // Nothing tells us when a suspension runs out.
                 observer.apply_suspension().await;
@@ -149,8 +156,7 @@ pub async fn run_proactive(
             }
         }
     }
-    observer.shut_down().await;
-    Ok(())
+    observer.shut_down().await
 }
 
 struct Inputs {
@@ -219,6 +225,8 @@ struct Observer {
     running: Option<Running>,
     turn: Option<RunningTurn>,
     active: Option<Active>,
+    /// For tools that parse or compute on a blocking thread.
+    blocking_work: CommandTaskGroup,
     daily: DailyFile,
     /// Twitch's id of the main channel, from the last message in it.
     channel_id: String,
@@ -248,6 +256,7 @@ impl Observer {
             running: None,
             turn: None,
             active,
+            blocking_work: CommandTaskGroup::new(),
             daily,
             channel_id: String::new(),
             failing: false,
@@ -671,7 +680,7 @@ impl Observer {
             TurnEnd { seq, outcome }
         };
         let mut task = JoinSet::new();
-        task.spawn(work.instrument(span.clone()));
+        task.spawn(self.blocking_work.scope(work.instrument(span.clone())));
         self.turn = Some(RunningTurn {
             evaluation,
             span,
@@ -681,29 +690,38 @@ impl Observer {
         });
     }
 
-    async fn finish_turn(&mut self, ended: Result<TurnEnd, JoinError>, inputs: &mut Inputs) {
+    /// Fails if the Turn panicked.
+    async fn finish_turn(
+        &mut self,
+        ended: Result<TurnEnd, JoinError>,
+        inputs: &mut Inputs,
+    ) -> Result<()> {
         let Some(turn) = self.turn.take() else {
-            return;
+            return Ok(());
         };
+        let ended = ended.wrap_err("proactive Turn")?;
         let span = turn.span.clone();
         async {
             let outcome = match ended {
-                Ok(TurnEnd {
+                TurnEnd {
                     seq,
                     outcome:
                         Ok(TurnOutcome::Reply {
                             text, display_name, ..
                         }),
-                }) => self.deliver(inputs, seq, text, display_name).await,
+                } if !speech::is_command(&text) => {
+                    self.deliver(inputs, seq, text, display_name).await
+                }
                 ended => {
                     let stopped = self.engine.end_operation();
-                    stopped.map_or_else(|| without_message(ended), Outcome::Suppressed)
+                    stopped.map_or_else(|| without_message(ended.outcome), Outcome::Suppressed)
                 }
             };
             self.close_turn(turn, outcome);
         }
         .instrument(span)
         .await;
+        Ok(())
     }
 
     fn close_turn(&self, turn: RunningTurn, outcome: Outcome) {
@@ -719,12 +737,18 @@ impl Observer {
 
     /// Its lifecycle token is already cancelled, so the Turn only finishes the
     /// writes it has started. Nothing is sent.
-    async fn shut_down(&mut self) {
+    async fn shut_down(&mut self) -> Result<()> {
         if let Some(mut turn) = self.turn.take() {
             turn.cancellation.cancel();
-            while turn.task.join_next().await.is_some() {}
+            while let Some(ended) = turn.task.join_next().await {
+                ended.wrap_err("proactive Turn")?;
+            }
             self.close_turn(turn, Outcome::Suppressed(Block::ModeChanged));
         }
+        self.blocking_work
+            .join_all()
+            .await
+            .wrap_err("blocking work of a proactive Turn")
     }
 
     /// Send Aurora's message, if it may still be sent. The order matters: it is
@@ -775,7 +799,7 @@ impl Observer {
                 Err(Outcome::Unconfirmed)
             });
         if let Err(Outcome::Refused) = sent {
-            self.engine.finish_send(None);
+            self.engine.refused(self.now());
             self.save(self.engine.day_count(self.now())).await;
             return Outcome::Refused;
         }
@@ -785,7 +809,10 @@ impl Observer {
             at,
             message_id: spoken.and_then(|spoken| spoken.message_id.clone()),
             author: Author::Aurora,
-            login: spoken.map_or_else(String::new, |spoken| spoken.login.clone()),
+            // Also of an unconfirmed one: a mod may remove it.
+            login: spoken
+                .map_or(active.turns.aurora_login(), |spoken| &spoken.login)
+                .to_owned(),
             display_name: display_name.clone(),
             text: text.clone(),
         })));
@@ -891,19 +918,14 @@ impl Observer {
 }
 
 /// A Turn that ended by itself.
-fn without_message(ended: Result<TurnEnd, JoinError>) -> Outcome {
-    match ended.map(|ended| ended.outcome) {
-        Ok(Ok(TurnOutcome::Silent)) => Outcome::TurnSilent,
+fn without_message(outcome: Result<TurnOutcome>) -> Outcome {
+    match outcome {
+        Ok(TurnOutcome::Silent) => Outcome::TurnSilent,
+        Ok(TurnOutcome::Reply { .. }) => Outcome::Command,
         // A notice is for a viewer who asked.
-        Ok(Ok(TurnOutcome::Failed | TurnOutcome::Notice { .. } | TurnOutcome::Reply { .. })) => {
-            Outcome::TurnFailed
-        }
-        Ok(Err(error)) => {
-            crate::log_handled!(error, error, "Proactive Turn failed");
-            Outcome::TurnFailed
-        }
+        Ok(TurnOutcome::Failed | TurnOutcome::Notice { .. }) => Outcome::TurnFailed,
         Err(error) => {
-            error!(?error, "Proactive Turn panicked");
+            crate::log_handled!(error, error, "Proactive Turn failed");
             Outcome::TurnFailed
         }
     }

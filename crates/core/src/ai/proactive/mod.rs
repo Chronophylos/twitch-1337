@@ -26,6 +26,7 @@ pub mod engine;
 pub mod moderation;
 mod monitor;
 pub mod policy;
+pub mod speech;
 
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};

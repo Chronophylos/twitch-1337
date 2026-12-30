@@ -21,6 +21,8 @@ enum ToolStep {
         delay: std::time::Duration,
         response: ToolChatCompletionResponse,
     },
+    Error(LlmError),
+    Panic,
 }
 
 pub struct FakeLlm {
@@ -69,6 +71,20 @@ impl FakeLlm {
                 delay,
                 response: ToolChatCompletionResponse::Message(text.into()),
             });
+    }
+
+    pub fn push_tool_error(&self, error: LlmError) {
+        self.tool_responses
+            .lock()
+            .unwrap()
+            .push_back(ToolStep::Error(error));
+    }
+
+    pub fn push_tool_panic(&self) {
+        self.tool_responses
+            .lock()
+            .unwrap()
+            .push_back(ToolStep::Panic);
     }
 
     pub fn chat_calls(&self) -> Vec<ChatCompletionRequest> {
@@ -123,6 +139,8 @@ impl LlmClient for FakeLlm {
             })?;
         match step {
             ToolStep::Response(response) => Ok(response),
+            ToolStep::Error(error) => Err(error),
+            ToolStep::Panic => panic!("scripted panic"),
             ToolStep::Delayed { delay, response } => {
                 tokio::time::sleep(delay).await;
                 Ok(response)

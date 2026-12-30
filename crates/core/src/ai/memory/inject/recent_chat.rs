@@ -266,6 +266,7 @@ mod reminder_tests {
             recap_through_seq: 0,
             recap_enabled: false,
             removals: None,
+            watchlist_apart: false,
         };
         let recent = render_recent_chat(&opts).await;
         assert_eq!(

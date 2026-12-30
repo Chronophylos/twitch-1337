@@ -455,6 +455,7 @@ async fn dream(
             recap_through_seq: 0,
             recap_enabled: false,
             removals: None,
+            watchlist_apart: false,
         },
     )
     .await?;

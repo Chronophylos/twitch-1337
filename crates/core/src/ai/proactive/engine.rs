@@ -264,8 +264,16 @@ impl Engine {
         Ok(day)
     }
 
-    /// The message chat has now, or `None` when Twitch clearly refused it. A send
-    /// that timed out may have arrived, so pass the message then too. Save
+    /// Twitch clearly refused the message, so it does not count. The cooldown
+    /// starts anyway: an account in a timeout would otherwise pay for a Turn with
+    /// every batch. Save [`Self::day_count`].
+    pub fn refused(&mut self, now: Timestamp) {
+        self.end_operation();
+        self.real.spoke(now);
+    }
+
+    /// The message chat has now, or `None` when it was not sent. A send that timed
+    /// out may have arrived, so pass the message then too. Save
     /// [`Self::day_count`] if it differs from the saved one.
     pub fn finish_send(&mut self, sent: Option<Arc<Line>>) {
         if let Some(line) = sent {
