@@ -101,6 +101,17 @@ pub struct MemoryFile {
 }
 
 impl MemoryFile {
+    /// This note as the Watchlist that models get. `None` if it is someone
+    /// else's, an error if it is over its limit.
+    pub fn into_watchlist(self, caps: &Caps) -> eyre::Result<Option<Self>> {
+        if !self.is_watchlist() {
+            return Ok(None);
+        }
+        let (bytes, limit) = (self.body.len(), caps.limit_for(&self.kind));
+        eyre::ensure!(bytes <= limit, "it has {bytes} bytes, the limit is {limit}");
+        Ok(Some(self))
+    }
+
     pub fn is_watchlist(&self) -> bool {
         self.kind.has_watchlist_name() && self.frontmatter.created_by.as_deref() == Some(AURORA_ID)
     }

@@ -413,6 +413,30 @@ async fn a_failed_run_stops_early_and_can_be_continued() {
     assert!(simulated.out.contains("0 failed"), "{}", simulated.out);
 }
 
+/// The bot leaves such a note out, so replay must too.
+#[tokio::test(flavor = "multi_thread")]
+#[expect(clippy::disallowed_methods, reason = "a note that is not text")]
+async fn an_unusable_watchlist_is_not_sent() {
+    let head = "---\nupdated_at: 2026-12-01T00:00:00.000Z\ncreated_by: aurora\n---\n";
+    for (note, sent) in [
+        (format!("{head}{}", "x".repeat(1024)).into_bytes(), true),
+        (format!("{head}{}", "x".repeat(1025)).into_bytes(), false),
+        (b"---\nupdated_at: geheim\n---\ngeheim".to_vec(), false),
+        // Not UTF-8.
+        ([head.as_bytes(), b"geheim \xFF"].concat(), false),
+    ] {
+        let f = fixture(speak(0.9)).await;
+        let path = "memories/scratch/aurora-watchlist.md";
+        std::fs::write(f.data.path().join(path), &note).unwrap();
+        let ran = f.classify(&f.run_file(), &["--send-to-provider"]);
+        assert!(ran.ok, "{}", ran.out);
+        assert_eq!(ran.out.contains("The Watchlist is damaged or over"), !sent);
+        for request in f.requests().await {
+            assert_eq!(request["state"][0].get("watchlist").is_some(), sent);
+        }
+    }
+}
+
 /// An unusable answer was paid for, so it is not asked for again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unusable_answer_is_kept() {

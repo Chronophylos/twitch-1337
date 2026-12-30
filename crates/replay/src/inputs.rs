@@ -9,9 +9,7 @@ use eyre::{Result, WrapErr as _, bail, ensure};
 use jiff::civil::{Date, Time};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
-use twitch_1337_core::ai::memory::types::WATCHLIST_SLUG;
-use twitch_1337_core::ai::memory::writer::AURORA_ID;
-use twitch_1337_core::ai::memory::{FileKind, frontmatter};
+use twitch_1337_core::ai::memory::{Caps, FileKind, MemoryFile, frontmatter};
 use twitch_1337_core::ai::proactive::eligibility::{Message, ReplyTo, is_candidate};
 use twitch_1337_core::ai::proactive::{Author, Line};
 use twitch_1337_core::config::Configuration;
@@ -56,12 +54,17 @@ pub struct Chat {
     pub notes: Vec<String>,
 }
 
+const WATCHLIST_LEFT_OUT: &str =
+    "The Watchlist is damaged or over its limit, so it is left out as in the bot.";
+
 pub struct Inputs {
     data_dir: PathBuf,
     pub config: Configuration,
     pub settings: Settings,
     pub soul: String,
     pub watchlist: Option<String>,
+    /// For [`Chat::notes`].
+    watchlist_note: Option<String>,
     /// When one Transcript ends and the next begins.
     pub ritual_at: Time,
 }
@@ -108,21 +111,37 @@ impl Inputs {
         let memories = args.data_dir.join("memories");
         let soul_path = memories.join(FileKind::Soul.relative_path());
         let (_, soul) = frontmatter::parse(&read(&soul_path)?).wrap_err("parse SOUL.md")?;
-        let slug = WATCHLIST_SLUG.to_owned();
-        let path = memories.join(FileKind::Scratch { slug }.relative_path());
-        let watchlist = if path.exists() {
-            let (meta, body) = frontmatter::parse(&read(&path)?).wrap_err("parse the Watchlist")?;
-            // Anyone else's note with this name is not her Watchlist.
-            (meta.created_by.as_deref() == Some(AURORA_ID)).then_some(body)
-        } else {
-            None
-        };
+        let kind = FileKind::watchlist();
+        let path = memories.join(kind.relative_path());
+        let mut watchlist = None;
+        let mut watchlist_note = None;
+        if path.exists() {
+            let bytes =
+                std::fs::read(&path).wrap_err_with(|| format!("read {}", path.display()))?;
+            // Strictly, like the bot.
+            let text = std::str::from_utf8(&bytes).map_err(eyre::Report::from);
+            let parsed = text.and_then(|text| Ok(frontmatter::parse(text)?));
+            let usable = parsed.and_then(|(frontmatter, body)| {
+                let file = MemoryFile {
+                    kind,
+                    frontmatter,
+                    body,
+                };
+                file.into_watchlist(&Caps::from_settings(&settings))
+            });
+            match usable {
+                Ok(file) => watchlist = file.map(|file| file.body),
+                // Not the error, it can quote the note.
+                Err(_quoting) => watchlist_note = Some(WATCHLIST_LEFT_OUT.to_owned()),
+            }
+        }
         Ok(Self {
             data_dir: args.data_dir.clone(),
             config,
             settings,
             soul,
             watchlist,
+            watchlist_note,
             ritual_at,
         })
     }
@@ -133,7 +152,10 @@ impl Inputs {
 
     /// Read the Transcripts of `dates`. Days without one are noted.
     pub fn chat(&self, dates: impl IntoIterator<Item = Date>) -> Result<Chat> {
-        let mut chat = Chat::default();
+        let mut chat = Chat {
+            notes: self.watchlist_note.iter().cloned().collect(),
+            ..Chat::default()
+        };
         for date in dates {
             let path = self
                 .data_dir

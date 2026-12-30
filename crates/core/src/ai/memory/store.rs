@@ -318,14 +318,14 @@ impl MemoryStore {
     /// not keep her from working.
     pub async fn watchlist(&self) -> Option<MemoryFile> {
         let kind = FileKind::watchlist();
-        let problem = match self.read_kind(&kind).await {
-            Ok(file) if !file.is_watchlist() => return None,
-            Ok(file) if file.body.len() <= self.caps().limit_for(&kind) => {
+        let file = self.read_kind(&kind).await;
+        let problem = match file.and_then(|file| file.into_watchlist(&self.caps())) {
+            Ok(None) => return None,
+            Ok(Some(file)) => {
                 let warned = &self.inner.warned_about_watchlist;
                 warned.store(false, Ordering::Relaxed);
                 return Some(file);
             }
-            Ok(file) => eyre!("it has {} bytes, over its limit", file.body.len()),
             Err(error) => error,
         };
         let warned = &self.inner.warned_about_watchlist;
