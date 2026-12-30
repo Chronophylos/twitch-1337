@@ -591,10 +591,10 @@ kbd {
   grid-template-columns: minmax(140px, 1fr) minmax(180px, 280px);
 }
 .table.emotes-audit .thead, .table.emotes-audit .tr {
-  grid-template-columns: 160px 90px minmax(120px, 1fr) minmax(120px, 180px) minmax(120px, 1fr) minmax(140px, 1fr) minmax(180px, 260px);
+  grid-template-columns: 144px 90px minmax(184px, 1fr) minmax(120px, 180px) minmax(100px, 1fr) minmax(120px, 1fr) minmax(172px, 260px);
 }
 .table.emotes-usage .thead, .table.emotes-usage .tr {
-  grid-template-columns: 160px minmax(120px, 1fr) minmax(120px, 180px) minmax(120px, 1fr) 90px;
+  grid-template-columns: 144px minmax(184px, 1fr) minmax(92px, 180px) minmax(100px, 1fr) 90px;
 }
 .tr.row-gap { background: oklch(0.18 0.02 280 / 0.35); }
 .tr.row-flagged { background: oklch(0.22 0.04 25 / 0.35); }
@@ -685,6 +685,10 @@ kbd {
 .td { min-width: 0; overflow: hidden; }
 
 .col-name { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+/* Fixed box: rows don't move while images load. */
+.emote-img { display: flex; align-items: center; justify-content: center; flex: none; width: 56px; height: 32px; }
+/* No width or height: with them, a failed image shows the broken-image icon. */
+.emote-img img { max-width: 100%; max-height: 100%; }
 .ping-bullet {
   font-family: var(--mono);
   color: var(--accent);
@@ -963,7 +967,7 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
   padding: var(--space-16);
 }
 .meaning-head { display: flex; align-items: center; gap: var(--space-12); }
-.meaning-head img { object-fit: contain; }
+.meaning-head .emote-img { width: 64px; height: 64px; }
 .meaning-head h2 { margin: 0; font-family: var(--mono); font-size: 14px; font-weight: 600; }
 .meaning-id { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--fg-4); overflow-wrap: anywhere; }
 .meaning-meta { margin: var(--space-12) 0 var(--space-14); font-size: 12px; color: var(--fg-3); }

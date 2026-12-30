@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "emotes/_image.html" as img %}
 {% block title %}Emotes — Ɛ:3{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -28,6 +29,7 @@
     {% for row in rows %}
       <div class="tr" data-filter="{{ row.name }} {{ row.emote_id }}">
         <div class="td col-name" data-label="Name">
+          {% call img::emote_image(row.emote_id) %}{% endcall %}
           <span class="ping-name">{{ row.name }}</span>
         </div>
         <div class="td mono" data-label="Emote id">{{ row.emote_id }}</div>

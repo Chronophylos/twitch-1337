@@ -16,6 +16,7 @@ use jiff::civil::DateTime;
 use jiff::tz::AmbiguousOffset;
 use serde::Deserialize;
 use tower_cookies::Cookies;
+use twitch_1337_core::emote_tracker::lookup::looks_like_emote_id;
 use twitch_1337_core::emote_tracker::{
     EmoteMeaningRow, MeaningEditError, MeaningField, PostWindowFilter, SetEventKind,
     SetEventListFilter, SetEventRow, UsageEventListFilter, format_actor_display,
@@ -30,6 +31,12 @@ use crate::flash;
 use crate::nav;
 use crate::routes::{render, vary_hx};
 use crate::state::WebState;
+
+/// CDN folder with an emote's images, for the `emote_image` macro.
+/// The tracker knows only 7TV emotes, so the id is enough.
+pub(crate) fn emote_image_base(emote_id: &str) -> Option<String> {
+    looks_like_emote_id(emote_id).then(|| format!("https://cdn.7tv.app/emote/{emote_id}"))
+}
 
 #[derive(Clone)]
 struct CatalogRowView {
@@ -553,7 +560,6 @@ struct MeaningFieldView {
 struct MeaningRowView {
     emote_id: String,
     name: String,
-    image_url: String,
     fields: Vec<MeaningFieldView>,
     generated_at: String,
     usage_count: i64,
@@ -697,7 +703,6 @@ fn meaning_row_views(
             let has_row = row.is_some();
             let can_regenerate = row.as_ref().is_none_or(|row| row.name.is_some());
             MeaningRowView {
-                image_url: format!("https://cdn.7tv.app/emote/{emote_id}/2x.webp"),
                 usage_count: counts.get(&emote_id).copied().unwrap_or(0),
                 emote_id,
                 name,

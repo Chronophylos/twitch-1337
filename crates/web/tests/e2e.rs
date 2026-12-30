@@ -1921,6 +1921,42 @@ async fn bot_fed_pages_render_seeded_rows() {
     s.close().await;
 }
 
+/// With reduced motion, an emote without a still frame shows its normal image.
+/// Uses the page's own markup with local addresses, so it needs no internet.
+#[tokio::test]
+async fn emote_without_a_still_frame_falls_back_to_its_image() {
+    let db_dir = tempfile::TempDir::new().unwrap();
+    let db = db_dir.path().join(DB_FILENAME);
+    let s = E2eSession::start_as_owner_with(async |state| {
+        let tracker = EmoteTrackerHandle::open(&db).unwrap();
+        fixtures::seed_emote_tracker(&tracker).await.unwrap();
+        state.emote_tracker = Some(Arc::new(tracker));
+    })
+    .await;
+    s.prefer_reduced_motion().await;
+    s.goto("/emotes").await;
+    // A parsed document loads no images, so the addresses change before any request.
+    s.exec(
+        "fetch('/emotes').then((res) => res.text()).then((html) => { \
+           const pic = new DOMParser().parseFromString(html, 'text/html').querySelector('.emote-img'); \
+           const still = pic.querySelector('source'); \
+           still.srcset = '/assets/missing/' + still.srcset.split('/').pop(); \
+           pic.querySelector('img').src = '/assets/favicon.svg'; \
+           pic.id = 'local-emote'; \
+           document.querySelector('.page-head').append(pic); });",
+    )
+    .await;
+    // The source goes only after the still frame failed.
+    s.wait_js(
+        "const pic = document.querySelector('#local-emote'); \
+         const img = pic.querySelector('img'); \
+         return !pic.querySelector('source') && img.currentSrc.endsWith('/favicon.svg') \
+           && img.naturalWidth > 0;",
+    )
+    .await;
+    s.close().await;
+}
+
 /// Volanta on with a watchlist of its own and no cooldown.
 fn seed_volanta(state: &mut twitch_1337_web::WebState, dir: &std::path::Path) {
     let mut settings = (*state.settings.load()).clone();

@@ -1,7 +1,9 @@
+{% import "emotes/_image.html" as img %}
 {% for row in rows %}
 <div class="tr{% if row.flagged %} row-flagged{% endif %}" data-filter="{{ row.filter_blob }}">
   <div class="td mono" data-label="Time">{{ row.at_berlin }}</div>
   <div class="td col-name" data-label="Emote">
+    {% call img::emote_image(row.emote_id) %}{% endcall %}
     <span class="ping-name">{{ row.emote_name }}</span>
   </div>
   <div class="td mono" data-label="Id">{{ row.emote_id }}</div>

@@ -1368,6 +1368,23 @@ for (const form of document.querySelectorAll('form.profile-form')) {
   );
 })();
 
+// ─── Emote pictures with reduced motion ──────────────────────────────────────
+// 7TV has a still frame only for animated emotes, and an id doesn't say which
+// kind it is. Without one, fall back to the normal image, which doesn't move.
+(function emoteStillFallback() {
+  const dropStill = (img) => {
+    if (img.matches('.emote-img img') && img.currentSrc.endsWith('_static.webp')) {
+      img.parentElement.querySelector('source')?.remove();
+    }
+  };
+  // `error` doesn't bubble. Capturing it also covers rows loaded later.
+  document.addEventListener('error', (evt) => dropStill(evt.target), true);
+  // Images that failed before this script ran.
+  for (const img of document.querySelectorAll('.emote-img img')) {
+    if (img.complete && !img.naturalWidth) dropStill(img);
+  }
+})();
+
 // ─── Polling pauses in background tabs ───────────────────────────────────────
 // `[data-poll-visible]` polls with `hx-trigger="every Ns, visibilitychange
 // from:document"`: ticks in a hidden tab are dropped here, and the

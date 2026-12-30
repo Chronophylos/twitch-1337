@@ -241,6 +241,18 @@ impl E2eSession {
         self.client.goto(&url).await.expect("goto");
     }
 
+    /// Emulate `prefers-reduced-motion: reduce` for the rest of the session.
+    pub async fn prefer_reduced_motion(&self) {
+        self.client
+            .cdp()
+            .send_raw(
+                "Emulation.setEmulatedMedia",
+                json!({ "features": [{ "name": "prefers-reduced-motion", "value": "reduce" }] }),
+            )
+            .await
+            .expect("emulate reduced motion");
+    }
+
     /// Resize the browser window (headless Chrome: the viewport).
     pub async fn set_window_size(&self, width: u32, height: u32) {
         self.client
@@ -430,6 +442,7 @@ impl E2eSession {
 
     /// CSP violations and errors on the current page, plus every `SEVERE`
     /// browser console entry logged since the previous call (any page).
+    /// Emote images that fail to load do not count.
     pub async fn problems(&self) -> Vec<String> {
         let page = self.eval("return window.__e2eProblems ?? ['problem probe missing'];");
         let mut out: Vec<String> = serde_json::from_value(page.await).expect("probe list");
@@ -439,6 +452,9 @@ impl E2eSession {
                 out.push(format!("console: {}", entry.message));
             }
         }
+        // Emote images come from outside, and the fixtures hold one that is missing.
+        // The probe still reports a CSP block.
+        out.retain(|p| p.starts_with("csp ") || !p.contains("https://cdn.7tv.app/"));
         out
     }
 
