@@ -16,7 +16,7 @@ use twitch_1337_core::settings::{ProfileKind, Settings, SettingsHandle};
 use crate::batches::{Interval, reconstruct};
 use crate::inputs::{Chat, Entry, Inputs, Position, dates, sha256};
 use crate::limits::LimitArgs;
-use crate::run_file::{Appender, Decision, Outcome, Profile, Run, RunFile, allowed_path};
+use crate::run_file::{Appender, BatchRef, Decision, Outcome, Profile, Run, RunFile, allowed_path};
 use crate::{InputArgs, LIMITS_OF_REPLAY, Selection, Target};
 
 /// `ai.agent` of the requests.
@@ -44,7 +44,7 @@ pub async fn run(
     let profiles = profiles(&inputs.settings, &selection.profiles)?;
     let chat = inputs.chat(dates(selection.from, selection.to)?)?;
     let intervals = reconstruct(&chat.entries, &limits);
-    let run = Run::new(
+    let mut run = Run::new(
         &inputs,
         chat.sources.clone(),
         LimitArgs::from(&limits),
@@ -110,6 +110,7 @@ pub async fn run(
             Ok((profile.name.as_str(), call))
         })
         .collect::<Result<_>>()?;
+    run.batches = Some(batch_refs(&inputs, &profiles, &intervals)?);
     twitch_1337_core::install_crypto_provider();
     let http = twitch_1337_outbound::client().build()?;
     let mut file = match (locked, &stored) {
@@ -183,6 +184,31 @@ fn profiles(settings: &Settings, names: &[String]) -> Result<Vec<Profile>> {
 
 pub fn build_request(inputs: &Inputs, model: &str, batch: &Batch) -> DecisionRequest {
     decision::request(model, &inputs.soul, inputs.watchlist.as_deref(), batch)
+}
+
+/// Names a batch whatever model judges it.
+pub fn batch_sha256(inputs: &Inputs, batch: &Batch) -> Result<String> {
+    Ok(fingerprint(&build_request(inputs, "", batch))?.0)
+}
+
+fn batch_refs(
+    inputs: &Inputs,
+    profiles: &[Profile],
+    intervals: &[Interval],
+) -> Result<Vec<BatchRef>> {
+    let batches = intervals.iter().filter_map(|i| i.outcome.as_ref().ok());
+    batches
+        .map(|batch| {
+            let request = |p: &Profile| {
+                let request = build_request(inputs, &p.model, batch);
+                Ok(fingerprint(&request)?.0)
+            };
+            Ok(BatchRef {
+                sha256: batch_sha256(inputs, batch)?,
+                requests: profiles.iter().map(request).collect::<Result<_>>()?,
+            })
+        })
+        .collect()
 }
 
 /// Returns the hash that ties an answer to `request`, and its size.
@@ -313,7 +339,7 @@ async fn ask(
     })
 }
 
-fn position(entries: &[Entry], line: &Arc<Line>) -> Result<Position> {
+pub fn position(entries: &[Entry], line: &Arc<Line>) -> Result<Position> {
     entries
         .iter()
         .find(|entry| Arc::ptr_eq(&entry.line, line))

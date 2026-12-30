@@ -6,12 +6,15 @@
 //! cargo run -p aurora-replay -- classify --data-dir D --from 2026-12-01 --profile judge \
 //!     --out run.jsonl --send-to-provider
 //! cargo run -p aurora-replay -- simulate --data-dir D run.jsonl --min-speak 90
+//! cargo run -p aurora-replay -- review --data-dir D run.jsonl
+//! cargo run -p aurora-replay -- report --data-dir D run.jsonl --target 80
 //! ```
 //!
 //! `D` is a copy of the bot's data dir. Everything in it is only read:
 //! `config.toml` for logins and keys, `settings.ron` for profiles, dated
 //! Transcripts, SOUL and the Watchlist. The only file written is the run file
-//! ([`run_file`]), which holds hashes and positions instead of text.
+//! ([`run_file`]), which holds hashes and positions instead of text. Only
+//! `review` shows chat, and only on a terminal.
 //!
 //! Batches come from the same `Batcher` and prompt as in live operation. What a
 //! Transcript does not record is guessed or missing; [`LIMITS_OF_REPLAY`] is
@@ -21,16 +24,19 @@ mod batches;
 mod classify;
 mod inputs;
 mod limits;
+mod metrics;
+mod report;
+mod review;
 mod run_file;
 mod simulate;
 #[cfg(test)]
 mod test_data;
 
-use std::io::Write;
+use std::io::{IsTerminal as _, Write};
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
-use eyre::Result;
+use clap::{Args, Parser, Subcommand, value_parser};
+use eyre::{Result, ensure};
 use jiff::civil::Date;
 
 use crate::limits::LimitArgs;
@@ -86,6 +92,37 @@ enum Command {
         #[command(flatten)]
         input: InputArgs,
         run: PathBuf,
+        #[command(flatten)]
+        limits: LimitArgs,
+    },
+    /// Rate batches of the last classification yourself. Sends nothing.
+    ///
+    /// Shows old chat on the terminal, but not what any model said. Verdicts go
+    /// into the run file, without chat, and count for every profile.
+    Review {
+        #[command(flatten)]
+        input: InputArgs,
+        run: PathBuf,
+        /// Batches to rate now. Half of them are ones every model ignored.
+        #[arg(long, default_value_t = 40)]
+        count: usize,
+    },
+    /// Compare the stored answers with the verdicts. Sends and changes nothing.
+    ///
+    /// Without the data dir, or when a source has changed, only the simulated
+    /// messages are missing.
+    Report {
+        /// Copy of the bot's data dir, for the simulated messages. Only read.
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+        /// Default: config.toml in the data dir.
+        #[arg(long, requires = "data_dir")]
+        config: Option<PathBuf>,
+        run: PathBuf,
+        /// Also recommend a threshold for this precision, in percent. Repeat it
+        /// for several.
+        #[arg(long = "target", value_parser = value_parser!(u8).range(1..=100))]
+        targets: Vec<u8>,
         #[command(flatten)]
         limits: LimitArgs,
     },
@@ -151,6 +188,25 @@ async fn main() -> Result<()> {
         } => classify::run(&input, &selection, Some(&target), &mut out).await?,
         Command::Simulate { input, run, limits } => {
             simulate::run(&input, &run, &limits, &mut out)?;
+        }
+        Command::Review { input, run, count } => {
+            // Chat must not end up in a file or a pipe.
+            ensure!(
+                out.is_terminal() && std::io::stdin().is_terminal(),
+                "review shows old chat, so it only runs on a terminal"
+            );
+            let mut answers = std::io::stdin().lock();
+            review::run(&input, &run, count, &mut answers, &mut out)?;
+        }
+        Command::Report {
+            data_dir,
+            config,
+            run,
+            targets,
+            limits,
+        } => {
+            let input = data_dir.map(|data_dir| InputArgs { data_dir, config });
+            report::run(input.as_ref(), &run, &limits, &targets, &mut out)?;
         }
     }
     out.flush()?;

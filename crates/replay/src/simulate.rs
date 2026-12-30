@@ -4,26 +4,28 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-use eyre::{Result, ensure, eyre};
-use jiff::SignedDuration;
+use eyre::{Result, ensure};
 use jiff::civil::Date;
-use twitch_1337_core::ai::proactive::{
-    Author, Block, Choice, Limits, Policy, Verdict, is_fast, is_recent,
-};
+use jiff::{SignedDuration, Timestamp};
+use twitch_1337_core::ai::proactive::{Author, Block, Limits, Policy, is_fast, is_recent};
 use twitch_1337_core::util::to_berlin;
 
 use crate::batches::{Interval, reconstruct};
 use crate::classify::{build_request, fingerprint};
 use crate::inputs::{Chat, Inputs};
 use crate::limits::LimitArgs;
-use crate::run_file::{Decision, Outcome, Run, RunFile};
+use crate::run_file::{Decision, Outcome, Profile, RunFile};
 use crate::{InputArgs, LIMITS_OF_REPLAY};
 
+pub const ASSUMPTIONS: &str = "\
+Active mode. Every approved message counts as sent at once, and writing it takes no time.
+The cost of Aurora's Turns is not part of this.";
+
 /// An interval, and its stored answer if it was judged.
-type Step<'a> = (&'a Interval, Option<&'a Decision>);
+pub type Step<'a> = (&'a Interval, Option<&'a Decision>);
 
 #[derive(Debug, Default, Eq, PartialEq)]
-struct Totals {
+pub struct Totals {
     /// Decision requests that Active would send.
     requests: usize,
     silent: usize,
@@ -32,46 +34,40 @@ struct Totals {
     skipped: BTreeMap<&'static str, usize>,
     /// Reasons after a confident speak.
     suppressed: BTreeMap<&'static str, usize>,
-    messages: BTreeMap<Date, usize>,
+    pub messages: Vec<Timestamp>,
 }
 
-pub fn run(
-    input: &InputArgs,
-    path: &Path,
-    limits: &LimitArgs,
-    terminal: &mut impl Write,
-) -> Result<()> {
-    let file = RunFile::read(path)?;
-    let stored = file.last_run().ok_or_else(|| eyre!("empty run file"))?;
-    let limits = limits.apply(stored.limits.apply(Limits::default()));
-    let inputs = Inputs::load(input)?;
-    let dates: Vec<Date> = stored.sources.iter().map(|source| source.date).collect();
-    let chat = inputs.chat(dates.iter().copied())?;
-    for date in &dates {
-        ensure!(
-            chat.sources.iter().any(|source| source.date == *date),
-            "the Transcript of {date} is gone, so its answers cannot be used"
-        );
-    }
-    // Profiles can have changed since, the answers belong to the stored ones.
-    file.check(&Run::new(
-        &inputs,
-        chat.sources.clone(),
-        stored.limits.clone(),
-        stored.profiles.clone(),
-    ))?;
+/// The chat of a run and the intervals that some limits make of it.
+pub struct Replay {
+    inputs: Inputs,
+    chat: Chat,
+    intervals: Vec<Interval>,
+}
 
-    for note in &chat.notes {
-        writeln!(terminal, "{note}")?;
+impl Replay {
+    /// Refused if a source of the run is missing or has changed.
+    pub fn load(input: &InputArgs, file: &RunFile, limits: &Limits) -> Result<Self> {
+        let inputs = Inputs::load(input)?;
+        let chat = file.chat(&inputs)?;
+        let intervals = reconstruct(&chat.entries, limits);
+        Ok(Self {
+            inputs,
+            chat,
+            intervals,
+        })
     }
-    let intervals = reconstruct(&chat.entries, &limits);
-    for profile in &stored.profiles {
-        let mut steps: Vec<Step<'_>> = Vec::new();
+
+    pub fn notes(&self) -> &[String] {
+        &self.chat.notes
+    }
+
+    pub fn steps<'a>(&'a self, file: &'a RunFile, profile: &Profile) -> Result<Vec<Step<'a>>> {
+        let mut steps = Vec::new();
         let mut unanswered = 0;
-        for interval in &intervals {
+        for interval in &self.intervals {
             let mut decision = None;
             if let Ok(batch) = &interval.outcome {
-                let request = build_request(&inputs, &profile.model, batch);
+                let request = build_request(&self.inputs, &profile.model, batch);
                 decision = file.decision(&profile.name, &fingerprint(&request)?.0);
                 unanswered += usize::from(decision.is_none());
             }
@@ -82,13 +78,44 @@ pub fn run(
             "{unanswered} batches have no stored answer from {:?}. Classify them with the same limits first.",
             profile.name
         );
-        let result = simulate(&steps, &chat, &limits);
-        print(&profile.name, &limits, &result, terminal)?;
+        Ok(steps)
     }
-    writeln!(
-        terminal,
-        "\nActive mode. Every approved message counts as sent at once, and writing it takes no time.\nThe cost of Aurora's Turns is not part of this.\n\n{LIMITS_OF_REPLAY}"
-    )?;
+
+    pub fn simulate(&self, steps: &[Step<'_>], limits: &Limits) -> Totals {
+        simulate(steps, &self.chat, limits)
+    }
+
+    pub fn print(
+        &self,
+        profile: &str,
+        limits: &Limits,
+        result: &Totals,
+        terminal: &mut impl Write,
+    ) -> Result<()> {
+        let ordinary = self.chat.entries.iter().filter(|e| e.is_candidate).count();
+        print(profile, limits, result, ordinary, terminal)
+    }
+}
+
+pub fn run(
+    input: &InputArgs,
+    path: &Path,
+    limits: &LimitArgs,
+    terminal: &mut impl Write,
+) -> Result<()> {
+    let file = RunFile::read(path)?;
+    let stored = file.last_run()?;
+    let limits = limits.apply(stored.limits.apply(Limits::default()));
+    let replay = Replay::load(input, &file, &limits)?;
+    for note in replay.notes() {
+        writeln!(terminal, "{note}")?;
+    }
+    for profile in &stored.profiles {
+        let steps = replay.steps(&file, profile)?;
+        let result = replay.simulate(&steps, &limits);
+        replay.print(&profile.name, &limits, &result, terminal)?;
+    }
+    writeln!(terminal, "\n{ASSUMPTIONS}\n\n{LIMITS_OF_REPLAY}")?;
     Ok(())
 }
 
@@ -120,33 +147,20 @@ fn simulate(steps: &[Step<'_>], chat: &Chat, limits: &Limits) -> Totals {
         let Some(decision) = decision else {
             continue;
         };
-        let (choice, probability, selected) = match &decision.result {
-            Outcome::Answered {
-                choice,
-                probability,
-                selected,
-                ..
-            } => (choice, *probability, selected),
-            Outcome::Unusable | Outcome::Failed { .. } => {
-                result.failed += 1;
-                continue;
-            }
-        };
-        let verdict = Verdict {
-            choice: Choice::Speak,
-            probability,
-            selected: None,
-        };
-        if choice != Choice::Speak.key() || !verdict.reaches(limits.min_speak) {
-            result.silent += 1;
+        if matches!(decision.result, Outcome::Unusable | Outcome::Failed { .. }) {
+            result.failed += 1;
             continue;
         }
+        let Some(speak) = decision.speak().filter(|s| s.reaches(limits.min_speak)) else {
+            result.silent += 1;
+            continue;
+        };
         let latency = i64::try_from(decision.latency_ms).unwrap_or(i64::MAX);
         let now = interval.at + SignedDuration::from_millis(latency);
         let line = chat
             .entries
             .iter()
-            .find(|entry| Some(entry.position) == *selected);
+            .find(|entry| Some(entry.position) == speak.selected);
         let sent = match line {
             Some(entry) if is_recent(entry.line.at, now, limits.candidate_age) => {
                 // As right before a live send.
@@ -164,15 +178,21 @@ fn simulate(steps: &[Step<'_>], chat: &Chat, limits: &Limits) -> Totals {
             _ => Err(Block::Stale),
         };
         match sent {
-            Ok(()) => *result.messages.entry(to_berlin(now).date()).or_default() += 1,
+            Ok(()) => result.messages.push(now),
             Err(block) => *result.suppressed.entry(reason(block)).or_default() += 1,
         }
     }
     result
 }
 
-fn print(profile: &str, limits: &Limits, result: &Totals, terminal: &mut impl Write) -> Result<()> {
-    let messages: usize = result.messages.values().sum();
+fn print(
+    profile: &str,
+    limits: &Limits,
+    result: &Totals,
+    ordinary: usize,
+    terminal: &mut impl Write,
+) -> Result<()> {
+    let messages = result.messages.len();
     writeln!(
         terminal,
         "\n{profile} at {}%: {messages} messages, {} requests, {} silent, {} failed.",
@@ -186,10 +206,58 @@ fn print(profile: &str, limits: &Limits, result: &Totals, terminal: &mut impl Wr
             writeln!(terminal, "  {what}, {reason}: {count}")?;
         }
     }
-    for (date, count) in &result.messages {
+    let mut days: BTreeMap<Date, usize> = BTreeMap::new();
+    for at in &result.messages {
+        *days.entry(to_berlin(*at).date()).or_default() += 1;
+    }
+    for (date, count) in &days {
         writeln!(terminal, "  {date}: {count} messages")?;
     }
+    if messages > 0 {
+        writeln!(
+            terminal,
+            "  Most within one hour: {}",
+            most_in_an_hour(&result.messages)
+        )?;
+        writeln!(
+            terminal,
+            "  Compared with {ordinary} ordinary messages: {:.1}%",
+            100.0 * messages as f64 / ordinary as f64
+        )?;
+    }
+    if let Some((shortest, median)) = spacing(&result.messages) {
+        writeln!(
+            terminal,
+            "  Between two messages: at least {} min, median {} min",
+            minutes(shortest),
+            minutes(median)
+        )?;
+    }
     Ok(())
+}
+
+/// Rounded, because the time of an answer adds a little.
+fn minutes(length: SignedDuration) -> i64 {
+    (length.as_secs() + 30) / 60
+}
+
+fn most_in_an_hour(messages: &[Timestamp]) -> usize {
+    let within = |start: &Timestamp| {
+        let hour = SignedDuration::from_hours(1);
+        let later = messages.iter().filter(|at| *at >= start);
+        later.filter(|at| at.duration_since(*start) < hour).count()
+    };
+    messages.iter().map(within).max().unwrap_or_default()
+}
+
+/// The shortest and the median gap.
+fn spacing(messages: &[Timestamp]) -> Option<(SignedDuration, SignedDuration)> {
+    let mut gaps: Vec<_> = messages
+        .windows(2)
+        .map(|pair| pair[1].duration_since(pair[0]))
+        .collect();
+    gaps.sort_unstable();
+    Some((*gaps.first()?, *gaps.get(gaps.len() / 2)?))
 }
 
 fn reason(block: Block) -> &'static str {
@@ -307,5 +375,22 @@ mod tests {
         let result = simulate(&steps, &chat, &limits);
         assert_eq!((result.requests, result.silent), (2, 2));
         assert_eq!(result.skipped["hourly decisions used up"], 1);
+    }
+
+    #[test]
+    fn spacing_and_busiest_hour() {
+        // (seconds of the messages, most in an hour, shortest and median gap in minutes)
+        for (secs, most, gaps) in [
+            (&[][..], 0, None),
+            (&[0], 1, None),
+            (&[0, 3_599], 2, Some((60, 60))),
+            (&[0, 3_600], 1, Some((60, 60))),
+            (&[0, 600, 3_000, 9_000], 3, Some((10, 40))),
+        ] {
+            let messages: Vec<_> = secs.iter().map(|s| at(*s)).collect();
+            assert_eq!(most_in_an_hour(&messages), most, "{secs:?}");
+            let found = spacing(&messages).map(|(a, b)| (minutes(a), minutes(b)));
+            assert_eq!(found, gaps, "{secs:?}");
+        }
     }
 }
