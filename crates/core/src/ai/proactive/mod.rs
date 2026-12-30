@@ -26,7 +26,7 @@ pub mod policy;
 
 use jiff::{SignedDuration, Timestamp};
 
-pub use batch::{Batch, Batcher};
+pub use batch::{Batch, Batcher, is_fast};
 pub use decision::{Choice, InvalidAnswer, Verdict};
 pub use engine::{Decided, Engine, Tick};
 pub use moderation::{Hidden, Moderation};
@@ -119,7 +119,7 @@ pub struct Line {
 }
 
 /// Within `max` of `now`, the exact age included.
-fn is_recent(at: Timestamp, now: Timestamp, max: SignedDuration) -> bool {
+pub fn is_recent(at: Timestamp, now: Timestamp, max: SignedDuration) -> bool {
     now.duration_since(at) <= max
 }
 

@@ -5,17 +5,19 @@ use std::io::Write;
 use std::path::Path;
 
 use eyre::{Result, ensure, eyre};
+use jiff::SignedDuration;
 use jiff::civil::Date;
-use jiff::{SignedDuration, Timestamp};
-use twitch_1337_core::ai::proactive::{Author, Block, Choice, Limits, Policy, Verdict};
+use twitch_1337_core::ai::proactive::{
+    Author, Block, Choice, Limits, Policy, Verdict, is_fast, is_recent,
+};
 use twitch_1337_core::util::to_berlin;
 
-use crate::InputArgs;
 use crate::batches::{Interval, reconstruct};
 use crate::classify::{build_request, fingerprint};
-use crate::inputs::{Chat, Entry, Inputs};
+use crate::inputs::{Chat, Inputs};
 use crate::limits::LimitArgs;
 use crate::run_file::{Decision, Outcome, Run, RunFile};
+use crate::{InputArgs, LIMITS_OF_REPLAY};
 
 /// An interval, and its stored answer if it was judged.
 type Step<'a> = (&'a Interval, Option<&'a Decision>);
@@ -59,6 +61,9 @@ pub fn run(
         stored.profiles.clone(),
     ))?;
 
+    for note in &chat.notes {
+        writeln!(terminal, "{note}")?;
+    }
     let intervals = reconstruct(&chat.entries, &limits);
     for profile in &stored.profiles {
         let mut steps: Vec<Step<'_>> = Vec::new();
@@ -82,7 +87,7 @@ pub fn run(
     }
     writeln!(
         terminal,
-        "\nActive mode. Every approved message counts as sent at once, and writing it takes no time.\nThe cost of Aurora's Turns is not part of this."
+        "\nActive mode. Every approved message counts as sent at once, and writing it takes no time.\nThe cost of Aurora's Turns is not part of this.\n\n{LIMITS_OF_REPLAY}"
     )?;
     Ok(())
 }
@@ -120,6 +125,7 @@ fn simulate(steps: &[Step<'_>], chat: &Chat, limits: &Limits) -> Totals {
                 choice,
                 probability,
                 selected,
+                ..
             } => (choice, *probability, selected),
             Outcome::Unusable | Outcome::Failed { .. } => {
                 result.failed += 1;
@@ -142,8 +148,14 @@ fn simulate(steps: &[Step<'_>], chat: &Chat, limits: &Limits) -> Totals {
             .iter()
             .find(|entry| Some(entry.position) == *selected);
         let sent = match line {
-            Some(entry) if now.duration_since(entry.line.at) <= limits.candidate_age => {
-                if is_fast(&chat.entries, limits, now) {
+            Some(entry) if is_recent(entry.line.at, now, limits.candidate_age) => {
+                // As right before a live send.
+                let arrivals = chat
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.is_candidate && entry.line.at <= now)
+                    .map(|entry| entry.line.at);
+                if is_fast(arrivals, limits, now) {
                     Err(Block::FastChat)
                 } else {
                     policy.simulate(limits, now)
@@ -157,16 +169,6 @@ fn simulate(steps: &[Step<'_>], chat: &Chat, limits: &Limits) -> Totals {
         }
     }
     result
-}
-
-/// The check right before a send, as in `Batcher::is_fast`.
-fn is_fast(entries: &[Entry], limits: &Limits, now: Timestamp) -> bool {
-    let arrived = entries
-        .iter()
-        .filter(|entry| entry.is_candidate && entry.line.at <= now)
-        .filter(|entry| now.duration_since(entry.line.at) < limits.interval)
-        .count();
-    limits.fast_chat_max > 0 && arrived > limits.fast_chat_max
 }
 
 fn print(profile: &str, limits: &Limits, result: &Totals, terminal: &mut impl Write) -> Result<()> {
@@ -200,5 +202,110 @@ fn reason(block: Block) -> &'static str {
         Block::DailyLimit => "daily limit",
         // Only a running bot has these.
         Block::ModeChanged | Block::Suspended | Block::ExplicitTurn | Block::Moderated => "stopped",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use jiff::Timestamp;
+    use twitch_1337_core::ai::proactive::{Batch, Line};
+
+    use super::*;
+    use crate::inputs::{Entry, Position};
+
+    const START: Timestamp = Timestamp::constant(1_798_545_600, 0);
+
+    fn at(secs: i64) -> Timestamp {
+        START + SignedDuration::from_secs(secs)
+    }
+
+    /// Six messages at second 12 follow the judged one at second 0.
+    fn chat() -> Chat {
+        let entries = [0, 12, 12, 12, 12, 12, 12].into_iter().zip(1..);
+        let entries = entries.map(|(secs, line)| Entry {
+            line: Arc::new(Line {
+                at: at(secs),
+                message_id: None,
+                author: Author::Chatter { user_id: None },
+                login: "alice".into(),
+                display_name: "alice".into(),
+                text: "hi".into(),
+            }),
+            is_candidate: true,
+            position: Position {
+                date: "2026-12-29".parse().unwrap(),
+                line,
+            },
+        });
+        Chat {
+            entries: entries.collect(),
+            ..Chat::default()
+        }
+    }
+
+    fn judged(chat: &Chat, secs: i64, choice: &str, latency_ms: u64) -> (Interval, Decision) {
+        let first = &chat.entries[0];
+        let batch = Batch {
+            context: Vec::new(),
+            candidates: vec![Arc::clone(&first.line)],
+            dropped: 0,
+        };
+        let interval = Interval {
+            at: at(secs),
+            outcome: Ok(batch),
+        };
+        let decision = Decision {
+            profile: "judge".into(),
+            request_sha256: String::new(),
+            at: at(secs),
+            candidates: vec![first.position],
+            latency_ms,
+            input_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+            result: Outcome::Answered {
+                choice: choice.into(),
+                probability: 0.9,
+                probabilities: BTreeMap::new(),
+                selected: Some(first.position),
+            },
+        };
+        (interval, decision)
+    }
+
+    /// Both checks run when the answer is there, not when it was asked for.
+    #[test]
+    fn speed_and_age_are_checked_after_the_answer_time() {
+        let chat = chat();
+        for (latency_ms, blocked) in [
+            (0, None),
+            (2_000, Some("chat too fast")),
+            (11_999, Some("chat too fast")),
+            (12_000, None),
+            (50_000, None),
+            (50_001, Some("message too old")),
+        ] {
+            let (interval, decision) = judged(&chat, 10, "speak", latency_ms);
+            let result = simulate(&[(&interval, Some(&decision))], &chat, &Limits::default());
+            let reasons: Vec<_> = result.suppressed.into_keys().collect();
+            assert_eq!(reasons, Vec::from_iter(blocked), "{latency_ms}");
+            assert_eq!(result.messages.len(), usize::from(blocked.is_none()));
+        }
+    }
+
+    #[test]
+    fn requests_stop_at_the_hourly_limit() {
+        let chat = chat();
+        let limits = Limits {
+            decisions_per_hour: 1,
+            ..Limits::default()
+        };
+        let judged = [10, 20, 3_610].map(|secs| judged(&chat, secs, "ignore", 0));
+        let steps: Vec<Step<'_>> = judged.iter().map(|(i, d)| (i, Some(d))).collect();
+        let result = simulate(&steps, &chat, &limits);
+        assert_eq!((result.requests, result.silent), (2, 2));
+        assert_eq!(result.skipped["hourly decisions used up"], 1);
     }
 }

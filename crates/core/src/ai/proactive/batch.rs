@@ -134,12 +134,7 @@ impl Batcher {
     /// Whether more candidates arrived in the interval before `now` than one
     /// window may have.
     pub fn is_fast(&self, limits: &Limits, now: Timestamp) -> bool {
-        let arrived = self
-            .arrivals
-            .iter()
-            .filter(|at| now.duration_since(**at) < limits.interval)
-            .count();
-        is_too_fast(arrived, limits)
+        is_fast(self.arrivals.iter().copied(), limits, now)
     }
 
     /// Drop everything a mod removed. It still counts for how fast chat is.
@@ -160,6 +155,19 @@ impl Batcher {
         self.arrived = 0;
         self.pending = Candidates::default();
     }
+}
+
+/// [`Batcher::is_fast`] for given arrivals of candidates.
+pub fn is_fast(
+    arrivals: impl IntoIterator<Item = Timestamp>,
+    limits: &Limits,
+    now: Timestamp,
+) -> bool {
+    let arrived = arrivals
+        .into_iter()
+        .filter(|at| now.duration_since(*at) < limits.interval)
+        .count();
+    is_too_fast(arrived, limits)
 }
 
 fn is_too_fast(arrived: usize, limits: &Limits) -> bool {

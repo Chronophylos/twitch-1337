@@ -3,13 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
 use std::sync::Arc;
 
 use eyre::{Result, WrapErr as _, bail, ensure};
 use futures_util::{StreamExt as _, stream};
 use llm::LlmError;
-use llm::decision::{DecisionRequest, DecisionResponse, decisions_endpoint};
+use llm::decision::{Answer, DecisionRequest, DecisionResponse, Question, decisions_endpoint};
 use twitch_1337_core::ai::proactive::{Batch, Block, Limits, Line, decision};
 use twitch_1337_core::llm_factory::{DecisionCall, LlmRegistry};
 use twitch_1337_core::settings::{ProfileKind, Settings, SettingsHandle};
@@ -18,7 +17,7 @@ use crate::batches::{Interval, reconstruct};
 use crate::inputs::{Chat, Entry, Inputs, Position, dates, sha256};
 use crate::limits::LimitArgs;
 use crate::run_file::{Appender, Decision, Outcome, Profile, Run, RunFile, allowed_path};
-use crate::{InputArgs, LIMITS_OF_REPLAY, Selection};
+use crate::{InputArgs, LIMITS_OF_REPLAY, Selection, Target};
 
 /// `ai.agent` of the requests.
 const AGENT: &str = "aurora_replay";
@@ -37,8 +36,7 @@ struct Open<'a> {
 pub async fn run(
     input: &InputArgs,
     selection: &Selection,
-    out: Option<&Path>,
-    send: bool,
+    target: Option<&Target>,
     terminal: &mut impl Write,
 ) -> Result<()> {
     let inputs = Inputs::load(input)?;
@@ -52,12 +50,20 @@ pub async fn run(
         LimitArgs::from(&limits),
         profiles.clone(),
     );
-    let out = out
-        .map(|path| allowed_path(path, inputs.data_dir()))
+    let out = target
+        .map(|target| allowed_path(&target.out, inputs.data_dir()))
         .transpose()?;
-    let stored = match &out {
-        Some(path) if path.symlink_metadata().is_ok() => Some(RunFile::read(path)?),
-        _ => None,
+    let send = target.is_some_and(|target| target.send_to_provider);
+    let (locked, stored) = match &out {
+        Some(path) if path.symlink_metadata().is_ok() => {
+            if send {
+                let (file, stored) = RunFile::read_locked(path)?;
+                (Some(file), Some(stored))
+            } else {
+                (None, Some(RunFile::read(path)?))
+            }
+        }
+        _ => (None, None),
     };
     if let Some(stored) = &stored {
         stored.check(&run)?;
@@ -75,7 +81,7 @@ pub async fn run(
         )?);
     }
     write!(terminal, "\n{LIMITS_OF_REPLAY}")?;
-    let Some(out) = out else {
+    let (Some(target), Some(out)) = (target, out) else {
         return Ok(());
     };
     if !send {
@@ -85,6 +91,12 @@ pub async fn run(
         )?;
         return Ok(());
     }
+    ensure!(
+        open.len() <= target.max_requests,
+        "{} requests are needed, but --max-requests is {}. Nothing was sent. Choose fewer days or profiles, or raise it.",
+        open.len(),
+        target.max_requests
+    );
     terminal.flush()?;
 
     let settings = SettingsHandle::from_settings(inputs.settings.clone());
@@ -100,7 +112,10 @@ pub async fn run(
         .collect::<Result<_>>()?;
     twitch_1337_core::install_crypto_provider();
     let http = twitch_1337_outbound::client().build()?;
-    let mut file = Appender::open(&out, stored.as_ref(), run)?;
+    let mut file = match (locked, &stored) {
+        (Some(file), Some(stored)) => Appender::resume(file, stored, run)?,
+        _ => Appender::create(&out, run)?,
+    };
 
     let total = open.len();
     let mut answers = stream::iter(&open)
@@ -153,13 +168,14 @@ fn profiles(settings: &Settings, names: &[String]) -> Result<Vec<Profile>> {
         profiles.push(Profile {
             name: profile.name.clone(),
             model: profile.model.clone(),
-            // Only the origin, a base URL can hold credentials.
+            // Only the origin, a base URL can hold credentials. The error
+            // quotes all of it.
             endpoint: profile
                 .base_url
                 .as_deref()
                 .map(decisions_endpoint)
                 .transpose()
-                .wrap_err_with(|| format!("base URL of profile {name:?}"))?,
+                .map_err(|_quoting| eyre::eyre!("the base URL of profile {name:?} is not valid"))?,
         });
     }
     Ok(profiles)
@@ -292,7 +308,7 @@ async fn ask(
         input_tokens: usage.map(|usage| usage.input_tokens),
         output_tokens: usage.map(|usage| usage.output_tokens),
         cost_usd: usage.and_then(|usage| usage.cost),
-        result: outcome(&response, open.batch, &candidates),
+        result: outcome(&response, &request, open.batch, &candidates),
         candidates,
     })
 }
@@ -308,6 +324,7 @@ fn position(entries: &[Entry], line: &Arc<Line>) -> Result<Position> {
 /// Never the error itself: a provider can quote the chat it was sent.
 fn outcome(
     response: &llm::Result<DecisionResponse>,
+    request: &DecisionRequest,
     batch: &Batch,
     candidates: &[Position],
 ) -> Outcome {
@@ -334,6 +351,25 @@ fn outcome(
     Outcome::Answered {
         choice: verdict.choice.key().to_owned(),
         probability: verdict.probability,
+        probabilities: probabilities(request, response),
         selected,
     }
+}
+
+/// Only for choices we asked about: any other key could quote chat.
+fn probabilities(
+    request: &DecisionRequest,
+    response: &DecisionResponse,
+) -> BTreeMap<String, BTreeMap<String, f64>> {
+    let mut found = BTreeMap::new();
+    for (name, Question::Choice { criteria, .. }) in &request.questions {
+        if let Some(Answer::Choice { probabilities, .. }) = response.answers.get(name) {
+            let known = criteria
+                .keys()
+                .filter_map(|key| Some((key.clone(), *probabilities.get(key)?)))
+                .collect();
+            found.insert(name.clone(), known);
+        }
+    }
+    found
 }

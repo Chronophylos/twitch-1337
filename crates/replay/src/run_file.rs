@@ -1,17 +1,18 @@
-//! The run file: JSON lines, only appended to, so an aborted run keeps every
-//! answer it paid for.
+//! The run file: JSON lines, only appended to. An aborted run keeps every answer
+//! that arrived. Requests open at that moment are sent again.
 //!
 //! It holds no chat text, SOUL, Watchlist or key. Sources are named by date,
 //! line and hash. An answer belongs to the hash of the exact request, so it can
 //! never be used for another one.
 
-use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
-use std::io::Write as _;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{File, TryLockError};
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use eyre::{Result, WrapErr as _, bail, ensure};
 use jiff::Timestamp;
+use jiff::civil::Time;
 use serde::{Deserialize, Serialize};
 use twitch_1337_core::ai::proactive::decision::PROMPT_VERSION;
 
@@ -31,6 +32,8 @@ pub struct Run {
     pub prompt_version: u32,
     pub soul_sha256: String,
     pub watchlist_sha256: Option<String>,
+    /// Decides on which date a line falls.
+    pub ritual_at: Time,
     pub sources: Vec<Source>,
     pub limits: LimitArgs,
     pub profiles: Vec<Profile>,
@@ -66,6 +69,8 @@ pub enum Outcome {
         /// `Choice::key`.
         choice: String,
         probability: f64,
+        /// Every reported probability, by question and choice.
+        probabilities: BTreeMap<String, BTreeMap<String, f64>>,
         selected: Option<Position>,
     },
     /// The model answered, but not with one of its choices. Counts as silence.
@@ -85,6 +90,7 @@ impl Run {
             prompt_version: PROMPT_VERSION,
             soul_sha256: sha256(inputs.soul.as_bytes()),
             watchlist_sha256: inputs.watchlist.as_ref().map(|w| sha256(w.as_bytes())),
+            ritual_at: inputs.ritual_at,
             sources,
             limits,
             profiles,
@@ -102,6 +108,9 @@ impl Run {
         }
         if self.watchlist_sha256 != now.watchlist_sha256 {
             changes.push("the Watchlist".to_owned());
+        }
+        if self.ritual_at != now.ritual_at {
+            changes.push("the time of the Ritual".to_owned());
         }
         for old in &self.sources {
             if now.sources.iter().any(|s| s.date == old.date && s != old) {
@@ -128,17 +137,30 @@ pub struct RunFile {
 impl RunFile {
     /// Refuses a file that is not a run file, so nothing else is ever changed.
     pub fn read(path: &Path) -> Result<Self> {
+        Self::parse(&mut open(path, File::options().read(true))?, path)
+    }
+
+    /// Read the file to continue it. The lock comes first, so no other run can
+    /// add answers in between.
+    pub fn read_locked(path: &Path) -> Result<(File, Self)> {
+        let mut file = open(path, File::options().read(true).append(true))?;
+        lock(&file)?;
+        let stored = Self::parse(&mut file, path)?;
+        Ok((file, stored))
+    }
+
+    fn parse(file: &mut File, path: &Path) -> Result<Self> {
         let not_a_run = || format!("{} is not a run file", path.display());
-        let meta = path.symlink_metadata().wrap_err_with(not_a_run)?;
-        ensure!(meta.is_file(), not_a_run());
-        let text = std::fs::read_to_string(path).wrap_err_with(not_a_run)?;
-        // An aborted write leaves half a line.
-        let complete = text.rfind('\n').map_or(0, |end| end + 1);
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).wrap_err("read the run file")?;
+        // An aborted write leaves half a line, maybe cut inside a letter.
+        let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let text = std::str::from_utf8(&bytes[..complete]).wrap_err_with(not_a_run)?;
         let mut file = Self {
             complete: complete as u64,
             ..Self::default()
         };
-        for (index, line) in text[..complete].lines().enumerate() {
+        for (index, line) in text.lines().enumerate() {
             match serde_json::from_str(line)
                 .wrap_err_with(|| format!("{}, line {}", not_a_run(), index + 1))?
             {
@@ -184,6 +206,32 @@ impl RunFile {
     }
 }
 
+/// Refuses links and folders.
+fn open(path: &Path, options: &std::fs::OpenOptions) -> Result<File> {
+    let not_a_run = || format!("{} is not a run file", path.display());
+    let meta = path.symlink_metadata().wrap_err_with(not_a_run)?;
+    ensure!(meta.is_file(), not_a_run());
+    options.open(path).wrap_err_with(not_a_run)
+}
+
+/// Held until the file is closed, also by a crash.
+fn lock(file: &File) -> Result<()> {
+    match file.try_lock() {
+        Ok(()) => Ok(()),
+        Err(TryLockError::WouldBlock) => bail!("another run is using --out"),
+        Err(TryLockError::Error(error)) => Err(error).wrap_err("lock --out"),
+    }
+}
+
+/// The data dir and its folders, any of which can be a link to another place.
+const DATA_FOLDERS: [&str; 5] = [
+    "",
+    "memories",
+    "memories/scratch",
+    "memories/transcripts",
+    "memories/users",
+];
+
 /// Where a run file may be: never in the data dir, also not through a link.
 pub fn allowed_path(path: &Path, data_dir: &Path) -> Result<PathBuf> {
     let name = path
@@ -194,32 +242,38 @@ pub fn allowed_path(path: &Path, data_dir: &Path) -> Result<PathBuf> {
         .unwrap_or(Path::new("."))
         .canonicalize()
         .wrap_err("folder of --out")?;
-    let data_dir = data_dir.canonicalize().wrap_err("data dir")?;
-    ensure!(
-        !parent.starts_with(&data_dir),
-        "--out must be outside the data dir"
-    );
+    for folder in DATA_FOLDERS {
+        let folder = data_dir.join(folder);
+        if folder.exists() {
+            ensure!(
+                !parent.starts_with(folder.canonicalize().wrap_err("data dir")?),
+                "--out must be outside the data dir"
+            );
+        }
+    }
     Ok(parent.join(name))
 }
 
 pub struct Appender(File);
 
 impl Appender {
-    /// Create the file, or continue the one `existing` was read from.
-    pub fn open(path: &Path, existing: Option<&RunFile>, run: Run) -> Result<Self> {
-        let mut options = OpenOptions::new();
-        options.append(true);
-        let file = match existing {
-            Some(existing) => {
-                let file = options.open(path).wrap_err("open --out")?;
-                file.set_len(existing.complete).wrap_err("shorten --out")?;
-                file
-            }
-            None => options
-                .create_new(true)
-                .open(path)
-                .wrap_err("create --out")?,
-        };
+    pub fn create(path: &Path, run: Run) -> Result<Self> {
+        let file = File::options()
+            .append(true)
+            .create_new(true)
+            .open(path)
+            .wrap_err("create --out")?;
+        lock(&file)?;
+        Self::start(file, run)
+    }
+
+    /// Continue the file of [`RunFile::read_locked`].
+    pub fn resume(file: File, stored: &RunFile, run: Run) -> Result<Self> {
+        file.set_len(stored.complete).wrap_err("shorten --out")?;
+        Self::start(file, run)
+    }
+
+    fn start(file: File, run: Run) -> Result<Self> {
         let mut appender = Self(file);
         appender.write(&Record::Run(run))?;
         Ok(appender)

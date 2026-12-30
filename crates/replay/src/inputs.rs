@@ -9,6 +9,8 @@ use eyre::{Result, WrapErr as _, bail, ensure};
 use jiff::civil::{Date, Time};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
+use twitch_1337_core::ai::memory::types::WATCHLIST_SLUG;
+use twitch_1337_core::ai::memory::writer::AURORA_ID;
 use twitch_1337_core::ai::memory::{FileKind, frontmatter};
 use twitch_1337_core::ai::proactive::eligibility::{Message, ReplyTo, is_candidate};
 use twitch_1337_core::ai::proactive::{Author, Line};
@@ -18,9 +20,6 @@ use twitch_1337_core::twitch::clanker::should_flag_usage;
 use twitch_1337_core::util::BERLIN;
 
 use crate::InputArgs;
-
-const WATCHLIST: &str = "aurora-watchlist";
-const WATCHLIST_OWNER: &str = "aurora";
 
 /// Lines can be recorded a little late: Aurora's own ones carry the time from
 /// before the send.
@@ -63,6 +62,8 @@ pub struct Inputs {
     pub settings: Settings,
     pub soul: String,
     pub watchlist: Option<String>,
+    /// When one Transcript ends and the next begins.
+    pub ritual_at: Time,
 }
 
 impl Inputs {
@@ -71,25 +72,48 @@ impl Inputs {
             .config
             .clone()
             .unwrap_or_else(|| args.data_dir.join("config.toml"));
-        // Not the whole error: it quotes the line, which can hold a secret.
-        let config: Configuration = toml::from_str(&read(&path)?)
-            .map_err(|error| eyre::eyre!("{}: {}", path.display(), error.message()))?;
+        // Never the errors themselves: they quote values, and a key or a URL
+        // with a password can be in the wrong place.
+        let text = read(&path)?;
+        let config: Configuration = toml::from_str(&text).map_err(|error| {
+            let start = error.span().map_or(0, |span| span.start);
+            let line = text.bytes().take(start).filter(|b| *b == b'\n').count() + 1;
+            eyre::eyre!("{}, line {line}: not readable", path.display())
+        })?;
 
         // Opening only reads. The audit log is written on a save, never here.
         let audit = Arc::new(FileAuditLog::new("/dev/null"));
         let (_, settings) = SettingsStore::open(&args.data_dir, audit, &config.twitch.channel)
-            .wrap_err("read settings.ron")?;
+            .map_err(|error| {
+                let path = args.data_dir.join("settings.ron");
+                let place = error
+                    .chain()
+                    .find_map(|cause| cause.downcast_ref::<ron::error::SpannedError>());
+                match place {
+                    Some(place) => eyre::eyre!(
+                        "{}, line {}: not readable",
+                        path.display(),
+                        place.span.start.line
+                    ),
+                    None => eyre::eyre!(
+                        "{} is not readable or has an invalid setting. The bot's log names it at the start",
+                        path.display()
+                    ),
+                }
+            })?;
         let settings = Settings::clone(&settings.load());
+        let ritual_at =
+            Time::strptime("%H:%M", &settings.ai.dreamer.run_at).wrap_err("ai.dreamer.run_at")?;
 
         let memories = args.data_dir.join("memories");
         let soul_path = memories.join(FileKind::Soul.relative_path());
         let (_, soul) = frontmatter::parse(&read(&soul_path)?).wrap_err("parse SOUL.md")?;
-        let slug = WATCHLIST.to_owned();
+        let slug = WATCHLIST_SLUG.to_owned();
         let path = memories.join(FileKind::Scratch { slug }.relative_path());
         let watchlist = if path.exists() {
             let (meta, body) = frontmatter::parse(&read(&path)?).wrap_err("parse the Watchlist")?;
             // Anyone else's note with this name is not her Watchlist.
-            (meta.created_by.as_deref() == Some(WATCHLIST_OWNER)).then_some(body)
+            (meta.created_by.as_deref() == Some(AURORA_ID)).then_some(body)
         } else {
             None
         };
@@ -99,6 +123,7 @@ impl Inputs {
             settings,
             soul,
             watchlist,
+            ritual_at,
         })
     }
 
@@ -108,15 +133,13 @@ impl Inputs {
 
     /// Read the Transcripts of `dates`. Days without one are noted.
     pub fn chat(&self, dates: impl IntoIterator<Item = Date>) -> Result<Chat> {
-        let run_at = Time::strptime("%H:%M", &self.settings.ai.dreamer.run_at)
-            .wrap_err("ai.dreamer.run_at")?;
         let mut chat = Chat::default();
         for date in dates {
             let path = self
                 .data_dir
                 .join(format!("memories/transcripts/{date}.md"));
             if path.exists() {
-                self.read_day(&mut chat, date, run_at, &read(&path)?)?;
+                self.read_day(&mut chat, date, &read(&path)?)?;
             } else {
                 chat.notes.push(format!("{date}: no Transcript."));
             }
@@ -125,10 +148,10 @@ impl Inputs {
         Ok(chat)
     }
 
-    fn read_day(&self, chat: &mut Chat, date: Date, run_at: Time, text: &str) -> Result<()> {
+    fn read_day(&self, chat: &mut Chat, date: Date, text: &str) -> Result<()> {
         // A Transcript runs from one Ritual to the next, not from midnight.
-        let start = berlin(date, run_at)?;
-        let end = berlin(date.tomorrow()?, run_at)?;
+        let start = berlin(date, self.ritual_at)?;
+        let end = berlin(date.tomorrow()?, self.ritual_at)?;
         let last = chat.entries.last().map(|entry| entry.line.at);
         let mut floor = last.map_or(start, |last| last.max(start)) - JITTER;
         let (mut lines, mut unreadable) = (0, 0);

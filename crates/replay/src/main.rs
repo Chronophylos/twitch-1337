@@ -15,7 +15,7 @@
 //!
 //! Batches come from the same `Batcher` and prompt as in live operation. What a
 //! Transcript does not record is guessed or missing; [`LIMITS_OF_REPLAY`] is
-//! printed with every estimate.
+//! printed with every estimate and simulation.
 
 mod batches;
 mod classify;
@@ -44,6 +44,8 @@ What a Transcript does not tell:
 - Times are whole seconds, and logins stand in for display names.
 - It does not say when requests, explicit Turns or suspensions ran, so no
   interval waits for one.
+- Live intervals start with the bot, here they end at full multiples of their
+  length. Single batches therefore differ from live ones; only totals compare.
 SOUL, Watchlist, bot list and accounts are today's, not those of that day.
 ";
 
@@ -64,23 +66,22 @@ enum Command {
         selection: Selection,
     },
     /// Ask the Decision model about every batch that has no answer yet.
+    ///
+    /// Answers are saved as they arrive. Requests still open when a run is
+    /// stopped are sent, and maybe paid, again when it is continued.
     Classify {
         #[command(flatten)]
         input: InputArgs,
         #[command(flatten)]
         selection: Selection,
-        /// Run file to create or continue. Must be outside the data dir.
-        #[arg(long)]
-        out: PathBuf,
-        /// Really send old chat, SOUL and Watchlist to the provider. This costs
-        /// money. Without it, only the estimate is printed.
-        #[arg(long)]
-        send_to_provider: bool,
+        #[command(flatten)]
+        target: Target,
     },
     /// Apply limits to the stored answers. Sends nothing.
     ///
-    /// Starts from the limits of the last classification. Limits that change
-    /// the batches need a new classification first.
+    /// Covers the dates and profiles of the last classification in the file,
+    /// also if earlier ones had others, and starts from its limits. Limits that
+    /// change the batches need a new classification first.
     Simulate {
         #[command(flatten)]
         input: InputArgs,
@@ -116,24 +117,38 @@ pub struct Selection {
     limits: LimitArgs,
 }
 
+#[derive(Args)]
+pub struct Target {
+    /// Run file to create or continue. Must be outside the data dir.
+    #[arg(long)]
+    out: PathBuf,
+    /// Really send old chat, SOUL and Watchlist to the provider. This costs
+    /// money. Without it, only the estimate is printed.
+    #[arg(long)]
+    send_to_provider: bool,
+    /// Send nothing if more requests than this are needed.
+    #[arg(long, default_value_t = 1000)]
+    max_requests: usize,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Warnings of the shared code, for example about a damaged setting.
+    // Warnings of the shared code, for example about damaged memory files. Not
+    // the settings store's: they quote settings, and those can hold a password.
     tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::WARN)
+        .with_env_filter("warn,twitch_1337_core::settings::store=off")
         .with_writer(std::io::stderr)
         .init();
     let mut out = std::io::stdout();
     match Cli::parse().command {
         Command::Estimate { input, selection } => {
-            classify::run(&input, &selection, None, false, &mut out).await?;
+            classify::run(&input, &selection, None, &mut out).await?;
         }
         Command::Classify {
             input,
             selection,
-            out: file,
-            send_to_provider,
-        } => classify::run(&input, &selection, Some(&file), send_to_provider, &mut out).await?,
+            target,
+        } => classify::run(&input, &selection, Some(&target), &mut out).await?,
         Command::Simulate { input, run, limits } => {
             simulate::run(&input, &run, &limits, &mut out)?;
         }
