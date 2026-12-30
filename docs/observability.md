@@ -135,7 +135,8 @@ suspension or switching it off ends the outage without a line.
 
 After a 429 they pause for `retry_after_secs`, at most an hour, or for 60 seconds
 if the provider names no time. The line has the length as `pause_secs`. What
-ends the outage also ends the pause. A repeated 429 pauses again without a line.
+ends the outage also ends the pause, and so does a restart. A repeated 429 pauses
+again without a line.
 
 ## Levels
 

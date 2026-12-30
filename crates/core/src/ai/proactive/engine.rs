@@ -321,9 +321,9 @@ impl Engine {
         &self.hidden
     }
 
-    /// Candidates kept for the next batch.
-    pub fn waiting(&self) -> usize {
-        self.batcher.waiting()
+    /// Candidates that are still recent enough for the next batch.
+    pub fn waiting(&self, now: Timestamp) -> usize {
+        self.batcher.waiting(&self.limits, now)
     }
 
     pub fn is_paused(&self) -> bool {

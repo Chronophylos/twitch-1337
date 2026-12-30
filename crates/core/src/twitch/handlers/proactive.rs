@@ -330,7 +330,7 @@ impl Observer {
             },
             paused: self.engine.is_paused(),
             limited_until: self.limited_until(now),
-            waiting: self.engine.waiting(),
+            waiting: self.engine.waiting(now),
             writing: self.turn.is_some(),
             real: self.engine.real().remaining(limits, now),
             simulated: self.engine.simulated().remaining(limits, now),

@@ -594,12 +594,19 @@ async fn a_429_pauses_requests() {
         ("odd wait", Mode::Observe, limited("9000000"), 3600),
     ] {
         let responses = in_turn(vec![response, answer("ignore", 0.9, "m1")]);
-        let f = spawn(responses, move |o| o.ai.proactive.mode = Some(mode)).await;
+        let f = spawn(responses, move |o| {
+            o.ai.proactive.mode = Some(mode);
+            // "alt" and "neu" are only judged if they count as two windows.
+            o.ai.proactive.fast_chat_max = Some(1);
+        })
+        .await;
         f.judge("bob", "eins").await;
         f.evaluation(1).await;
         let end = f.bot.clock.now_utc() + secs(pause);
         f.status(name, |s| s.limited_until == Some(end)).await;
 
+        // Any other setting leaves the pause alone.
+        f.apply(|o| o.ai.proactive.min_speak = Some(33)).await;
         f.judge("bob", "alt").await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         f.bot.clock.advance(secs(pause - 11));
@@ -609,8 +616,11 @@ async fn a_429_pauses_requests() {
         assert_eq!(snapshot.billing.requests, 1, "{name}");
         assert_eq!(snapshot.status.unwrap().real.decisions, 59, "{name}");
 
+        // The pause of 60 s ends before "alt" is too old.
+        let recent = usize::from(pause == 60);
+        f.status("only recent chat", |s| s.waiting == recent).await;
         f.line("bob", "neu").await;
-        f.status("both candidates", |s| s.waiting == 2).await;
+        f.status("the new line", |s| s.waiting == recent + 1).await;
         f.bot.clock.advance(secs(10));
         assert_eq!(f.evaluation(2).await.candidates, 1, "{name}");
         let candidates = f.requests().await[1]["state"][0]["candidates"].to_string();

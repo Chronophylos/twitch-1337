@@ -48,7 +48,7 @@ pub struct Status {
     pub paused: bool,
     /// Until then no requests, because the provider's limit is reached.
     pub limited_until: Option<Timestamp>,
-    /// Candidates kept for the next batch.
+    /// Candidates that are still recent enough for the next batch.
     pub waiting: usize,
     /// A Proactive Turn runs, or its message is on its way.
     pub writing: bool,

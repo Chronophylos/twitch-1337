@@ -137,8 +137,12 @@ impl Batcher {
         is_fast(self.arrivals.iter().copied(), limits, now)
     }
 
-    pub fn waiting(&self) -> usize {
-        self.window.lines.len() + self.pending.lines.len()
+    /// Candidates that are still recent enough for the next batch.
+    pub fn waiting(&self, limits: &Limits, now: Timestamp) -> usize {
+        let lines = self.window.lines.iter().chain(&self.pending.lines);
+        lines
+            .filter(|line| is_recent(line.at, now, limits.candidate_age))
+            .count()
     }
 
     /// Drop everything a mod removed. It still counts for how fast chat is.
