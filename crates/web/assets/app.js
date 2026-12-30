@@ -42,6 +42,11 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
     return String(n).padStart(2, '0');
   }
 
+  // Digits only, so markup is safe here.
+  function showClock(...parts) {
+    clockEl.innerHTML = parts.join('<span class="timer-colon">:</span>');
+  }
+
   function tick() {
     const now = new Date();
     if (tzEl) tzEl.textContent = berlinTzAbbr(now);
@@ -50,7 +55,7 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
     if (armed) {
       root.classList.add('armed');
       labelEl.textContent = '1337 ARMED';
-      clockEl.textContent = `13:37:${pad(s)}`;
+      showClock('13', '37', pad(s));
     } else {
       root.classList.remove('armed');
       const nowSec = h * 3600 + m * 60 + s;
@@ -61,7 +66,7 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
       const dm = Math.floor((delta % 3600) / 60);
       const ds = delta % 60;
       labelEl.textContent = 'T-MINUS';
-      clockEl.textContent = `${pad(dh)}:${pad(dm)}:${pad(ds)}`;
+      showClock(pad(dh), pad(dm), pad(ds));
     }
   }
   tick();
@@ -1194,7 +1199,7 @@ for (const form of document.querySelectorAll('form.profile-form')) {
   let returnFocus = null;
 
   // Visible text of `el`, skipping `hidden` / `aria-hidden` decorations
-  // (nav dots, dirty counters). A non-empty `data-palette` value wins.
+  // (icons, dirty counters). A non-empty `data-palette` value wins.
   function labelOf(el) {
     if (el.dataset.palette) return el.dataset.palette;
     let out = '';

@@ -25,7 +25,7 @@
       {% when Some(url) %}
         <img class="avatar avatar-img" src="{{ url }}" alt="" loading="lazy" width="36" height="36">
       {% when None %}
-        <span class="avatar avatar-lg avatar-initial">{{ u.initial }}</span>
+        <span class="avatar avatar-lg">{{ u.initial }}</span>
       {% endmatch %}
       <div>
         <div class="user-name">{{ u.display_name }}</div>

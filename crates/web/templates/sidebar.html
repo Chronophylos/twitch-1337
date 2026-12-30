@@ -1,8 +1,6 @@
 {% macro nav_item(slug, href, label) %}
 <li{% if current_page == slug %} class="active"{% endif %}>
-  <a class="nav-item" href="{{ href }}">
-    <span class="nav-dot" aria-hidden="true"></span>{{ label }}<span class="nav-marker" aria-hidden="true">·</span>
-  </a>
+  <a class="nav-item" href="{{ href }}"{% if current_page == slug %} aria-current="page"{% endif %}>{{ label }}</a>
 </li>
 {% endmacro %}
 
@@ -70,7 +68,7 @@
       {% when Some(url) %}
         <img class="avatar avatar-img" src="{{ url }}" alt="" loading="lazy" width="28" height="28">
       {% when None %}
-        <span class="avatar avatar-md avatar-me">{{ user_login.chars().next().unwrap_or('?') }}</span>
+        <span class="avatar avatar-md">{{ user_login.chars().next().unwrap_or('?') }}</span>
       {% endmatch %}
       <div class="me-meta">
         <span class="me-name">{{ user_login }}</span>
