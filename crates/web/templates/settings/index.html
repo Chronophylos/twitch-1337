@@ -59,10 +59,10 @@
   <div class="settings-main">
     <form id="settings-form" method="post" action="/settings" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <div class="settings-group-divider" data-group="twitch"><span>TWITCH</span></div>
+      <div class="settings-group-divider" data-group="twitch"><span>Twitch</span></div>
       {% include "settings/cards/twitch_permissions.html" %}
       {% include "settings/cards/twitch_channels.html" %}
-      <div class="settings-group-divider" data-group="agents"><span>AGENTS</span></div>
+      <div class="settings-group-divider" data-group="agents"><span>Agents</span></div>
       {% include "settings/cards/ai_aurora.html" %}
       {% include "settings/cards/ai_proactive.html" %}
       {% include "settings/cards/ai_grok.html" %}
@@ -70,14 +70,14 @@
       {% include "settings/cards/ai_dreamer.html" %}
       {% include "settings/cards/ai_emotes_agent.html" %}
       {% include "settings/cards/ai_media.html" %}
-      <div class="settings-group-divider" data-group="shared"><span>SHARED</span></div>
+      <div class="settings-group-divider" data-group="shared"><span>Shared</span></div>
       {% include "settings/cards/ai_history.html" %}
       {% include "settings/cards/ai_chat_logs.html" %}
       {% include "settings/cards/ai_memory.html" %}
       {% include "settings/cards/ai_emotes.html" %}
       {% include "settings/cards/ai_web.html" %}
       {% include "settings/cards/ai_paste.html" %}
-      <div class="settings-group-divider" data-group="commands"><span>COMMANDS</span></div>
+      <div class="settings-group-divider" data-group="commands"><span>Commands</span></div>
       {% include "settings/cards/cooldowns.html" %}
       {% include "settings/cards/commands_execution.html" %}
       {% include "settings/cards/reply_emotes.html" %}
@@ -89,20 +89,20 @@
       {% include "settings/cards/spoiler.html" %}
       {% include "settings/cards/reupload.html" %}
       {% include "settings/cards/feedback.html" %}
-      <div class="settings-group-divider" data-group="emote_tracker"><span>EMOTE TRACKER</span></div>
+      <div class="settings-group-divider" data-group="emote_tracker"><span>Emote tracker</span></div>
       {% include "settings/cards/emote_tracker_potat.html" %}
-      <div class="settings-group-divider" data-group="flight_tracking"><span>FLIGHT TRACKING</span></div>
+      <div class="settings-group-divider" data-group="flight_tracking"><span>Flight tracking</span></div>
       {% include "settings/cards/aviationstack.html" %}
       {% include "settings/cards/volanta.html" %}
-      <div class="settings-group-divider" data-group="alerts"><span>ALERTS</span></div>
+      <div class="settings-group-divider" data-group="alerts"><span>Alerts</span></div>
       {% include "settings/cards/alerts_quake.html" %}
       {% include "settings/cards/alerts_solar.html" %}
       {% include "settings/cards/alerts_cme.html" %}
       {% include "settings/cards/alerts_f1.html" %}
       {% include "settings/cards/alerts_radiation.html" %}
-      <div class="settings-group-divider" data-group="council"><span>THE COUNCIL</span></div>
+      <div class="settings-group-divider" data-group="council"><span>The Council</span></div>
       {% include "settings/cards/council_rat.html" %}
-      <div class="settings-group-divider" data-group="system"><span>SYSTEM</span></div>
+      <div class="settings-group-divider" data-group="system"><span>System</span></div>
       {% include "settings/cards/web_runtime.html" %}
       {% include "settings/cards/observability.html" %}
     </form>

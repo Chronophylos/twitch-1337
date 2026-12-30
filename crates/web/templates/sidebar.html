@@ -72,7 +72,7 @@
       {% endmatch %}
       <div class="me-meta">
         <span class="me-name">{{ user_login }}</span>
-        <span class="me-role">{% if is_owner %}owner{% else if is_broadcaster %}broadcaster{% else if is_mod %}mod{% else %}viewer{% endif %}</span>
+        <span class="me-role">{% if is_owner %}Owner{% else if is_broadcaster %}Broadcaster{% else if is_mod %}Mod{% else %}Viewer{% endif %}</span>
       </div>
     </div>
     <form class="logout-form" method="post" action="/logout">

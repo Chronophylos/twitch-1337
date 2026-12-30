@@ -9,7 +9,7 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {# The id lets htmx put focus back on the new button after the swap. #}
       <button class="toggle-switch" type="submit" id="schedule-toggle-{{ card.name|urlencode_strict }}" aria-label="Toggle {{ card.name }}">
-        {% if card.enabled %}on{% else %}off{% endif %}
+        {% if card.enabled %}On{% else %}Off{% endif %}
       </button>
     </form>
   </header>
@@ -25,19 +25,19 @@
   </div>
   <footer class="card-footer">
     {% if let Some(n) = card.next_fire_human.as_ref() %}
-      <span class="chip next">NEXT {{ n }}</span>
+      <span class="chip next">Next {{ n }}</span>
     {% endif %}
     {% if let Some(last) = card.last_fired_human.as_ref() %}
       <span class="chip last">{{ last }}</span>
     {% endif %}
     <span class="chip today">{{ card.fires_today }} today</span>
-    <a class="chip edit-link" href="/schedules?edit={{ card.name|urlencode_strict }}">edit</a>
+    <a class="chip edit-link" href="/schedules?edit={{ card.name|urlencode_strict }}">Edit</a>
     <form method="post" action="/schedules/{{ card.name|urlencode_strict }}/delete"
           hx-post="/schedules/{{ card.name|urlencode_strict }}/delete"
           hx-target="closest .schedule-card" hx-swap="outerHTML"
           hx-confirm="Delete schedule “{{ card.name }}”?">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="chip danger" type="submit">delete</button>
+      <button class="chip danger" type="submit">Delete</button>
     </form>
   </footer>
 </article>

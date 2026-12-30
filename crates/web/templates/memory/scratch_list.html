@@ -41,7 +41,7 @@
           <span class="by">
             {% match s.profile_image_url %}
             {% when Some(url) %}
-              <img class="avatar avatar-img" src="{{ url }}" alt="" loading="lazy" width="18" height="18">
+              <img class="avatar avatar-img" src="{{ url }}" alt="" loading="lazy" width="20" height="20">
             {% when None %}
               <span class="avatar avatar-sm">{{ s.created_initial }}</span>
             {% endmatch %}

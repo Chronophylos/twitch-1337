@@ -66,7 +66,7 @@ function icon(name) {
     const armed = h === 13 && m === 37;
     if (armed) {
       root.classList.add('armed');
-      labelEl.textContent = '1337 ARMED';
+      labelEl.textContent = '1337 armed';
       showClock('13', '37', pad(s));
     } else {
       root.classList.remove('armed');
@@ -77,7 +77,7 @@ function icon(name) {
       const dh = Math.floor(delta / 3600);
       const dm = Math.floor((delta % 3600) / 60);
       const ds = delta % 60;
-      labelEl.textContent = 'T-MINUS';
+      labelEl.textContent = 'T-minus';
       showClock(pad(dh), pad(dm), pad(ds));
     }
   }
