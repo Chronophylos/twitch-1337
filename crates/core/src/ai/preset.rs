@@ -230,6 +230,8 @@ pub struct Observed<'a> {
     pub author: &'a str,
     /// Fenced. Empty without one.
     pub watchlist: &'a str,
+    /// There is one, but it cannot be shown.
+    pub watchlist_unseen: bool,
     pub watchlist_bytes: usize,
 }
 
@@ -276,6 +278,10 @@ pub struct Inject<'a> {
     /// viewer-chosen Scratch slugs, so User-slot only. Empty for Aurora.
     pub memory_index: &'a str,
     pub scratch: &'a str,
+    /// Aurora's own, in an explicit Turn while she may also join unasked. Empty
+    /// if it is not shown.
+    pub watchlist: &'a str,
+    pub watchlist_bytes: usize,
     pub recent_chat: &'a str,
     /// Aurora's earlier answers and the chat between them, continuing
     /// `recent_chat`. Empty for Grok and before her first answer.
@@ -333,6 +339,7 @@ impl PromptContext<'_> {
             context! {
                 author => o.author,
                 watchlist => o.watchlist,
+                watchlist_unseen => o.watchlist_unseen,
                 watchlist_bytes => o.watchlist_bytes,
             }
         });
@@ -352,6 +359,8 @@ impl PromptContext<'_> {
                     recap => self.inject.recap,
                     memory_index => self.inject.memory_index,
                     scratch => self.inject.scratch,
+                    watchlist => self.inject.watchlist,
+                    watchlist_bytes => self.inject.watchlist_bytes,
                     recent_chat => self.inject.recent_chat,
                     emote_block => self.inject.emote_block,
                 },
@@ -403,6 +412,8 @@ mod tests {
                 recap: "",
                 memory_index: "",
                 scratch: "",
+                watchlist: "",
+                watchlist_bytes: 1024,
                 recent_chat: "",
                 exchanges: &[],
                 emote_block: "",

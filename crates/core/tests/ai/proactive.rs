@@ -26,7 +26,7 @@ use twitch_irc::message::IRCMessage;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn answer(choice: &str, probability: f64, message: &str) -> ResponseTemplate {
+pub fn answer(choice: &str, probability: f64, message: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({
         "model": "decider",
         "answers": {
@@ -39,13 +39,23 @@ fn answer(choice: &str, probability: f64, message: &str) -> ResponseTemplate {
     }))
 }
 
-struct Fixture {
-    bot: TestBot,
+pub struct Fixture {
+    pub bot: TestBot,
     provider: MockServer,
 }
 
 /// A bot that observes, with a Mouth for Aurora. `configure` runs last.
 async fn spawn(
+    response: ResponseTemplate,
+    configure: impl FnOnce(&mut SettingsOverrides) + 'static,
+) -> Fixture {
+    let builder =
+        TestBotBuilder::new().with_fake_mouth(Agent::Aurora, "aurora_bot", "42", "sent-1");
+    spawn_with(builder, response, configure).await
+}
+
+pub async fn spawn_with(
+    builder: TestBotBuilder,
     response: ResponseTemplate,
     configure: impl FnOnce(&mut SettingsOverrides) + 'static,
 ) -> Fixture {
@@ -56,9 +66,8 @@ async fn spawn(
         .mount(&provider)
         .await;
     let base_url = format!("{}/v1", provider.uri());
-    let mut bot = TestBotBuilder::new()
+    let mut bot = builder
         .with_ai()
-        .with_fake_mouth(Agent::Aurora, "aurora_bot", "42", "sent-1")
         .with_settings(move |o| {
             o.ai.profiles
                 .as_mut()
@@ -91,7 +100,7 @@ async fn spawn(
 impl Fixture {
     /// Poll the dashboard state until `check` finds what it waits for.
     #[track_caller]
-    fn until<T>(
+    pub fn until<T>(
         &self,
         what: &'static str,
         check: impl Fn(&Snapshot) -> Option<T>,
@@ -113,20 +122,20 @@ impl Fixture {
         }
     }
 
-    async fn status(&self, what: &'static str, check: impl Fn(&Status) -> bool) {
+    pub async fn status(&self, what: &'static str, check: impl Fn(&Status) -> bool) {
         self.until(what, |s| s.status.filter(&check).map(drop))
             .await;
     }
 
     /// The `n`th evaluation, once there is one.
-    async fn evaluation(&self, n: usize) -> Evaluation {
+    pub async fn evaluation(&self, n: usize) -> Evaluation {
         self.until("an evaluation", |s| {
             (s.evaluations.len() >= n).then(|| s.evaluations[0].clone())
         })
         .await
     }
 
-    async fn line(&self, user: &str, text: &str) {
+    pub async fn line(&self, user: &str, text: &str) {
         let line = privmsg_with(
             &self.bot.channel,
             user,
@@ -134,23 +143,27 @@ impl Fixture {
             &[
                 ("id", &format!("id-{}", text.replace(' ', "-"))),
                 ("user-id", &user_id(user)),
+                (
+                    "tmi-sent-ts",
+                    &self.bot.clock.now_utc().as_millisecond().to_string(),
+                ),
             ],
         );
         self.raw(line).await;
     }
 
-    async fn raw(&self, line: String) {
+    pub async fn raw(&self, line: String) {
         self.bot.transport.inject.send(line).await.unwrap();
     }
 
     /// Send `text` as a candidate and end the interval.
-    async fn judge(&self, user: &str, text: &str) {
+    pub async fn judge(&self, user: &str, text: &str) {
         self.line(user, text).await;
         self.status("a waiting candidate", |s| s.waiting > 0).await;
         self.bot.clock.advance(SignedDuration::from_secs(10));
     }
 
-    async fn requests(&self) -> Vec<Value> {
+    pub async fn requests(&self) -> Vec<Value> {
         let requests = self.provider.received_requests().await.unwrap();
         requests
             .iter()
@@ -167,7 +180,7 @@ impl Fixture {
         }
     }
 
-    async fn apply(&self, edit: impl FnOnce(&mut SettingsOverrides)) {
+    pub async fn apply(&self, edit: impl FnOnce(&mut SettingsOverrides)) {
         let mut patch = SettingsOverrides::default();
         edit(&mut patch);
         let actor = Actor {
@@ -178,7 +191,7 @@ impl Fixture {
     }
 }
 
-fn user_id(user: &str) -> String {
+pub fn user_id(user: &str) -> String {
     user.bytes().map(|b| b.to_string()).collect()
 }
 
@@ -445,13 +458,8 @@ async fn profile_changes_reset_the_price_or_stop_observing() {
 #[tokio::test]
 async fn nothing_is_asked_without_a_running_mode_and_a_usable_profile() {
     type Configure = fn(&mut SettingsOverrides);
-    let cases: [(Configure, RunState); 3] = [
+    let cases: [(Configure, RunState); 2] = [
         (|o| o.ai.proactive = Default::default(), RunState::Disabled),
-        // A newer release may have stored it.
-        (
-            |o| o.ai.proactive.mode = Some(Mode::Active),
-            RunState::Disabled,
-        ),
         (
             |o| o.ai.profiles.as_mut().unwrap()[1].key = Some("fehlt".into()),
             RunState::NoProfile,
@@ -535,7 +543,12 @@ async fn lag_stops_a_request() {
     let echo = services.echo.clone();
     let (tx, rx) = broadcast::channel(1);
     let lifecycle = Lifecycle::new();
-    let task = tokio::spawn(run_proactive(Arc::new(services), rx, lifecycle.clone()));
+    let task = tokio::spawn(run_proactive(
+        Arc::new(services),
+        rx,
+        None,
+        lifecycle.clone(),
+    ));
     f.status("the second task", |s| s.state == RunState::Observing)
         .await;
     f.bot.clock.advance(SignedDuration::from_secs(1));

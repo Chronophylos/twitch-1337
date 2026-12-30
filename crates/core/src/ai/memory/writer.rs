@@ -34,8 +34,11 @@ pub(crate) enum Target<'a> {
         state: SheetState,
     },
     Scratch,
-    /// The Scratch note [`WATCHLIST_SLUG`].
-    Watchlist,
+    /// The Scratch note [`WATCHLIST_SLUG`]. `is_unseen` like
+    /// [`SheetState::NotShown`].
+    Watchlist {
+        is_unseen: bool,
+    },
 }
 
 /// What this run knows about a Character Sheet.
@@ -62,9 +65,11 @@ impl Writer {
         }
     }
 
-    pub(crate) fn scratch_target(slug: &str) -> Target<'static> {
+    pub(crate) fn scratch_target(slug: &str, unseen_watchlist: bool) -> Target<'static> {
         if slug == WATCHLIST_SLUG {
-            Target::Watchlist
+            Target::Watchlist {
+                is_unseen: unseen_watchlist,
+            }
         } else {
             Target::Scratch
         }
@@ -123,11 +128,16 @@ impl Writer {
                 Target::Scratch,
             ) => Ok(WriteCondition::OwnedBy(user_id)),
             (Self::Aurora { .. }, Target::Scratch) => Ok(WriteCondition::OwnedBy(AURORA_ID)),
+            (
+                Self::Viewer { .. } | Self::Dreamer | Self::Aurora { .. },
+                Target::Watchlist { is_unseen: true },
+            ) => Err(msg::WATCHLIST_NOT_LOADED.to_owned()),
             // Hers in every Turn. A note someone else made with this name is not
             // the Watchlist, and only the dashboard can remove it.
-            (Self::Viewer { .. } | Self::Dreamer | Self::Aurora { .. }, Target::Watchlist) => {
-                Ok(WriteCondition::OwnedBy(AURORA_ID))
-            }
+            (
+                Self::Viewer { .. } | Self::Dreamer | Self::Aurora { .. },
+                Target::Watchlist { is_unseen: false },
+            ) => Ok(WriteCondition::OwnedBy(AURORA_ID)),
             (
                 Self::Dreamer
                 | Self::Viewer {

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use eyre::{Result, WrapErr as _, eyre};
@@ -115,6 +115,8 @@ struct StoreInner {
     /// slugs. Held only across the count-check + write path inside
     /// `write_scratch`.
     scratch_create_lock: Mutex<()>,
+    /// A Decision reads the Watchlist every few seconds, one warning is enough.
+    warned_about_watchlist: AtomicBool,
 }
 
 impl MemoryStore {
@@ -223,6 +225,7 @@ impl MemoryStore {
                 settings,
                 locks: Mutex::new(HashMap::new()),
                 scratch_create_lock: Mutex::new(()),
+                warned_about_watchlist: AtomicBool::new(false),
             }),
         })
     }
@@ -292,7 +295,7 @@ impl MemoryStore {
         ]
     }
 
-    async fn lock_for(&self, rel: &Path) -> Arc<Mutex<()>> {
+    pub(in crate::ai) async fn lock_for(&self, rel: &Path) -> Arc<Mutex<()>> {
         let mut g = self.inner.locks.lock().await;
         g.entry(rel.to_path_buf())
             .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -311,14 +314,33 @@ impl MemoryStore {
     }
 
     /// Aurora's Watchlist. `None` without one, also when the note with this name
-    /// belongs to someone else.
-    pub async fn watchlist(&self) -> Result<Option<MemoryFile>> {
-        let kind = FileKind::Scratch {
-            slug: WATCHLIST_SLUG.to_owned(),
+    /// belongs to someone else, is damaged or was made too big by hand: that must
+    /// not keep her from working.
+    pub async fn watchlist(&self) -> Option<MemoryFile> {
+        let kind = FileKind::watchlist();
+        let problem = match self.read_kind(&kind).await {
+            Ok(file) if !file.is_watchlist() => return None,
+            Ok(file) if file.body.len() <= self.caps().limit_for(&kind) => {
+                let warned = &self.inner.warned_about_watchlist;
+                warned.store(false, Ordering::Relaxed);
+                return Some(file);
+            }
+            Ok(file) => eyre!("it has {} bytes, over its limit", file.body.len()),
+            Err(error) => error,
         };
-        let file = self.read_kind(&kind).await?;
-        let is_hers = file.frontmatter.created_by.as_deref() == Some(AURORA_ID);
-        Ok(is_hers.then_some(file))
+        let warned = &self.inner.warned_about_watchlist;
+        if !warned.swap(true, Ordering::Relaxed) {
+            warn!(error = ?problem, "Watchlist not usable, going on without it");
+        }
+        None
+    }
+
+    /// Whether there is a note with the Watchlist's name, usable or not.
+    pub async fn has_watchlist_file(&self) -> bool {
+        let name = FileKind::watchlist().relative_path();
+        let path = self.inner.memories_dir.join(name);
+        // Not sure counts as yes: then nobody replaces it.
+        tokio::fs::try_exists(path).await.unwrap_or(true)
     }
 
     /// Read a file together with its concurrency token. Under the write lock,
@@ -1742,5 +1764,27 @@ mod tests {
             store.write_scratch(&other, "x", Some("1")).await,
             Err(WriteError::ScratchFull)
         ));
+    }
+
+    #[tokio::test]
+    async fn an_unusable_watchlist_counts_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+        assert!(store.watchlist().await.is_none());
+        let path = store.memories_dir().join("scratch/aurora-watchlist.md");
+        #[expect(clippy::disallowed_methods, reason = "test seeds a damaged note")]
+        std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(store.read_scratch(WATCHLIST_SLUG).await.is_err());
+        assert!(store.watchlist().await.is_none());
+        // Edited by hand, or from before the limit was lowered.
+        for (bytes, usable) in [(1024, true), (1025, false)] {
+            let note = format!(
+                "---\nupdated_at: 2026-12-01T00:00:00Z\ncreated_by: aurora\n---\n{}",
+                "x".repeat(bytes)
+            );
+            #[expect(clippy::disallowed_methods, reason = "test seeds a big note")]
+            std::fs::write(&path, note).unwrap();
+            assert_eq!(store.watchlist().await.is_some(), usable, "{bytes}");
+        }
     }
 }

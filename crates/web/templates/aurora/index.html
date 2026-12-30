@@ -13,21 +13,36 @@
   {% endif %}
 </div>
 
+{% if confirm_active %}
+<section class="aurora-note aurora-confirm" aria-labelledby="aurora-confirm">
+  <h2 id="aurora-confirm">Let Aurora write in chat unasked?</h2>
+  {% include "aurora/_active.html" %}
+  <p>Limits and cooldown apply from the first message. To stop her, switch back here or write <code>!suspend ai</code> in chat, which also stops <code>!ai</code>.</p>
+  <form class="aurora-confirm-actions" method="post" action="/aurora/mode">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="mode" value="active">
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit" class="btn primary">Switch to Active</button>
+    <a class="btn" href="/aurora">Keep {% if mode == Mode::Observe %}Observe{% else %}Disabled{% endif %}</a>
+  </form>
+</section>
+{% else %}
 <form class="aurora-mode" method="post" action="/aurora/mode">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="aurora-mode">Mode</label>
   <select id="aurora-mode" name="mode" class="input" aria-describedby="aurora-privacy">
-    <option value="disabled"{% if !observing %} selected{% endif %}>Disabled</option>
-    <option value="observe"{% if observing %} selected{% endif %}>Observe</option>
-    <option value="active" disabled>Active (not available yet)</option>
+    <option value="disabled"{% if mode == Mode::Disabled %} selected{% endif %}>Disabled</option>
+    <option value="observe"{% if mode == Mode::Observe %} selected{% endif %}>Observe</option>
+    <option value="active"{% if mode == Mode::Active %} selected{% endif %}>Active</option>
   </select>
   <button type="submit" class="btn primary">Save mode</button>
-  {% if active_stored %}<p>Active is saved but not available yet, so Aurora stays off.</p>{% endif %}
 </form>
+{% if mode == Mode::Active %}<div class="aurora-note">{% include "aurora/_active.html" %}</div>{% endif %}
+{% endif %}
 
 <div class="aurora-note" id="aurora-privacy">
-  <p><strong>Observe sends ordinary chat to the model provider</strong>, also from people who never use <code>!ai</code>. Each request has up to {{ exposure.candidates }} new messages, {{ exposure.context }} earlier ones, Aurora's last message, their senders' names and her SOUL. Her Watchlist is not sent yet. Aurora writes nothing in chat and saves nothing to her memory.</p>
-  <p>With the current limits that is at most {{ exposure.per_hour }} requests an hour and {{ exposure.per_day }} a day, with up to about {{ exposure.thousand_chars }},000 characters of text each. A bot restart starts the hourly limit again.
+  <p><strong>Observe and Active send ordinary chat to the model provider</strong>, also from people who never use <code>!ai</code>. Each request has up to {{ exposure.candidates }} new messages, {{ exposure.context }} earlier ones, Aurora's last message, their senders' names, her SOUL and her Watchlist. In Observe, Aurora writes nothing in chat and saves nothing to her memory.</p>
+  <p>With the current limits these decisions are at most {{ exposure.per_hour }} requests an hour and {{ exposure.per_day }} a day, with up to about {{ exposure.thousand_chars }},000 characters of text each. A bot restart starts the hourly limit again.
   {% if let Some(usd) = exposure.usd_per_day %}At this model's average price so far, that many would cost about ${{ usd }} a day.{% else %}The provider has not reported a price for this model since the bot started, so the cost is unknown.{% endif %}</p>
 </div>
 

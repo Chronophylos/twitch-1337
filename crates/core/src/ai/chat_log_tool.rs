@@ -9,6 +9,7 @@
 //!
 //! Both return viewer-written text, so the lines go inside a nonce fence
 //! (`FenceLabel::ChatLog`) with sentinels defused; paging hints stay outside.
+//! In a Proactive Turn, messages a mod removed since the start are left out.
 
 use async_trait::async_trait;
 use jiff::civil::{Date, Time};
@@ -19,10 +20,11 @@ use serde::Deserialize;
 
 use crate::ai::chat_history::{ChatHistory, ChatHistoryQuery, is_own};
 use crate::ai::memory::inject::{FenceLabel, fence_block, neutralize_sentinels};
+use crate::ai::proactive::Trace;
 use crate::ai::toolbox::{
     AiTool, Audience, Limit, OnShutdown, ToolRules, TurnScope, ViewerToolInfo,
 };
-use crate::twitch::mouth::Agent;
+use crate::ai::turn_input::TurnInput;
 use twitch_1337_outbound::SendTraced as _;
 
 /// Model-facing wording for this module.
@@ -107,7 +109,7 @@ impl AiTool for SearchChatTool {
     }
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
-        execute_search_chat(&self.0, turn.input.agent(), turn.nonce, call)
+        execute_search_chat(&self.0, turn.input, turn.nonce, call)
             .await
             .content
     }
@@ -134,7 +136,7 @@ impl AiTool for SearchChatArchiveTool {
     }
 
     async fn run(&self, call: &ToolCall, turn: &TurnScope<'_>) -> String {
-        execute_search_chat_archive(&self.0, turn.nonce, call)
+        execute_search_chat_archive(&self.0, turn.input, turn.nonce, call)
             .await
             .content
     }
@@ -215,11 +217,11 @@ fn fenced(header: String, source: &str, nonce: &str, lines: &[String]) -> String
     format!("{header}\n{body}")
 }
 
-/// `search_chat` over the shared buffer. The calling `agent`'s own lines are
+/// `search_chat` over the shared buffer. The calling agent's own lines are
 /// marked `(self)`, as in Recent chat.
 pub async fn execute_search_chat(
     history: &ChatHistory,
-    agent: Agent,
+    input: &TurnInput,
     nonce: &str,
     call: &ToolCall,
 ) -> ToolResultMessage {
@@ -227,11 +229,15 @@ pub async fn execute_search_chat(
         Ok(a) => a,
         Err(error) => return invalid(call, &msg::bad_args(error)),
     };
-    let page = history.lock().await.query(ChatHistoryQuery {
+    let query = ChatHistoryQuery {
         limit: args.limit,
         user: non_blank(args.user.as_deref()).map(str::to_owned),
         contains: args.query,
         before_seq: args.before_seq,
+    };
+    let removals = input.removals();
+    let page = history.lock().await.query_where(query, |entry| {
+        !removals.is_some_and(|removals| removals.hides(entry.into()))
     });
     if page.messages.is_empty() {
         return ToolResultMessage::for_call(call, msg::NO_MATCHES.to_owned());
@@ -241,7 +247,7 @@ pub async fn execute_search_chat(
         .iter()
         .map(|e| {
             let name = e.display_name.as_deref().unwrap_or(&e.username);
-            line(e.timestamp, name, is_own(e, agent), &e.text)
+            line(e.timestamp, name, is_own(e, input.agent()), &e.text)
         })
         .collect();
     let header = msg::recent_header(lines.len(), page.next_before_seq);
@@ -266,6 +272,15 @@ struct LogMessage {
     display_name: String,
     text: String,
     timestamp: Timestamp,
+    #[serde(default)]
+    tags: LogTags,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct LogTags {
+    id: Option<String>,
+    #[serde(rename = "user-id")]
+    user_id: Option<String>,
 }
 
 /// One archive request, already validated.
@@ -415,6 +430,7 @@ fn day_window_in_the_dst_gap_is_never_reversed() {
 
 pub async fn execute_search_chat_archive(
     archive: &ChatArchive,
+    input: &TurnInput,
     nonce: &str,
     call: &ToolCall,
 ) -> ToolResultMessage {
@@ -491,6 +507,21 @@ pub async fn execute_search_chat_archive(
     };
     let has_more = messages.len() > limit;
     messages.truncate(limit);
+    if let Some(removals) = input.removals() {
+        messages.retain(|m| {
+            !removals.hides_archived(Trace {
+                at: m.timestamp,
+                message_id: m.tags.id.as_deref(),
+                user_id: m.tags.user_id.as_deref(),
+                // The service sends no login, this one is right for most.
+                login: &m.display_name,
+                text: &m.text,
+            })
+        });
+        if messages.is_empty() && !has_more {
+            return ToolResultMessage::for_call(call, msg::NO_MATCHES.to_owned());
+        }
+    }
 
     let order = match req {
         ArchiveRequest::Search { .. }
@@ -517,6 +548,7 @@ mod tests {
     use super::*;
     use crate::ai::chat_history::ChatHistoryBuffer;
     use crate::settings::{Settings, SettingsHandle};
+    use crate::twitch::mouth::Agent;
 
     fn call(name: &str, args: serde_json::Value) -> ToolCall {
         ToolCall {
@@ -546,7 +578,7 @@ mod tests {
         let h = history();
         let out = execute_search_chat(
             &h,
-            Agent::Aurora,
+            &TurnInput::asked(Agent::Aurora, ""),
             "n",
             &call(
                 SEARCH_CHAT_TOOL_NAME,
@@ -565,7 +597,7 @@ mod tests {
 
         let older = execute_search_chat(
             &h,
-            Agent::Aurora,
+            &TurnInput::asked(Agent::Aurora, ""),
             "n",
             &call(
                 SEARCH_CHAT_TOOL_NAME,
@@ -583,7 +615,7 @@ mod tests {
     async fn search_chat_reports_no_matches() {
         let out = execute_search_chat(
             &history(),
-            Agent::Aurora,
+            &TurnInput::asked(Agent::Aurora, ""),
             "n",
             &call(
                 SEARCH_CHAT_TOOL_NAME,
@@ -625,6 +657,7 @@ mod tests {
         let archive = ChatArchive::new(&server.uri(), "chan".into()).unwrap();
         let out = execute_search_chat_archive(
             &archive,
+            &TurnInput::asked(Agent::Aurora, ""),
             "n",
             &call(
                 SEARCH_CHAT_ARCHIVE_TOOL_NAME,
@@ -659,6 +692,7 @@ mod tests {
         let archive = ChatArchive::new(&server.uri(), "chan".into()).unwrap();
         let out = execute_search_chat_archive(
             &archive,
+            &TurnInput::asked(Agent::Aurora, ""),
             "n",
             &call(
                 SEARCH_CHAT_ARCHIVE_TOOL_NAME,
@@ -710,6 +744,7 @@ mod tests {
         ] {
             let out = execute_search_chat_archive(
                 &archive,
+                &TurnInput::asked(Agent::Aurora, ""),
                 "n",
                 &call(SEARCH_CHAT_ARCHIVE_TOOL_NAME, args.clone()),
             )
@@ -734,6 +769,7 @@ mod tests {
         let archive = ChatArchive::new(&server.uri(), "chan".into()).unwrap();
         let out = execute_search_chat_archive(
             &archive,
+            &TurnInput::asked(Agent::Aurora, ""),
             "n",
             &call(
                 SEARCH_CHAT_ARCHIVE_TOOL_NAME,
@@ -743,5 +779,73 @@ mod tests {
         .await
         .content;
         assert_eq!(out, msg::ARCHIVE_NOT_FOUND);
+    }
+
+    /// A Proactive Turn reads neither what was removed since the start nor, in
+    /// the live buffer, anything it cannot be sure of. The archive goes back to
+    /// before the start, where only named messages can be left out.
+    #[tokio::test]
+    async fn a_proactive_turn_finds_no_removed_messages() {
+        use crate::ai::proactive::{Hidden, Moderation};
+        crate::install_crypto_provider();
+        let start: Timestamp = "2026-11-03T12:00:00Z".parse().unwrap();
+        let after = |minutes: i64| start + minutes.minutes();
+        let mut hidden = Hidden::new(start);
+        hidden.record(
+            Moderation::UserRemoved {
+                user_id: "7".into(),
+                login: "eve".into(),
+            },
+            after(30),
+        );
+        let message = |name: &str, id: &str, at: Timestamp, text: &str| {
+            serde_json::json!({
+                "displayName": name, "text": text, "timestamp": at.to_string(),
+                "tags": {"id": text, "user-id": id},
+            })
+        };
+        let server = MockServer::start().await;
+        let messages = serde_json::json!({"messages": [
+            message("Alice", "1", start - 1.hours(), "früher"),
+            // The name on screen differs from the login.
+            message("エヴァ", "7", after(20), "gebannt"),
+            message("Eve", "7", after(40), "entbannt"),
+        ]});
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(messages))
+            .mount(&server)
+            .await;
+        let archive = ChatArchive::new(&server.uri(), "chan".into()).unwrap();
+        let call = call(
+            SEARCH_CHAT_ARCHIVE_TOOL_NAME,
+            serde_json::json!({ "date": "2026-11-03" }),
+        );
+        let search = async |input: &TurnInput| {
+            let found = execute_search_chat_archive(&archive, input, "n", &call).await;
+            ["früher", "gebannt", "entbannt"]
+                .map(|text| found.content.contains(&format!(": {text}")))
+        };
+
+        let input = TurnInput::observed("hi");
+        // Nobody listens for removals, so nothing is sure.
+        assert_eq!(search(&input).await, [false; 3]);
+        input.removals().unwrap().remove_hidden(&hidden);
+        assert_eq!(search(&input).await, [true, false, true]);
+        hidden.record(Moderation::Missed, after(50));
+        input.removals().unwrap().remove_hidden(&hidden);
+        assert_eq!(search(&input).await, [true, false, false]);
+        let asked = TurnInput::asked(Agent::Aurora, "");
+        assert_eq!(search(&asked).await, [true; 3]);
+
+        // One deleted message, and nothing else of that person.
+        let mut hidden = Hidden::new(start);
+        let deleted = Moderation::Deleted {
+            message_id: "entbannt".into(),
+            login: "eve".into(),
+            text: "entbannt".into(),
+        };
+        hidden.record(deleted, after(41));
+        input.removals().unwrap().remove_hidden(&hidden);
+        assert_eq!(search(&input).await, [true, true, false]);
     }
 }

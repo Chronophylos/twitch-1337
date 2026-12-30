@@ -1,0 +1,5 @@
+{# What Active does and costs, for the confirmation and while it is on. #}
+<p><strong>In Active, Aurora writes in chat on her own</strong>, where everyone sees it. Nobody checks a message before it is sent. She may also change character sheets of people in chat and her own scratch notes.</p>
+<p>She sends at most {% if let Some(n) = active.messages_per_day %}{{ n }} unasked {% if *n == 1 %}message{% else %}messages{% endif %} a day{% else %}one message per cooldown, with no daily limit{% endif %} and waits {{ active.cooldown_mins }} min after each of her messages.</p>
+<p>On top of the decisions she starts at most {{ active.turns_per_hour }} turns an hour and {{ active.turns_per_day }} a day. Each turn costs about as much as an <code>!ai</code> request, also if she then stays silent. A bot restart starts the turn limit and the cooldown again, but not the messages of the day.
+{% if let Some(usd) = active.usd_per_day %}At the average price of her turns so far, that many would cost about ${{ usd }} a day.{% else %}The provider has not reported a price for her model since the bot started, so the cost is unknown.{% endif %}</p>

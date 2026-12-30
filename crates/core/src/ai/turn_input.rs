@@ -6,7 +6,11 @@
 //! Proactive Turn cannot act for its author (ADR-0022): whatever needs a
 //! person goes through [`TurnInput::viewer`] and has to handle `None`.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
 use crate::ai::memory::types::Role;
+use crate::ai::proactive::ProactiveHandle;
 use crate::commands::CommandCancellation;
 use crate::twitch::mouth::Agent;
 
@@ -62,6 +66,10 @@ pub struct ObservedMessage {
     pub text: String,
     /// Its line in chat history.
     pub seq: Option<u64>,
+    /// Knows what mods have removed, also while the Turn runs.
+    pub removals: Arc<ProactiveHandle>,
+    /// Set to the number of memory files changed, also when the Turn is stopped.
+    pub writes: Arc<AtomicUsize>,
 }
 
 impl TurnInput {
@@ -94,6 +102,15 @@ impl TurnInput {
             TurnOrigin::Autonomous(message) => message.seq,
         }
     }
+
+    /// Where to ask whether a mod removed a message. Only a Proactive Turn leaves
+    /// such messages out.
+    pub(crate) fn removals(&self) -> Option<&Arc<ProactiveHandle>> {
+        match &self.origin {
+            TurnOrigin::Viewer(_) => None,
+            TurnOrigin::Autonomous(message) => Some(&message.removals),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -115,12 +132,14 @@ impl TurnInput {
         })))
     }
 
-    /// Aurora noticed a message from Alice.
+    /// Aurora noticed a message from Alice. Nobody listens for removals.
     pub(crate) fn observed(text: &str) -> Self {
         Self::in_test_channel(TurnOrigin::Autonomous(ObservedMessage {
             author: "Alice".into(),
             text: text.into(),
             seq: None,
+            removals: Arc::default(),
+            writes: Arc::default(),
         }))
     }
 

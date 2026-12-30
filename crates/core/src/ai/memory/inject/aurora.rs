@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 use crate::ai::chat_history::ChatHistoryBuffer;
 use crate::ai::memory::store::MemoryStore;
 use crate::ai::memory::types::FileKind;
+use crate::ai::proactive::ProactiveHandle;
 use crate::twitch::mouth::Agent;
 
 use super::fence::{FenceLabel, body_with_links, fence_block};
@@ -50,6 +51,11 @@ pub struct BuildOpts {
     pub recap_through_seq: u64,
     /// When false, no stretch beyond the N-not-own window.
     pub recap_enabled: bool,
+    /// Set in a Proactive Turn. It leaves out lines a mod removed, and the
+    /// Watchlist, which has its own block there.
+    pub removals: Option<Arc<ProactiveHandle>>,
+    /// Return the Watchlist apart from the other notes.
+    pub watchlist_apart: bool,
 }
 
 /// Result of [`build_chat_turn_context`].
@@ -73,6 +79,11 @@ pub struct ChatTurnContext {
     pub recent_users: BTreeMap<String, String>,
     pub memory: String,
     pub scratch: String,
+    /// Fenced, with [`BuildOpts::watchlist_apart`]. Empty if there is none or it
+    /// did not fit.
+    pub watchlist: String,
+    /// The Watchlist is in `watchlist` or `scratch`.
+    pub shows_watchlist: bool,
     /// Ids of the user sheets whose body made it into `memory`.
     pub packed_user_ids: BTreeSet<String>,
 }
@@ -91,6 +102,9 @@ pub async fn build_chat_turn_context(
     let lore = store.read_kind(&FileKind::Lore).await?;
     let mut users = store.list_users().await?;
     let mut states = store.list_scratch().await?;
+    if opts.removals.is_some() {
+        states.retain(|f| !f.is_watchlist());
+    }
 
     let mut memory_blocks: Vec<String> = Vec::new();
     memory_blocks.push(fence_block(FenceLabel::Soul, &opts.nonce, &soul.body));
@@ -204,6 +218,9 @@ pub async fn build_chat_turn_context(
     let packed_user_ids = user_blocks.keys().cloned().collect();
     memory_blocks.extend(user_blocks.into_values());
 
+    let watchlist_bytes = store.caps().limit_for(&FileKind::watchlist());
+    let mut watchlist = String::new();
+    let mut shows_watchlist = false;
     let mut scratch_blocks: Vec<String> = Vec::new();
     for f in states.drain(..) {
         let FileKind::Scratch { slug } = &f.kind else {
@@ -219,7 +236,13 @@ pub async fn build_chat_turn_context(
             break;
         }
         total += block.len() + 1;
-        scratch_blocks.push(block);
+        shows_watchlist |= f.is_watchlist();
+        // One that is too big stays an ordinary note, she could not save it back.
+        if opts.watchlist_apart && f.is_watchlist() && f.body.len() <= watchlist_bytes {
+            watchlist = block;
+        } else {
+            scratch_blocks.push(block);
+        }
     }
 
     let memory = memory_blocks.join("\n");
@@ -231,6 +254,8 @@ pub async fn build_chat_turn_context(
         recent_users: recent.users,
         memory,
         scratch,
+        watchlist,
+        shows_watchlist,
         packed_user_ids,
     })
 }

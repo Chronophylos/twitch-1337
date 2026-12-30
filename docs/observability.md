@@ -40,7 +40,7 @@ A trace is one unit of work started by one stimulus.
 |Flight tracker command outside a poll|`tracker.command`|
 |Alert feed tick|`alerts.poll`, one per feed polled|
 |Dreamer run|`dreamer.ritual`|
-|Observed chat judged by the Decision model|`aurora.evaluation`, one per request, with `ai.profile`, `aurora.candidates` and `aurora.outcome`|
+|Observed chat judged by the Decision model|`aurora.evaluation`, one per request and open until its Proactive Turn and message are over, with `ai.profile`, `aurora.candidates` and `aurora.outcome`|
 |Daily 13:37 window|`tracker_1337.window`, from the 13:36 wake through the stats post|
 |Dashboard request|`TraceLayer` request span|
 |Whisper to the bot (EventSub)|`rat.message`, one per whisper the Rat handles, with `rat.delivery` and `rat.outcome`|
@@ -223,10 +223,10 @@ field syntax needs literals, so spans and logs rely on this table).
 |`ai.agent`|agent, or the feature calling the LLM outside one: `aurora`, `aurora_decision`, `grok`, `dreamer`, `emotes`, `recap`, `spoiler`, `feedback`, `rat_guard`, `profile_test`; `unknown` for a call outside `with_llm_scope`|yes|
 |`ai.profile`|profile name; `unknown` for a call outside `with_llm_scope`|yes|
 |`aurora.candidates`|messages judged by one Decision request|no (value)|
-|`aurora.outcome`|what became of an evaluation: `Silent`, `Failed`, `Unusable`, `WouldSpeak`, `Suppressed(<reason>)`|yes|
+|`aurora.outcome`|what became of an evaluation: `Silent`, `Failed`, `Unusable`, `WouldSpeak`, `Suppressed(<reason>)`; in Active also `TurnSilent`, `TurnFailed`, `Command`, `CountNotSaved`, `Sent`, `Unconfirmed`, `Refused`|yes|
 |`memory.kind`|Memory / Scratch file kind: `soul`, `lore`, `character_sheet`, `scratch`|yes|
 |`ai.turn.session_id`|Turn session nonce (Langfuse session)|**no**|
-|`ai.turn.outcome`|how a Turn ended: `reply`, `notice`, `silent`|yes|
+|`ai.turn.outcome`|how a Turn ended: `reply`, `notice`, `silent`, `failed`|yes|
 |`langfuse.user.id` / `langfuse.session.id`|on every span sent to Langfuse: the Turn's speaker login (`<agent>` without one) and `ai.turn.session_id`; never on the collector's copy|**no**|
 |`langfuse.trace.name` / `langfuse.trace.tags`|on Langfuse's copy of the `turn` span: `ai.agent`, and `[ai.agent, ai.profile]`|**no**|
 |`aviation.flight.callsign`|Tracked Flight callsign|**no**|

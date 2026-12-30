@@ -109,6 +109,8 @@ pub struct TestBot {
     pub services: Services,
     /// What `/aurora` shows (`Services::proactive`).
     pub proactive: Arc<twitch_1337::ai::proactive::ProactiveHandle>,
+    /// Shared by the fake Mouths.
+    pub mouth_script: Arc<MouthScript>,
     pub leaderboard: Arc<tokio::sync::RwLock<HashMap<String, PersonalBest>>>,
     /// Address the dashboard listener actually bound (`with_web`), so a test
     /// can bind port 0 and still reach it.
@@ -153,6 +155,8 @@ pub struct TestBotBuilder {
     emote_set_event_seed: Vec<twitch_1337::emote_tracker::NewSetEvent>,
     mouth_identity: Option<(String, String)>,
     fake_mouths: Vec<(Agent, FakeMouth)>,
+    mouth_script: Arc<MouthScript>,
+    data_files: Vec<(&'static str, &'static str)>,
     /// Test-only concrete registry injected at the production composition seam.
     command_registry:
         Option<Arc<twitch_1337::commands::CommandRegistry<FakeTransport, StaticLoginCredentials>>>,
@@ -181,6 +185,8 @@ impl TestBotBuilder {
             emote_set_event_seed: Vec::new(),
             mouth_identity: None,
             fake_mouths: Vec::new(),
+            mouth_script: Arc::default(),
+            data_files: Vec::new(),
             command_registry: None,
         }
     }
@@ -365,8 +371,15 @@ impl TestBotBuilder {
                 login: login.to_string(),
                 user_id: user_id.to_string(),
                 message_id: message_id.to_string(),
+                script: self.mouth_script.clone(),
             },
         ));
+        self
+    }
+
+    /// Write a file into the data directory before the bot starts.
+    pub fn with_data_file(mut self, name: &'static str, content: &'static str) -> Self {
+        self.data_files.push((name, content));
         self
     }
 
@@ -449,6 +462,14 @@ impl TestBotBuilder {
                     reason = "test fixtures seed files directly"
                 )]
                 std::fs::write(&path, contents).expect("write hall_of_shame.ron");
+            }
+
+            for (name, content) in &self.data_files {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "test fixtures seed files directly"
+                )]
+                std::fs::write(data_dir.path().join(name), content).expect("seed data file");
             }
 
             let (adsb_mock, seventv_mock) = tokio::join!(MockServer::start(), MockServer::start());
@@ -910,6 +931,7 @@ impl TestBotBuilder {
                 reminders,
                 services: shared_services,
                 proactive,
+                mouth_script: self.mouth_script,
                 leaderboard,
                 web_addr,
                 shutdown: Some(shutdown_tx),
@@ -1147,6 +1169,17 @@ impl TestBot {
         }
     }
 
+    /// Wait for a bot that ends by itself. Panics with its error.
+    pub async fn expect_exit(&mut self) {
+        let handle = self.bot_task.take().expect("bot runs");
+        match tokio::time::timeout(super::GENEROUS_WAIT, handle).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(e))) => panic!("bot exited with error: {e:?}"),
+            Ok(Err(e)) => panic!("bot task panicked: {e:?}"),
+            Err(_) => panic!("bot did not exit"),
+        }
+    }
+
     /// Stop the bot and wait for it. Panics when the stop uses up the
     /// supervisor's drain window: production then aborts the leftover tasks
     /// with a warning, but here it means that some wait ignores the stop.
@@ -1274,6 +1307,24 @@ pub struct FakeMouth {
     login: String,
     user_id: String,
     message_id: String,
+    script: Arc<MouthScript>,
+}
+
+/// What the fake Mouths were told to say, and how their next sends go.
+#[derive(Default)]
+pub struct MouthScript {
+    pub requests: std::sync::Mutex<Vec<SpokenRequest>>,
+    /// Errors for the next sends.
+    pub failures: std::sync::Mutex<std::collections::VecDeque<SpeakError>>,
+    /// Lock it to keep a send open.
+    pub gate: tokio::sync::Mutex<()>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpokenRequest {
+    pub broadcaster_id: String,
+    pub text: String,
+    pub reply_to: Option<String>,
 }
 
 #[async_trait]
@@ -1282,6 +1333,15 @@ impl Mouth for FakeMouth {
         // Mirror HelixMouth: a trim-empty payload never hits the wire.
         if req.text.trim().is_empty() {
             return Err(SpeakError::Empty);
+        }
+        self.script.requests.lock().unwrap().push(SpokenRequest {
+            broadcaster_id: req.broadcaster_id.to_owned(),
+            text: req.text,
+            reply_to: req.reply_parent_message_id,
+        });
+        drop(self.script.gate.lock().await);
+        if let Some(error) = self.script.failures.lock().unwrap().pop_front() {
+            return Err(error);
         }
         Ok(SpokenMessage {
             message_id: Some(self.message_id.clone()),

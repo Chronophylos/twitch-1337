@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 
+use super::writer::AURORA_ID;
+
 /// Twitch role of the viewer who invoked a Turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -39,6 +41,18 @@ pub enum FileKind {
 }
 
 impl FileKind {
+    /// The Scratch note that is Aurora's Watchlist if she owns it, see
+    /// [`MemoryFile::is_watchlist`].
+    pub fn watchlist() -> Self {
+        Self::Scratch {
+            slug: WATCHLIST_SLUG.to_owned(),
+        }
+    }
+
+    pub fn has_watchlist_name(&self) -> bool {
+        matches!(self, Self::Scratch { slug } if slug == WATCHLIST_SLUG)
+    }
+
     /// `memory.kind` of signals.
     pub fn metric_label(&self) -> &'static str {
         match self {
@@ -86,6 +100,12 @@ pub struct MemoryFile {
     pub body: String,
 }
 
+impl MemoryFile {
+    pub fn is_watchlist(&self) -> bool {
+        self.kind.has_watchlist_name() && self.frontmatter.created_by.as_deref() == Some(AURORA_ID)
+    }
+}
+
 /// Aurora's Watchlist is the Scratch note with this name that she owns.
 pub const WATCHLIST_SLUG: &str = "aurora-watchlist";
 
@@ -130,9 +150,7 @@ impl Caps {
             FileKind::Soul => self.soul_bytes,
             FileKind::Lore => self.lore_bytes,
             FileKind::User { .. } => self.user_bytes,
-            FileKind::Scratch { slug } if slug == WATCHLIST_SLUG => {
-                self.watchlist_bytes.min(self.scratch_bytes)
-            }
+            kind if kind.has_watchlist_name() => self.watchlist_bytes.min(self.scratch_bytes),
             FileKind::Scratch { .. } => self.scratch_bytes,
         }
     }

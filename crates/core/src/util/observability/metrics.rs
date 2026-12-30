@@ -5,8 +5,9 @@
 //!
 //! [`init`] creates the instruments once `Observability::enable_otel` has set
 //! the meter provider. Before that, and without `[otel]`, every function here
-//! returns without touching anything.
+//! but [`with_cost`] returns without touching anything.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -20,6 +21,8 @@ static INSTRUMENTS: OnceLock<Instruments> = OnceLock::new();
 
 tokio::task_local! {
     static LLM_SCOPE: LlmScope;
+    /// What the calls inside [`with_cost`] have cost so far.
+    static SPENT: Cell<Option<f64>>;
 }
 
 /// `ai.agent` / `ai.profile` when an LLM call runs outside [`with_llm_scope`].
@@ -128,12 +131,15 @@ impl Instruments {
     }
 }
 
-/// Create the instruments from `meter` and install the LLM usage hook. Only
-/// the first call has an effect.
+/// Create the instruments from `meter`. Only the first call has an effect.
 pub(super) fn init(meter: Meter) {
-    if INSTRUMENTS.set(Instruments::new(meter)).is_ok() {
-        llm::set_usage_hook(record_llm_usage);
-    }
+    INSTRUMENTS.set(Instruments::new(meter)).ok();
+    install_usage_hook();
+}
+
+/// Without `[otel]` the hook still serves [`with_cost`].
+pub(crate) fn install_usage_hook() {
+    llm::set_usage_hook(record_llm_usage);
 }
 
 /// `broadcast.lagged`: `handler` (`bot.handler`, a fixed snake_case name)
@@ -244,9 +250,29 @@ async fn llm_scoped<F: Future>(agent: &'static str, profile: &str, fut: F) -> F:
     LLM_SCOPE.scope(scope, fut).await
 }
 
+/// Run `fut` and add up what the provider billed for its LLM calls. `None` if
+/// it reported no price.
+pub async fn with_cost<F: Future>(fut: F) -> (F::Output, Option<f64>) {
+    SPENT
+        .scope(Cell::new(None), async {
+            let output = fut.await;
+            (output, SPENT.with(Cell::get))
+        })
+        .await
+}
+
+fn add_cost(usage: &TokenUsage) {
+    if let Some(cost) = usage.cost_usd.filter(|cost| cost.is_finite()) {
+        SPENT
+            .try_with(|spent| spent.set(Some(spent.get().unwrap_or_default() + cost)))
+            .ok();
+    }
+}
+
 /// Count `usage` under the enclosing [`with_llm_scope`]. The `llm` crate
 /// calls this through its usage hook.
 pub fn record_llm_usage(usage: &TokenUsage) {
+    add_cost(usage);
     if let Some(instruments) = INSTRUMENTS.get() {
         instruments.llm_usage_in_scope(usage);
     }
@@ -255,6 +281,7 @@ pub fn record_llm_usage(usage: &TokenUsage) {
 /// Count `usage` of a completion made outside `llm` on its own `profile`
 /// (the media client), under the enclosing scope's `ai.agent`.
 pub fn record_llm_usage_on_profile(profile: &str, usage: &TokenUsage) {
+    add_cost(usage);
     if let Some(instruments) = INSTRUMENTS.get() {
         instruments.llm_usage_on_profile(profile, usage);
     }
@@ -397,5 +424,24 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn costs_add_up_per_scope_and_unpriced_is_unknown() {
+        let usage = |cost_usd| TokenUsage {
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd,
+        };
+        let ((), cost) = with_cost(async {
+            record_llm_usage(&usage(Some(0.5)));
+            record_llm_usage(&usage(None));
+            record_llm_usage_on_profile("media", &usage(Some(0.25)));
+        })
+        .await;
+        assert_eq!(cost, Some(0.75));
+        record_llm_usage(&usage(Some(1.0)));
+        let ((), cost) = with_cost(async { record_llm_usage(&usage(None)) }).await;
+        assert_eq!(cost, None);
     }
 }

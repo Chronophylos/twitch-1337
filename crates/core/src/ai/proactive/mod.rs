@@ -3,7 +3,7 @@
 //! The rules are pure: no I/O and no clock. Time comes in as an argument or as
 //! [`Line::at`], so live operation and replay of a Transcript run the same
 //! code. The live task is `twitch::handlers::proactive`; [`ProactiveHandle`]
-//! connects it with explicit Turns and the dashboard. So far it only observes.
+//! connects it with explicit Turns and the dashboard.
 //!
 //! [`Engine`] is the live state machine. It owns a [`Batcher`] (which lines are
 //! judged together), two [`Policy`] values (real and simulated limits) and the
@@ -19,12 +19,14 @@
 //! old line can pass as recent, and the daily count stays on the later day.
 
 pub mod batch;
+pub mod daily;
 pub mod decision;
 pub mod eligibility;
 pub mod engine;
 pub mod moderation;
 mod monitor;
 pub mod policy;
+pub mod speech;
 
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -32,10 +34,10 @@ use serde::{Deserialize, Serialize};
 pub use batch::{Batch, Batcher, is_fast};
 pub use decision::{Choice, InvalidAnswer, Verdict};
 pub use engine::{Decided, Engine, Tick};
-pub use moderation::{Hidden, Moderation};
+pub use moderation::{Hidden, Moderation, Trace};
 pub use monitor::{
-    AgentEvent, Billing, Evaluation, ExplicitTurn, Outcome, ProactiveHandle, RunState, Selected,
-    Snapshot, Status,
+    AgentEvent, Billing, Evaluation, ExplicitTurn, Outcome, Priced, ProactiveHandle, RunState,
+    Selected, Snapshot, Status,
 };
 pub use policy::{DayCount, Policy, Remaining};
 

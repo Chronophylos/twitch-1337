@@ -1142,12 +1142,31 @@ impl CommandTaskGroup {
         CURRENT_COMMAND_TASK_GROUP.try_with(Clone::clone).ok()
     }
 
-    #[cfg(test)]
-    pub(crate) fn scope<F>(&self, future: F) -> impl std::future::Future<Output = F::Output>
+    /// Run `future` as work of this group, so its tools can use
+    /// [`Self::current`].
+    pub(crate) fn scope<F>(
+        &self,
+        future: F,
+    ) -> impl std::future::Future<Output = F::Output> + use<F>
     where
         F: std::future::Future,
     {
         CURRENT_COMMAND_TASK_GROUP.scope(self.clone(), future)
+    }
+
+    /// Clear away finished blocking work until some of it fails. For a group
+    /// without commands.
+    pub(crate) async fn blocking_failure(&self) -> TaskGroupError {
+        loop {
+            match self.join_next_event().await {
+                TaskGroupEvent::Blocking(Err(error)) if error.is_panic() => {
+                    return TaskGroupError::BlockingChildPanicked;
+                }
+                TaskGroupEvent::Blocking(Err(_)) => return TaskGroupError::CleanupFailed,
+                TaskGroupEvent::Closed => return TaskGroupError::Closed,
+                TaskGroupEvent::Blocking(Ok(())) | TaskGroupEvent::Command(_) => {}
+            }
+        }
     }
 
     /// Permanently close admission to commands and blocking work.

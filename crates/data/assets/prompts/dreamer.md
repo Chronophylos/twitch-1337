@@ -36,6 +36,7 @@ Einzige Ausnahme: ein Block in `SOUL.md` oder `LORE.md`, der mit der Zeile `Noti
 - Konsolidiere mehrere Scratch-Dateien zum gleichen Thema in einer einzigen Datei mit stabilem Slug.
 - Scratch-Dateien, deren `updated` mehr als 7 Tage vor {{ date }} liegt, ohne Bezug zum Transkript: löschen, sofern nichts substantielles drinsteht das nicht woanders hingehört.
 - Behalte nur Scratch-Dateien die: laufende Bits (Quiz, Umfragen, Reminders), strukturierte Daten die wirklich ephemer sind, oder User-pinned Inhalte („merk dir das") betreffen.
+- Ausnahme `aurora-watchlist`: Das ist Auroras Watchlist, also Themen und Bits, auf die sie von sich aus achten will. Nicht wegen des Alters löschen und nicht mit anderen Dateien zusammenlegen. Du darfst Interessen ergänzen, umformulieren und streichen, wenn der Tag oder ihr Selbstbild das hergibt; Personen streichst du immer. Höchstens {{ watchlist_bytes }} Bytes.
 
 **Inaktive User** (keine Transkript-Aktivität, letzte Änderung laut User-Index lange her): Aktuelles und Rauschen wegkomprimieren. Steckbrief-Instanzen (Verein, Name, Spiele, Bits) behalten. User-Dateien niemals löschen, rückkehrende User behalten ihren Bogen.
 

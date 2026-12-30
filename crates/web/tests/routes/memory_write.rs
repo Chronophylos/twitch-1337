@@ -687,10 +687,10 @@ async fn the_watchlist_stays_auroras_on_the_dashboard() {
         post(page, fields).await.status()
     };
     assert_eq!(save("Schiffe").await, StatusCode::SEE_OTHER);
-    let hers = store.watchlist().await.unwrap().unwrap();
+    let hers = store.watchlist().await.unwrap();
     assert_eq!(hers.body, "Schiffe");
     let too_long = "x".repeat(1025);
     assert_eq!(save(&too_long).await, StatusCode::BAD_REQUEST);
     assert_eq!(save("").await, StatusCode::SEE_OTHER);
-    assert!(store.watchlist().await.unwrap().is_none());
+    assert!(store.watchlist().await.is_none());
 }

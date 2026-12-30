@@ -30,7 +30,8 @@ Bodies are [minijinja](https://docs.rs/minijinja) templates, so `{{ value }}` in
 | `channel` | Channel name (without `#`) |
 | `date` | Today's Berlin-local date, `YYYY-MM-DD` |
 | `speaker.{login,display,user_id,role}` | Who triggered the turn; `role` is `regular` / `moderator` / `broadcaster`; `none` in a Proactive Turn |
-| `observed.{author,watchlist,watchlist_bytes}` | Only in a Proactive Turn, else `none`: who wrote the message, and the fenced Watchlist |
+| `observed.{author,watchlist,watchlist_unseen,watchlist_bytes}` | Only in a Proactive Turn, else `none`: who wrote the message, and the fenced Watchlist or whether it exists but cannot be shown |
+| `inject.{watchlist,watchlist_bytes}` | Aurora's Watchlist and its byte limit in an explicit Turn while proactive Aurora is in Observe or Active; the text is empty if it is not shown. Otherwise the note is part of `inject.scratch` |
 | `message.text` | The trigger message |
 | `message.reply_to` | `none`, or `{login, text, agent}` — `agent` is set when the parent came from one of the bot's own mouths |
 | `persona.{aurora,grok}` | Dashboard persona names |
@@ -44,7 +45,7 @@ Bodies are [minijinja](https://docs.rs/minijinja) templates, so `{{ value }}` in
 
 The environment runs with strict undefined, so a typo (`{{ speaker.usernam }}`) is a render error, not silently empty text. A render failure fails the turn: it is logged and chat gets the generic command failure reply; it never ships a half-assembled prompt.
 
-**Cache prefix constraint, enforced.** A `System` block is rendered against a context holding only the stable keys — `agent`, `channel`, `persona`, `limits`, `model`, `tools`, `inject.memory`. `speaker`, `observed`, `message`, `date`, `inject.recap`, `inject.memory_index`, `inject.scratch`, `inject.recent_chat` and `inject.emote_block` are simply absent there, so referencing one from a System block fails the render instead of quietly splitting the cache prefix per speaker or per day, or lifting chat-derived text into the System message.
+**Cache prefix constraint, enforced.** A `System` block is rendered against a context holding only the stable keys — `agent`, `channel`, `persona`, `limits`, `model`, `tools`, `inject.memory`. `speaker`, `observed`, `message`, `date`, `inject.recap`, `inject.memory_index`, `inject.scratch`, `inject.watchlist`, `inject.recent_chat` and `inject.emote_block` are simply absent there, so referencing one from a System block fails the render instead of quietly splitting the cache prefix per speaker or per day, or lifting chat-derived text into the System message.
 
 ## Authoring guidelines
 

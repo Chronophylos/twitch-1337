@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -8,7 +9,7 @@ use tracing::debug;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use crate::ai::memory::types::Role;
-use crate::ai::turn::{TurnDeps, TurnOutcome, TurnRunner};
+use crate::ai::turn::{TurnOutcome, TurnRunner};
 use crate::ai::turn_input::{TurnInput, TurnOrigin, TurnReplyParent, TurnSpeaker, ViewerRequest};
 use crate::commands::{
     Command, CommandContext, CommandInfo, CommandKind, ExecutionClass, Permission,
@@ -49,12 +50,9 @@ const GROK_REPLY_DEFAULT_INSTRUCTION: &str =
 pub struct AiCommand {
     cooldown: PerUserCooldown,
     settings: SettingsHandle,
-    turn: TurnRunner,
+    turn: Arc<TurnRunner>,
     /// Runs other commands for the viewer (Aurora's `run_command`).
     delegate: DelegateCell,
-    /// Held from context building until the reply is in chat history, so
-    /// Aurora's next turn sees this one's answer. Waiters go in order.
-    aurora_turn: tokio::sync::Mutex<()>,
 }
 
 fn ai_cooldown_duration(s: &Settings) -> Duration {
@@ -62,14 +60,12 @@ fn ai_cooldown_duration(s: &Settings) -> Duration {
 }
 
 impl AiCommand {
-    pub fn new(deps: TurnDeps, delegate: DelegateCell) -> Self {
-        let cooldown = PerUserCooldown::live(deps.settings.clone(), ai_cooldown_duration);
+    pub fn new(turn: Arc<TurnRunner>, settings: SettingsHandle, delegate: DelegateCell) -> Self {
         Self {
-            cooldown,
-            settings: deps.settings.clone(),
-            turn: TurnRunner::new(deps),
+            cooldown: PerUserCooldown::live(settings.clone(), ai_cooldown_duration),
+            settings,
+            turn,
             delegate,
-            aurora_turn: tokio::sync::Mutex::new(()),
         }
     }
 }
@@ -188,7 +184,11 @@ where
             Agent::Grok => (None, None),
             Agent::Aurora | Agent::Utility => (
                 Some(self.turn.pause_proactive()),
-                Some(ctx.cancellation.race(self.aurora_turn.lock()).await?),
+                Some(
+                    ctx.cancellation
+                        .race(self.turn.aurora_slot().lock())
+                        .await?,
+                ),
             ),
         };
 
@@ -237,7 +237,7 @@ where
                     .await;
                 return Ok(());
             }
-            TurnOutcome::Silent => return Ok(()),
+            TurnOutcome::Silent | TurnOutcome::Failed => return Ok(()),
         };
 
         // Pad the tail so a sub-second turn still reads as thinking.
@@ -287,6 +287,8 @@ where
         if !self.turn.records_replies_in(&ctx.privmsg.channel_login) {
             return Ok(());
         }
+        self.turn
+            .explicit_spoke(agent, &spoken, &display_name, &line, ts);
         self.turn
             .record_reply(agent, &spoken, &display_name, &line, trigger_seq, ts)
             .await

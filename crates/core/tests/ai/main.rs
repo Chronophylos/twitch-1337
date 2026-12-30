@@ -15,6 +15,7 @@ mod grok;
 mod helix_mouth;
 mod memory_v2;
 mod proactive;
+mod proactive_active;
 mod reminders;
 mod run_command;
 mod spoiler;

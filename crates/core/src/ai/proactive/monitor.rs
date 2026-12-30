@@ -8,7 +8,8 @@ use jiff::Timestamp;
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 
-use super::{Block, Choice, Hidden, Line, Remaining};
+use super::{Block, Choice, Hidden, Line, Remaining, Trace};
+use crate::settings::{AiProfile, AiProvider};
 use crate::twitch::mouth::{Agent, SpokenMessage};
 
 /// Evaluations kept for the dashboard.
@@ -37,6 +38,7 @@ pub enum RunState {
     /// The Decision Profile is missing or cannot be called.
     NoProfile,
     Observing,
+    Active,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -46,10 +48,13 @@ pub struct Status {
     pub paused: bool,
     /// Candidates kept for the next batch.
     pub waiting: usize,
+    /// A Proactive Turn runs, or its message is on its way.
+    pub writing: bool,
     pub real: Remaining,
     pub simulated: Remaining,
 }
 
+/// What became of one Decision request, up to the message in chat.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
     /// Not a confident enough speak.
@@ -60,6 +65,18 @@ pub enum Outcome {
     Unusable,
     WouldSpeak,
     Suppressed(Block),
+    /// Aurora read the message and had nothing to say.
+    TurnSilent,
+    TurnFailed,
+    /// She wrote something that could be a command for another bot.
+    Command,
+    /// The daily count could not be saved, so nothing was sent.
+    CountNotSaved,
+    Sent,
+    /// It may be in chat, so it counts as sent.
+    Unconfirmed,
+    /// Twitch did not take the message.
+    Refused,
 }
 
 #[derive(Clone, Debug)]
@@ -79,9 +96,29 @@ pub struct Evaluation {
     pub answer: Option<(Choice, f64)>,
     pub selected: Selected,
     pub outcome: Outcome,
+    /// Memory files Aurora changed on the way, also if she was stopped.
+    pub writes: usize,
 }
 
-/// Decision requests to the current model and what the provider said they cost.
+/// What the price of a model call depends on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Priced {
+    provider: AiProvider,
+    base_url: Option<String>,
+    model: String,
+}
+
+impl From<&AiProfile> for Priced {
+    fn from(profile: &AiProfile) -> Self {
+        Self {
+            provider: profile.provider,
+            base_url: profile.base_url.clone(),
+            model: profile.model.clone(),
+        }
+    }
+}
+
+/// Calls of one kind to one model and what the provider said they cost.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Billing {
     pub requests: u64,
@@ -99,6 +136,8 @@ pub struct Snapshot {
     /// Intervals with candidates that were not judged.
     pub skipped: BTreeMap<Block, u64>,
     pub billing: Billing,
+    /// Aurora's Turns of either kind, with the model they used.
+    pub turns: Option<(Priced, Billing)>,
 }
 
 #[derive(Default)]
@@ -107,6 +146,9 @@ struct Monitor {
     evaluations: VecDeque<Evaluation>,
     skipped: BTreeMap<Block, u64>,
     billing: Billing,
+    turns: Option<(Priced, Billing)>,
+    /// `None` until the task runs.
+    hidden: Option<Arc<Hidden>>,
 }
 
 #[derive(Default)]
@@ -161,6 +203,7 @@ impl ProactiveHandle {
             evaluations: monitor.evaluations.iter().rev().cloned().collect(),
             skipped: monitor.skipped.clone(),
             billing: monitor.billing,
+            turns: monitor.turns.clone(),
         }
     }
 
@@ -195,15 +238,47 @@ impl ProactiveHandle {
         self.monitor.lock().billing = Billing::default();
     }
 
-    /// Drop moderated text and keep the rest of the evaluation.
+    /// Count one of Aurora's Turns. Another model starts the count again.
+    pub fn count_turn(&self, model: Priced, cost_usd: Option<f64>) {
+        let turns = &mut self.monitor.lock().turns;
+        let (_, billing) = match turns {
+            Some(turns) if turns.0 == model => turns,
+            _ => turns.insert((model, Billing::default())),
+        };
+        billing.requests += 1;
+        if let Some(cost) = cost_usd {
+            billing.priced += 1;
+            billing.cost_usd += cost;
+        }
+    }
+
+    /// Drop moderated text and keep the rest of the evaluation. Running Turns
+    /// see the new rules at once.
     pub fn remove_hidden(&self, hidden: &Hidden) {
-        for evaluation in &mut self.monitor.lock().evaluations {
+        let mut monitor = self.monitor.lock();
+        for evaluation in &mut monitor.evaluations {
             if let Selected::Line(line) = &evaluation.selected
                 && hidden.hides(line)
             {
                 evaluation.selected = Selected::Removed;
             }
         }
+        monitor.hidden = Some(Arc::new(hidden.clone()));
+    }
+
+    fn hidden(&self) -> Option<Arc<Hidden>> {
+        self.monitor.lock().hidden.clone()
+    }
+
+    /// Whether a mod removed this message, or may have. Yes for all while nobody
+    /// listens for removals.
+    pub fn hides(&self, message: Trace<'_>) -> bool {
+        self.hidden().is_none_or(|h| h.hides_trace(message))
+    }
+
+    /// [`Hidden::hides_archived`].
+    pub fn hides_archived(&self, message: Trace<'_>) -> bool {
+        self.hidden().is_none_or(|h| h.hides_archived(message))
     }
 }
 

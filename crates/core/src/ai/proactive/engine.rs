@@ -150,16 +150,30 @@ impl Engine {
 
     /// Report these in every mode, or a line removed while Disabled could be
     /// used later. `at` is Twitch's time of the event.
+    ///
+    /// A Turn also reads Recent Chat and can search, so any removal stops it, not
+    /// only that of a line the Decision model was given.
     #[must_use]
     pub fn moderate(&mut self, event: Moderation, at: Timestamp, now: Timestamp) -> bool {
         // Lines can carry Twitch's time or ours.
         self.hidden.record(event, at.max(now));
         self.batcher.remove_hidden(&self.hidden);
-        let affected = self
-            .operation
-            .as_ref()
-            .is_some_and(|op| op.supplied.iter().any(|line| self.hidden.hides(line)));
+        let affected = self.operation.as_ref().is_some_and(|op| {
+            op.selected.is_some() || op.supplied.iter().any(|line| self.hidden.hides(line))
+        });
         affected && self.stop(Block::Moderated)
+    }
+
+    /// Stop a Turn about a line that is too old to be answered now. Call it with
+    /// every tick.
+    #[must_use]
+    pub fn stop_if_stale(&mut self, now: Timestamp) -> bool {
+        let stale = self.operation.as_ref().is_some_and(|op| {
+            op.selected
+                .as_ref()
+                .is_some_and(|line| !is_recent(line.at, now, self.limits.candidate_age))
+        });
+        stale && self.stop(Block::Stale)
     }
 
     /// Call once per [`Limits::interval`].
@@ -250,8 +264,16 @@ impl Engine {
         Ok(day)
     }
 
-    /// The message chat has now, or `None` when Twitch clearly refused it. A send
-    /// that timed out may have arrived, so pass the message then too. Save
+    /// Twitch clearly refused the message, so it does not count. The cooldown
+    /// starts anyway: an account in a timeout would otherwise pay for a Turn with
+    /// every batch. Save [`Self::day_count`].
+    pub fn refused(&mut self, now: Timestamp) {
+        self.end_operation();
+        self.real.spoke(now);
+    }
+
+    /// The message chat has now, or `None` when it was not sent. A send that timed
+    /// out may have arrived, so pass the message then too. Save
     /// [`Self::day_count`] if it differs from the saved one.
     pub fn finish_send(&mut self, sent: Option<Arc<Line>>) {
         if let Some(line) = sent {
@@ -264,10 +286,10 @@ impl Engine {
     }
 
     /// The operation ended without a message: a silent, failed or stopped Turn,
-    /// or a count that could not be saved.
-    pub fn end_operation(&mut self) {
+    /// or a count that could not be saved. Returns why it was stopped, if it was.
+    pub fn end_operation(&mut self) -> Option<Block> {
         self.release_message();
-        self.operation = None;
+        self.operation.take()?.stopped
     }
 
     pub fn day_count(&self, now: Timestamp) -> DayCount {

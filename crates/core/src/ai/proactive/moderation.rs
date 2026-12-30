@@ -27,10 +27,37 @@ pub enum Moderation {
 /// Rules kept. Dropping the oldest one hides everything up to its time.
 const MAX_RULES: usize = 512;
 
+/// What the rules look at. Chat History and the chat archive keep less of a
+/// message than a [`Line`].
+#[derive(Clone, Copy, Debug)]
+pub struct Trace<'a> {
+    pub at: Timestamp,
+    pub message_id: Option<&'a str>,
+    pub user_id: Option<&'a str>,
+    pub login: &'a str,
+    pub text: &'a str,
+}
+
+impl<'a> From<&'a Line> for Trace<'a> {
+    fn from(line: &'a Line) -> Self {
+        Self {
+            at: line.at,
+            message_id: line.message_id.as_deref(),
+            user_id: match &line.author {
+                Author::Chatter { user_id } => user_id.as_deref(),
+                Author::Aurora | Author::Grok => None,
+            },
+            login: &line.login,
+            text: &line.text,
+        }
+    }
+}
+
 /// Rules instead of deleting stored lines, so a line that reaches another
 /// store later is still recognized.
 #[derive(Clone, Debug)]
 pub struct Hidden {
+    start: Timestamp,
     everything_until: Timestamp,
     /// Each hides matching lines up to its time, oldest first.
     rules: VecDeque<(Timestamp, Moderation)>,
@@ -40,6 +67,7 @@ impl Hidden {
     /// Hides everything up to `start`: what was deleted before is unknown.
     pub fn new(start: Timestamp) -> Self {
         Self {
+            start,
             everything_until: start,
             rules: VecDeque::new(),
         }
@@ -65,29 +93,42 @@ impl Hidden {
     }
 
     pub fn hides(&self, line: &Line) -> bool {
-        line.at <= self.everything_until
-            || self
-                .rules
-                .iter()
-                .any(|(until, rule)| line.at <= *until && rule.matches(line))
+        self.hides_trace(line.into())
+    }
+
+    pub fn hides_trace(&self, message: Trace<'_>) -> bool {
+        message.at <= self.everything_until || self.matches_rule(message)
+    }
+
+    /// For the chat archive, which goes back years. What was removed before the
+    /// start is unknown, so older messages are only hidden if a rule names them.
+    pub fn hides_archived(&self, message: Trace<'_>) -> bool {
+        self.matches_rule(message)
+            || (message.at > self.start && message.at <= self.everything_until)
+    }
+
+    fn matches_rule(&self, message: Trace<'_>) -> bool {
+        self.rules
+            .iter()
+            .any(|(until, rule)| message.at <= *until && rule.matches(message))
     }
 }
 
 impl Moderation {
-    fn matches(&self, line: &Line) -> bool {
+    fn matches(&self, message: Trace<'_>) -> bool {
         match self {
             Self::Deleted {
                 message_id,
                 login,
                 text,
-            } => match &line.message_id {
+            } => match message.message_id {
                 Some(id) => id == message_id,
                 // Twitch puts `@name` in front of a reply, we store it without.
-                None => line.login.eq_ignore_ascii_case(login) && text.ends_with(&line.text),
+                None => message.login.eq_ignore_ascii_case(login) && text.ends_with(message.text),
             },
-            Self::UserRemoved { user_id, login } => match &line.author {
-                Author::Chatter { user_id: Some(id) } => id == user_id,
-                _ => line.login.eq_ignore_ascii_case(login),
+            Self::UserRemoved { user_id, login } => match message.user_id {
+                Some(id) => id == user_id,
+                None => message.login.eq_ignore_ascii_case(login),
             },
             Self::ChatCleared | Self::Missed => true,
         }
