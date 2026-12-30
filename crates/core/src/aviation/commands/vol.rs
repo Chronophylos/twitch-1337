@@ -90,17 +90,6 @@ impl VolCommand {
             clock,
         }
     }
-
-    /// The watchlist's spelling of `name`, if it is on the list.
-    fn listed(&self, name: &str) -> Option<String> {
-        self.settings
-            .load()
-            .volanta
-            .pilots
-            .iter()
-            .find(|p| p.eq_ignore_ascii_case(name))
-            .cloned()
-    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -244,7 +233,8 @@ where
             }
             Request::Status(n) | Request::Track(n) | Request::Untrack(n) => n,
         };
-        let Some(pilot) = self.listed(name) else {
+        let listed = self.settings.load().volanta.listed(name).map(str::to_owned);
+        let Some(pilot) = listed else {
             reply(err(ReplyEmoteCategory::Invalid, &msg::not_listed(name))).await;
             return Ok(());
         };

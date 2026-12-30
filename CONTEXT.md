@@ -430,7 +430,8 @@ _Avoid_: role (ambiguous with Twitch chat roles), permission level.
 
 **Viewer**:
 An account on the viewer allowlist that is not a Mod. Reads the dashboard's
-read-only pages (leaderboard, pings, flights) and changes nothing. The
+pages for leaderboard, pings and flights. Changes nothing except which Volanta
+pilots are tracked, with the same rights as `!vol track` in chat. The
 always-public pages (`/commands`, `/1337`) need no account at all.
 _Avoid_: guest, read-only user.
 

@@ -98,6 +98,16 @@ pub struct Track {
     pub flight: Option<Progress>,
 }
 
+impl Track {
+    /// Whether this user tracked it, so they may stop it without being a mod.
+    pub fn is_owner(&self, login: &str, user_id: &str) -> bool {
+        match &self.requested_by_id {
+            Some(id) => id == user_id,
+            None => self.requested_by.eq_ignore_ascii_case(login),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     pub flight_id: String,
@@ -137,7 +147,7 @@ pub struct LandingCheck {
 impl Progress {
     /// `now` bounds the rating of a flight first seen airborne, so a circuit
     /// flown before tracking began is never rated as its landing.
-    pub(crate) fn from_sample(flight: &LiveFlight, now: Timestamp) -> Self {
+    pub fn from_sample(flight: &LiveFlight, now: Timestamp) -> Self {
         let airborne = flight.position.as_ref().is_some_and(|p| !p.on_ground);
         Self {
             flight_id: flight.id.clone(),
@@ -171,7 +181,8 @@ pub fn flight_number(flight: &LiveFlight) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn aircraft(flight: &LiveFlight) -> Option<String> {
+/// Type and registration.
+pub fn aircraft(flight: &LiveFlight) -> Option<String> {
     match (&flight.aircraft_icao, &flight.aircraft_registration) {
         (Some(t), Some(r)) => Some(format!("{t}, {r}")),
         (Some(t), None) => Some(t.clone()),

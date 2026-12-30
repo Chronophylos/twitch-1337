@@ -25,6 +25,16 @@ pub struct VolantaSettings {
     pub poll_idle_secs: u64,
 }
 
+impl VolantaSettings {
+    /// The watchlist's spelling of `name`, if it is on the list.
+    pub fn listed(&self, name: &str) -> Option<&str> {
+        self.pilots
+            .iter()
+            .find(|p| p.eq_ignore_ascii_case(name))
+            .map(String::as_str)
+    }
+}
+
 impl Default for VolantaSettings {
     fn default() -> Self {
         Self {

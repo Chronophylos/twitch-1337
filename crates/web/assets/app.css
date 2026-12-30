@@ -576,11 +576,17 @@ kbd {
   grid-template-columns: 60px 1.6fr 1fr 1fr;
 }
 .table.flights .thead, .table.flights .tr {
-  grid-template-columns: 110px 110px minmax(140px, 1fr) 110px 100px 90px 90px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.9fr) minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.6fr);
 }
 .table.flights.with-act .thead, .table.flights.with-act .tr {
-  grid-template-columns: 110px 110px minmax(140px, 1fr) 110px 100px 90px 90px 80px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.9fr) minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.6fr) 32px;
 }
+.table.volanta .thead, .table.volanta .tr {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr) 144px;
+}
+:is(.table.flights, .table.volanta) .td { padding: var(--space-6) 0; overflow-wrap: anywhere; }
+/* Room for the focus ring. */
+:is(.table.flights, .table.volanta) .col-act { overflow: visible; }
 .table.emotes-catalog .thead, .table.emotes-catalog .tr {
   grid-template-columns: minmax(140px, 1fr) minmax(180px, 280px);
 }
@@ -614,8 +620,9 @@ kbd {
 .aurora-note p { margin: 0 0 var(--space-8); }
 .aurora-confirm h2 { margin: 0 0 var(--space-8); font-size: 16px; }
 .aurora-confirm-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
-.aurora-heading { margin: 0 0 var(--space-6); font-size: 16px; }
-.aurora-heading ~ .table { margin-top: var(--space-14); }
+.section-heading { margin: 0 0 var(--space-6); font-size: 16px; }
+.section-heading ~ .table { margin-top: var(--space-14); }
+.table + .section-heading { margin-top: var(--space-28); }
 
 .badge {
   font-family: var(--mono);

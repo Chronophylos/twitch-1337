@@ -11,7 +11,8 @@
 //!
 //! Auth tiers:
 //! - **Viewer** (allowlisted Twitch login): `/`, `/pings` (read), `/leaderboard`, `/flights`.
-//!   Read-only — non-GET/HEAD methods are rejected by `viewer_method_guard`.
+//!   Read-only — non-GET/HEAD methods are rejected by `viewer_method_guard`,
+//!   except `POST /flights/volanta`, which has the rights of `!vol track`.
 //! - **Mod** (broadcaster / hidden admins / Twitch moderators): pings mutations,
 //!   `/memory/{soul,lore,users,state}` CRUD, schedules, `/feedback`, `/aurora`, emotes.
 //! - **Owner** (bootstrap `[twitch].owner`): `/settings`, `/ai-profiles`, `/logs`.
@@ -205,6 +206,7 @@ pub fn build_router(state: WebState) -> Router {
         .merge(routes::leaderboard::router())
         .merge(routes::flights::viewer_router())
         .layer(axum::middleware::from_fn(auth::viewer_method_guard))
+        .merge(routes::flights::viewer_action_router())
         .route_layer(axum::middleware::from_fn_with_state(
             viewer_state.clone(),
             |s, c, r, n| auth::require_role(auth::role::Role::Viewer, s, c, r, n),

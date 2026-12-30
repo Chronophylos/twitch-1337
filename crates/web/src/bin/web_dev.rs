@@ -173,6 +173,8 @@ async fn fill_bot_fed_pages(
     };
     state.emote_tracker = Some(Arc::new(tracker));
 
+    fixtures::seed_volanta(state, scratch);
+
     let (tx, rx) = mpsc::channel(8);
     state.tracker_tx = Some(Arc::new(tx));
     Ok(rx)

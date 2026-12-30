@@ -4,34 +4,24 @@
 {% if let Some(msg) = flash %}<div class="flash">{{ msg }}</div>{% endif %}
 <div class="page-head">
   <div>
-    <h1>Flights <span class="count" id="flights-count">({{ flights.len() }})</span></h1>
+    <h1>Flights <span class="count" id="flights-count">({{ live.flights.len() }})</span></h1>
     <p class="page-sub">Currently tracked aircraft. Position data from
       <a href="https://adsb.fi/">adsb.fi</a>,
       <a href="https://flyitalyadsb.com/">FlyItalyADSB</a> (CC BY-SA 4.0) and
-      <a href="https://www.adsb.lol/">adsb.lol</a> (ODbL).</p>
+      <a href="https://www.adsb.lol/">adsb.lol</a> (ODbL). Times are Berlin time.
+      An owner with a ping also gets one when tracking ends without a landing.</p>
   </div>
 </div>
 
-<div class="table flights{% if is_mod %} with-act{% endif %}">
-  <div class="thead">
-    <div class="th col-id">ID</div>
-    <div class="th col-cs">Callsign</div>
-    <div class="th col-by">Owner</div>
-    <div class="th col-phase">Phase</div>
-    <div class="th col-alt">Altitude</div>
-    <div class="th col-gs">Speed</div>
-    <div class="th col-age">Seen</div>
-    {% if is_mod %}<div class="th col-act"></div>{% endif %}
-  </div>
-  {# Refreshes every 15s so "Seen" stays current; app.js skips polls while
-     the tab is hidden and the visibilitychange trigger catches up on return.
-     Disabled aviation can't come back without a restart, so it isn't polled. #}
-  <div id="flight-rows"{% if !aviation_disabled %} data-poll-visible
-       hx-get="/flights?partial=rows"
-       hx-trigger="every 15s, visibilitychange from:document"
-       hx-swap="innerHTML"{% endif %}>
-    {% let oob = false %}
-    {% include "flights/_rows.html" %}
-  </div>
+{# Refreshes every 15s so "Seen" stays current; app.js skips polls while
+   the tab is hidden and the visibilitychange trigger catches up on return.
+   Disabled aviation can't come back without a restart, so without Volanta
+   nothing is polled. #}
+<div id="flight-rows"{% if !live.aviation_disabled || live.volanta.is_some() %} data-poll-visible
+     hx-get="/flights?partial=rows"
+     hx-trigger="every 15s, visibilitychange from:document"
+     hx-swap="innerHTML"{% endif %}>
+  {% let oob = false %}
+  {% include "flights/_rows.html" %}
 </div>
 {% endblock %}

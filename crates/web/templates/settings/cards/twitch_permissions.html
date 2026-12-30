@@ -16,7 +16,7 @@
        "Twitch logins treated as mods for admin-only commands without requiring mod role. Stored by user ID, so a rename keeps the rights. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
        current.twitch.hidden_admins, defaults.twitch.hidden_admins) %}{% endcall %}
     {% call m::pill_row("twitch_permissions", self.knob("twitch.viewer_allowlist"),
-       "Twitch logins granted read-only dashboard access. Stored by user ID, so a rename keeps the access. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
+       "Twitch logins that may read the dashboard's pings, leaderboard and flights. They can also track Volanta pilots, which posts in chat. Stored by user ID, so a rename keeps the access. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",
        current.twitch.viewer_allowlist, defaults.twitch.viewer_allowlist) %}{% endcall %}
     {% call m::pill_row("twitch_permissions", self.knob("twitch.emote_usage_deny_list"),
        "Twitch logins whose emote usage is stored flagged and excluded from default usage queries. Stored by user ID, so a rename stays flagged. Press Enter or comma to add; paste multiple logins separated by commas, whitespace, or newlines.",

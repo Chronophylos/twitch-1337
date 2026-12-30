@@ -1,28 +1,53 @@
-{# Body of the flights table: polled by `#flight-rows` via `/flights?partial=rows`.
-   `oob: bool` adds the out-of-band heading count for the poll response. #}
-{% if aviation_disabled %}
+{# Both tables of the page: polled by `#flight-rows` via `/flights?partial=rows`
+   and swapped in after a Volanta toggle. Buttons carry an id, so htmx puts the
+   focus back on them. `oob: bool` adds the out-of-band heading count. #}
+<div class="table flights{% if is_mod %} with-act{% endif %}">
+  <div class="thead">
+    <div class="th">Flight</div>
+    <div class="th">Schedule</div>
+    <div class="th">Owner</div>
+    <div class="th">Phase</div>
+    <div class="th">Position</div>
+    <div class="th">Seen</div>
+    {% if is_mod %}<div class="th"></div>{% endif %}
+  </div>
+{% if live.aviation_disabled %}
   <div class="empty">Aviation tracking is disabled.</div>
-{% else if tracker_busy %}
+{% else if live.tracker_busy %}
   <div class="empty">Flight tracker busy — refresh to retry.</div>
-{% else if flights.is_empty() %}
+{% else if live.flights.is_empty() %}
   <div class="empty">No flights tracked right now.</div>
 {% else %}
   <div class="tbody">
-  {% for f in flights %}
+  {% for row in &live.flights %}
+    {% let f = &row.flight %}
     <div class="tr">
-      <div class="td col-id mono" data-label="ID">{{ f.identifier }}</div>
-      <div class="td col-cs mono" data-label="Callsign">{% match f.callsign %}{% when Some(v) %}{{ v }}{% when None %}—{% endmatch %}</div>
-      <div class="td col-by mono" data-label="Owner">{{ f.owner_login }}</div>
-      <div class="td col-phase mono" data-label="Phase">{{ f.phase }}</div>
-      <div class="td col-alt mono num" data-label="Altitude">{% match f.altitude_ft %}{% when Some(v) %}{{ v }} ft{% when None %}—{% endmatch %}</div>
-      <div class="td col-gs mono num" data-label="Speed">{% match f.ground_speed_kts %}{% when Some(v) %}{{ v }} kt{% when None %}—{% endmatch %}</div>
-      <div class="td col-age mono num" data-label="Seen">{% match f.last_seen_secs_ago %}{% when Some(v) %}{{ v }}s{% when None %}—{% endmatch %}</div>
+      <div class="td" data-label="Flight"><div>
+        <div class="mono">{{ f.identifier }}</div>
+        {% if f.callsign.is_none() %}<div class="muted">no callsign yet</div>{% endif %}
+      </div></div>
+      <div class="td" data-label="Schedule"><div>
+        {% if let Some(at) = row.departure %}<div>Departure <span class="mono">{{ at }}</span></div>{% endif %}
+        {% if let Some(note) = row.departure_note %}<div class="muted">{{ note }}</div>{% endif %}
+        {% if let Some(at) = row.arrival %}<div>{% if at.passed %}Arrival was due{% else %}Arrival about{% endif %} <span class="mono">{{ at.time }}</span></div>{% endif %}
+      </div></div>
+      <div class="td" data-label="Owner"><div>
+        <div class="mono">{{ f.owner_login }}</div>
+        <div class="muted">{{ row.ping }}</div>
+      </div></div>
+      <div class="td mono" data-label="Phase">{{ f.phase }}</div>
+      <div class="td mono" data-label="Position"><div>
+        {% if let Some(v) = f.altitude_ft %}<div>{{ v }} ft</div>{% endif %}
+        {% if let Some(v) = f.ground_speed_kts %}<div>{{ v }} kt</div>{% endif %}
+        {% if f.altitude_ft.is_none() && f.ground_speed_kts.is_none() %}—{% endif %}
+      </div></div>
+      <div class="td mono" data-label="Seen">{% match f.last_seen_secs_ago %}{% when Some(v) %}{{ v }}s{% when None %}—{% endmatch %}</div>
       {% if is_mod %}
       <div class="td col-act">
         <form method="post" action="/flights/delete" class="inline-form" data-confirm="Untrack {{ f.identifier }}?">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
           <input type="hidden" name="identifier" value="{{ f.identifier }}">
-          <button type="submit" class="row-act danger" title="Untrack">✕</button>
+          <button type="submit" id="untrack-{{ f.identifier }}" class="row-act danger" title="Untrack">✕</button>
         </form>
       </div>
       {% endif %}
@@ -30,6 +55,8 @@
   {% endfor %}
   </div>
 {% endif %}
+</div>
+{% include "flights/_volanta.html" %}
 {% if oob %}
-<span class="count" id="flights-count" hx-swap-oob="true">({{ flights.len() }})</span>
+<span class="count" id="flights-count" hx-swap-oob="true">({{ live.flights.len() }})</span>
 {% endif %}
