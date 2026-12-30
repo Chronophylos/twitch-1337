@@ -162,7 +162,7 @@ async fn schedules_create_toggle_delete() {
 
     // Declining the confirm keeps the schedule.
     let delete_form = "form[hx-post=\"/schedules/standup/delete\"]";
-    let delete_btn = format!("{delete_form} button.chip.danger");
+    let delete_btn = format!("{delete_form} button.danger");
     s.exec("window.confirm = (m) => { window.__e2ePrompt = m; return false; };")
         .await;
     s.click(&delete_btn).await;

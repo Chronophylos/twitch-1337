@@ -318,7 +318,7 @@ kbd {
 .page { max-width: var(--page-w); margin: 0 auto; }
 
 .page-head {
-  display: flex; align-items: flex-end; justify-content: space-between;
+  display: flex; align-items: center; justify-content: space-between;
   gap: var(--space-24); margin-bottom: var(--space-24);
 }
 .page-head h1 {
@@ -441,6 +441,15 @@ kbd {
   font-size: 12px;
 }
 
+/* Counts under a page title. */
+.stats {
+  display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-24);
+  margin: var(--space-12) 0 0;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.stats strong { font-family: var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+
 /* Stat strip */
 .stat-strip {
   display: grid;
@@ -451,14 +460,6 @@ kbd {
   background: var(--bg-1);
   margin-bottom: var(--space-16);
   overflow: hidden;
-}
-.stat-strip.three { grid-template-columns: repeat(3, 1fr); }
-.stat-strip.two { grid-template-columns: repeat(2, 1fr); }
-.stat-strip.two .stat-value {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
 }
 .stat {
   padding: var(--space-12) var(--space-16);
@@ -483,6 +484,11 @@ kbd {
 }
 .stat-unit { color: var(--fg-4); font-size: 14px; }
 
+/* Toolbar: list search, then filters and sort. */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12) var(--space-16); margin-bottom: var(--space-12); }
+.bar > .filters { flex: 1 1 600px; margin: 0; }
+.bar > .row-filter { width: 240px; margin: 0; }
+
 /* Filters */
 .filters {
   display: flex; align-items: center; gap: var(--space-6);
@@ -499,8 +505,8 @@ kbd {
   display: inline-flex; align-items: center; gap: var(--space-6);
   cursor: pointer;
 }
-/* Hover affordance only for interactive chips (<a>/<button>); data-only
-   <span> chips (e.g. schedule cards) must not fake clickability. */
+/* Hover affordance only for interactive chips (<a>/<button>); the
+   rest must not fake clickability. */
 .chip:where(a, button):hover { background: var(--bg-2); color: var(--fg); }
 .chip.active {
   background: var(--bg-2);
@@ -550,11 +556,32 @@ kbd {
 .table.emotes-catalog .thead, .table.emotes-catalog .tr {
   grid-template-columns: minmax(140px, 1fr) minmax(180px, 280px);
 }
-.table.emotes-audit .thead, .table.emotes-audit .tr {
-  grid-template-columns: 144px 90px minmax(184px, 1fr) minmax(120px, 180px) minmax(100px, 1fr) minmax(120px, 1fr) minmax(172px, 260px);
-}
-.table.emotes-usage .thead, .table.emotes-usage .tr {
-  grid-template-columns: 144px minmax(184px, 1fr) minmax(92px, 180px) minmax(100px, 1fr) 90px;
+/* Two lines per event, so ids and names fit beside each other at 1024px. */
+@media (min-width: 861px) {
+  .table.emotes-audit :is(.thead, .tr) {
+    grid-template-columns: 144px 80px minmax(256px, 1.4fr) minmax(0, 1fr);
+    column-gap: var(--space-16);
+    row-gap: 0;
+  }
+  .table.emotes-usage :is(.thead, .tr) {
+    grid-template-columns: 144px minmax(256px, 1.4fr) minmax(0, 1fr) 72px;
+    column-gap: var(--space-16);
+    row-gap: 0;
+  }
+  .table:is(.emotes-audit, .emotes-usage) :is(.th, .td) { grid-row: 1; padding-bottom: 0; overflow-wrap: anywhere; }
+  .table:is(.emotes-audit, .emotes-usage) .tr { padding-bottom: var(--space-8); }
+  .table.emotes-audit :nth-child(4):is(.th, .td) { grid-area: 2 / 3; }
+  .table.emotes-audit :nth-child(5):is(.th, .td) { grid-column: 4; }
+  .table.emotes-audit :nth-child(6):is(.th, .td) { grid-area: 2 / 4; }
+  .table.emotes-audit :nth-child(7):is(.th, .td) { grid-area: 2 / 1 / 3 / 3; }
+  .table.emotes-usage :nth-child(3):is(.th, .td) { grid-area: 2 / 2; }
+  .table.emotes-usage :nth-child(4):is(.th, .td) { grid-column: 3; }
+  .table.emotes-usage :nth-child(5):is(.th, .td) { grid-column: 4; }
+  .table.emotes-audit .td:nth-child(n + 4):not(:nth-child(5)),
+  .table.emotes-usage .td:nth-child(3) { padding-top: 0; font-size: 12px; color: var(--fg-3); }
+  /* In line with the name, past the picture. */
+  .table.emotes-audit .td:nth-child(4),
+  .table.emotes-usage .td:nth-child(3) { padding-left: 64px; }
 }
 .tr.row-gap { background: var(--bg-0); }
 .tr.row-flagged { background: oklch(0.22 0.04 25 / 0.35); }
@@ -917,13 +944,13 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
 .user-card:hover { border-color: var(--line-2); }
 .user-card-head {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-10);
 }
-.user-name { font-family: var(--mono); font-weight: 500; color: var(--fg); }
+.user-name { font-family: var(--mono); font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
 .user-id { font-family: var(--mono); font-size: 12px; color: var(--fg-4); }
-.user-updated { font-family: var(--mono); font-size: 12px; color: var(--fg-4); }
+.user-updated { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--fg-4); }
 .user-note {
   margin: var(--space-12) 0;
   color: var(--fg-2);
@@ -1937,7 +1964,7 @@ textarea.text-input {
 .schedule-card .card-footer {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-6);
+  gap: var(--space-4) var(--space-12);
   align-items: center;
 }
 .schedule-card .card-footer {
@@ -1947,45 +1974,15 @@ textarea.text-input {
 }
 .schedule-card .card-footer form { margin: 0; display: inline-flex; }
 
-.schedule-card .chip {
-  font-family: var(--mono);
-  font-size: 12px;
-  padding: var(--space-2) var(--space-10);
-  cursor: default;
-}
-.schedule-card .chip.trigger { color: var(--fg); border-color: var(--line-2); }
-.schedule-card .chip:is(.window, .next) { color: var(--fg); border-color: var(--line-2); }
-.schedule-card .chip.last,
-.schedule-card .chip.today  { color: var(--fg-3); }
-.schedule-card .chip:is(.edit-link, .danger) { font-family: var(--sans); }
-.schedule-card .chip.edit-link { cursor: pointer; }
-.schedule-card .chip.edit-link:hover { color: var(--fg); }
-.schedule-card .chip.danger {
-  cursor: pointer;
-  color: var(--danger);
-  border-color: oklch(0.7 0.16 25 / 0.3);
-}
-.schedule-card .chip.danger:hover { background: oklch(0.7 0.16 25 / 0.12); }
-.schedule-card .chip.warning {
-  color: var(--warn);
-  background: var(--warn-soft);
-  border-color: oklch(0.78 0.13 75 / 0.35);
-}
+.schedule-card .card-footer .link { padding: var(--space-4) 0; }
+/* Metadata as text; dots between the parts. */
+.meta { margin: 0; font-size: 13px; color: var(--fg-3); overflow-wrap: anywhere; }
+.meta > span + span::before { content: "\00b7\00a0"; color: var(--fg-4); }
+.meta.warning { color: var(--warn); }
 
-/* AI profiles reuse the schedule card shell and shared labels/chips/buttons,
+/* AI profiles reuse the schedule card shell and shared labels and buttons,
    with definition lists for connection metadata instead of metadata chips. */
 .ai-profile-card { min-width: 0; }
-.profile-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-10) var(--space-20);
-}
-.profile-badge {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
 .profile-model {
   display: flex;
   flex-direction: column;
@@ -2047,7 +2044,6 @@ textarea.text-input {
   overflow-wrap: anywhere;
 }
 .feedback-card .flash { margin: 0; }
-.feedback-card .feedback-hint { margin: 0; }
 .feedback-card .feedback-form { padding: var(--space-4) 0 0; }
 .feedback-form .feedback-fields {
   min-width: 0;
@@ -2055,14 +2051,14 @@ textarea.text-input {
   padding: 0;
   border: 0;
 }
-.feedback-form :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
+:is(.feedback-form, .schedule-form) :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
 .feedback-form [role="group"][aria-invalid="true"],
 .feedback-form [role="radiogroup"][aria-invalid="true"] {
   outline: 1px solid var(--danger);
   outline-offset: 2px;
   border-radius: var(--r-sm);
 }
-.feedback-form .field-error {
+:is(.feedback-form, .schedule-form) .field-error {
   margin: 0;
   color: var(--danger);
   font-size: 12px;
@@ -2467,21 +2463,20 @@ textarea.text-input {
 
   /* Stat strips: 2 columns here, 1 on narrow phones. Grid gap over the
      strip background draws the dividers in any arrangement. */
-  .stat-strip,
-  .stat-strip.three,
-  .stat-strip.two {
+  .stat-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1px;
     background: var(--line);
   }
   .stat { border-right: 0; background: var(--bg-1); min-width: 0; padding: var(--space-12) var(--space-16); }
-  .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .stat-value { font-size: 22px; }
 
   /* Tables become one card per row; each cell leads with its column label. */
   .table .thead { display: none; }
-  .table .tr { display: block; padding: var(--space-10) var(--space-16); }
+  /* Doubled class: beats the desktop columns of each table. */
+  .table.table .tr { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-8); padding: var(--space-10) var(--space-16); }
   .table .td {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: var(--space-8);
@@ -2498,7 +2493,19 @@ textarea.text-input {
     font-size: 12px;
     color: var(--fg-4);
   }
-  .table .col-act { justify-content: flex-end; }
+  .table .td:empty,
+  .phone-hide.td { display: none; }
+  /* The first cell names the row; its actions sit beside it. */
+  .table .td:first-child { grid-column: 1; }
+  .table .td.col-act { grid-area: 1 / 2; align-self: start; padding: 0; }
+  .table .td:first-child::before,
+  .table.pings .col-tpl::before,
+  .table.leaderboard .td::before { content: none; }
+  .table.pings .td::before { flex-basis: auto; }
+  .table.pings :is(.col-members, .col-by) * { font-size: 12px; }
+  .table.leaderboard.leaderboard .tr { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .table.leaderboard .td { grid-column: auto; }
+  .table.leaderboard .col-date { grid-column: 2 / -1; min-height: 0; font-size: 12px; color: var(--fg-3); }
   .table .tpl { white-space: normal; }
 
   .emote-filters .filter-field { flex: 1 1 100%; }
@@ -2565,9 +2572,7 @@ textarea.text-input {
 }
 
 @media (max-width: 340px) {
-  .stat-strip,
-  .stat-strip.three,
-  .stat-strip.two { grid-template-columns: minmax(0, 1fr); }
+  .stat-strip { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ====================== Memory: byte cap warning, Forget ====================== */
@@ -2665,7 +2670,9 @@ textarea.text-input {
   .cmdk-keys,
   .palette-foot { display: none; }
   .palette { margin-top: var(--space-12); }
-  .row-filter { width: 100%; }
+  .row-filter,
+  .bar > .row-filter { width: 100%; }
+  .bar > .filters { flex-basis: 100%; }
 }
 
 /* ─── Paged table footer ("Showing N of M" + Load more) ─────────────────── */

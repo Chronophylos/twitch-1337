@@ -276,12 +276,22 @@ fn meta_path_for(kind: &FileKind) -> String {
     format!("memories/{}", kind.relative_path().display())
 }
 
+/// What the conflict page, messages and a re-rendered editor call the file.
+fn title_for(kind: &FileKind) -> String {
+    match kind {
+        FileKind::Soul => "SOUL".to_owned(),
+        FileKind::Lore => "LORE".to_owned(),
+        FileKind::User { user_id } => format!("Character Sheet {user_id}"),
+        FileKind::Scratch { slug } => format!("Scratch note {slug}"),
+    }
+}
+
 fn subtitle_for_kind(kind: &FileKind) -> &'static str {
     match kind {
-        FileKind::Soul => "The bot's stable self-description. Read on every `!ai` turn.",
-        FileKind::Lore => "Channel-wide history and running threads.",
+        FileKind::Soul => "Who the bot is and how it speaks. Every !ai turn reads it.",
+        FileKind::Lore => "The shared history and running jokes of the chat.",
         FileKind::User { .. } => "One user's Character Sheet.",
-        FileKind::Scratch { .. } => "Ephemeral scratch note.",
+        FileKind::Scratch { .. } => "A note the bot keeps under this slug.",
     }
 }
 
@@ -316,14 +326,14 @@ fn note_excerpt(body: &str) -> String {
     line.chars().take(140).collect()
 }
 
-const SLUG_VALIDATION_MSG: &str = "must be 1-64 chars, [a-zA-Z0-9._-], not `new`/`delete`, no `..`";
+const SLUG_VALIDATION_MSG: &str = "The slug needs 1 to 64 characters: letters, digits, dots, dashes and underscores. It can't be \"new\" or \"delete\" or contain \"..\".";
 
 /// `..` is the security-critical case: without it a `/memory/scratch/..` URL would
 /// reach `read_kind` and could escape `memories/scratch/` to leak SOUL.md or
 /// LORE.md via the state viewer.
 fn slug_err() -> WebError {
     WebError::Validation {
-        field: "slug".into(),
+        field: "Slug".into(),
         msg: SLUG_VALIDATION_MSG.into(),
     }
 }
@@ -531,8 +541,8 @@ async fn view_user(
 ) -> Result<Response, WebError> {
     if !is_valid_user_id(&user_id) {
         return Err(WebError::Validation {
-            field: "user_id".into(),
-            msg: "must be numeric, 1-32 digits".into(),
+            field: "User id".into(),
+            msg: "must be a number with 1 to 32 digits".into(),
         });
     }
     let kind = FileKind::User {
@@ -597,8 +607,8 @@ async fn create_user(
     let user_id = form.user_id.trim();
     if !is_valid_user_id(user_id) {
         return Err(WebError::Validation {
-            field: "user_id".into(),
-            msg: "must be numeric, 1-32 digits".into(),
+            field: "User id".into(),
+            msg: "must be a number with 1 to 32 digits".into(),
         });
     }
     Ok(Redirect::to(&format!("/memory/users/{user_id}")).into_response())
@@ -849,6 +859,7 @@ async fn save_kind(
     }
     let current_page = nav_slug_for(&kind);
     let cancel_url = list_url_for(&kind);
+    let title = title_for(&kind);
     // Links are the one field where the textarea is authoritative rather than
     // preserve-on-empty: it round-trips the full list, so clearing it clears
     // them. Non-user kinds carry no links, so don't touch theirs.
@@ -860,7 +871,7 @@ async fn save_kind(
                 return render_with(
                     StatusCode::BAD_REQUEST,
                     &EditorTpl {
-                        title: &label,
+                        title: &title,
                         subtitle: subtitle_for_kind(&kind),
                         meta_path: meta_path_for(&kind),
                         body: &form.body,
@@ -872,7 +883,7 @@ async fn save_kind(
                         save_url: &redirect_to,
                         cancel_url,
                         delete_url: delete_url.as_deref(),
-                        error: Some(format!("links: {e}")),
+                        error: Some(format!("Links: {e}")),
                         user_login: &session.user_login,
                         user_avatar_url: session.avatar_url.as_deref(),
                         current_page,
@@ -925,7 +936,7 @@ async fn save_kind(
                 Some(new_mtime),
                 Some(form.body.len()),
             );
-            flash::set(cookies, &format!("{label} saved"));
+            flash::set(cookies, &format!("{title} saved."));
             // Saving an empty Watchlist deletes it.
             let target = if new_mtime == 0 {
                 cancel_url
@@ -958,8 +969,7 @@ async fn save_kind(
                 None,
             );
             Err(WebError::Conflict(Box::new(ConflictPayload {
-                kind: label,
-                id,
+                kind: title,
                 current_body,
                 current_mtime_display: fmt_mtime_ms(current_mtime),
                 current_mtime,
@@ -1011,7 +1021,7 @@ async fn save_kind(
             render_with(
                 StatusCode::BAD_REQUEST,
                 &EditorTpl {
-                    title: &label,
+                    title: &title,
                     subtitle: subtitle_for_kind(&kind),
                     meta_path: meta_path_for(&kind),
                     body: &form.body,
@@ -1096,8 +1106,8 @@ async fn save_user(
 ) -> Result<Response, WebError> {
     if !is_valid_user_id(&user_id) {
         return Err(WebError::Validation {
-            field: "user_id".into(),
-            msg: "must be numeric, 1-32 digits".into(),
+            field: "User id".into(),
+            msg: "must be a number with 1 to 32 digits".into(),
         });
     }
     let redirect = format!("/memory/users/{user_id}");
@@ -1197,7 +1207,7 @@ async fn create_scratch(
             &form.slug,
             &form.body,
             Some(format!(
-                "a scratch note named `{slug}` already exists; pick another slug or edit that note"
+                "A scratch note named `{slug}` already exists. Choose another slug or edit that note."
             )),
             cap,
             &csrf_hex,
@@ -1227,7 +1237,7 @@ async fn create_scratch(
                 None,
                 Some(form.body.len()),
             );
-            flash::set(&cookies, &format!("scratch `{slug}` created"));
+            flash::set(&cookies, &format!("Created scratch note `{slug}`."));
             Ok(Redirect::to(&format!("/memory/scratch/{slug}")).into_response())
         }
         Err(err) => {
@@ -1293,8 +1303,8 @@ fn render_scratch_create(
     render_with(
         status,
         &EditorTpl {
-            title: "new scratch note",
-            subtitle: "A persistent note keyed by slug.",
+            title: "New scratch note",
+            subtitle: "A note the bot keeps under a slug.",
             meta_path: "memories/scratch/<slug>.md".to_owned(),
             body,
             csrf: csrf_hex,
@@ -1366,7 +1376,7 @@ async fn delete_scratch(
         None,
         None,
     );
-    flash::set(&cookies, &format!("scratch `{slug}` deleted"));
+    flash::set(&cookies, &format!("Deleted scratch note `{slug}`."));
     Ok(Redirect::to("/memory/scratch").into_response())
 }
 
@@ -1385,8 +1395,8 @@ async fn forget_user(
     }
     if !is_valid_user_id(&user_id) {
         return Err(WebError::Validation {
-            field: "user_id".into(),
-            msg: "must be numeric, 1-32 digits".into(),
+            field: "User id".into(),
+            msg: "must be a number with 1 to 32 digits".into(),
         });
     }
     // Read the name first so the flash can still say who was forgotten.

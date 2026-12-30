@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% import "emotes/_image.html" as img %}
-{% block title %}Emote Meanings — Ɛ:3{% endblock %}
+{% block title %}Emote Meanings · Ɛ:3{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Emote Meanings <span class="count">({{ rows.len() }})</span></h1>
-    <p class="page-sub">Automatic German annotations from 7TV images and post-try-out channel usage. Saving a changed field marks it curated; automation never overwrites curated fields.</p>
+    <p class="page-sub">German descriptions, generated from the 7TV image and from how chat uses the emote after its try-out. A field you change becomes curated, and the generator leaves it alone.</p>
   </div>
   {% if is_owner %}
   <form method="post" action="/emotes/meanings/run">
@@ -23,10 +23,10 @@
     <input type="search" name="q" class="input" value="{{ query }}" placeholder="Emote name or id">
   </label>
   <label class="filter-field">
-    <span class="filter-label">Filter</span>
+    <span class="filter-label">Show</span>
     <select name="filter" class="input">
       <option value=""{% if filter.is_empty() %} selected{% endif %}>All</option>
-      <option value="no_row"{% if filter == "no_row" %} selected{% endif %}>No row</option>
+      <option value="no_row"{% if filter == "no_row" %} selected{% endif %}>Nothing generated yet</option>
       <option value="no_context"{% if filter == "no_context" %} selected{% endif %}>No chat context yet</option>
       <option value="curated"{% if filter == "curated" %} selected{% endif %}>Curated</option>
     </select>
@@ -37,7 +37,7 @@
 {% if tracker_disabled %}
   <div class="empty">Emote tracker is disabled.</div>
 {% else if load_failed %}
-  <div class="empty">Failed to load Emote Meanings.</div>
+  <div class="empty">The Emote Meanings could not be loaded.</div>
 {% else if rows.is_empty() %}
   <div class="empty">No Emote Meanings match these filters.</div>
 {% else %}
@@ -51,7 +51,7 @@
         <p class="meaning-id">{{ row.emote_id }}</p>
       </div>
     </header>
-    <p class="meaning-meta">Last generated: {{ row.generated_at }} · Post-window usage (30 days): {{ row.usage_count }}{% if !row.has_row %} <span class="badge">No row</span>{% endif %}</p>
+    <p class="meaning-meta">{% if row.has_row %}Last generated: {{ row.generated_at }}{% else %}Nothing generated yet{% endif %} · Uses in 30 days after the try-out: {{ row.usage_count }}</p>
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/edit">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {% for field in row.fields %}
@@ -65,7 +65,7 @@
 
       </div>
       {% endfor %}
-      <button class="btn primary" type="submit">Save changes</button>
+      <button class="btn" type="submit">Save changes</button>
     </form>
     <div class="meaning-actions">
     {%- for field in row.fields %}
@@ -80,7 +80,7 @@
     {%- if row.can_regenerate %}
     <form method="post" action="/emotes/meanings/{{ row.emote_id }}/regenerate">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="btn" type="submit">Regenerate uncurated fields</button>
+      <button class="btn" type="submit">Regenerate the automatic fields</button>
     </form>
     {%- endif -%}
     </div>

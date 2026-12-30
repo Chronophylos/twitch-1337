@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "_crumbs.html" as cr %}
-{% block title %}{{ title }} — Ɛ:3{% endblock %}
+{% block title %}{{ title }} · Ɛ:3{% endblock %}
 {# SOUL and LORE are their own crumb; sheets and scratch notes sit under their list. #}
 {% block crumbs %}{% if cancel_url == "/memory" %}{% call cr::trail(current_page) %}{% endcall %}{% else %}{% call cr::parents(current_page) %}{% endcall %}{% call cr::here(title) %}{% endcall %}{% endif %}{% endblock %}
 {% block content %}
@@ -21,16 +21,16 @@
     <div class="editor-meta">
       <span class="meta-tag mono">{{ meta_path }}</span>
       <span class="meta-dot"></span>
-      <span class="mono" title="mtime {{ mtime }}">{{ mtime_display }}</span>
+      <span class="mono">{{ mtime_display }}</span>
     </div>
     {% if show_user_fm %}
     <label class="editor-field">
       <span class="editor-field-label">Username</span>
-      <input type="text" class="editor-input" name="fm_username" value="{{ fm_username }}" placeholder="Twitch login — leave empty to preserve" autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="fm_username" value="{{ fm_username }}" placeholder="Twitch login, empty keeps the current one" autocomplete="off" spellcheck="false">
     </label>
     <label class="editor-field">
       <span class="editor-field-label">Display name</span>
-      <input type="text" class="editor-input" name="fm_display_name" value="{{ fm_display_name }}" placeholder="leave empty to preserve" autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="fm_display_name" value="{{ fm_display_name }}" placeholder="empty keeps the current one" autocomplete="off" spellcheck="false">
     </label>
     <label class="editor-field">
       <span class="editor-field-label">Links</span>
@@ -40,13 +40,13 @@
     {% if show_scratch_fm %}
     <label class="editor-field">
       <span class="editor-field-label">Created by</span>
-      <input type="text" class="editor-input" name="fm_created_by" value="{{ fm_created_by }}" placeholder="Twitch user id — leave empty to preserve" autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="fm_created_by" value="{{ fm_created_by }}" placeholder="Twitch user id, empty keeps the current one" autocomplete="off" spellcheck="false">
     </label>
     {% endif %}
-    {% if title == "new scratch note" %}
+    {% if title == "New scratch note" %}
     <label class="editor-field">
       <span class="editor-field-label">Slug</span>
-      <input type="text" class="editor-input" name="slug" value="{{ new_slug }}" placeholder="1-64 chars: a-z, 0-9, ._-" required autocomplete="off" spellcheck="false">
+      <input type="text" class="editor-input" name="slug" value="{{ new_slug }}" placeholder="1 to 64 characters: a-z, 0-9, . _ -" required autocomplete="off" spellcheck="false">
     </label>
     {% endif %}
     <textarea name="body" rows="22" spellcheck="false" data-byte-cap="{{ byte_cap }}">{{ body }}</textarea>

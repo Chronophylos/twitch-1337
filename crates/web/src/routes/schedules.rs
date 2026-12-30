@@ -2,11 +2,11 @@
 //!
 //! The list page renders a card-grid of all schedules plus an add/edit form.
 //! Add: `?new=true`. Edit: `?edit=<name>`. Validation errors re-render the
-//! list with per-row error attribution. A card's on/off toggle and delete
+//! list with the errors beside their form controls. A card's on/off toggle and delete
 //! answer htmx with just that card (nothing after a delete) plus an
 //! out-of-band stat strip; plain form posts get a flash + redirect.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use askama::Template;
@@ -22,22 +22,91 @@ use tower_cookies::Cookies;
 use twitch_1337_core::schedule::{
     Schedule, ScheduleRuntime, Trigger, WeekdaySet, parse_weekday, weekday_abbr,
 };
-use twitch_1337_core::settings::{Actor, SettingsError};
+use twitch_1337_core::settings::{Actor, FieldError, SettingsError};
 use twitch_1337_core::util::to_berlin;
 
 use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::{WebError, is_htmx};
 use crate::flash;
-use crate::routes::{humanize_delta, render};
+use crate::routes::{capitalize, humanize_delta, render};
 use crate::state::WebState;
 
-#[derive(Debug, Clone)]
-pub(crate) struct RowError {
-    pub row_index: usize,
-    pub row_name: String,
-    pub field: String,
-    pub message: String,
+/// Errors beside the form's controls, keyed by the control names of
+/// [`control`].
+#[derive(Default)]
+struct FormErrors(BTreeMap<&'static str, String>);
+
+impl FormErrors {
+    fn get(&self, control: &str) -> Option<&str> {
+        self.0.get(control).map(String::as_str)
+    }
+
+    fn any(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    fn push(&mut self, control: &'static str, message: &str) {
+        let text = self.0.entry(control).or_default();
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&sentence(message));
+    }
+}
+
+/// The form control an error belongs to and its label. `field` comes from
+/// [`ScheduleForm::try_into_schedule`] or from `settings::validation`,
+/// without the prefix.
+fn control(field: &str) -> Option<(&'static str, &'static str)> {
+    Some(match field {
+        "name" => ("name", "Name"),
+        "message" => ("message", "Message"),
+        "kind" => ("kind", "Trigger"),
+        "interval" | "interval_hours" | "interval_minutes" | "trigger.every" => {
+            ("interval", "Interval")
+        }
+        "interval_active_from" | "trigger.active_from" => ("interval_active_from", "Active from"),
+        "interval_active_to" | "trigger.active_to" => ("interval_active_to", "Active to"),
+        "interval_days" => ("interval_days", "Days"),
+        "calendar_at" => ("calendar_at", "Time"),
+        "calendar_days" => ("calendar_days", "Days"),
+        "start_date" => ("start_date", "First day"),
+        "end_date" => ("end_date", "Last day"),
+        _ => return None,
+    })
+}
+
+/// Validation messages are lowercase fragments; the form shows sentences.
+fn sentence(message: &str) -> String {
+    let mut text = capitalize(message);
+    if !text.ends_with('.') {
+        text.push('.');
+    }
+    text
+}
+
+/// An error of a saved schedule, for places without its form.
+fn schedule_error(rows: &[Schedule], error: &FieldError) -> String {
+    let (row, field) = split_row(&error.field);
+    let label = control(field).map_or(field, |(_, label)| label);
+    match row.and_then(|i| rows.get(i)) {
+        Some(row) => format!(
+            "Schedule {:?}, {label}: {}",
+            row.name,
+            sentence(&error.message)
+        ),
+        None => format!("{label}: {}", sentence(&error.message)),
+    }
+}
+
+/// `schedules[3].trigger.every` to `(Some(3), "trigger.every")`.
+fn split_row(field: &str) -> (Option<usize>, &str) {
+    field
+        .strip_prefix("schedules[")
+        .and_then(|rest| rest.split_once("]."))
+        .and_then(|(index, field)| Some((Some(index.parse().ok()?), field)))
+        .unwrap_or((None, field.strip_prefix("form.").unwrap_or(field)))
 }
 
 pub fn router() -> Router<WebState> {
@@ -63,7 +132,7 @@ struct CardView {
     ping: Option<String>,
     enabled: bool,
     trigger_label: String,
-    /// Human-rendered active-window label, e.g. "09:00–17:00".
+    /// Human-rendered active-window label, e.g. "09:00 to 17:00".
     schedule_window_label: Option<String>,
     last_fired_human: Option<String>,
     fires_today: u32,
@@ -140,8 +209,9 @@ struct ListTpl {
     /// rejected rename, which can be the name of another schedule.
     edit_target: Option<String>,
     new_form: Option<FormState>,
-    row_errors: Vec<RowError>,
-    global_errors: Vec<(String, String)>,
+    form_errors: FormErrors,
+    /// Errors with no control on the form, as sentences.
+    global_errors: Vec<String>,
     flash: Option<String>,
     csrf: String,
     user_login: String,
@@ -214,7 +284,7 @@ struct ScheduleForm {
 }
 
 impl ScheduleForm {
-    fn try_into_schedule(self) -> Result<Schedule, Vec<twitch_1337_core::settings::FieldError>> {
+    fn try_into_schedule(self) -> Result<Schedule, Vec<FieldError>> {
         let mut errs = Vec::new();
         let prefix = "form";
         let trigger = match self.kind.as_str() {
@@ -222,7 +292,7 @@ impl ScheduleForm {
                 let secs = match parse_interval(&self.interval_hours, &self.interval_minutes) {
                     Ok(secs) => secs,
                     Err((field, message)) => {
-                        errs.push(twitch_1337_core::settings::FieldError {
+                        errs.push(FieldError {
                             field: format!("{prefix}.{field}"),
                             message,
                         });
@@ -243,9 +313,9 @@ impl ScheduleForm {
                 let at = match parse_hhmm(&self.calendar_at) {
                     Some(v) => v,
                     None => {
-                        errs.push(twitch_1337_core::settings::FieldError {
+                        errs.push(FieldError {
                             field: format!("{prefix}.calendar_at"),
-                            message: format!("must be HH:MM (got {:?})", self.calendar_at),
+                            message: "must be a time such as 18:30".into(),
                         });
                         Time::MIN
                     }
@@ -254,9 +324,9 @@ impl ScheduleForm {
                 Trigger::Calendar { days, at }
             }
             other => {
-                errs.push(twitch_1337_core::settings::FieldError {
+                errs.push(FieldError {
                     field: format!("{prefix}.kind"),
-                    message: format!("unknown trigger kind {other:?}"),
+                    message: format!("must be interval or calendar (got {other:?})"),
                 });
                 Trigger::Calendar {
                     days: WeekdaySet::default(),
@@ -268,7 +338,7 @@ impl ScheduleForm {
         // turn into "no bound".
         let mut reject = |field: &str, value: &str, ok: bool, expected: &str| {
             if !ok {
-                errs.push(twitch_1337_core::settings::FieldError {
+                errs.push(FieldError {
                     field: format!("{prefix}.{field}"),
                     message: format!("must be {expected} (got {value:?})"),
                 });
@@ -279,7 +349,7 @@ impl ScheduleForm {
             ("end_date", &self.end_date),
         ] {
             let ok = value.trim().is_empty() || parse_date(value).is_some();
-            reject(field, value, ok, "a date, YYYY-MM-DD");
+            reject(field, value, ok, "a date such as 2026-12-31");
         }
         let (days_field, days) = if self.kind == "interval" {
             for (field, value) in [
@@ -287,7 +357,7 @@ impl ScheduleForm {
                 ("interval_active_to", &self.interval_active_to),
             ] {
                 let ok = value.trim().is_empty() || parse_hhmm(value).is_some();
-                reject(field, value, ok, "HH:MM");
+                reject(field, value, ok, "a time such as 18:30");
             }
             ("interval_days", &self.interval_days)
         } else {
@@ -341,20 +411,20 @@ fn parse_interval(hours: &str, minutes: &str) -> Result<u64, (&'static str, Stri
     let h = number(hours).ok_or_else(|| {
         (
             "interval_hours",
-            format!("must be a whole number (got {hours:?})"),
+            format!("hours must be a whole number (got {hours:?})"),
         )
     })?;
     let m = number(minutes).filter(|m| *m < 60).ok_or_else(|| {
         (
             "interval_minutes",
-            format!("must be 0–59 (got {minutes:?})"),
+            format!("minutes must be 0 to 59 (got {minutes:?})"),
         )
     })?;
     let secs = h.saturating_mul(3600).saturating_add(m * 60);
     if secs > twitch_1337_core::schedule::MAX_INTERVAL.as_secs() {
         return Err((
             "interval",
-            format!("must be at most 24 h (got {h} h {m} min)"),
+            format!("must be at most 24 hours (got {h} h {m} min)"),
         ));
     }
     Ok(secs)
@@ -412,7 +482,7 @@ async fn list(
         edit_form,
         edit_target: q.edit,
         new_form,
-        row_errors: Vec::new(),
+        form_errors: FormErrors::default(),
         global_errors: Vec::new(),
         flash: flash::take(&cookies),
         csrf: csrf::encode(&session.csrf_value),
@@ -476,9 +546,11 @@ fn trigger_human(t: &Trigger) -> (String, Option<String>) {
                 main.push_str(&format!(" · {}", weekdays_short(days)));
             }
             let window = match (active_from, active_to) {
-                (Some(f), Some(t2)) => {
-                    Some(format!("{}–{}", f.strftime("%H:%M"), t2.strftime("%H:%M")))
-                }
+                (Some(f), Some(t2)) => Some(format!(
+                    "{} to {}",
+                    f.strftime("%H:%M"),
+                    t2.strftime("%H:%M")
+                )),
                 _ => None,
             };
             (main, window)
@@ -673,20 +745,20 @@ async fn delete(
         .settings_store
         .apply_with(mutate, actor_of(&session))
         .await
-        .map_err(card_action_error)?;
+        .map_err(|e| card_action_error(&state.settings.load().schedules, e))?;
     render(&swap_tpl(&state, &session, None).await)
 }
 
 /// A card button has no form to re-open; the toast carries the reason.
-fn card_action_error(error: SettingsError) -> WebError {
+fn card_action_error(rows: &[Schedule], error: SettingsError) -> WebError {
     match error {
         SettingsError::Validation(errs) => WebError::Validation {
-            field: "schedules".into(),
+            field: "Not saved".into(),
             msg: errs
                 .iter()
-                .map(|e| format!("{}: {}", e.field, e.message))
+                .map(|e| schedule_error(rows, e))
                 .collect::<Vec<_>>()
-                .join("; "),
+                .join(" "),
         },
         e => WebError::Internal(eyre::eyre!("settings apply: {e}")),
     }
@@ -734,7 +806,7 @@ async fn toggle(
         Err(SettingsError::RowGone(_)) => {
             format!("\"{name}\" was deleted or renamed in the meantime.")
         }
-        Err(e) => return Err(card_action_error(e)),
+        Err(e) => return Err(card_action_error(&state.settings.load().schedules, e)),
     };
     if !is_htmx(&headers) {
         flash::set(&cookies, &flash_msg);
@@ -780,7 +852,7 @@ async fn apply_or_rerender(
         }
         Err(SettingsError::RowGone(name)) => {
             // Nothing left to overwrite. Keep the input in the "new schedule" form.
-            let gone = twitch_1337_core::settings::FieldError {
+            let gone = FieldError {
                 field: "name".into(),
                 message: format!(
                     "\"{name}\" was deleted or renamed in the meantime. Submit again to add this as a new schedule."
@@ -801,37 +873,34 @@ async fn apply_or_rerender(
 fn render_validation(
     session: &Session,
     rows: Vec<Schedule>,
-    errs: Vec<twitch_1337_core::settings::FieldError>,
+    errs: Vec<FieldError>,
     edit_on_error: Option<String>,
     submitted: Option<FormState>,
 ) -> Result<Response, WebError> {
-    let mut row_errors: Vec<RowError> = Vec::new();
-    let mut global_errors: Vec<(String, String)> = Vec::new();
-    for e in errs {
-        if let Some(rest) = e.field.strip_prefix("schedules[")
-            && let Some(end) = rest.find(']')
-        {
-            let idx_str = &rest[..end];
-            if let Ok(idx) = idx_str.parse::<usize>() {
-                let field_name = rest.get(end + 2..).unwrap_or("").to_owned();
-                if let Some(row) = rows.get(idx) {
-                    row_errors.push(RowError {
-                        row_index: idx,
-                        row_name: row.name.clone(),
-                        field: field_name,
-                        message: e.message,
-                    });
-                    continue;
-                }
-                // Index past the persisted rows = the just-submitted row that
-                // failed store validation and was never saved (e.g. a
-                // duplicate name on create). It has no card, so attribute it to
-                // the form rather than a phantom row that doesn't exist.
-                global_errors.push((field_name, e.message));
-                continue;
+    // The submitted row: the one being edited, or the index past the saved
+    // rows for a new one.
+    let own_index = edit_on_error
+        .as_ref()
+        .and_then(|name| rows.iter().position(|r| r.name == *name))
+        .unwrap_or(rows.len());
+    let mut form_errors = FormErrors::default();
+    let mut global_errors = Vec::new();
+    for error in errs {
+        let (row, field) = split_row(&error.field);
+        // A name used twice is reported on whichever row comes later, but the
+        // name to change is the submitted one.
+        let own = row.is_none_or(|i| {
+            i == own_index
+                || field == "name"
+                    && rows.get(i).map(|r| r.name.as_str())
+                        == submitted.as_ref().map(|form| form.name.as_str())
+        });
+        match control(field) {
+            Some((control, _)) if own && submitted.is_some() => {
+                form_errors.push(control, &error.message);
             }
+            _ => global_errors.push(schedule_error(&rows, &error)),
         }
-        global_errors.push((e.field, e.message));
     }
     // Rebuild card grid from the passed-in rows so the user can see existing
     // schedules alongside the error.
@@ -866,7 +935,7 @@ fn render_validation(
         edit_form,
         edit_target,
         new_form,
-        row_errors,
+        form_errors,
         global_errors,
         flash: None,
         csrf: csrf::encode(&session.csrf_value),

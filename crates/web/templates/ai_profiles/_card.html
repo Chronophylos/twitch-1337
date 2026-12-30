@@ -3,29 +3,23 @@
   <header class="card-head">
     <span class="card-title">{{ card.name }}</span>
   </header>
-  <div class="profile-badges" aria-label="Profile classification">
-    <div class="profile-badge">
-      <span class="field-label">Kind</span>
-      {% if card.kind == "decision" %}
-        <span class="chip trigger">Decision</span>
-      {% else %}
-        <span class="chip window">Chat</span>
-      {% endif %}
-    </div>
-    <div class="profile-badge">
-      <span class="field-label">Provider</span>
-      <span class="chip trigger">{{ card.provider_label }}</span>
-    </div>
-  </div>
   <div class="profile-model">
     <span class="field-label">Model</span>
     {% if card.model.trim().is_empty() %}
-      <span class="chip warning">No model configured</span>
+      <span class="meta warning">No model configured</span>
     {% else %}
       <code class="profile-model-value">{{ card.model }}</code>
     {% endif %}
   </div>
   <dl class="profile-details">
+    <div class="profile-detail">
+      <dt class="field-label">Kind</dt>
+      <dd>{% if card.kind == "decision" %}Decision{% else %}Chat{% endif %}</dd>
+    </div>
+    <div class="profile-detail">
+      <dt class="field-label">Provider</dt>
+      <dd>{{ card.provider_label }}</dd>
+    </div>
     {% if let Some(base_url) = card.base_url.as_ref() %}
       <div class="profile-detail profile-detail-wide">
         <dt class="field-label">Base URL</dt>
@@ -61,16 +55,11 @@
       </div>
     {% endif %}
   </dl>
-  <div class="card-badges" aria-label="Profile assignments">
-    {% if card.assignments.is_empty() %}
-      <span class="chip last">Not assigned</span>
-    {% else %}
-      <span class="chip last">Used by</span>
-      {% for assignment in card.assignments %}
-        <a class="chip edit-link" href="/settings#{{ assignment.settings_anchor }}">{{ assignment.label }}</a>
-      {% endfor %}
+  <p class="meta">
+    {% if card.assignments.is_empty() %}Not assigned{% else %}Used by
+      {% for assignment in card.assignments %}<a class="link" href="/settings#{{ assignment.settings_anchor }}">{{ assignment.label }}</a>{% if !loop.last %}, {% endif %}{% endfor %}
     {% endif %}
-  </div>
+  </p>
   <footer class="card-footer profile-actions">
     <a class="btn" href="/ai-profiles?edit={{ card.name|urlencode_strict }}">Edit</a>
     <form method="post" action="/ai-profiles/{{ card.name|urlencode_strict }}/delete"

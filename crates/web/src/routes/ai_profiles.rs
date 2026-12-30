@@ -36,7 +36,7 @@ use crate::auth::csrf;
 use crate::auth::session::Session;
 use crate::error::WebError;
 use crate::flash;
-use crate::routes::render;
+use crate::routes::{capitalize, render};
 use crate::state::WebState;
 
 /// Inline errors for the profile form, one slot per control. A slot is
@@ -221,14 +221,6 @@ fn classify_errors(
         });
     }
     out
-}
-
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 pub fn router() -> Router<WebState> {

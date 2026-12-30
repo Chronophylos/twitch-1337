@@ -48,6 +48,15 @@ pub(crate) fn initial_of(name: &str) -> String {
         .unwrap_or_else(|| "?".to_owned())
 }
 
+/// `s` with its first character in upper case.
+pub(crate) fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 /// Compact past-relative label (`42s ago`, `5m ago`, `3h ago`, `2d ago`) for
 /// last-fired columns.
 pub(crate) fn humanize_delta(d: jiff::SignedDuration) -> String {

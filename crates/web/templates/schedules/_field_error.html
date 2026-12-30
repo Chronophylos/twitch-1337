@@ -1,0 +1,4 @@
+{# The error of one form control: `attrs` inside its tag, `text` below it. #}
+{% macro attrs(errors, control) %}{% if errors.get(control).is_some() %} aria-invalid="true" aria-describedby="schedule-{{ control }}-error" autofocus{% endif %}{% endmacro %}
+
+{% macro text(errors, control) %}{% if let Some(msg) = errors.get(control) %}<p class="field-error" id="schedule-{{ control }}-error">{{ msg }}</p>{% endif %}{% endmacro %}

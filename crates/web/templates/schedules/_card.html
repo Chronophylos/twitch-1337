@@ -14,30 +14,24 @@
     </form>
   </header>
   <p class="card-message">{{ card.message }}</p>
-  <div class="card-badges">
-    <span class="chip trigger">{{ card.trigger_label }}</span>
-    {% if let Some(p) = card.ping.as_ref() %}
-      <span class="chip">!{{ p }}</span>
-    {% endif %}
-    {% if let Some(w) = card.schedule_window_label.as_ref() %}
-      <span class="chip window">{{ w }}</span>
-    {% endif %}
-  </div>
+  <p class="meta">
+    <span>{{ card.trigger_label }}</span>
+    {% if let Some(w) = card.schedule_window_label.as_ref() %}<span>{{ w }}</span>{% endif %}
+    {% if let Some(p) = card.ping.as_ref() %}<span>with !{{ p }}</span>{% endif %}
+  </p>
+  <p class="meta">
+    {% if let Some(n) = card.next_fire_human.as_ref() %}<span>Next {{ n }}</span>{% endif %}
+    {% if let Some(last) = card.last_fired_human.as_ref() %}<span>Last {{ last }}</span>{% endif %}
+    <span>{{ card.fires_today }} today</span>
+  </p>
   <footer class="card-footer">
-    {% if let Some(n) = card.next_fire_human.as_ref() %}
-      <span class="chip next">Next {{ n }}</span>
-    {% endif %}
-    {% if let Some(last) = card.last_fired_human.as_ref() %}
-      <span class="chip last">{{ last }}</span>
-    {% endif %}
-    <span class="chip today">{{ card.fires_today }} today</span>
-    <a class="chip edit-link" href="/schedules?edit={{ card.name|urlencode_strict }}">Edit</a>
+    <a class="link" href="/schedules?edit={{ card.name|urlencode_strict }}">Edit</a>
     <form method="post" action="/schedules/{{ card.name|urlencode_strict }}/delete"
           hx-post="/schedules/{{ card.name|urlencode_strict }}/delete"
           hx-target="closest .schedule-card" hx-swap="outerHTML"
           hx-confirm="Delete schedule “{{ card.name }}”?">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="chip danger" type="submit">Delete</button>
+      <button class="link danger" type="submit">Delete</button>
     </form>
   </footer>
 </article>

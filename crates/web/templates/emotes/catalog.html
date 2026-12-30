@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% import "emotes/_image.html" as img %}
-{% block title %}Emotes — Ɛ:3{% endblock %}
+{% block title %}Emotes · Ɛ:3{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Emotes <span class="count">({{ rows.len() }})</span></h1>
-    <p class="page-sub">Active 7TV emotes on the channel set.</p>
+    <p class="page-sub">The 7TV emotes that are active in the channel.</p>
   </div>
 </div>
 
@@ -21,9 +21,9 @@
   {% if tracker_disabled %}
     <div class="empty">Emote tracker is disabled.</div>
   {% else if load_failed %}
-    <div class="empty">Failed to load emote catalog.</div>
+    <div class="empty">The emotes could not be loaded.</div>
   {% else if rows.is_empty() %}
-    <div class="empty">No active emotes in the catalog yet.</div>
+    <div class="empty">No active emotes yet.</div>
   {% else %}
     <div class="tbody">
     {% for row in rows %}

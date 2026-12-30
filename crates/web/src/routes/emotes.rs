@@ -29,7 +29,7 @@ use crate::auth::session::Session;
 use crate::error::{WebError, is_htmx};
 use crate::flash;
 use crate::nav;
-use crate::routes::{render, vary_hx};
+use crate::routes::{capitalize, render, vary_hx};
 use crate::state::WebState;
 
 /// CDN folder with an emote's images, for the `emote_image` macro.
@@ -751,7 +751,7 @@ struct UnlockMeaningForm {
 
 fn dashboard_text(field: MeaningField, value: &str) -> Result<Option<String>, WebError> {
     validate_meaning_text(field, value).map_err(|error| WebError::Validation {
-        field: field.as_str().into(),
+        field: capitalize(field.as_str()),
         msg: match error {
             twitch_1337_core::emote_tracker::MeaningTextError::EmptyAppearance => {
                 "must not be empty".into()
@@ -780,7 +780,7 @@ async fn edit_meaning(
         .emote_tracker
         .as_ref()
         .ok_or_else(|| WebError::Validation {
-            field: "emote_tracker".into(),
+            field: "Emote tracker".into(),
             msg: "is disabled".into(),
         })?;
     let existing = tracker.get_emote_meaning(&emote_id).await?;
@@ -812,11 +812,14 @@ async fn edit_meaning(
         )
         .await?
     {
-        Ok(()) => flash::set(&cookies, "Emote Meaning saved; changed fields are curated."),
+        Ok(()) => flash::set(
+            &cookies,
+            "Emote Meaning saved. The changed fields are now curated.",
+        ),
         Err(MeaningEditError::MissingAppearance) => {
             return Err(WebError::Validation {
-                field: "appearance".into(),
-                msg: "is required for a new row".into(),
+                field: "Appearance".into(),
+                msg: "must be filled in before the first save".into(),
             });
         }
         Err(MeaningEditError::Db(error)) => return Err(WebError::Internal(error.into())),
@@ -842,11 +845,14 @@ async fn unlock_meaning(
         .emote_tracker
         .as_ref()
         .ok_or_else(|| WebError::Validation {
-            field: "emote_tracker".into(),
+            field: "Emote tracker".into(),
             msg: "is disabled".into(),
         })?;
     if tracker.unlock_meaning_field(&emote_id, field).await? {
-        flash::set(&cookies, "Field unlocked for automation.");
+        flash::set(
+            &cookies,
+            "Field unlocked. The generator may change it again.",
+        );
     }
     Ok(Redirect::to("/emotes/meanings").into_response())
 }
@@ -865,7 +871,7 @@ async fn regenerate_meaning(
         .emote_tracker
         .as_ref()
         .ok_or_else(|| WebError::Validation {
-            field: "emote_tracker".into(),
+            field: "Emote tracker".into(),
             msg: "is disabled".into(),
         })?;
     let catalog_name = tracker.get_emote(&emote_id).await?.map(|emote| emote.name);

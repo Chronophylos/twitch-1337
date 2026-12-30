@@ -1,6 +1,7 @@
-{% macro nav_item(slug, href, label) %}
+{# `palette` names the page in the jump palette, where the group heading is missing. #}
+{% macro nav_item(slug, href, label, palette = "") %}
 <li{% if current_page == slug %} class="active"{% endif %}>
-  <a class="nav-item" href="{{ href }}"{% if current_page == slug %} aria-current="page"{% endif %}>{{ label }}</a>
+  <a class="nav-item" href="{{ href }}"{% if current_page == slug %} aria-current="page"{% endif %}{% if !palette.is_empty() %} data-palette-label="{{ palette }}"{% endif %}>{{ label }}</a>
 </li>
 {% endmacro %}
 
@@ -43,9 +44,9 @@
       <div class="nav-group-label">Emotes</div>
       <ul class="nav-list">
         {% call nav_item("emotes", "/emotes", "Emotes") %}{% endcall %}
-        {% call nav_item("emotes_audit", "/emotes/audit", "Emote audit") %}{% endcall %}
-        {% call nav_item("emotes_usage", "/emotes/usage", "Emote usage") %}{% endcall %}
-        {% call nav_item("emotes_meanings", "/emotes/meanings", "Emote meanings") %}{% endcall %}
+        {% call nav_item("emotes_audit", "/emotes/audit", "Audit", "Emote audit") %}{% endcall %}
+        {% call nav_item("emotes_usage", "/emotes/usage", "Usage", "Emote usage") %}{% endcall %}
+        {% call nav_item("emotes_meanings", "/emotes/meanings", "Meanings", "Emote Meanings") %}{% endcall %}
       </ul>
     </div>
 

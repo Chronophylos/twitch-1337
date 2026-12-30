@@ -161,7 +161,7 @@ impl Settings {
             if !sc.name.trim().is_empty() && !seen_names.insert(sc.name.trim()) {
                 errs.push(FieldError {
                     field: format!("{prefix}.name"),
-                    message: format!("duplicate name {:?}", sc.name.trim()),
+                    message: format!("another schedule is already named {:?}", sc.name.trim()),
                 });
             }
         }
@@ -714,7 +714,7 @@ fn validate_schedule_saves(schedules: &[crate::schedule::Schedule], errs: &mut V
         {
             errs.push(FieldError {
                 field: format!("schedules[{idx}].trigger.every"),
-                message: format!("must be at most 24 h (got {}s)", every.as_secs()),
+                message: "must be at most 24 hours".into(),
             });
         }
         if !sc.trigger.has_slot_in_window() {

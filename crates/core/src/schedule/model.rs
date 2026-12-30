@@ -51,7 +51,7 @@ impl Schedule {
             errs.push(FieldError {
                 field: format!("{prefix}.name"),
                 message: format!(
-                    "must not contain URL-reserved, whitespace, quote, or control characters {bad:?}"
+                    "must not contain spaces, quotes, control characters or any of / ? # % & + = (found {bad:?})"
                 ),
             });
         }
@@ -77,17 +77,17 @@ impl Schedule {
                 if every.as_secs() < 60 {
                     errs.push(FieldError {
                         field: format!("{prefix}.trigger.every"),
-                        message: format!("must be ≥ 1 minute (got {}s)", every.as_secs()),
+                        message: "must be at least 1 minute".into(),
                     });
                 }
                 match (active_from, active_to) {
                     (Some(_), None) => errs.push(FieldError {
                         field: format!("{prefix}.trigger.active_to"),
-                        message: "must be set when active_from is set".into(),
+                        message: "must be set too, or leave both times empty".into(),
                     }),
                     (None, Some(_)) => errs.push(FieldError {
                         field: format!("{prefix}.trigger.active_from"),
-                        message: "must be set when active_to is set".into(),
+                        message: "must be set too, or leave both times empty".into(),
                     }),
                     _ => {}
                 }
@@ -99,7 +99,7 @@ impl Schedule {
         {
             errs.push(FieldError {
                 field: format!("{prefix}.end_date"),
-                message: format!("must be ≥ start_date (start={s}, end={e})"),
+                message: format!("must not be before the first day ({s})"),
             });
         }
         errs
