@@ -54,6 +54,12 @@
         <dd>{{ tier }}</dd>
       </div>
     {% endif %}
+    {% if card.view_images %}
+      <div class="profile-detail">
+        <dt class="field-label">Images</dt>
+        <dd>Model can view them</dd>
+      </div>
+    {% endif %}
   </dl>
   <div class="card-badges" aria-label="Profile assignments">
     {% if card.assignments.is_empty() %}

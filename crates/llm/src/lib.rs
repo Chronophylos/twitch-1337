@@ -11,14 +11,15 @@ mod usage;
 mod util;
 
 pub use agent::{
-    AgentOpts, AgentOutcome, TOOL_BUDGET_EXHAUSTED, ToolExecutor, execute_tool, run_agent,
+    AgentOpts, AgentOutcome, IMAGE_REFUSED, TOOL_BUDGET_EXHAUSTED, ToolExecutor, execute_tool,
+    run_agent,
 };
 pub use client::LlmClient;
 pub use error::{LlmError, Result};
 pub use openai::OpenAiClient;
 pub use types::{
     ChatCompletionRequest, Message, Role, ToolArgsError, ToolCall, ToolCallRound,
-    ToolChatCompletionRequest, ToolChatCompletionResponse, ToolDefinition, ToolResultMessage,
-    TraceIds,
+    ToolChatCompletionRequest, ToolChatCompletionResponse, ToolDefinition, ToolImage,
+    ToolResultMessage, TraceIds,
 };
 pub use usage::{TokenUsage, set_usage_hook};

@@ -42,6 +42,28 @@ pub fn detect(content_type_header: &str, leading_bytes: &[u8]) -> Option<Bucket>
     bucket_from_media_type(kind.mime_type())
 }
 
+/// The type of an image that every supported provider can show to a model:
+/// PNG, JPEG or WebP, by its bytes alone. `None` for the rest: Gemini takes no
+/// GIF, and of an animation a model sees one frame at most.
+pub fn viewable_image_type(bytes: &[u8]) -> Option<&'static str> {
+    let mime = infer::get(bytes)?.mime_type();
+    let still = match mime {
+        "image/jpeg" => true,
+        // An animated PNG has an `acTL` chunk before its image data.
+        "image/png" => {
+            let mut names = bytes.windows(4).filter(|w| *w == b"acTL" || *w == b"IDAT");
+            names.next().is_none_or(|name| name == b"IDAT")
+        }
+        // The animation flag of an extended header.
+        "image/webp" => {
+            bytes.get(12..16) != Some(b"VP8X")
+                || bytes.get(20).is_none_or(|flags| flags & 0x02 == 0)
+        }
+        _ => false,
+    };
+    still.then_some(mime)
+}
+
 fn bucket_from_media_type(mime: &str) -> Option<Bucket> {
     match mime {
         "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif" => {
@@ -63,6 +85,28 @@ fn bucket_from_media_type(mime: &str) -> Option<Bucket> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_still_png_jpeg_and_webp_are_viewable() {
+        let webp = |flags: u8| [b"RIFF\x1a\0\0\0WEBPVP8X\x0a\0\0\0".as_slice(), &[flags]].concat();
+        for (bytes, expected) in [
+            (b"\x89PNG\r\n\x1a\n".to_vec(), Some("image/png")),
+            (
+                b"\x89PNG\r\n\x1a\n....IHDR....IDAT..acTL".to_vec(),
+                Some("image/png"),
+            ),
+            (b"\x89PNG\r\n\x1a\n....IHDR....acTL....IDAT".to_vec(), None),
+            (vec![0xFF, 0xD8, 0xFF, 0xE0], Some("image/jpeg")),
+            (b"RIFF\x1a\0\0\0WEBPVP8 ".to_vec(), Some("image/webp")),
+            (webp(0x10), Some("image/webp")),
+            (webp(0x12), None),
+            (b"GIF89a\x01\0\x01\0".to_vec(), None),
+            (b"<svg xmlns=\"http://www.w3.org/2000/svg\">".to_vec(), None),
+            (b"<html>".to_vec(), None),
+        ] {
+            assert_eq!(viewable_image_type(&bytes), expected, "{bytes:?}");
+        }
+    }
 
     #[test]
     fn header_first_then_magic_bytes() {

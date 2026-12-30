@@ -173,9 +173,58 @@ pub(crate) fn truncate_for_echo(s: &str, max_chars: usize) -> String {
     format!("{}… ({} more chars)", &s[..cutoff], total - max_chars)
 }
 
+/// `text` with base64 data cut out: whatever follows `;base64,`, and any run
+/// too long to be a word or a URL path. For logs, and for provider errors that
+/// quote the request.
+pub(crate) fn without_base64(text: &str) -> String {
+    const LONGEST_KEPT: usize = 256;
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        // The backslash is for `/` escaped as `\/`.
+        let run = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "+/=\\".contains(c)))
+            .unwrap_or(rest.len());
+        if run > LONGEST_KEPT || (run > 0 && out.ends_with(";base64,")) {
+            out.push_str("[base64 data]");
+        } else {
+            out.push_str(&rest[..run]);
+        }
+        let mut chars = rest[run..].chars();
+        out.extend(chars.next());
+        rest = chars.as_str();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::truncate_for_echo;
+    use super::{truncate_for_echo, without_base64};
+
+    #[test]
+    fn base64_is_cut_out_of_quoted_requests() {
+        let long = "iVBORw0KGgo+/A".repeat(40);
+        for (text, want) in [
+            (
+                format!(r#"{{"url":"data:image/png;base64,{long}=="}}"#),
+                r#"{"url":"data:image/png;base64,[base64 data]"}"#,
+            ),
+            (
+                "input 'data:image/png;base64,iVBO...' is not valid".to_owned(),
+                "input 'data:image/png;base64,[base64 data]...' is not valid",
+            ),
+            (
+                format!("bad image: {}", long.replace('/', "\\/")),
+                "bad image: [base64 data]",
+            ),
+            (
+                "Größe: https://example.com/a/b?c=d".to_owned(),
+                "Größe: https://example.com/a/b?c=d",
+            ),
+        ] {
+            assert_eq!(without_base64(&text), want);
+        }
+    }
 
     #[test]
     fn truncate_for_echo_cuts_on_char_boundaries() {

@@ -89,6 +89,10 @@ pub struct AiProfile {
     pub service_tier: Option<String>,
     #[serde(default)]
     pub kind: ProfileKind,
+    /// The model accepts image input, so Aurora or Grok on this profile get an
+    /// image from `read_url` itself instead of the media model's description.
+    #[serde(default)]
+    pub view_images: bool,
 }
 
 impl Default for AiProfile {
@@ -103,6 +107,7 @@ impl Default for AiProfile {
             reasoning_effort: None,
             service_tier: None,
             kind: ProfileKind::Chat,
+            view_images: false,
         }
     }
 }

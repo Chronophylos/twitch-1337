@@ -2182,7 +2182,8 @@ textarea.text-input {
   font-size: 12.5px;
   color: var(--fg-3);
 }
-.schedule-form .row > label:has(> input[type="checkbox"]) {
+.schedule-form .row > label:has(> input[type="checkbox"]),
+.profile-form .row > label:has(> input[type="checkbox"]) {
   flex-direction: row;
   align-items: center;
   gap: var(--space-8);
@@ -2313,6 +2314,7 @@ textarea.text-input {
   padding: var(--space-6) 0;
   border: 0;
 }
+.profile-form .row[hidden] { display: none; }
 .profile-form .row label {
   display: flex;
   flex-direction: column;

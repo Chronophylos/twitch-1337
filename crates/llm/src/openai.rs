@@ -8,13 +8,13 @@ use twitch_1337_outbound::{JsonError, SendTraced as _, TracedResponse};
 use crate::client::LlmClient;
 use crate::error::{LlmError, Result};
 use crate::types::{
-    ChatCompletionRequest, ToolArgsError, ToolCall, ToolChatCompletionRequest,
-    ToolChatCompletionResponse, TraceIds,
+    ChatCompletionRequest, Message, Role, ToolArgsError, ToolCall, ToolCallRound,
+    ToolChatCompletionRequest, ToolChatCompletionResponse, TraceIds,
 };
 use crate::usage::TokenUsage;
 use crate::util::{
     ChatOutcome, record_completion, record_prompt, reported_usage, tool_response_text,
-    truncate_for_echo,
+    truncate_for_echo, without_base64,
 };
 
 // --- Internal serde types for OpenAI-compatible API ---
@@ -101,10 +101,33 @@ struct ApiFunction {
     parameters: serde_json::Value,
 }
 
-#[derive(Debug, Serialize)]
-struct ApiToolRequest {
+#[derive(Serialize)]
+#[serde(untagged)]
+enum WireMessage<'a> {
+    Json(serde_json::Value),
+    /// Borrows the image data, which can be megabytes.
+    Parts {
+        role: Role,
+        content: Vec<ContentPart<'a>>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ContentPart<'a> {
+    Text { text: &'a str },
+    ImageUrl { image_url: ImageUrl<'a> },
+}
+
+#[derive(Serialize)]
+struct ImageUrl<'a> {
+    url: &'a str,
+}
+
+#[derive(Serialize)]
+struct ApiToolRequest<'a> {
     model: String,
-    messages: Vec<serde_json::Value>,
+    messages: Vec<WireMessage<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<ApiTool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -159,20 +182,22 @@ struct ApiToolResponse {
 /// Per the OpenAI spec, `tool_calls[].function.arguments` is a JSON-encoded
 /// **string** (not an object), so we re-stringify the parsed `Value` from the
 /// response.
-fn build_openai_messages(
-    messages: &[crate::types::Message],
-    prior_rounds: &[crate::types::ToolCallRound],
-    tail_messages: &[crate::types::Message],
-) -> Vec<serde_json::Value> {
-    let mut wire: Vec<serde_json::Value> = messages
-        .iter()
-        .map(|m| {
-            serde_json::json!({
-                "role": m.role.to_string(),
-                "content": m.content,
-            })
-        })
-        .collect();
+///
+/// A `tool` message holds only text in OpenAI's Chat Completions, and hosts
+/// that copy the API follow it. So the images of a round go into one `user`
+/// message after its results.
+fn build_openai_messages<'a>(
+    messages: &[Message],
+    prior_rounds: &'a [ToolCallRound],
+    tail_messages: &[Message],
+) -> Vec<WireMessage<'a>> {
+    let plain = |m: &Message| {
+        WireMessage::Json(serde_json::json!({
+            "role": m.role.to_string(),
+            "content": m.content,
+        }))
+    };
+    let mut wire: Vec<WireMessage<'a>> = messages.iter().map(plain).collect();
 
     for round in prior_rounds {
         let tool_calls: Vec<serde_json::Value> = round
@@ -198,24 +223,42 @@ fn build_openai_messages(
         if let Some(rc) = &round.reasoning_content {
             assistant_msg["reasoning_content"] = serde_json::Value::String(rc.clone());
         }
-        wire.push(assistant_msg);
+        wire.push(WireMessage::Json(assistant_msg));
 
         for tr in &round.results {
-            wire.push(serde_json::json!({
+            wire.push(WireMessage::Json(serde_json::json!({
                 "role": "tool",
                 "tool_call_id": tr.tool_call_id,
                 "content": tr.content,
-            }));
+            })));
+        }
+
+        let content: Vec<_> = round
+            .results
+            .iter()
+            .filter_map(|tr| tr.image.as_ref())
+            .flat_map(|image| {
+                [
+                    ContentPart::Text {
+                        text: image.caption(),
+                    },
+                    ContentPart::ImageUrl {
+                        image_url: ImageUrl {
+                            url: image.data_url(),
+                        },
+                    },
+                ]
+            })
+            .collect();
+        if !content.is_empty() {
+            wire.push(WireMessage::Parts {
+                role: Role::User,
+                content,
+            });
         }
     }
 
-    for m in tail_messages {
-        wire.push(serde_json::json!({
-            "role": m.role.to_string(),
-            "content": m.content,
-        }));
-    }
-
+    wire.extend(tail_messages.iter().map(plain));
     wire
 }
 
@@ -272,14 +315,24 @@ fn extract_api_error(body: &serde_json::Value) -> Option<String> {
     if let Some(metadata) = metadata {
         parts.push(format!("metadata={metadata}"));
     }
-    Some(parts.join(" "))
+    Some(without_base64(&parts.join(" ")))
+}
+
+/// Status of an error that came with HTTP 200: its `code` if that is an HTTP
+/// error status, as on OpenRouter, else 200.
+fn api_error_status(body: &serde_json::Value) -> u16 {
+    body["error"]["code"]
+        .as_u64()
+        .and_then(|code| u16::try_from(code).ok())
+        .filter(|code| (400..=599).contains(code))
+        .unwrap_or(200)
 }
 
 /// Build the `LlmError::Provider` error for a non-success HTTP response,
 /// consuming the body for diagnostics. Shared by both request paths.
 async fn provider_error(response: TracedResponse) -> LlmError {
     let status = response.status().as_u16();
-    let body = response.text().await.unwrap_or_default();
+    let body = without_base64(&response.text().await.unwrap_or_default());
     LlmError::Provider { status, body }
 }
 
@@ -292,7 +345,8 @@ async fn read_json(response: TracedResponse, stage: &'static str) -> Result<serd
 
 /// If `TWITCH_1337_DUMP_LLM_REQUEST` is a writable path, persist the outbound
 /// JSON so a provider 5xx can be replayed. Opt-in: the body carries chat and
-/// memory. Structural fields are always logged.
+/// memory. Structural fields are always logged. Images and other unbroken runs
+/// over 256 characters are cut out: put data back in before a replay.
 fn log_failed_request(url: &str, model: &str, n_messages: usize, n_tools: usize, req_json: &str) {
     error!(
         url,
@@ -312,7 +366,7 @@ fn log_failed_request(url: &str, model: &str, n_messages: usize, n_tools: usize,
         clippy::disallowed_methods,
         reason = "opt-in debug dump outside DATA_DIR; a torn file is harmless"
     )]
-    match std::fs::write(&path, req_json) {
+    match std::fs::write(&path, without_base64(req_json)) {
         Ok(()) => error!(path, "dumped failed LLM request body"),
         Err(error) => error!(path, ?error, "failed to dump LLM request body"),
     }
@@ -442,7 +496,7 @@ impl OpenAiClient {
         let body = read_json(response, "openai chat response").await?;
         if let Some(msg) = extract_api_error(&body) {
             return Err(LlmError::Provider {
-                status: 200,
+                status: api_error_status(&body),
                 body: msg,
             });
         }
@@ -516,12 +570,12 @@ impl OpenAiClient {
             trace,
         };
 
-        let req_json = serde_json::to_string(&api_request).unwrap_or_default();
-        if req_json.is_empty() {
-            debug!(model = %api_request.model, "Sending tool request to OpenAI-compatible API");
-        } else {
-            trace!(request_body = %req_json, "Sending tool request to OpenAI-compatible API");
-        }
+        // Only for the log: `json` below serializes on its own.
+        let req_json = || serde_json::to_string(&api_request).unwrap_or_default();
+        trace!(
+            request_body = %without_base64(&req_json()),
+            "Sending tool request to OpenAI-compatible API"
+        );
 
         let response = self
             .http
@@ -536,16 +590,16 @@ impl OpenAiClient {
                 &api_request.model,
                 api_request.messages.len(),
                 api_request.tools.len(),
-                &req_json,
+                &req_json(),
             );
             return Err(provider_error(response).await);
         }
 
         let body = read_json(response, "openai tool response").await?;
-        trace!(response_body = %body, "OpenAI-compatible API raw tool response");
+        trace!(response_body = %without_base64(&body.to_string()), "OpenAI-compatible API raw tool response");
         if let Some(msg) = extract_api_error(&body) {
             return Err(LlmError::Provider {
-                status: 200,
+                status: api_error_status(&body),
                 body: msg,
             });
         }
@@ -664,9 +718,8 @@ mod tests {
     use std::sync::Once;
 
     use super::*;
-    use crate::types::{
-        Message, ToolCall, ToolCallRound, ToolChatCompletionRequest, ToolResultMessage,
-    };
+    use crate::agent::{AgentOpts, AgentOutcome, ToolExecutor, run_agent};
+    use crate::types::{ToolImage, ToolResultMessage};
 
     static CRYPTO: Once = Once::new();
 
@@ -782,6 +835,265 @@ mod tests {
         );
     }
 
+    fn wire_json(req: &ToolChatCompletionRequest) -> Vec<serde_json::Value> {
+        build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages)
+            .iter()
+            .map(|message| serde_json::to_value(message).unwrap())
+            .collect()
+    }
+
+    /// Answers every call with an image, and has a text for a refused one.
+    struct ImageTool;
+
+    const IMAGE_DATA: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+
+    #[async_trait]
+    impl ToolExecutor for ImageTool {
+        async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
+            ToolResultMessage {
+                image: Some(ToolImage::new(
+                    format!("data:image/png;base64,{IMAGE_DATA}"),
+                    format!("image {}", call.id),
+                )),
+                ..ToolResultMessage::for_call(call, "shown")
+            }
+        }
+
+        async fn image_refused(&self, call: &ToolCall, _: ToolImage) -> String {
+            format!("description {}", call.id)
+        }
+    }
+
+    fn image_call(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: "read_url".into(),
+            arguments: serde_json::json!({}),
+            arguments_parse_error: None,
+        }
+    }
+
+    /// Every result must directly follow the assistant turn, so the images
+    /// wait until after the last one.
+    #[tokio::test]
+    async fn images_of_a_round_follow_its_tool_results_in_a_user_message() {
+        let calls = vec![image_call("a"), image_call("b")];
+        let results = vec![
+            ImageTool.execute(&calls[0]).await,
+            ImageTool.execute(&calls[1]).await,
+        ];
+        let msgs = wire_json(&req_with_rounds(vec![ToolCallRound {
+            calls,
+            results,
+            reasoning_content: None,
+        }]));
+
+        let roles: Vec<_> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+        assert_eq!(
+            roles,
+            ["system", "user", "assistant", "tool", "tool", "user"]
+        );
+        assert_eq!(msgs[3]["content"], "shown");
+        let image = serde_json::json!({
+            "type": "image_url",
+            "image_url": { "url": format!("data:image/png;base64,{IMAGE_DATA}") },
+        });
+        assert_eq!(
+            msgs[5]["content"],
+            serde_json::json!([
+                { "type": "text", "text": "image a" },
+                image,
+                { "type": "text", "text": "image b" },
+                image,
+            ])
+        );
+    }
+
+    /// The host quotes the request in its error, as some do. At trace level
+    /// every log line is an event on the exported spans, so they show both.
+    #[tokio::test]
+    async fn a_refused_image_is_replaced_by_text_and_never_recorded() {
+        use opentelemetry::trace::TracerProvider as _;
+        use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        ensure_crypto_provider();
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(|request: &wiremock::Request| {
+                let body = String::from_utf8_lossy(&request.body).into_owned();
+                if body.contains("image_url") {
+                    wiremock::ResponseTemplate::new(400).set_body_string(body)
+                } else if body.contains("description") {
+                    wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                        "choices": [{ "message": { "content": "done" } }]
+                    }))
+                } else {
+                    wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                        "choices": [{ "message": { "tool_calls": [{
+                            "id": "a",
+                            "function": { "name": "read_url", "arguments": "{}" },
+                        }] } }]
+                    }))
+                }
+            })
+            .mount(&server)
+            .await;
+        let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        // Two rounds only: the retry must not use one up.
+        let opts = AgentOpts {
+            max_rounds: 2,
+            per_round_timeout: None,
+            max_calls_per_round: None,
+            deadline: None,
+        };
+        let outcome = run_agent(&client, req_with_rounds(vec![]), &ImageTool, opts)
+            .await
+            .unwrap();
+
+        let AgentOutcome::Text { text, prior_rounds } = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!(text, "done");
+        assert_eq!(prior_rounds[0].results[0].content, "description a");
+        assert_eq!(server.received_requests().await.unwrap().len(), 3);
+        let spans = exporter.get_finished_spans().unwrap();
+        let tool_results: Vec<_> = spans
+            .iter()
+            .filter(|span| span.name == "execute_tool")
+            .flat_map(|span| &span.attributes)
+            .filter(|kv| kv.key.as_str() == "gen_ai.tool.call.result")
+            .map(|kv| kv.value.as_str())
+            .collect();
+        assert_eq!(tool_results, ["shown", "description a"]);
+        let spans = format!("{spans:?}");
+        assert!(spans.contains("request_body") && spans.contains("retrying without them"));
+        assert!(!spans.contains(IMAGE_DATA), "{spans}");
+    }
+
+    const IMAGE_CALL: &str = r#"{"choices":[{"message":{"tool_calls":[
+        {"id":"a","function":{"name":"read_url","arguments":"{}"}}]}}]}"#;
+
+    fn four_rounds() -> AgentOpts {
+        AgentOpts {
+            max_rounds: 4,
+            per_round_timeout: None,
+            max_calls_per_round: None,
+            deadline: None,
+        }
+    }
+
+    /// An empty account or a rate limit says nothing about the image, so the
+    /// bot must not pay for a description. It counts in both forms: as the HTTP
+    /// status, and as a `code` in an HTTP 200 answer.
+    #[tokio::test]
+    async fn account_errors_are_no_image_refusal() {
+        ensure_crypto_provider();
+        for (http, code, status, falls_back) in [
+            (401, 0, 401, false),
+            (402, 0, 402, false),
+            (429, 0, 429, false),
+            (200, 401, 401, false),
+            (200, 402, 402, false),
+            (200, 429, 429, false),
+            (200, 400, 400, true),
+            (200, 1234, 200, true),
+            (500, 0, 500, true),
+        ] {
+            let server = wiremock::MockServer::start().await;
+            wiremock::Mock::given(wiremock::matchers::method("POST"))
+                .respond_with(move |request: &wiremock::Request| {
+                    if String::from_utf8_lossy(&request.body).contains("tool_call_id") {
+                        wiremock::ResponseTemplate::new(http)
+                            .set_body_json(serde_json::json!({ "error": { "code": code } }))
+                    } else {
+                        wiremock::ResponseTemplate::new(200).set_body_string(IMAGE_CALL)
+                    }
+                })
+                .mount(&server)
+                .await;
+            let client = OpenAiClient::new("k", Some(&server.uri()), false, "open_ai").unwrap();
+
+            let error = run_agent(&client, req_with_rounds(vec![]), &ImageTool, four_rounds())
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(error, LlmError::Provider { status: got, .. } if got == status),
+                "{http} {code}: {error:?}"
+            );
+            let requests = server.received_requests().await.unwrap().len();
+            assert_eq!(requests, if falls_back { 3 } else { 2 }, "{http} {code}");
+        }
+    }
+
+    /// A host may close the connection on a body it finds too big, instead of
+    /// answering 413. One that takes no connection is just down.
+    #[tokio::test]
+    async fn a_closed_connection_is_an_image_refusal_but_a_dead_host_is_not() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        ensure_crypto_provider();
+        for host_dies in [false, true] {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let answers = [
+                    Some(IMAGE_CALL),
+                    None,
+                    Some(r#"{"choices":[{"message":{"content":"done"}}]}"#),
+                ];
+                for answer in answers.into_iter().take(if host_dies { 1 } else { 3 }) {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    // The whole request, so that closing is a clean end.
+                    let mut request = Vec::new();
+                    while !request.ends_with(b"}") {
+                        socket.read_buf(&mut request).await.unwrap();
+                    }
+                    if let Some(body) = answer {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+                            body.len()
+                        );
+                        socket.write_all(head.as_bytes()).await.unwrap();
+                        socket.write_all(body.as_bytes()).await.unwrap();
+                    }
+                }
+            });
+            let client = OpenAiClient::new("k", Some(&url), false, "open_ai").unwrap();
+            let refused = std::sync::atomic::AtomicBool::new(false);
+            struct Watched<'a>(&'a std::sync::atomic::AtomicBool);
+            #[async_trait]
+            impl ToolExecutor for Watched<'_> {
+                async fn execute(&self, call: &ToolCall) -> ToolResultMessage {
+                    ImageTool.execute(call).await
+                }
+
+                async fn image_refused(&self, _: &ToolCall, _: ToolImage) -> String {
+                    self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+                    "description".into()
+                }
+            }
+
+            let request = req_with_rounds(vec![]);
+            let outcome = run_agent(&client, request, &Watched(&refused), four_rounds()).await;
+
+            assert_eq!(outcome.is_err(), host_dies, "{outcome:?}");
+            assert_eq!(refused.into_inner(), !host_dies);
+            server.await.unwrap();
+        }
+    }
+
     #[test]
     fn build_messages_orders_rounds_and_tail() {
         let round1 = ToolCallRound {
@@ -795,6 +1107,7 @@ mod tests {
                 tool_call_id: "X".to_string(),
                 tool_name: "save_memory".to_string(),
                 content: "Saved memory 'k1'".to_string(),
+                image: None,
             }],
             reasoning_content: None,
         };
@@ -809,6 +1122,7 @@ mod tests {
                 tool_call_id: "Y".to_string(),
                 tool_name: "delete_memory".to_string(),
                 content: "Deleted memory 'k2'".to_string(),
+                image: None,
             }],
             reasoning_content: Some("k2 is outdated.".to_string()),
         };
@@ -818,7 +1132,7 @@ mod tests {
             Message::assistant("too long draft"),
             Message::user("shorten it"),
         ];
-        let msgs = build_openai_messages(&req.messages, &req.prior_rounds, &req.tail_messages);
+        let msgs = wire_json(&req);
 
         // Expected layout:
         // [0] system, [1] user,

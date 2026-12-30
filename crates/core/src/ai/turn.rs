@@ -574,7 +574,8 @@ impl TurnRunner {
                     };
 
                     let turn_tools = self.toolbox.for_turn(
-                        TurnScope::new(&input, &recent_users, &trace, &self.prompt_nonce),
+                        TurnScope::new(&input, &recent_users, &trace, &self.prompt_nonce)
+                            .with_images(connection.view_images),
                         &tools,
                         &exec,
                     );
@@ -637,7 +638,14 @@ impl TurnRunner {
                     };
 
                     match final_text {
-                        Ok(Some((text, prior_rounds))) => {
+                        Ok(Some((text, mut prior_rounds))) => {
+                            // A rewrite only shortens the text, so it does
+                            // not pay for the images again.
+                            for round in &mut prior_rounds {
+                                for result in &mut round.results {
+                                    result.image = None;
+                                }
+                            }
                             let reword_opts = RewordOpts {
                                 model: model.clone(),
                                 timeout: turn_timeout,
@@ -852,6 +860,17 @@ mod turn_tests {
         Scripts(Vec<&'static str>),
         /// First round: `n` valid scratch writes. Later rounds: text.
         ScratchWrites(usize),
+        /// First round: one `read_url` call per URL. Later rounds: a text long
+        /// enough for a rewrite, or a 400 for an image when `refuse_images`.
+        ReadUrls {
+            urls: Vec<String>,
+            refuse_images: bool,
+        },
+    }
+
+    fn shown_images(request: &ToolChatCompletionRequest) -> Vec<bool> {
+        let results = request.prior_rounds.iter().flat_map(|r| &r.results);
+        results.map(|result| result.image.is_some()).collect()
     }
 
     #[async_trait]
@@ -867,6 +886,7 @@ mod turn_tests {
         ) -> llm::Result<ToolChatCompletionResponse> {
             let first_round = request.prior_rounds.is_empty();
             let round = request.prior_rounds.len();
+            let has_images = shown_images(&request).contains(&true);
             self.calls.lock().unwrap().push(request);
             match &self.answer {
                 Answer::Discovery(rounds) => match rounds.get(round) {
@@ -885,6 +905,30 @@ mod turn_tests {
                     }),
                     None => Ok(ToolChatCompletionResponse::Message("fertig".into())),
                 },
+                Answer::ReadUrls { urls, .. } if first_round => {
+                    Ok(ToolChatCompletionResponse::ToolCalls {
+                        calls: urls
+                            .iter()
+                            .enumerate()
+                            .map(|(i, url)| ToolCall {
+                                id: format!("call{i}"),
+                                name: READ_URL_TOOL_NAME.into(),
+                                arguments: serde_json::json!({ "url": url }),
+                                arguments_parse_error: None,
+                            })
+                            .collect(),
+                        reasoning_content: None,
+                    })
+                }
+                Answer::ReadUrls { refuse_images, .. } => {
+                    if *refuse_images && has_images {
+                        return Err(LlmError::Provider {
+                            status: 400,
+                            body: "no images".into(),
+                        });
+                    }
+                    Ok(ToolChatCompletionResponse::Message("lang ".repeat(200)))
+                }
                 Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
                 Answer::Pending => std::future::pending().await,
                 Answer::Provider(status) => Err(LlmError::Provider {
@@ -1550,6 +1594,93 @@ mod turn_tests {
                 .map(|r| r.content == refused)
                 .collect();
             assert_eq!(results, [false, false, true, true], "{agent:?}");
+        }
+    }
+
+    /// The model views a still image itself when its profile says so. In every
+    /// other case it gets the media model's description. The rewrite of an
+    /// overlong reply never pays for the images again.
+    #[tokio::test]
+    async fn read_url_shows_the_image_or_describes_it() {
+        use base64::Engine as _;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        const DESCRIPTION: &str = "Eine Katze.";
+        content::client::ssrf_bypass_for_tests(true);
+        let png = |size: usize| {
+            let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+            bytes.resize(size, 7);
+            bytes
+        };
+        // Two of the big ones are over the limit of one Turn.
+        let files = [
+            ("/small", png(100)),
+            ("/big1", png(2_500_000)),
+            ("/big2", png(2_500_000)),
+            ("/gif", b"GIF89a\x01\0\x01\0".to_vec()),
+        ];
+        for (view_images, refuse_images, paths, shown) in [
+            (true, false, vec!["/small", "/gif"], vec![true, false]),
+            (true, false, vec!["/big1", "/big2"], vec![true, false]),
+            (true, true, vec!["/small"], vec![false]),
+            (false, false, vec!["/small"], vec![false]),
+        ] {
+            let server = MockServer::start().await;
+            for (file, bytes) in &files {
+                // The declared type is wrong on purpose.
+                let answer = ResponseTemplate::new(200)
+                    .insert_header("content-type", "image/jpeg")
+                    .set_body_bytes(bytes.clone());
+                Mock::given(method("GET"))
+                    .and(path(*file))
+                    .respond_with(answer)
+                    .mount(&server)
+                    .await;
+            }
+            Mock::given(method("POST"))
+                .and(path("/media/chat/completions"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [{ "message": { "content": DESCRIPTION } }]
+                })))
+                .expect(shown.iter().filter(|shown| !**shown).count() as u64)
+                .mount(&server)
+                .await;
+            let answer = Answer::ReadUrls {
+                urls: paths.iter().map(|p| server.uri() + p).collect(),
+                refuse_images,
+            };
+            let f = fixture_with_web(answer, 30, Some((server.uri(), 3))).await;
+            let mut patch = SettingsOverrides::default();
+            let mut profiles = f.settings_store.handle().load().ai.profiles.clone();
+            profiles[0].base_url = Some(format!("{}/media", server.uri()));
+            profiles[0].view_images = view_images;
+            patch.ai.profiles = Some(profiles);
+            f.settings_store.apply(patch, actor()).await.unwrap();
+
+            let out = f.runner.run_turn(input(Agent::Aurora, "hi")).await.unwrap();
+
+            assert!(matches!(out, TurnOutcome::Reply { .. }), "{out:?}");
+            let requests = server.received_requests().await.unwrap();
+            let calls = f.llm.calls.lock().unwrap();
+            let [.., answered, rewrite] = calls.as_slice() else {
+                panic!("{} calls", calls.len());
+            };
+            assert_eq!(shown_images(answered), shown, "{paths:?}");
+            // A link may work only once, also when the image is refused.
+            let fetches = requests.iter().filter(|r| r.method.as_str() == "GET");
+            assert_eq!(fetches.count(), paths.len(), "{paths:?}");
+            assert!(!shown_images(rewrite).contains(&true), "{paths:?}");
+            for (result, file) in answered.prior_rounds[0].results.iter().zip(&paths) {
+                let described = result.content.contains(DESCRIPTION);
+                assert_eq!(described, result.image.is_none(), "{file}: {result:?}");
+                if let Some(image) = &result.image {
+                    let bytes = &files.iter().find(|(name, _)| name == file).unwrap().1;
+                    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    assert!(image.data_url() == format!("data:image/png;base64,{data}"));
+                    assert!(!result.content.contains(&data[..40]));
+                }
+            }
         }
     }
 

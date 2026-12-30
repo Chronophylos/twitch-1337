@@ -1,6 +1,7 @@
 //! Shared request/response types used by all providers.
 
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +65,43 @@ impl Message {
     }
 }
 
+/// An image a tool result shows to the model. `Debug` leaves the data out, so
+/// it cannot reach a log.
+#[derive(Clone)]
+pub struct ToolImage {
+    /// Shared, because every later round of the run sends it again.
+    data_url: Arc<String>,
+    caption: String,
+}
+
+impl ToolImage {
+    /// `data_url` is `data:image/...;base64,...`. `caption` is text placed
+    /// right before the image, to say where it comes from.
+    pub fn new(data_url: String, caption: String) -> Self {
+        Self {
+            data_url: Arc::new(data_url),
+            caption,
+        }
+    }
+
+    pub fn data_url(&self) -> &str {
+        &self.data_url
+    }
+
+    pub fn caption(&self) -> &str {
+        &self.caption
+    }
+}
+
+impl fmt::Debug for ToolImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ToolImage")
+            .field("bytes", &self.data_url.len())
+            .field("caption", &self.caption)
+            .finish()
+    }
+}
+
 /// A tool result message returned after executing a tool call.
 #[derive(Debug, Clone)]
 pub struct ToolResultMessage {
@@ -71,6 +109,7 @@ pub struct ToolResultMessage {
     /// The name of the tool that was invoked.
     pub tool_name: String,
     pub content: String,
+    pub image: Option<ToolImage>,
 }
 
 impl ToolResultMessage {
@@ -81,6 +120,7 @@ impl ToolResultMessage {
             tool_call_id: call.id.clone(),
             tool_name: call.name.clone(),
             content: content.into(),
+            image: None,
         }
     }
 }
