@@ -176,7 +176,7 @@ impl Engine {
         stale && self.stop(Block::Stale)
     }
 
-    /// Call once per [`Limits::interval`].
+    /// Call this or [`Self::tick_limited`] once per [`Limits::interval`].
     pub fn tick(&mut self, now: Timestamp) -> Tick {
         let busy = self.operation.is_some() || self.explicit_turns > 0;
         let batch = match self.batcher.close_window(&self.limits, now, busy) {
@@ -200,6 +200,15 @@ impl Engine {
             stopped: None,
         });
         Tick::Decide(batch)
+    }
+
+    /// Instead of [`Self::tick`] while the provider wants no requests. Chat waits
+    /// for the next batch as it does during an operation.
+    pub fn tick_limited(&mut self, now: Timestamp) -> Tick {
+        match self.batcher.close_window(&self.limits, now, true) {
+            Ok(_) => Tick::Nothing,
+            Err(block) => Tick::Skipped(block),
+        }
     }
 
     /// The Decision is over. `None` for a failed request or an unusable answer.
@@ -312,9 +321,9 @@ impl Engine {
         &self.hidden
     }
 
-    /// Candidates kept for the next batch.
-    pub fn waiting(&self) -> usize {
-        self.batcher.waiting()
+    /// Candidates that are still recent enough for the next batch.
+    pub fn waiting(&self, now: Timestamp) -> usize {
+        self.batcher.waiting(&self.limits, now)
     }
 
     pub fn is_paused(&self) -> bool {

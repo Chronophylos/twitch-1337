@@ -166,6 +166,17 @@ impl Fixture {
         self.bot.clock.advance(SignedDuration::from_secs(10));
     }
 
+    /// Go past the pause after a 429, to the next interval.
+    async fn wait_out_pause(&self) {
+        let end = self
+            .until("a pause", |s| s.status.and_then(|s| s.limited_until))
+            .await;
+        let left = end.duration_since(self.bot.clock.now_utc());
+        self.bot.clock.advance(left);
+        self.status("the end of the pause", |s| s.limited_until.is_none())
+            .await;
+    }
+
     pub async fn requests(&self) -> Vec<Value> {
         let requests = self.provider.received_requests().await.unwrap();
         requests
@@ -570,8 +581,67 @@ impl Log {
     }
 }
 
-/// A profile starts without the failures of the one before, and time in which
-/// nothing is asked is no outage.
+/// During the pause nothing is asked or counted. Afterwards only recent chat is
+/// judged.
+#[tokio::test]
+async fn a_429_pauses_requests() {
+    let limited = |wait: &str| limit("openrouter_new_account", wait);
+    let secs = SignedDuration::from_secs;
+    for (name, mode, response, pause) in [
+        ("provider's wait", Mode::Observe, limited("120"), 120),
+        ("in Active", Mode::Active, limited("120"), 120),
+        ("no wait", Mode::Observe, ResponseTemplate::new(429), 60),
+        ("odd wait", Mode::Observe, limited("9000000"), 3600),
+    ] {
+        let responses = in_turn(vec![response, answer("ignore", 0.9, "m1")]);
+        let f = spawn(responses, move |o| {
+            o.ai.proactive.mode = Some(mode);
+            // "alt" and "neu" are only judged if they count as two windows.
+            o.ai.proactive.fast_chat_max = Some(1);
+        })
+        .await;
+        f.judge("bob", "eins").await;
+        f.evaluation(1).await;
+        let end = f.bot.clock.now_utc() + secs(pause);
+        f.status(name, |s| s.limited_until == Some(end)).await;
+
+        // Any other setting leaves the pause alone.
+        f.apply(|o| o.ai.proactive.min_speak = Some(33)).await;
+        f.judge("bob", "alt").await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        f.bot.clock.advance(secs(pause - 11));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(f.requests().await.len(), 1, "{name}");
+        let snapshot = f.bot.proactive.snapshot();
+        assert_eq!(snapshot.billing.requests, 1, "{name}");
+        assert_eq!(snapshot.status.unwrap().real.decisions, 59, "{name}");
+
+        // The pause of 60 s ends before "alt" is too old.
+        let recent = usize::from(pause == 60);
+        f.status("only recent chat", |s| s.waiting == recent).await;
+        f.line("bob", "neu").await;
+        f.status("the new line", |s| s.waiting == recent + 1).await;
+        f.bot.clock.advance(secs(10));
+        assert_eq!(f.evaluation(2).await.candidates, 1, "{name}");
+        let candidates = f.requests().await[1]["state"][0]["candidates"].to_string();
+        assert!(candidates.contains("neu"), "{name}: {candidates}");
+        f.bot.shutdown().await;
+    }
+
+    // Neither of these pauses, so the next interval asks again.
+    let unavailable = ResponseTemplate::new(503).insert_header("Retry-After", "120");
+    for response in [limited("0"), unavailable] {
+        let f = spawn(response, |_| {}).await;
+        for n in 1..=2 {
+            f.judge("bob", "frage").await;
+            f.evaluation(n).await;
+        }
+        f.bot.shutdown().await;
+    }
+}
+
+/// A profile starts without the failures and the pause of the one before, and
+/// time in which nothing is asked is no outage.
 #[tokio::test]
 async fn an_outage_ends_with_its_profile_and_when_observing_stops() {
     let (log, _guard) = decision_log();
@@ -604,7 +674,6 @@ async fn an_outage_ends_with_its_profile_and_when_observing_stops() {
     f.apply(|o| o.ai.proactive.mode = Some(Mode::Disabled))
         .await;
     f.status("off", |s| s.state == RunState::Disabled).await;
-    f.bot.clock.advance(SignedDuration::from_hours(24));
     f.apply(|o| o.ai.proactive.mode = Some(Mode::Observe)).await;
     f.status("on", |s| s.state == RunState::Observing).await;
     f.bot.clock.advance(SignedDuration::from_secs(1));
@@ -615,13 +684,13 @@ async fn an_outage_ends_with_its_profile_and_when_observing_stops() {
     f.bot.send_as_mod("mod", "!suspend ai 60").await;
     f.status("the suspension", |s| s.state == RunState::Suspended)
         .await;
-    f.bot.clock.advance(SignedDuration::from_hours(24));
     f.bot.send_as_mod("mod", "!unsuspend ai").await;
     f.status("the resume", |s| s.state == RunState::Observing)
         .await;
     f.bot.clock.advance(SignedDuration::from_secs(1));
     f.judge("bob", "vier").await;
     f.evaluation(4).await;
+    f.wait_out_pause().await;
     f.judge("bob", "fünf").await;
     f.evaluation(5).await;
     f.bot.shutdown().await;
@@ -629,13 +698,13 @@ async fn an_outage_ends_with_its_profile_and_when_observing_stops() {
     let lines = log.decisions();
     assert_eq!(lines.len(), 5, "{lines:?}");
     assert!(
-        lines[4].contains("failures=1 outage_secs=10"),
+        lines[4].contains("failures=1 outage_secs=60"),
         "{}",
         lines[4]
     );
 }
 
-/// Its failure would hide the same one of the new profile.
+/// Its failure would hide the same one of the new profile, and pause it.
 #[tokio::test]
 async fn a_late_failure_of_the_previous_profile_is_not_logged() {
     let (log, _guard) = decision_log();
@@ -682,19 +751,19 @@ async fn an_outage_is_logged_per_reason_and_when_it_ends() {
     for n in 1..=count {
         f.judge("bob", "frage").await;
         f.evaluation(n).await;
+        // All but the 404 and the two answers are a 429.
+        if (2..=count - 2).contains(&n) {
+            f.wait_out_pause().await;
+        }
     }
     f.bot.shutdown().await;
 
     let lines = log.decisions();
     let expected = [
         ["ERROR", "status=404", "error_code=404"],
-        ["WARN", "openrouter_new_account", "retry_after_secs=50"],
-        [
-            "WARN",
-            "openrouter_guardrail_rate_limit",
-            "retry_after_secs=30",
-        ],
-        ["WARN", "status=429", "provider_name=\"DeepInfra\""],
+        ["WARN", "openrouter_new_account", "pause_secs=50"],
+        ["WARN", "openrouter_guardrail_rate_limit", "pause_secs=30"],
+        ["WARN", "provider_name=\"DeepInfra\"", "pause_secs=60"],
         ["INFO", "work again", "failures=9"],
     ];
     assert_eq!(lines.len(), expected.len(), "{lines:?}");

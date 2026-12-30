@@ -133,6 +133,11 @@ The decision requests of proactive Aurora log each reason once per outage, at
 most 8 of them, and one line when a request works again. Another profile, a
 suspension or switching it off ends the outage without a line.
 
+After a 429 they pause for `retry_after_secs`, at most an hour, or for 60 seconds
+if the provider names no time. The line has the length as `pause_secs`. What
+ends the outage also ends the pause, and so does a restart. A repeated 429 pauses
+again without a line.
+
 ## Levels
 
 ADR-0012 fixes `error` / `warn` for failures and `debug`-or-nothing for

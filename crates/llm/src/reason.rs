@@ -130,6 +130,12 @@ impl ProviderReason {
         &self.answer
     }
 
+    /// How long the provider wants no more requests, if it says so. Not limited,
+    /// so an odd answer can mean years.
+    pub fn retry_after(&self) -> Option<Duration> {
+        self.retry_after
+    }
+
     /// Whether the content of the prompt was refused, not the key or the
     /// account.
     pub fn is_content_block(&self) -> bool {
