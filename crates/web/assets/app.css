@@ -255,7 +255,7 @@ kbd {
   position: relative;
   z-index: 2;
 }
-.crumbs { display: flex; align-items: baseline; gap: var(--space-8); min-width: 0; overflow: hidden; white-space: nowrap; font-family: var(--mono); }
+.crumbs { display: flex; align-items: baseline; gap: var(--space-8); min-width: 0; overflow: clip; overflow-clip-margin: 4px; white-space: nowrap; font-family: var(--mono); }
 .crumb-root,
 .crumb-link { color: var(--fg-4); text-decoration: none; }
 .crumb-root:hover,
