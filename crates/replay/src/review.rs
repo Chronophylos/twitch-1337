@@ -297,9 +297,13 @@ mod tests {
                 send_to_provider: true,
                 max_requests: 1000,
             };
-            classify::run(&self.input, &selection, Some(&target), &mut Vec::new())
-                .await
-                .unwrap();
+            let result =
+                classify::run(&self.input, &selection, Some(&target), &mut Vec::new()).await;
+            // Hundreds of quick answers can use up tokio's budget for this turn.
+            // Dropping a `MockServer` then hangs, so start a new turn first:
+            // https://github.com/LukeMathWalker/wiremock-rs/issues/180
+            tokio::task::yield_now().await;
+            result.unwrap();
         }
 
         fn review(&self, count: usize, answers: &str) -> Result<String> {
