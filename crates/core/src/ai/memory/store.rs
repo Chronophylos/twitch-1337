@@ -335,6 +335,14 @@ impl MemoryStore {
         None
     }
 
+    /// Whether there is a note with the Watchlist's name, usable or not.
+    pub async fn has_watchlist_file(&self) -> bool {
+        let name = FileKind::watchlist().relative_path();
+        let path = self.inner.memories_dir.join(name);
+        // Not sure counts as yes: then nobody replaces it.
+        tokio::fs::try_exists(path).await.unwrap_or(true)
+    }
+
     /// Read a file together with its concurrency token. Under the write lock,
     /// so an old body never carries the token of a newer write.
     pub async fn read_with_mtime(&self, kind: &FileKind) -> Result<(MemoryFile, Mtime)> {

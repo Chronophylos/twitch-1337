@@ -82,6 +82,8 @@ pub struct ChatTurnContext {
     /// Fenced, with [`BuildOpts::watchlist_apart`]. Empty if there is none or it
     /// did not fit.
     pub watchlist: String,
+    /// The Watchlist is in `watchlist` or `scratch`.
+    pub shows_watchlist: bool,
     /// Ids of the user sheets whose body made it into `memory`.
     pub packed_user_ids: BTreeSet<String>,
 }
@@ -218,6 +220,7 @@ pub async fn build_chat_turn_context(
 
     let watchlist_bytes = store.caps().limit_for(&FileKind::watchlist());
     let mut watchlist = String::new();
+    let mut shows_watchlist = false;
     let mut scratch_blocks: Vec<String> = Vec::new();
     for f in states.drain(..) {
         let FileKind::Scratch { slug } = &f.kind else {
@@ -233,6 +236,7 @@ pub async fn build_chat_turn_context(
             break;
         }
         total += block.len() + 1;
+        shows_watchlist |= f.is_watchlist();
         // One that is too big stays an ordinary note, she could not save it back.
         if opts.watchlist_apart && f.is_watchlist() && f.body.len() <= watchlist_bytes {
             watchlist = block;
@@ -251,6 +255,7 @@ pub async fn build_chat_turn_context(
         memory,
         scratch,
         watchlist,
+        shows_watchlist,
         packed_user_ids,
     })
 }

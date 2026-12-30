@@ -52,6 +52,8 @@ pub mod msg {
     pub const UNKNOWN_TOOL: &str = "unknown_tool: no memory tool with that name";
     pub const SHEET_GONE: &str = "sheet_deleted: this memory file was deleted while you were working. Do not write it again.";
 
+    pub const WATCHLIST_NOT_LOADED: &str = "sheet_not_loaded: the Watchlist exists but was not in your prompt, and a write replaces all of it. Leave it for a later run.";
+
     // Name both numbers: without them the model can only blind-guess how
     // much to trim, and it tends to over-trim (drop facts) to be safe.
     pub fn file_full(actual: impl Display, limit: impl Display) -> String {
@@ -236,6 +238,8 @@ pub struct MemoryExecutorOpts {
     /// Existing sheets whose body did not fit the prompt. `write_file`
     /// replaces the whole body, so these are refused for the run.
     pub unseen_sheets: BTreeSet<String>,
+    /// There is a Watchlist, but the prompt does not show it.
+    pub unseen_watchlist: bool,
 }
 
 /// Runs the memory tools of one Turn or Ritual, as its [`Writer`].
@@ -388,11 +392,10 @@ impl MemoryExecutor {
         if check_body(&args.body).is_err() {
             return msg::INVALID_BODY.into();
         }
-        let condition = match self
-            .opts
-            .writer
-            .may_write(Writer::scratch_target(&args.slug))
-        {
+        let condition = match self.opts.writer.may_write(Writer::scratch_target(
+            &args.slug,
+            self.opts.unseen_watchlist,
+        )) {
             Ok(condition) => condition,
             Err(denied) => return denied,
         };
@@ -419,11 +422,10 @@ impl MemoryExecutor {
         if let Err(e) = validate_scratch_slug(&args.slug) {
             return map_slug_err(e);
         }
-        let condition = match self
-            .opts
-            .writer
-            .may_write(Writer::scratch_target(&args.slug))
-        {
+        let condition = match self.opts.writer.may_write(Writer::scratch_target(
+            &args.slug,
+            self.opts.unseen_watchlist,
+        )) {
             Ok(condition) => condition,
             Err(denied) => return denied,
         };
@@ -563,6 +565,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets,
             unseen_sheets: BTreeSet::new(),
+            unseen_watchlist: false,
         })
     }
 
@@ -585,6 +588,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets: store.list_user_ids().await.unwrap(),
             unseen_sheets: unseen.iter().map(ToString::to_string).collect(),
+            unseen_watchlist: false,
         })
     }
 
@@ -605,6 +609,7 @@ mod exec_tests {
             )]),
             existing_sheets: BTreeSet::new(),
             unseen_sheets: BTreeSet::new(),
+            unseen_watchlist: false,
         });
         let r = exec
             .execute(&call(
@@ -638,6 +643,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets: BTreeSet::new(),
             unseen_sheets: BTreeSet::new(),
+            unseen_watchlist: false,
         });
         let r = exec
             .execute(&call(
@@ -693,6 +699,7 @@ mod exec_tests {
                 ))),
                 existing_sheets: BTreeSet::new(),
                 unseen_sheets: BTreeSet::new(),
+                unseen_watchlist: false,
             })
         };
         let write = serde_json::json!({"path": "users/12345.md", "body": "hi"});
@@ -886,6 +893,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets: BTreeSet::new(),
             unseen_sheets: BTreeSet::new(),
+            unseen_watchlist: false,
         });
 
         let out = exec
@@ -923,6 +931,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets: BTreeSet::new(),
             unseen_sheets: BTreeSet::new(),
+            unseen_watchlist: false,
         });
 
         let out = exec
@@ -953,6 +962,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets: BTreeSet::new(),
             unseen_sheets: BTreeSet::new(),
+            unseen_watchlist: false,
         });
 
         for _ in 0..3 {
@@ -1209,6 +1219,7 @@ mod exec_tests {
             pronouns: None,
             existing_sheets: store.list_user_ids().await.unwrap(),
             unseen_sheets: BTreeSet::from(["88".to_owned()]),
+            unseen_watchlist: false,
         });
         let file = |path: &str| {
             let args = serde_json::json!({"path": path, "body": "neu"});
@@ -1268,6 +1279,7 @@ mod exec_tests {
                     pronouns: None,
                     existing_sheets: BTreeSet::new(),
                     unseen_sheets: BTreeSet::new(),
+                    unseen_watchlist: false,
                 });
                 let args = serde_json::json!({"slug": WATCHLIST_SLUG, "body": body});
                 exec.execute(&call(name, args)).await.content

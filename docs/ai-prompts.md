@@ -30,7 +30,7 @@ Bodies are [minijinja](https://docs.rs/minijinja) templates, so `{{ value }}` in
 | `channel` | Channel name (without `#`) |
 | `date` | Today's Berlin-local date, `YYYY-MM-DD` |
 | `speaker.{login,display,user_id,role}` | Who triggered the turn; `role` is `regular` / `moderator` / `broadcaster`; `none` in a Proactive Turn |
-| `observed.{author,watchlist,watchlist_bytes}` | Only in a Proactive Turn, else `none`: who wrote the message, and the fenced Watchlist |
+| `observed.{author,watchlist,watchlist_unseen,watchlist_bytes}` | Only in a Proactive Turn, else `none`: who wrote the message, and the fenced Watchlist or whether it exists but cannot be shown |
 | `inject.{watchlist,watchlist_bytes}` | Aurora's Watchlist and its byte limit in an explicit Turn while proactive Aurora is in Observe or Active; the text is empty if it is not shown. Otherwise the note is part of `inject.scratch` |
 | `message.text` | The trigger message |
 | `message.reply_to` | `none`, or `{login, text, agent}` — `agent` is set when the parent came from one of the bot's own mouths |

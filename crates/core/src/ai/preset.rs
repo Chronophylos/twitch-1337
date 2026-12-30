@@ -230,6 +230,8 @@ pub struct Observed<'a> {
     pub author: &'a str,
     /// Fenced. Empty without one.
     pub watchlist: &'a str,
+    /// There is one, but it cannot be shown.
+    pub watchlist_unseen: bool,
     pub watchlist_bytes: usize,
 }
 
@@ -337,6 +339,7 @@ impl PromptContext<'_> {
             context! {
                 author => o.author,
                 watchlist => o.watchlist,
+                watchlist_unseen => o.watchlist_unseen,
                 watchlist_bytes => o.watchlist_bytes,
             }
         });

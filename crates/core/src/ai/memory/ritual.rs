@@ -542,6 +542,7 @@ async fn dream(
         pronouns: None,
         existing_sheets,
         unseen_sheets,
+        unseen_watchlist: !mem_ctx.shows_watchlist && store.has_watchlist_file().await,
     });
 
     let session_id = crate::ai::session::new_session_id();

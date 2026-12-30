@@ -446,9 +446,11 @@ impl TurnRunner {
         input.cancellation.check()?;
         // Before the bodies are read, so a Forget from here on is noticed.
         let existing_sheets = mem.store.list_user_ids().await.unwrap_or_default();
+        let has_watchlist = mem.store.has_watchlist_file().await;
         let mut memory_index = String::new();
         let mut shown_sheets = BTreeSet::new();
         let mut shown_watchlist = String::new();
+        let mut shows_watchlist = false;
         let (recent_chat, exchanges, recent_users, memory, scratch, readable_paths) = if grok_alias
         {
             let g = inject::build_grok_turn_context(
@@ -475,6 +477,7 @@ impl TurnRunner {
             let c = inject::build_chat_turn_context(&mem.store, build_opts).await?;
             shown_sheets = c.packed_user_ids;
             shown_watchlist = c.watchlist;
+            shows_watchlist = c.shows_watchlist;
             (
                 c.recent_chat,
                 c.exchanges,
@@ -510,13 +513,17 @@ impl TurnRunner {
         });
         let watchlist_bytes = mem.store.caps().limit_for(&FileKind::watchlist());
         let watchlist;
+        let mut unseen_watchlist = !shows_watchlist && has_watchlist;
         let (text, observed) = match &input.origin {
             TurnOrigin::Viewer(request) => (Cow::Borrowed(request.instruction.as_str()), None),
             TurnOrigin::Autonomous(message) => {
                 watchlist = self.watchlist_block().await;
+                shows_watchlist = !watchlist.is_empty();
+                unseen_watchlist = !shows_watchlist && has_watchlist;
                 let observed = crate::ai::preset::Observed {
                     author: &message.author,
                     watchlist: &watchlist,
+                    watchlist_unseen: unseen_watchlist,
                     watchlist_bytes,
                 };
                 // Fenced like all other chat that is not a request.
@@ -650,6 +657,7 @@ impl TurnRunner {
             pronouns: Some(self.pronouns.clone()),
             existing_sheets,
             unseen_sheets,
+            unseen_watchlist,
         });
 
         let llm_agent = if grok_alias { "grok" } else { "aurora" };
@@ -1827,6 +1835,73 @@ mod turn_tests {
         let user = part(&f.llm.calls.lock().unwrap()[0], llm::Role::User);
         assert!(user.contains("höchstens 700 Bytes"), "{user}");
         assert!(user.contains("Schick hier nie einen Command"), "{user}");
+    }
+
+    /// Writing replaces the whole note, so what she has not seen would be lost.
+    #[tokio::test]
+    async fn a_watchlist_that_was_not_shown_stays_as_it_is() {
+        const PROACTIVE: bool = true;
+        const EXPLICIT: bool = false;
+        let note = |body: &str| {
+            let head = "---\nupdated_at: 2026-12-01T00:00:00Z\ncreated_by: aurora\n---\n";
+            format!("{head}{body}").into_bytes()
+        };
+        let good = note("Katzenvideos");
+        let too_big = note(&"Katzen ".repeat(200));
+        let damaged = vec![0xff, 0xfe];
+        for (case, proactive, file, budget, shown) in [
+            ("usable", PROACTIVE, Some(&good), 65_536, true),
+            ("none yet", PROACTIVE, None, 65_536, true),
+            ("over its limit", PROACTIVE, Some(&too_big), 65_536, false),
+            ("damaged", PROACTIVE, Some(&damaged), 65_536, false),
+            ("usable", EXPLICIT, Some(&good), 65_536, true),
+            ("no room", EXPLICIT, Some(&good), 1_536, false),
+        ] {
+            let args = serde_json::json!({"slug": "aurora-watchlist", "body": "neu"});
+            let calls = vec![("write_scratch", args.clone()), ("delete_scratch", args)];
+            let f = fixture(Answer::ToolCalls(calls), 30).await;
+            let store = f.runner.memory.store.clone();
+            let lore = "x".repeat(1_400);
+            store
+                .write(&FileKind::Lore, &lore, UserIdentity::default())
+                .await
+                .unwrap();
+            let mut patch = SettingsOverrides::default();
+            patch.ai.memory.soul_bytes = Some(512);
+            patch.ai.memory.lore_bytes = Some(1_024);
+            patch.ai.memory.inject_byte_budget = Some(budget);
+            f.settings_store.apply(patch, actor()).await.unwrap();
+            let path = store.memories_dir().join("scratch/aurora-watchlist.md");
+            if let Some(file) = file {
+                #[expect(clippy::disallowed_methods, reason = "test seeds the note")]
+                std::fs::write(&path, file).unwrap();
+            }
+            let input = if proactive {
+                observed_now()
+            } else {
+                input(Agent::Aurora, "hi")
+            };
+            f.runner.run_turn(input).await.unwrap();
+
+            let calls = f.llm.calls.lock().unwrap();
+            let results: Vec<_> = calls[1].prior_rounds[0].results.iter().collect();
+            let not_loaded = crate::ai::memory::tools::msg::WATCHLIST_NOT_LOADED;
+            let expected = if shown { "ok" } else { not_loaded };
+            assert!(
+                results.iter().all(|r| r.content == expected),
+                "{case}: {results:?}"
+            );
+            let user = part(&calls[0], llm::Role::User);
+            assert_eq!(
+                user.contains("lässt sich gerade nicht anzeigen"),
+                proactive && !shown,
+                "{case}: {user}"
+            );
+            assert_eq!(user.contains("Gerade hast du keine"), case == "none yet");
+            // Shown ones were written and then deleted.
+            let left = std::fs::read(&path).ok();
+            assert_eq!(left.as_ref(), file.filter(|_| !shown), "{case}");
+        }
     }
 
     /// The stop comes while the file is locked by someone else.
