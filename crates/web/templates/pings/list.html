@@ -73,13 +73,13 @@
         </div>
         <div class="td col-act">
           {% if is_mod %}
-          <a class="row-act" href="/pings/{{ row.name }}" title="Edit">✎</a>
+          <a class="row-act" href="/pings/{{ row.name }}" title="Edit"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg></a>
           <button type="button" class="row-act danger" title="Delete"
                   hx-post="/pings/{{ row.name }}/delete"
                   hx-confirm="Delete ping {{ row.name }}?"
                   hx-target="closest .tr"
                   hx-swap="outerHTML"
-                  hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'>✕</button>
+                  hx-headers='{"X-Csrf-Token": "{{ csrf }}"}'><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
           {% endif %}
         </div>
       </div>

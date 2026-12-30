@@ -7,6 +7,18 @@ document.body.addEventListener('htmx:configRequest', (evt) => {
   }
 });
 
+// An icon of templates/_icons.html.
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(NS, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 (function berlinTimer() {
   const root = document.getElementById('berlin-timer');
   if (!root) return;
@@ -335,13 +347,13 @@ const unsavedGuards = [];
     p.feedback.textContent = '';
   }
 
-  function pillButton(action, label, text, disabled = false) {
+  function pillButton(action, label, name, disabled = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `pill-${action}`;
     button.dataset.pillAction = action;
     button.setAttribute('aria-label', label);
-    button.textContent = text;
+    button.append(icon(name));
     button.disabled = disabled;
     return button;
   }
@@ -360,11 +372,11 @@ const unsavedGuards = [];
 
     if (p.reorder) {
       pill.append(
-        pillButton('earlier', `Move ${value} earlier in ${p.label}`, '↑', index === 0),
-        pillButton('later', `Move ${value} later in ${p.label}`, '↓', index === p.values.length - 1),
+        pillButton('earlier', `Move ${value} earlier in ${p.label}`, 'up', index === 0),
+        pillButton('later', `Move ${value} later in ${p.label}`, 'down', index === p.values.length - 1),
       );
     }
-    pill.append(pillButton('remove', `Remove ${value} from ${p.label}`, '×'));
+    pill.append(pillButton('remove', `Remove ${value} from ${p.label}`, 'x'));
     return pill;
   }
 
@@ -844,7 +856,7 @@ const showToast = (function toast() {
     close.type = 'button';
     close.className = 'toast-close';
     close.setAttribute('aria-label', 'Dismiss');
-    close.textContent = '✕';
+    close.append(icon('x'));
     close.addEventListener('click', hide);
     card.append(msg, close);
     region.append(card);
@@ -896,7 +908,7 @@ const showToast = (function toast() {
   showToast(flash.textContent.trim(), 'ok');
 })();
 
-// Error page "← Back": history.back() keeps the user's form input. A tab
+// Error page "Back": history.back() keeps the user's form input. A tab
 // with no earlier entry (new tab, bookmark) would make Back a no-op, so go
 // home instead.
 document.addEventListener('click', (evt) => {
@@ -977,9 +989,9 @@ window.addEventListener('beforeunload', (evt) => {
 })();
 
 // ─── Phone nav drawer ────────────────────────────────────────────────────────
-// Below the app.css phone breakpoint the sidebar is off-canvas. ☰ opens it;
+// Below the app.css phone breakpoint the sidebar is off-canvas. The menu button opens it;
 // Esc and the scrim close it. Focus moves into the drawer on open and back to
-// ☰ on close; the page behind is inert while the drawer is up.
+// that button on close; the page behind is inert while the drawer is up.
 (function navDrawer() {
   const toggle = document.querySelector('[data-drawer-toggle]');
   const drawer = document.getElementById('sidebar');

@@ -107,6 +107,18 @@ input, textarea, select { font: inherit; color: inherit; accent-color: var(--acc
 code, .mono { font-family: var(--mono); }
 hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-16) 0; }
 
+/* Icons (templates/_icons.html) take the colour of the text around them. */
+.icon-set { display: none; }
+.icon {
+  width: 16px; height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 kbd {
   font-family: var(--mono); font-size: 11px;
   padding: var(--space-2) var(--space-6);
@@ -261,7 +273,7 @@ kbd {
   width: 320px;
 }
 .search:focus-within { border-color: var(--line-strong); background: var(--bg-2); }
-.search-icon { color: var(--fg-4); font-size: 14px; }
+:is(.search, .palette-field, .cmdk) .icon { color: var(--fg-4); }
 .search input { background: transparent; border: 0; flex: 1; min-width: 0; }
 .search input::placeholder { color: var(--fg-4); }
 
@@ -349,7 +361,7 @@ kbd {
   opacity: 0;
 }
 .heading-link:is(:hover, :focus-visible)::before { opacity: 1; }
-.back-link { display: inline-block; margin-bottom: var(--space-6); }
+.back-link { display: inline-flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); }
 .page-sub {
   color: var(--fg-3);
   margin: 0;
@@ -629,8 +641,6 @@ kbd {
 }
 .tr:last-child { border-bottom: 0; }
 .tr:hover { background: var(--bg-1); }
-.tr:hover .row-act,
-.tr:focus-within .row-act { opacity: 1; }
 
 .td { min-width: 0; overflow: hidden; }
 
@@ -698,9 +708,8 @@ a.ping-name:hover { text-decoration: underline; text-underline-offset: 3px; }
   width: 28px; height: 28px;
   display: inline-grid; place-items: center;
   border-radius: var(--r-sm);
-  color: var(--fg-3);
-  opacity: 0;
-  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  color: var(--fg-4);
+  transition: background 0.12s ease, color 0.12s ease;
 }
 .row-act:hover { background: var(--bg-2); color: var(--fg); }
 .row-act.danger:hover { color: var(--danger); }
@@ -1256,15 +1265,8 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
 }
 .settings-nav-group-head:hover { color: var(--fg-3); }
 .settings-nav-group.has-active .settings-nav-group-head { color: var(--fg-2); }
-.settings-nav-group-head .chev {
-  display: inline-block;
-  font-size: 9px;
-  color: var(--fg-4);
-  transition: transform 0.18s ease;
-  width: 8px;
-  text-align: center;
-}
-.settings-nav-group-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.settings-nav-group-head .icon { transition: transform 0.12s ease; }
+.settings-nav-group-head[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .settings-nav-group-head .lbl { font-weight: 600; }
 .settings-nav-group-head .meta {
   margin-left: auto;
@@ -1505,7 +1507,6 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
 .settings-row.is-dirty .row-right { opacity: 1; }
 /* Touch cannot hover, so nothing would ever reveal these. */
 @media (hover: none), (any-pointer: coarse) {
-  .row-act,
   .row-right { opacity: 1; }
 }
 /* Below this the fixed columns leave the label less than its longest name. */
@@ -1526,7 +1527,6 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
   width: 24px;
   height: 24px;
   border-radius: var(--r-tag);
-  font-size: 13px;
   color: var(--fg-3);
   background: transparent;
   border: 0;
@@ -1693,15 +1693,13 @@ textarea.text-input {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border-radius: 50%;
   color: var(--fg-3);
-  font-family: var(--mono);
-  font-size: 13px;
-  line-height: 1;
 }
+.pill .icon { width: 12px; height: 12px; }
 .pill button:hover { background: var(--bg-3); color: var(--fg); }
 .pill button.pill-remove:hover { color: var(--danger); }
 .pill button:disabled { opacity: 0.3; cursor: default; }
@@ -2384,7 +2382,7 @@ textarea.text-input {
 }
 .toast.ok { border-color: var(--line-strong); }
 .toast-msg { flex: 1; overflow-wrap: anywhere; }
-.toast-close { color: var(--fg-3); line-height: 1; padding: var(--space-2); }
+.toast-close { display: grid; color: var(--fg-3); padding: var(--space-2); }
 .toast-close:hover { color: var(--fg); }
 
 /* ====================== htmx request indicator ======================
@@ -2427,7 +2425,7 @@ textarea.text-input {
 /* ====================== Phone layout ======================
    One breakpoint at 860px (mirrored by the drawer in app.js). Below it the
    document scrolls instead of `.scroll`, the sidebar is an off-canvas
-   drawer behind ☰, and grid tables stack into labelled cards. */
+   drawer behind the menu button, and grid tables stack into labelled cards. */
 .nav-toggle,
 .drawer-scrim,
 .settings-jump { display: none; }
@@ -2443,7 +2441,7 @@ textarea.text-input {
     container-type: normal;
   }
 
-  /* Top bar: ☰, crumbs, clock, jump-palette icon. */
+  /* Top bar: menu, crumbs, clock, jump-palette icon. */
   .topbar {
     position: sticky;
     top: 0;
@@ -2461,8 +2459,6 @@ textarea.text-input {
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
     background: var(--bg-1);
-    font-size: 16px;
-    line-height: 1;
   }
   .nav-toggle:hover { background: var(--bg-2); }
   .crumbs { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
@@ -2544,7 +2540,6 @@ textarea.text-input {
   }
   .table .col-act { justify-content: flex-end; }
   .table .tpl { white-space: normal; }
-  .row-act { opacity: 1; }
 
   .emote-filters .filter-field { flex: 1 1 100%; }
   .emote-filters .filter-field:not(.filter-check) .filter-label { flex: 0 0 6.5rem; }
@@ -2635,7 +2630,6 @@ textarea.text-input {
   font-size: 12.5px;
 }
 .cmdk:hover { color: var(--fg); }
-.cmdk-icon { color: var(--fg-4); font-size: 14px; }
 .cmdk-keys { display: inline-flex; gap: var(--space-2); }
 
 .row-filter { width: 320px; max-width: 100%; margin-bottom: var(--space-12); }
@@ -2711,7 +2705,7 @@ textarea.text-input {
     height: 36px;
     padding: 0;
   }
-  .cmdk-icon { font-size: 16px; color: var(--fg-2); }
+  .cmdk .icon { color: var(--fg-2); }
   .cmdk-label,
   .cmdk-keys,
   .palette-foot { display: none; }

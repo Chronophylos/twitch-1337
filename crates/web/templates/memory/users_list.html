@@ -4,7 +4,7 @@
 {% if let Some(msg) = flash %}<div class="flash">{{ msg }}</div>{% endif %}
 <div class="page-head">
   <div>
-    <a href="/memory" class="link muted back-link">← Back</a>
+    <a href="/memory" class="link muted back-link"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg> Back</a>
     <h1>Character Sheets <span class="count">({{ items.len() }})</span></h1>
     <p class="page-sub">One Character Sheet per user at <code>memories/users/&lt;id&gt;.md</code>. 4 KiB cap each.</p>
   </div>

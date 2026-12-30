@@ -37,7 +37,7 @@
     {% if card.state == "linked" %}
       {% if let Some(n) = card.issue %}
         {% if let Some(url) = card.issue_url %}
-          <a class="chip edit-link" href="{{ url }}" target="_blank" rel="noopener noreferrer">#{{ n }} ↗</a>
+          <a class="chip edit-link" href="{{ url }}" target="_blank" rel="noopener noreferrer">#{{ n }} <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
         {% else %}
           <span class="chip">#{{ n }}</span>
         {% endif %}

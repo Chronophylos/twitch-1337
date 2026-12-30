@@ -47,7 +47,7 @@
         <form method="post" action="/flights/delete" class="inline-form" data-confirm="Untrack {{ f.identifier }}?">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
           <input type="hidden" name="identifier" value="{{ f.identifier }}">
-          <button type="submit" id="untrack-{{ f.identifier }}" class="row-act danger" title="Untrack">✕</button>
+          <button type="submit" id="untrack-{{ f.identifier }}" class="row-act danger" title="Untrack"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
         </form>
       </div>
       {% endif %}

@@ -29,7 +29,7 @@
 
 {% macro nav_group_head(group_id, label, count) %}
 <button type="button" class="settings-nav-group-head" data-group-toggle="{{ group_id }}" aria-expanded="true" aria-controls="nav-group-body-{{ group_id }}">
-  <span class="chev" aria-hidden="true">▸</span>
+  <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
   <span class="lbl">{{ label }}</span>
   <span class="meta">
     <span class="count" aria-label="{{ count }} sections">{{ count }}</span>
@@ -64,7 +64,7 @@
   class="row-reset"
   title="Reset to default"
   aria-label="Reset {{ key }} to default"
-  hidden>↺</button>
+  hidden><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
 {% endmacro %}
 
 {% macro restart_badge(k) %}
