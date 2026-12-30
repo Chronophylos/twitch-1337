@@ -12,7 +12,7 @@ For wording, see [writing.md](writing.md). For settings rows, the contract is th
 ## Principles
 
 - **Quiet until something changes.** Greys carry the page. Violet marks the page you are on, the
-  one main action, switches that are on, links, focus and unsaved work. Never use it for
+  one main action, toggle switches that are on, links, focus and unsaved work. Never use it for
   decoration, metadata or a card's title.
 - **The colon is the signature.** The two dots of the Ɛ:3 mark, and of 13:37, mark the active page in
   the sidebar and sit in the countdown. Use them nowhere else.
@@ -37,7 +37,7 @@ For wording, see [writing.md](writing.md). For settings rows, the contract is th
 | Table row, sidebar, content width | `--row-h`, `--rail-w`, `--page-w` |
 
 There is one theme, dark. The four text colours reach 4.5:1 on all four grounds; keep that when
-changing either. There is no success colour: success uses the accent.
+changing either. There is no success colour: a success banner uses the accent, a success toast stays grey.
 
 **Spacing.** Use `--space-<px>` for gaps, paddings and margins, in steps of 4: 8 inside a component,
 12 between cards, 16 between stacked blocks and inside cards, 24 under the page head and inside
@@ -53,7 +53,7 @@ violet, plus `aria-current`, `aria-selected` or a checked input.
 13 is controls and hints, 12 is labels, counts and metadata, 28 is the page title (22 on phones).
 Column heads, field labels and stat labels are 12px `--sans` in `--fg-4`. Everything is in sentence
 case, never in capitals or tracked. Titles and names are weight 500; 600 is for section headings.
-Use tabular figures where numbers line up or tick, and align a column of numbers right.
+Use tabular figures where numbers line up or tick, and align a column of counts, such as Members, right.
 
 **Icons.** The set is [`_icons.html`](../crates/web/templates/_icons.html): 16px, 1.5 stroke, in the
 colour of the text beside them. Use one only where it replaces a word on a control, and name the

@@ -195,7 +195,7 @@ kbd {
   transition: color 0.12s ease;
 }
 .nav-group-link:hover { color: var(--fg-2); }
-.nav-group-link.active { color: var(--fg); }
+.nav-group-link.active { display: flex; align-items: center; color: var(--fg); }
 .nav-list { list-style: none; padding: 0; margin: 0; }
 .nav-list > li { padding: 0; }
 .nav-item {
@@ -218,7 +218,6 @@ kbd {
 .nav-list > li.active .nav-item::after,
 .nav-group-link.active::after {
   content: "";
-  float: right;
   width: 4px; height: 4px;
   margin: 0 var(--space-4) 0 auto;
   border-radius: 50%;
@@ -640,7 +639,9 @@ kbd {
 .emote-img { display: flex; align-items: center; justify-content: center; flex: none; width: 56px; height: 32px; }
 /* No width or height: with them, a failed image shows the broken-image icon. */
 .emote-img img { max-width: 100%; max-height: 100%; }
+/* Sits against the name: takes back the gap. */
 .ping-bullet {
+  margin-right: calc(-1 * var(--space-8));
   font-family: var(--mono);
   color: var(--fg-4);
   flex-shrink: 0;
@@ -656,7 +657,6 @@ kbd {
 a.ping-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ping-fired {
   margin-left: auto;
-  padding-left: var(--space-8);
   flex-shrink: 0;
   font-family: var(--mono);
   font-size: 12px;
@@ -1286,7 +1286,6 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
 }
 
 .settings-nav-item {
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-10);
@@ -1303,16 +1302,6 @@ textarea.input { width: 100%; resize: vertical; min-height: 140px; line-height: 
 .settings-nav-item.active {
   background: var(--bg-2);
   color: var(--fg);
-}
-.settings-nav-item.active::before {
-  content: '';
-  position: absolute;
-  left: -17px;
-  top: 4px;
-  bottom: 4px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: 2px;
 }
 .settings-nav-item .ndirty {
   margin-left: auto;
@@ -1915,6 +1904,8 @@ textarea.text-input {
   gap: var(--space-8);
 }
 .schedule-card .card-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--mono);
   font-size: 14px;
   font-weight: 500;
@@ -1984,7 +1975,6 @@ textarea.text-input {
 /* AI profiles reuse the schedule card shell and shared labels/chips/buttons,
    with definition lists for connection metadata instead of metadata chips. */
 .ai-profile-card { min-width: 0; }
-.ai-profile-card .card-title { overflow-wrap: anywhere; }
 .profile-badges {
   display: flex;
   flex-wrap: wrap;
@@ -2509,7 +2499,6 @@ textarea.text-input {
     color: var(--fg-4);
   }
   .table .col-act { justify-content: flex-end; }
-  .ping-bullet { margin-right: calc(-1 * var(--space-8)); }
   .table .tpl { white-space: normal; }
 
   .emote-filters .filter-field { flex: 1 1 100%; }

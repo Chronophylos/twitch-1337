@@ -30,7 +30,7 @@
 
     {% if is_mod %}
     <div class="nav-group">
-      <a class="nav-group-label nav-group-link{% if current_page == "memory" %} active{% endif %}" href="/memory">Memory</a>
+      <a class="nav-group-label nav-group-link{% if current_page == "memory" %} active{% endif %}" href="/memory"{% if current_page == "memory" %} aria-current="page"{% endif %}>Memory</a>
       <ul class="nav-list">
         {% call nav_item("memory_soul", "/memory/soul", "SOUL") %}{% endcall %}
         {% call nav_item("memory_lore", "/memory/lore", "LORE") %}{% endcall %}

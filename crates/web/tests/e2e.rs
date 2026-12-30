@@ -889,6 +889,16 @@ async fn phone_width_routes_have_no_horizontal_scroll() {
     .await;
     s.click("button[type=\"submit\"].btn.primary").await;
     s.wait_for("a.ping-name").await;
+    s.goto("/schedules?new=true").await;
+    s.wait_and_fill(
+        "input[name=\"name\"]",
+        "a_very_long_schedule_name_that_never_breaks_and_leaves_the_card",
+    )
+    .await;
+    s.fill("textarea[name=\"message\"]", "hydrate").await;
+    s.fill("input[name=\"interval_hours\"]", "1").await;
+    s.click("button[type=\"submit\"].btn.primary").await;
+    s.wait_for("article.schedule-card").await;
 
     s.set_window_size(390, 844).await;
     let paths = [

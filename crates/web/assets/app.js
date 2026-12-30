@@ -719,10 +719,13 @@ const unsavedGuards = [];
     let active = null;
     const setActive = (section) => {
       if (section === active) return;
-      if (active) byId.get(active)?.classList.remove('active');
+      const previous = byId.get(active);
+      previous?.classList.remove('active');
+      previous?.removeAttribute('aria-current');
       active = section;
-      byId.get(section)?.classList.add('active');
       const activeItem = byId.get(section);
+      activeItem?.classList.add('active');
+      activeItem?.setAttribute('aria-current', 'true');
       const activeGroup = activeItem?.closest('.settings-nav-group');
       for (const g of navGroups) {
         g.el.classList.toggle('has-active', g.el === activeGroup);
