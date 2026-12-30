@@ -12,12 +12,12 @@
     <div class="stat-hint">{{ status.waiting }} {% if status.waiting == 1 %}message{% else %}messages{% endif %} waiting</div>
   </div>
   <div class="stat">
-    <div class="stat-label">Simulated messages left</div>
+    <div class="stat-label">{% if live.simulated %}Simulated messages left{% else %}Messages left{% endif %}</div>
     <div class="stat-value">{% if let Some(n) = status.messages %}{{ n }}<span class="stat-unit">today</span>{% else %}No limit{% endif %}</div>
     <div class="stat-hint">{{ status.turns }} {% if status.turns == 1 %}turn{% else %}turns{% endif %} left this hour</div>
   </div>
   <div class="stat">
-    <div class="stat-label">Simulated cooldown</div>
+    <div class="stat-label">{% if live.simulated %}Simulated cooldown{% else %}Cooldown{% endif %}</div>
     <div class="stat-value">{% if let Some(left) = status.cooldown %}{{ left }}{% else %}None{% endif %}</div>
     <div class="stat-hint">Also starts when Aurora answers someone</div>
   </div>
@@ -46,7 +46,7 @@
   {% for r in &live.rows %}
     <div class="tr">
       <div class="td mono" data-label="Time">{{ r.time }}</div>
-      <div class="td" data-label="Result"><div>{{ r.result }}{% if let Some(reason) = r.reason %}<div class="muted">{{ reason }}</div>{% endif %}</div></div>
+      <div class="td" data-label="Result"><div>{{ r.result }}{% if let Some(reason) = r.reason %}<div class="muted">{{ reason }}</div>{% endif %}{% if r.writes > 0 %}<div class="muted">Changed {{ r.writes }} memory {% if r.writes == 1 %}file{% else %}files{% endif %}</div>{% endif %}</div></div>
       <div class="td mono" data-label="Model">{% if let Some(answer) = r.answer %}{{ answer }}{% else %}—{% endif %}</div>
       <div class="td mono" data-label="Judged">{{ r.candidates }}</div>
       <div class="td aurora-line" data-label="Selected">

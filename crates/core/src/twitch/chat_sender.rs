@@ -276,6 +276,24 @@ where
             .await
     }
 
+    /// Like [`Self::say`], but without the clamp and the history line, for an
+    /// agent that speaks as Utility: see [`Self::reply_no_byte_clamp`].
+    pub async fn say_no_byte_clamp(&self, channel: String, message: &str) -> bool {
+        let cleaned = collapse_control_and_whitespace(message);
+        if let Err(error) = self.client.say(channel, cleaned).await {
+            error!(?error, "chat send failed");
+            return false;
+        }
+        true
+    }
+
+    /// Whether Twitch has us in `channel` right now. Not while the connection is
+    /// down or being restored.
+    pub async fn is_joined(&self, channel: String) -> bool {
+        let (_, joined) = self.client.get_channel_status(channel).await;
+        joined
+    }
+
     async fn send_reply(&self, privmsg: &PrivmsgMessage, cleaned: String) -> bool {
         if cleaned.is_empty() {
             warn!(channel = %privmsg.channel_login, "outbound reply empty after sanitize, dropping");

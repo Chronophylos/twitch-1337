@@ -14,7 +14,8 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use tower_cookies::Cookies;
 use twitch_1337_core::ai::proactive::{
-    Billing, Block, Choice, Evaluation, Mode, Outcome, Remaining, RunState, Selected, decision,
+    Billing, Block, Choice, Evaluation, Mode, Outcome, Priced, Remaining, RunState, Selected,
+    Snapshot, decision,
 };
 use twitch_1337_core::settings::{Actor, Settings, SettingsError};
 use twitch_1337_core::util::to_berlin;
@@ -39,9 +40,12 @@ pub fn router() -> Router<WebState> {
 #[derive(Template)]
 #[template(path = "aurora/index.html")]
 struct PageTpl {
-    observing: bool,
-    active_stored: bool,
+    /// The saved one.
+    mode: Mode,
+    /// Ask before switching to Active.
+    confirm_active: bool,
     exposure: Exposure,
+    active: ActiveCost,
     live: Live,
     error: Option<String>,
     user_login: String,
@@ -64,6 +68,8 @@ struct LiveTpl {
 struct Live {
     /// `None` while the task does not run.
     status: Option<StatusView>,
+    /// Whether the limits count what Aurora would have done.
+    simulated: bool,
     skipped: Vec<(&'static str, u64)>,
     rows: Vec<Row>,
 }
@@ -81,7 +87,9 @@ struct StatusView {
 struct Row {
     time: String,
     result: &'static str,
-    /// Why she would have stayed silent.
+    /// Memory files she changed.
+    writes: usize,
+    /// Why nothing was sent.
     reason: Option<&'static str>,
     answer: Option<String>,
     candidates: usize,
@@ -90,7 +98,49 @@ struct Row {
     removed: bool,
 }
 
-/// The most Observe can send to the provider with the current limits.
+/// What Active adds to [`Exposure`] at most.
+struct ActiveCost {
+    turns_per_hour: usize,
+    turns_per_day: usize,
+    /// `None` without a daily limit.
+    messages_per_day: Option<u32>,
+    cooldown_mins: u32,
+    /// At the average cost of Aurora's Turns with her current model.
+    usd_per_day: Option<String>,
+}
+
+impl ActiveCost {
+    fn of(settings: &Settings, exposure: &Exposure, turns: Option<&(Priced, Billing)>) -> Self {
+        let p = &settings.ai.proactive;
+        // Every Turn needs a Decision first.
+        let turns_per_hour = p.turns_per_hour.min(exposure.per_hour);
+        let turns_per_day = turns_per_hour * 24;
+        let model = settings
+            .ai
+            .by_name(&settings.ai.aurora.profile)
+            .map(Priced::from);
+        let billing = turns
+            .filter(|(priced, _)| Some(priced) == model.as_ref())
+            .map(|(_, billing)| billing);
+        Self {
+            turns_per_hour,
+            turns_per_day,
+            messages_per_day: Some(p.daily_messages).filter(|n| *n > 0),
+            cooldown_mins: p.cooldown_mins,
+            usd_per_day: billing.and_then(|billing| usd(billing, turns_per_day)),
+        }
+    }
+}
+
+/// The price of `count` calls at the average so far. `None` without a price.
+fn usd(billing: &Billing, count: usize) -> Option<String> {
+    (billing.priced > 0).then(|| {
+        let average = billing.cost_usd / billing.priced as f64;
+        format!("{:.2}", average * count as f64)
+    })
+}
+
+/// The most a mode can send to the Decision model with the current limits.
 struct Exposure {
     per_hour: usize,
     per_day: usize,
@@ -111,8 +161,9 @@ impl Exposure {
         let per_day = per_hour * 24;
         // Aurora's last message may come on top of the context.
         let lines = p.max_candidates + p.context_messages + 1;
-        // Bytes of SOUL, so at least its characters.
+        // Bytes of SOUL and Watchlist, so at least their characters.
         let chars = settings.ai.memory.soul_bytes
+            + settings.ai.memory.watchlist_bytes
             + lines * LINE_CHARS
             + decision::question_chars(p.max_candidates);
         Self {
@@ -121,15 +172,12 @@ impl Exposure {
             thousand_chars: chars.div_ceil(1000),
             candidates: p.max_candidates,
             context: p.context_messages,
-            usd_per_day: (billing.priced > 0).then(|| {
-                let average = billing.cost_usd / billing.priced as f64;
-                format!("{:.2}", average * per_day as f64)
-            }),
+            usd_per_day: usd(billing, per_day),
         }
     }
 }
 
-fn state_text(state: RunState, paused: bool) -> (&'static str, &'static str) {
+fn state_text(state: RunState, paused: bool, writing: bool) -> (&'static str, &'static str) {
     match state {
         RunState::Disabled => ("Off", "Ordinary chat is not judged."),
         RunState::Suspended => ("Suspended", "!suspend ai is in effect."),
@@ -137,10 +185,17 @@ fn state_text(state: RunState, paused: bool) -> (&'static str, &'static str) {
             "No profile",
             "The decision profile is missing or has no working key.",
         ),
-        RunState::Observing if paused => ("Paused", "Aurora is answering someone who asked her."),
+        RunState::Observing | RunState::Active if paused => {
+            ("Paused", "Aurora is answering someone who asked her.")
+        }
         RunState::Observing => (
             "Observing",
             "New messages are judged. Aurora sends nothing.",
+        ),
+        RunState::Active if writing => ("Writing", "Aurora is reacting to a message."),
+        RunState::Active => (
+            "Active",
+            "New messages are judged. Aurora may write in chat.",
         ),
     }
 }
@@ -184,6 +239,18 @@ fn row(evaluation: Evaluation) -> Row {
         Outcome::Failed => ("Failed", Some("The request failed")),
         Outcome::Unusable => ("Failed", Some("The answer was not usable")),
         Outcome::Suppressed(block) => ("Suppressed", Some(block_text(block))),
+        Outcome::TurnSilent => ("Silent", Some("Aurora had nothing to say")),
+        Outcome::TurnFailed => ("Failed", Some("Aurora's own model gave no answer")),
+        Outcome::CountNotSaved => (
+            "Failed",
+            Some("The daily count could not be saved, so nothing was sent"),
+        ),
+        Outcome::Sent => ("Sent", None),
+        Outcome::Unconfirmed => (
+            "Unclear",
+            Some("Twitch did not confirm the message. It counts as sent"),
+        ),
+        Outcome::Refused => ("Failed", Some("Twitch refused the message")),
     };
     let (line, removed) = match evaluation.selected {
         Selected::Nothing => (None, false),
@@ -203,23 +270,29 @@ fn row(evaluation: Evaluation) -> Row {
             format!("{choice}, {:.0}%", probability * 100.0)
         }),
         candidates: evaluation.candidates,
+        writes: evaluation.writes,
         line,
         removed,
     }
 }
 
-fn live(snapshot: twitch_1337_core::ai::proactive::Snapshot) -> Live {
+fn live(snapshot: Snapshot, mode: Mode) -> Live {
+    let simulated = mode != Mode::Active;
     Live {
+        simulated,
         status: snapshot.status.map(|status| {
-            let (label, hint) = state_text(status.state, status.paused);
-            // Decisions are really spent; the rest only counts what Aurora
-            // would have done.
+            let (label, hint) = state_text(status.state, status.paused, status.writing);
+            // Decisions are always real.
             let Remaining {
                 turns,
                 messages,
                 cooldown,
                 ..
-            } = status.simulated;
+            } = if simulated {
+                status.simulated
+            } else {
+                status.real
+            };
             StatusView {
                 label,
                 hint,
@@ -254,12 +327,15 @@ async fn show(
     if q.partial.as_deref() == Some("live") && is_htmx(&headers) {
         // No `flash::take`: a poll must not eat the next page's flash.
         return render(&LiveTpl {
-            live: live(state.proactive.snapshot()),
+            live: live(
+                state.proactive.snapshot(),
+                state.settings.load().ai.proactive.mode,
+            ),
         })
         .map(vary_hx);
     }
     let flash = flash::take(&cookies);
-    page(&state, session, StatusCode::OK, flash, None).map(vary_hx)
+    page(&state, session, StatusCode::OK, flash, None, false).map(vary_hx)
 }
 
 fn page(
@@ -268,17 +344,20 @@ fn page(
     status: StatusCode,
     flash: Option<String>,
     error: Option<String>,
+    confirm_active: bool,
 ) -> Result<Response, WebError> {
     let settings = state.settings.load();
     let snapshot = state.proactive.snapshot();
     let mode = settings.ai.proactive.mode;
+    let exposure = Exposure::of(&settings, &snapshot.billing);
     render_with(
         status,
         &PageTpl {
-            observing: mode == Mode::Observe,
-            active_stored: mode == Mode::Active,
-            exposure: Exposure::of(&settings, &snapshot.billing),
-            live: live(snapshot),
+            mode,
+            confirm_active,
+            active: ActiveCost::of(&settings, &exposure, snapshot.turns.as_ref()),
+            exposure,
+            live: live(snapshot, mode),
             error,
             csrf: csrf::encode(&session.csrf_value),
             flash,
@@ -297,6 +376,8 @@ struct ModeForm {
     #[serde(rename = "_csrf")]
     csrf: String,
     mode: String,
+    /// `yes` from the page that says what Active does.
+    confirm: Option<String>,
 }
 
 async fn set_mode(
@@ -315,24 +396,42 @@ async fn set_mode(
             StatusCode::BAD_REQUEST,
             None,
             Some(message),
+            false,
         )
     };
-    // The only place that writes the mode, so Active is refused here. Settings
-    // validation must accept it: a stored one would block every other save.
     let mode = match form.mode.as_str() {
         "disabled" => Mode::Disabled,
         "observe" => Mode::Observe,
-        "active" => return reject(session, "Active is not available yet.".to_owned()),
-        _ => return reject(session, "Choose Disabled or Observe.".to_owned()),
+        "active" => Mode::Active,
+        _ => return reject(session, "Choose Disabled, Observe or Active.".to_owned()),
     };
-    if mode == Mode::Observe {
+    if mode != Mode::Disabled {
         let settings = state.settings.load();
         let profile = &settings.ai.proactive.profile;
         if state.llm.decision_call(&settings, profile).is_err() {
             return reject(
                 session,
-                "Observe needs a decision profile with a working key. The bot owner picks it under Settings, Proactive Aurora.".to_owned(),
+                "Observe and Active need a decision profile with a working key. The bot owner picks it under Settings, Proactive Aurora.".to_owned(),
             );
+        }
+        if mode == Mode::Active {
+            if state
+                .llm
+                .resolve_named(&settings.ai.aurora.profile)
+                .is_none()
+            {
+                return reject(
+                    session,
+                    "Active needs a working profile for Aurora herself. The bot owner picks it under Settings, Aurora.".to_owned(),
+                );
+            }
+            // Checked here and not by a script, so nobody lets Aurora write by
+            // accident.
+            let is_on = settings.ai.proactive.mode == Mode::Active;
+            if !is_on && form.confirm.as_deref() != Some("yes") {
+                drop(settings);
+                return page(&state, session, StatusCode::OK, None, None, true);
+            }
         }
     }
     let actor = Actor {
@@ -355,7 +454,8 @@ async fn set_mode(
                 &cookies,
                 match mode {
                     Mode::Observe => "Observe is on.",
-                    Mode::Disabled | Mode::Active => "Proactive Aurora is off.",
+                    Mode::Active => "Active is on. Aurora may now write in chat unasked.",
+                    Mode::Disabled => "Proactive Aurora is off.",
                 },
             );
             Ok(Redirect::to("/aurora").into_response())
@@ -420,7 +520,8 @@ mod tests {
             dropped: 0,
         };
         let soul = "x".repeat(settings.ai.memory.soul_bytes);
-        let request = decision::request("m", &soul, None, &batch);
+        let watchlist = "x".repeat(settings.ai.memory.watchlist_bytes);
+        let request = decision::request("m", &soul, Some(&watchlist), &batch);
         let largest = serde_json::to_string(&request).unwrap().chars().count();
         let shown = Exposure::of(&settings, &Billing::default()).thousand_chars * 1000;
         assert!(shown >= largest, "{shown} < {largest}");

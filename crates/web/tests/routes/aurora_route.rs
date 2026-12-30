@@ -7,7 +7,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use tempfile::TempDir;
 use tower::ServiceExt as _;
-use twitch_1337_core::ai::proactive::{Hidden, Mode, Moderation};
+use twitch_1337_core::ai::proactive::{Hidden, Mode, Moderation, Priced};
 use twitch_1337_core::config::AiBootstrap;
 use twitch_1337_core::llm_factory::LlmRegistry;
 use twitch_1337_core::settings::{Actor, AiProfile, ProfileKind};
@@ -50,7 +50,12 @@ async fn fixture(keyed: bool) -> Fixture {
         ..Default::default()
     };
     save(&state, move |o| {
-        o.ai.profiles = Some(vec![AiProfile::default(), dec]);
+        let chat = AiProfile {
+            key: Some("k".into()),
+            model: "chat".into(),
+            ..Default::default()
+        };
+        o.ai.profiles = Some(vec![chat, dec]);
         o.ai.proactive.profile = Some("dec".into());
     })
     .await;
@@ -123,9 +128,9 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn mods_switch_between_disabled_and_observe_only() {
+async fn mods_switch_the_mode_and_active_needs_a_second_yes() {
     let f = fixture(true).await;
-    for refused in ["mode=active", "mode=", "mode=observe&_csrf=wrong"] {
+    for refused in ["mode=", "mode=observe&_csrf=wrong"] {
         let status = f.post(Role::Mod, refused).await;
         assert!(status.is_client_error(), "{refused}: {status}");
         assert_eq!(f.mode(), Mode::Disabled, "{refused}");
@@ -138,6 +143,34 @@ async fn mods_switch_between_disabled_and_observe_only() {
         StatusCode::SEE_OTHER
     );
     assert_eq!(f.mode(), Mode::Observe);
+
+    for unconfirmed in ["mode=active", "mode=active&confirm=no"] {
+        let (status, html) = f
+            .request(Role::Mod, "/aurora/mode", Some(unconfirmed))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(f.mode(), Mode::Observe, "{unconfirmed}");
+        for text in [
+            "Aurora writes in chat on her own",
+            "at most 10 unasked messages a day",
+            // 15 an hour, and the test provider has no price yet.
+            "15 turns an hour and 360 a day",
+            "the cost is unknown",
+            "Keep Observe",
+        ] {
+            assert!(html.contains(text), "{text}: {html}");
+        }
+    }
+    let confirmed = "mode=active&confirm=yes";
+    assert!(!f.post(Role::Viewer, confirmed).await.is_success());
+    assert_eq!(f.mode(), Mode::Observe);
+    assert_eq!(f.post(Role::Mod, confirmed).await, StatusCode::SEE_OTHER);
+    assert_eq!(f.mode(), Mode::Active);
+    // Saving it again changes nothing, so there is nothing to confirm.
+    assert_eq!(
+        f.post(Role::Mod, "mode=active").await,
+        StatusCode::SEE_OTHER
+    );
     assert_eq!(
         f.post(Role::Mod, "mode=disabled").await,
         StatusCode::SEE_OTHER
@@ -145,24 +178,43 @@ async fn mods_switch_between_disabled_and_observe_only() {
     assert_eq!(f.mode(), Mode::Disabled);
 
     let keyless = fixture(false).await;
-    let status = keyless.post(Role::Mod, "mode=observe").await;
+    for mode in ["mode=observe", "mode=active&confirm=yes"] {
+        let status = keyless.post(Role::Mod, mode).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{mode}");
+        assert_eq!(keyless.mode(), Mode::Disabled);
+    }
+    let mut profiles = f.state.settings.load().ai.profiles.clone();
+    profiles[0].key = None;
+    save(&f.state, |o| o.ai.profiles = Some(profiles)).await;
+    let status = f.post(Role::Mod, "mode=active&confirm=yes").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(keyless.mode(), Mode::Disabled);
+    assert_eq!(f.mode(), Mode::Disabled);
 }
 
-/// A mode a newer release stored must not lock Mods or the owner out.
+/// Real numbers while she writes, and the price of her own model only.
 #[tokio::test]
-async fn a_stored_active_is_shown_as_off_and_can_be_replaced() {
+async fn active_shows_real_limits_and_what_her_turns_cost() {
     let f = fixture(true).await;
+    fixtures::seed_proactive(&f.state);
+    let html = async || f.request(Role::Mod, "/aurora", None).await.1;
+    assert!(html().await.contains("Simulated messages left"));
     save(&f.state, |o| o.ai.proactive.mode = Some(Mode::Active)).await;
-    let (_, html) = f.request(Role::Mod, "/aurora", None).await;
-    assert!(html.contains("Active is saved but not available yet"));
-    save(&f.state, |o| o.ai.proactive.daily_messages = Some(3)).await;
-    assert_eq!(
-        f.post(Role::Mod, "mode=observe").await,
-        StatusCode::SEE_OTHER
-    );
-    assert_eq!(f.mode(), Mode::Observe);
+    assert!(!html().await.contains("Simulated"));
+
+    let priced = |f: &Fixture| Priced::from(&f.state.settings.load().ai.profiles[0]);
+    let model = priced(&f);
+    f.state.proactive.count_turn(model.clone(), Some(0.01));
+    f.state.proactive.count_turn(model, None);
+    // 15 turns an hour for 24 hours at one cent.
+    assert!(html().await.contains("$3.60 a day"));
+    let other = AiProfile {
+        model: "teurer".into(),
+        ..AiProfile::default()
+    };
+    f.state
+        .proactive
+        .count_turn(Priced::from(&other), Some(1.0));
+    assert!(html().await.contains("the cost is unknown"));
 }
 
 #[tokio::test]
@@ -170,7 +222,7 @@ async fn page_warns_and_drops_removed_text() {
     let f = fixture(true).await;
     fixtures::seed_proactive(&f.state);
     let (_, html) = f.request(Role::Mod, "/aurora", None).await;
-    assert!(html.contains("sends ordinary chat to the model provider"));
+    assert!(html.contains("send ordinary chat to the model provider"));
     // 60 requests an hour for 24 hours at 0.0002 dollars.
     assert!(html.contains("$0.29 a day"), "{html}");
     assert!(html.contains("Kichererbsen") && !html.contains("<b>rum"));

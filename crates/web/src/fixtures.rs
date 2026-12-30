@@ -252,6 +252,12 @@ pub fn seed_proactive(state: &WebState) {
     };
     let speak = |probability| Some((Choice::Speak, probability));
     let rows = [
+        (
+            speak(0.93),
+            line("mia", "mein Kaffee ist schon wieder kalt"),
+            Outcome::Sent,
+        ),
+        (speak(0.9), line("tom", "Montag halt"), Outcome::TurnSilent),
         (None, Selected::Nothing, Outcome::Failed),
         (
             Some((Choice::Ignore, 0.97)),
@@ -281,6 +287,7 @@ pub fn seed_proactive(state: &WebState) {
             answer,
             selected,
             outcome,
+            writes: usize::from(outcome == Outcome::Sent),
         });
         state.proactive.count_request();
         state.proactive.count_cost(0.0002);
@@ -298,6 +305,7 @@ pub fn seed_proactive(state: &WebState) {
         state: RunState::Observing,
         paused: false,
         waiting: 2,
+        writing: false,
         real: remaining(10, SignedDuration::ZERO),
         simulated: remaining(9, SignedDuration::from_secs(130)),
     });

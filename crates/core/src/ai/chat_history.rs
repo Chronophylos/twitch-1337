@@ -5,6 +5,7 @@ use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::ai::prefill::PrefilledMessage;
+use crate::ai::proactive::Trace;
 use crate::settings::SettingsHandle;
 use crate::twitch::echo::EchoGuard;
 use crate::twitch::mouth::Agent;
@@ -37,6 +38,18 @@ impl ChatHistoryEntry {
     /// Command output, schedules and reminders: neither a person nor an agent.
     pub fn is_utility(&self) -> bool {
         self.agent == Some(Agent::Utility)
+    }
+}
+
+impl<'a> From<&'a ChatHistoryEntry> for Trace<'a> {
+    fn from(entry: &'a ChatHistoryEntry) -> Self {
+        Self {
+            at: entry.timestamp,
+            message_id: None,
+            user_id: entry.user_id.as_deref(),
+            login: &entry.username,
+            text: &entry.text,
+        }
     }
 }
 
@@ -255,11 +268,29 @@ impl ChatHistoryBuffer {
             .map(|e| e.seq)
     }
 
+    /// `seq` of the newest line with this text from `user_id`.
+    pub fn seq_of_text(&self, user_id: &str, text: &str) -> Option<u64> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| e.user_id.as_deref() == Some(user_id) && e.text == text)
+            .map(|e| e.seq)
+    }
+
     pub fn snapshot(&self) -> Vec<ChatHistoryEntry> {
         self.entries.iter().cloned().collect()
     }
 
     pub fn query(&self, query: ChatHistoryQuery) -> ChatHistoryPage {
+        self.query_where(query, |_| true)
+    }
+
+    /// [`Self::query`] over the lines `keep` accepts.
+    pub fn query_where(
+        &self,
+        query: ChatHistoryQuery,
+        keep: impl Fn(&ChatHistoryEntry) -> bool,
+    ) -> ChatHistoryPage {
         let limit = query
             .limit
             .unwrap_or(DEFAULT_TOOL_RESULT_MESSAGES)
@@ -290,6 +321,9 @@ impl ChatHistoryBuffer {
             if let Some(ref needle) = contains
                 && !entry.text.to_ascii_lowercase().contains(needle)
             {
+                continue;
+            }
+            if !keep(entry) {
                 continue;
             }
 

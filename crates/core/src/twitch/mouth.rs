@@ -82,6 +82,19 @@ pub enum SpeakError {
     Body(#[from] twitch_1337_outbound::JsonError),
 }
 
+impl SpeakError {
+    /// Whether chat certainly did not get the message. After a timeout or a
+    /// broken answer nobody knows.
+    pub fn is_refusal(&self) -> bool {
+        match self {
+            Self::Empty | Self::Credentials(_) | Self::MissingToken | Self::Dropped { .. } => true,
+            Self::Api { status, .. } => status.is_client_error(),
+            Self::Http(error) => error.is_connect() || error.is_builder(),
+            Self::Body(_) => false,
+        }
+    }
+}
+
 #[async_trait]
 pub trait Mouth: Send + Sync {
     async fn speak(&self, req: SpeakRequest<'_>) -> Result<SpokenMessage, SpeakError>;

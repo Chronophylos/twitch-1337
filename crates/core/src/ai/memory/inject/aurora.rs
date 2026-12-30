@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 use crate::ai::chat_history::ChatHistoryBuffer;
 use crate::ai::memory::store::MemoryStore;
 use crate::ai::memory::types::FileKind;
+use crate::ai::proactive::ProactiveHandle;
 use crate::twitch::mouth::Agent;
 
 use super::fence::{FenceLabel, body_with_links, fence_block};
@@ -50,6 +51,9 @@ pub struct BuildOpts {
     pub recap_through_seq: u64,
     /// When false, no stretch beyond the N-not-own window.
     pub recap_enabled: bool,
+    /// Set in a Proactive Turn. It leaves out lines a mod removed, and the
+    /// Watchlist, which has its own block there.
+    pub removals: Option<Arc<ProactiveHandle>>,
 }
 
 /// Result of [`build_chat_turn_context`].
@@ -91,6 +95,9 @@ pub async fn build_chat_turn_context(
     let lore = store.read_kind(&FileKind::Lore).await?;
     let mut users = store.list_users().await?;
     let mut states = store.list_scratch().await?;
+    if opts.removals.is_some() {
+        states.retain(|f| !f.is_watchlist());
+    }
 
     let mut memory_blocks: Vec<String> = Vec::new();
     memory_blocks.push(fence_block(FenceLabel::Soul, &opts.nonce, &soul.body));

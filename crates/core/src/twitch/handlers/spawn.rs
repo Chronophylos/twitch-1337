@@ -19,6 +19,7 @@ use twitch_irc::{
 use crate::{
     Services, ai,
     ai::recap_batcher::run_recap_batcher,
+    ai::turn::TurnRunner,
     aviation,
     commands::{self, CommandRegistry},
     lifecycle::{Lifecycle, TaskSupervisor},
@@ -31,13 +32,21 @@ use crate::{
             emote_usage::run_emote_usage_handler,
             latency::run_latency_handler,
             link_correction::run_link_correction_handler,
-            proactive::run_proactive,
+            proactive::{Active, IrcChannel, run_proactive},
             router::run_message_router,
             schedule_runner::{SchedulePing, run_scheduler},
             tracker_1337::run_1337_handler,
         },
     },
 };
+
+/// The chat commands, and what runs Aurora's Turns, which `!ai` and proactive
+/// Aurora share.
+pub(crate) struct Commands<T: Transport, L: LoginCredentials> {
+    pub registry: Arc<CommandRegistry<T, L>>,
+    /// `None` without AI.
+    pub turns: Option<Arc<TurnRunner>>,
+}
 
 /// Build the static production registry at the process composition seam.
 ///
@@ -48,7 +57,7 @@ use crate::{
 pub(crate) fn build_command_registry<T, L>(
     services: &Services,
     snapshot: &crate::settings::Settings,
-) -> Result<Arc<CommandRegistry<T, L>>>
+) -> Result<Commands<T, L>>
 where
     T: Transport + Send + Sync + 'static,
     L: LoginCredentials + Send + Sync + 'static,
@@ -147,6 +156,7 @@ where
         command_list.push(Arc::new(commands::emote::EmoteCommand::new(tracker)));
     }
 
+    let mut turns = None;
     if let Some(memory) = services.ai_memory.clone().filter(|_| ai_configured) {
         let web = if let Some(web_config) = snapshot.ai.web.as_ref() {
             let timeout = Duration::from_secs(web_config.timeout);
@@ -212,10 +222,13 @@ where
             primary_channel: services.channel.clone(),
             proactive: services.proactive.clone(),
         };
+        let runner = Arc::new(TurnRunner::new(turn_deps));
         command_list.push(Arc::new(ai::command::AiCommand::new(
-            turn_deps,
+            runner.clone(),
+            services.settings.clone(),
             services.command_delegate.clone(),
         )));
+        turns = Some(runner);
     }
 
     // PingTriggerCommand must stay last: built-ins earlier in the IndexMap win
@@ -225,9 +238,12 @@ where
         services.settings.clone(),
     )));
 
-    CommandRegistry::from_commands(command_list)
-        .map(Arc::new)
-        .wrap_err("build built-in command registry")
+    let registry =
+        CommandRegistry::from_commands(command_list).wrap_err("build built-in command registry")?;
+    Ok(Commands {
+        registry: Arc::new(registry),
+        turns,
+    })
 }
 
 /// Output of a registered loop. Infallible loops return `()`; loops whose
@@ -296,13 +312,17 @@ pub(crate) fn spawn_handlers<T, L>(
     lifecycle: Lifecycle,
     services: Arc<Services>,
     client: Arc<TwitchIRCClient<T, L>>,
-    command_registry: Arc<CommandRegistry<T, L>>,
+    commands: Commands<T, L>,
     incoming: tokio::sync::mpsc::UnboundedReceiver<ServerMessage>,
     tracker_rx: Option<mpsc::Receiver<aviation::TrackerCommand>>,
 ) where
     T: Transport + Send + Sync + 'static,
     L: LoginCredentials + Send + Sync + 'static,
 {
+    let Commands {
+        registry: command_registry,
+        turns,
+    } = commands;
     // One sanitizing chat sender shared by every PRIVMSG-emitting handler.
     // Tasks that need raw IRC framing (latency PING/PONG, JOINs) keep `client`.
     let utility_log = services.chat_ctx.as_ref().map(|ctx| UtilityLog {
@@ -459,6 +479,13 @@ pub(crate) fn spawn_handlers<T, L>(
             run_proactive(
                 services.clone(),
                 broadcast_tx.subscribe(),
+                turns.map(|turns| Active {
+                    turns,
+                    channel: Arc::new(IrcChannel {
+                        sender: chat_sender.clone(),
+                        login: services.channel.clone(),
+                    }),
+                }),
                 lifecycle.clone(),
             ),
         );

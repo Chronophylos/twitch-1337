@@ -59,7 +59,10 @@ pub(super) fn user_pack_tier(
 /// Returns `None` for a missing or empty buffer.
 async fn render_recent_section(opts: &BuildOpts) -> Option<RecentChat> {
     let buf = opts.primary_history.as_ref()?;
-    let snapshot: Vec<ChatHistoryEntry> = buf.lock().await.snapshot();
+    let mut snapshot: Vec<ChatHistoryEntry> = buf.lock().await.snapshot();
+    if let Some(removals) = &opts.removals {
+        snapshot.retain(|entry| !removals.hides(entry.into()));
+    }
     if snapshot.is_empty() {
         return None;
     }
@@ -262,6 +265,7 @@ mod reminder_tests {
             batch_size: 1,
             recap_through_seq: 0,
             recap_enabled: false,
+            removals: None,
         };
         let recent = render_recent_chat(&opts).await;
         assert_eq!(

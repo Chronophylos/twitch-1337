@@ -391,6 +391,7 @@ async fn dream(
         "SOUL {} B, LORE {} B, user {} B, scratch {} B",
         ai.memory.soul_bytes, ai.memory.lore_bytes, ai.memory.user_bytes, ai.memory.scratch_bytes
     );
+    let watchlist_bytes = store.caps().limit_for(&FileKind::watchlist());
     drop(snap);
 
     // Resolve fresh on every run, not once at spawn, so a dashboard profile
@@ -453,6 +454,7 @@ async fn dream(
             batch_size: 40,
             recap_through_seq: 0,
             recap_enabled: false,
+            removals: None,
         },
     )
     .await?;
@@ -477,6 +479,7 @@ async fn dream(
         minijinja::context! {
             date => &now_str,
             caps => &caps_line,
+            watchlist_bytes => watchlist_bytes,
             max_writes => max_writes_per_turn,
             transcript_date => &date_str,
             run_at => &settings.load().ai.dreamer.run_at,

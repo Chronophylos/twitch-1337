@@ -311,14 +311,16 @@ impl MemoryStore {
     }
 
     /// Aurora's Watchlist. `None` without one, also when the note with this name
-    /// belongs to someone else.
-    pub async fn watchlist(&self) -> Result<Option<MemoryFile>> {
-        let kind = FileKind::Scratch {
-            slug: WATCHLIST_SLUG.to_owned(),
-        };
-        let file = self.read_kind(&kind).await?;
-        let is_hers = file.frontmatter.created_by.as_deref() == Some(AURORA_ID);
-        Ok(is_hers.then_some(file))
+    /// belongs to someone else or cannot be read: a damaged note must not keep
+    /// her from working.
+    pub async fn watchlist(&self) -> Option<MemoryFile> {
+        match self.read_kind(&FileKind::watchlist()).await {
+            Ok(file) => file.is_watchlist().then_some(file),
+            Err(error) => {
+                warn!(?error, "Watchlist not readable, going on without it");
+                None
+            }
+        }
     }
 
     /// Read a file together with its concurrency token. Under the write lock,
@@ -1742,5 +1744,17 @@ mod tests {
             store.write_scratch(&other, "x", Some("1")).await,
             Err(WriteError::ScratchFull)
         ));
+    }
+
+    #[tokio::test]
+    async fn a_damaged_watchlist_counts_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open(dir.path(), test_handle()).await.unwrap();
+        assert!(store.watchlist().await.is_none());
+        let path = store.memories_dir().join("scratch/aurora-watchlist.md");
+        #[expect(clippy::disallowed_methods, reason = "test seeds a damaged note")]
+        std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(store.read_scratch(WATCHLIST_SLUG).await.is_err());
+        assert!(store.watchlist().await.is_none());
     }
 }

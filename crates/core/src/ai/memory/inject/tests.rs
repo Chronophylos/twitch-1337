@@ -39,6 +39,7 @@ fn build_opts() -> BuildOpts {
         batch_size: 40,
         recap_through_seq: 0,
         recap_enabled: false,
+        removals: None,
     }
 }
 
@@ -150,6 +151,7 @@ async fn prefilled_lines_know_their_author() {
     use crate::ai::chat_log_tool::{SEARCH_CHAT_TOOL_NAME, execute_search_chat};
     use crate::ai::prefill::PrefilledMessage;
     use crate::ai::recap::{format_batch_line, identities_from_batch};
+    use crate::ai::turn_input::TurnInput;
     use crate::twitch::echo::{EchoGuard, MouthIdentities};
     use llm::Role::{Assistant, User};
 
@@ -223,7 +225,7 @@ async fn prefilled_lines_know_their_author() {
         arguments_parse_error: None,
     };
     for (agent, name) in [(Agent::Aurora, aurora), (Agent::Grok, grok)] {
-        let found = execute_search_chat(&history, agent, "n", &call)
+        let found = execute_search_chat(&history, &TurnInput::asked(agent, ""), "n", &call)
             .await
             .content;
         assert_eq!(found.matches("(self)").count(), 1, "{found}");

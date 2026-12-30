@@ -81,3 +81,4 @@ answers differ for good reasons.
 
 - 2026-12-24 (#1045): `race_history` and `landings` join the refuse list, because a past 13:37 window or landing grade cannot be recreated.
 - 2026-12-24 (#1046): `leaderboard_seasons` refuses startup, because nobody can recreate a finished 1337 season.
+- 2026-12-30 (#864): `aurora_daily` is set aside, but does not start empty. It holds how many unasked messages Aurora sent today, and starting at zero would allow a full day's messages again. After damage, or with a date more than one day ahead, the current day counts as used up. A save that fails means no message.

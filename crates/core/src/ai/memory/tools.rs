@@ -102,13 +102,15 @@ fn map_slug_err(err: SlugError) -> String {
     }
 }
 
-fn map_write_err(err: WriteError, writer: &Writer) -> String {
+fn map_write_err(err: WriteError, kind: &FileKind, writer: &Writer) -> String {
     match err {
         WriteError::Full { limit, actual } => msg::file_full(actual, limit),
         WriteError::WatchlistFull { available, actual } => msg::watchlist_full(actual, available),
         WriteError::ScratchFull => msg::SCRATCH_FULL.into(),
         WriteError::InvalidSlug => msg::INVALID_SLUG.into(),
         WriteError::ReservedSlug => msg::RESERVED_SLUG.into(),
+        // Whoever made this note, "you created it" does not help here.
+        WriteError::NotOwner if kind.has_watchlist_name() => msg::NOT_YOURS.into(),
         WriteError::NotOwner => match writer {
             Writer::Viewer {
                 role: Role::Regular,
@@ -307,7 +309,7 @@ impl MemoryExecutor {
                     // A denied write is not a write: hand the quota slot back.
                     self.write_count.fetch_sub(1, Ordering::SeqCst);
                 }
-                map_write_err(e, &self.opts.writer)
+                map_write_err(e, kind, &self.opts.writer)
             }
         }
     }
@@ -1270,7 +1272,7 @@ mod exec_tests {
                 let args = serde_json::json!({"slug": WATCHLIST_SLUG, "body": body});
                 exec.execute(&call(name, args)).await.content
             };
-            let text = async || Some(store.watchlist().await.unwrap()?.body);
+            let text = async || Some(store.watchlist().await?.body);
 
             assert_eq!(run("write_scratch", Some("Züge")).await, "ok");
             assert_eq!(text().await.as_deref(), Some("Züge"));

@@ -54,7 +54,7 @@ use crate::{
     aviation::AviationClient,
     lifecycle::{Lifecycle, TaskSupervisor},
     twitch::handlers::{
-        spawn::{build_command_registry, spawn_handlers},
+        spawn::{Commands, build_command_registry, spawn_handlers},
         tracker_1337::{TARGET_HOUR, TARGET_MINUTE},
     },
     twitch::whisper::WhisperSender,
@@ -362,6 +362,7 @@ where
     T: Transport + Send + Sync + 'static,
     L: LoginCredentials + Send + Sync + 'static,
 {
+    util::observability::metrics::install_usage_hook();
     let BotRun {
         client,
         incoming,
@@ -398,11 +399,14 @@ where
         // Construct the registry and all command-owned optional clients before any
         // runtime task is registered. A startup error therefore cannot leave a
         // task behind.
-        let command_registry = match injected_registry {
-            Some(registry) => registry,
+        let commands = match injected_registry {
+            Some(registry) => Commands {
+                registry,
+                turns: None,
+            },
             None => build_command_registry(&services, &services.settings.load())?,
         };
-        let catalog: Arc<dyn commands::CommandCatalog> = command_registry.clone();
+        let catalog: Arc<dyn commands::CommandCatalog> = commands.registry.clone();
         // ponytail: a second run_bot on the same Services keeps the first catalog.
         #[expect(
             clippy::let_underscore_must_use,
@@ -423,7 +427,7 @@ where
             lifecycle.clone(),
             Arc::clone(&services),
             client,
-            command_registry,
+            commands,
             incoming,
             tracker_rx,
         );

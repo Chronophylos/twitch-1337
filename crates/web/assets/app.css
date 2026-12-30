@@ -612,6 +612,8 @@ kbd {
   color: var(--fg-2);
 }
 .aurora-note p { margin: 0 0 var(--space-8); }
+.aurora-confirm h2 { margin: 0 0 var(--space-8); font-size: 16px; }
+.aurora-confirm-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .aurora-heading { margin: 0 0 var(--space-6); font-size: 16px; }
 .aurora-heading ~ .table { margin-top: var(--space-14); }
 
