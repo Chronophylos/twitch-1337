@@ -14,7 +14,7 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use tower_cookies::Cookies;
 use twitch_1337_core::ai::proactive::{
-    Billing, Block, Choice, Evaluation, Mode, Outcome, Remaining, RunState, Selected,
+    Billing, Block, Choice, Evaluation, Mode, Outcome, Remaining, RunState, Selected, decision,
 };
 use twitch_1337_core::settings::{Actor, Settings, SettingsError};
 use twitch_1337_core::util::to_berlin;
@@ -27,7 +27,7 @@ use crate::nav;
 use crate::routes::{render, render_with, vary_hx};
 use crate::state::WebState;
 
-/// Longest chat line Twitch accepts, plus the sender's names.
+/// Longest chat line Twitch accepts, plus time and name.
 const LINE_CHARS: usize = 600;
 
 pub fn router() -> Router<WebState> {
@@ -94,10 +94,11 @@ struct Row {
 struct Exposure {
     per_hour: usize,
     per_day: usize,
-    kilobytes: usize,
+    /// Characters of text in one request, in thousands.
+    thousand_chars: usize,
     candidates: usize,
     context: usize,
-    /// At the average cost the provider reported so far.
+    /// At the average cost the provider reported for this model.
     usd_per_day: Option<String>,
 }
 
@@ -110,10 +111,14 @@ impl Exposure {
         let per_day = per_hour * 24;
         // Aurora's last message may come on top of the context.
         let lines = p.max_candidates + p.context_messages + 1;
+        // Bytes of SOUL, so at least its characters.
+        let chars = settings.ai.memory.soul_bytes
+            + lines * LINE_CHARS
+            + decision::question_chars(p.max_candidates);
         Self {
             per_hour,
             per_day,
-            kilobytes: (settings.ai.memory.soul_bytes + lines * LINE_CHARS).div_ceil(1000),
+            thousand_chars: chars.div_ceil(1000),
             candidates: p.max_candidates,
             context: p.context_messages,
             usd_per_day: (billing.priced > 0).then(|| {
@@ -152,6 +157,14 @@ fn block_text(block: Block) -> &'static str {
         Block::TurnBudget => "No turns left this hour",
         Block::Cooldown => "Cooldown",
         Block::DailyLimit => "Daily message limit reached",
+    }
+}
+
+/// Why no request was made.
+fn skip_text(block: Block) -> &'static str {
+    match block {
+        Block::Stale => "Messages waited too long",
+        _ => block_text(block),
     }
 }
 
@@ -220,7 +233,7 @@ fn live(snapshot: twitch_1337_core::ai::proactive::Snapshot) -> Live {
         skipped: snapshot
             .skipped
             .into_iter()
-            .map(|(block, count)| (block_text(block), count))
+            .map(|(block, count)| (skip_text(block), count))
             .collect(),
         rows: snapshot.evaluations.into_iter().map(row).collect(),
     }
@@ -359,6 +372,10 @@ async fn set_mode(
 mod tests {
     use super::*;
 
+    use std::sync::Arc;
+
+    use twitch_1337_core::ai::proactive::{Author, Batch, Line};
+
     #[test]
     fn exposure_is_capped_by_interval_and_budget() {
         let mut settings = Settings::compiled_defaults();
@@ -377,5 +394,35 @@ mod tests {
         assert_eq!(exposure.usd_per_day.as_deref(), Some("1.73"));
         let unpriced = Exposure::of(&settings, &Billing::default());
         assert_eq!(unpriced.usd_per_day, None);
+    }
+
+    /// The page must not promise less than what a full request can hold.
+    #[test]
+    fn exposure_covers_the_largest_request() {
+        let settings = Settings::compiled_defaults();
+        let line = |author| {
+            Arc::new(Line {
+                at: jiff::Timestamp::now(),
+                message_id: None,
+                author,
+                login: "x".repeat(25),
+                display_name: "x".repeat(25),
+                text: "💀".repeat(500),
+            })
+        };
+        let p = &settings.ai.proactive;
+        let chatter = || line(Author::Chatter { user_id: None });
+        let mut context: Vec<_> = (0..p.context_messages).map(|_| chatter()).collect();
+        context.push(line(Author::Aurora));
+        let batch = Batch {
+            context,
+            candidates: (0..p.max_candidates).map(|_| chatter()).collect(),
+            dropped: 0,
+        };
+        let soul = "x".repeat(settings.ai.memory.soul_bytes);
+        let request = decision::request("m", &soul, None, &batch);
+        let largest = serde_json::to_string(&request).unwrap().chars().count();
+        let shown = Exposure::of(&settings, &Billing::default()).thousand_chars * 1000;
+        assert!(shown >= largest, "{shown} < {largest}");
     }
 }

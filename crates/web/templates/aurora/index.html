@@ -16,7 +16,7 @@
 <form class="aurora-mode" method="post" action="/aurora/mode">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="aurora-mode">Mode</label>
-  <select id="aurora-mode" name="mode" aria-describedby="aurora-privacy">
+  <select id="aurora-mode" name="mode" class="input" aria-describedby="aurora-privacy">
     <option value="disabled"{% if !observing %} selected{% endif %}>Disabled</option>
     <option value="observe"{% if observing %} selected{% endif %}>Observe</option>
     <option value="active" disabled>Active (not available yet)</option>
@@ -26,9 +26,9 @@
 </form>
 
 <div class="aurora-note" id="aurora-privacy">
-  <p><strong>Observe sends ordinary chat to the model provider</strong>, also from people who never use <code>!ai</code>. Each request has up to {{ exposure.candidates }} new messages, {{ exposure.context }} earlier ones, Aurora's last message, their senders' names and her SOUL. Aurora writes nothing in chat and saves nothing to her memory.</p>
-  <p>With the current limits that is at most {{ exposure.per_hour }} requests an hour and {{ exposure.per_day }} a day, with up to about {{ exposure.kilobytes }} KB of text each.
-  {% if let Some(usd) = exposure.usd_per_day %}At the average price so far, that many would cost about ${{ usd }} a day.{% else %}The provider has not reported a price since the bot started, so the cost is unknown.{% endif %}</p>
+  <p><strong>Observe sends ordinary chat to the model provider</strong>, also from people who never use <code>!ai</code>. Each request has up to {{ exposure.candidates }} new messages, {{ exposure.context }} earlier ones, Aurora's last message, their senders' names and her SOUL. Her Watchlist is not sent yet. Aurora writes nothing in chat and saves nothing to her memory.</p>
+  <p>With the current limits that is at most {{ exposure.per_hour }} requests an hour and {{ exposure.per_day }} a day, with up to about {{ exposure.thousand_chars }},000 characters of text each. A bot restart starts the hourly limit again.
+  {% if let Some(usd) = exposure.usd_per_day %}At this model's average price so far, that many would cost about ${{ usd }} a day.{% else %}The provider has not reported a price for this model since the bot started, so the cost is unknown.{% endif %}</p>
 </div>
 
 {# app.js skips polls while the tab is hidden. #}

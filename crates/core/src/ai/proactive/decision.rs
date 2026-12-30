@@ -96,6 +96,29 @@ pub fn request(model: &str, soul: &str, watchlist: Option<&str>, batch: &Batch) 
         fields.insert("watchlist".to_owned(), watchlist.to_owned());
     }
 
+    DecisionRequest {
+        model: model.to_owned(),
+        state: vec![StatePart::Fields(fields)],
+        questions: questions(batch.candidates.len()),
+    }
+}
+
+/// Characters of the fixed text in a request with this many candidates.
+pub fn question_chars(candidates: usize) -> usize {
+    questions(candidates)
+        .into_values()
+        .map(|question| {
+            let Question::Choice {
+                instructions,
+                criteria,
+            } = question;
+            let criteria: usize = criteria.iter().map(|(k, v)| k.len() + v.len()).sum();
+            instructions.len() + criteria
+        })
+        .sum()
+}
+
+fn questions(candidates: usize) -> BTreeMap<String, Question> {
     let mut questions = BTreeMap::from([(
         SPEAK_KEY.to_owned(),
         Question::Choice {
@@ -107,8 +130,8 @@ pub fn request(model: &str, soul: &str, watchlist: Option<&str>, batch: &Batch) 
                 .into(),
         },
     )]);
-    if batch.candidates.len() > 1 {
-        let criteria: IndexMap<String, String> = (0..batch.candidates.len())
+    if candidates > 1 {
+        let criteria: IndexMap<String, String> = (0..candidates)
             .map(candidate_key)
             .map(|key| (key.clone(), format!("The candidate with the id {key}.")))
             .collect();
@@ -122,11 +145,7 @@ pub fn request(model: &str, soul: &str, watchlist: Option<&str>, batch: &Batch) 
             },
         );
     }
-    DecisionRequest {
-        model: model.to_owned(),
-        state: vec![StatePart::Fields(fields)],
-        questions,
-    }
+    questions
 }
 
 fn candidate_key(index: usize) -> String {

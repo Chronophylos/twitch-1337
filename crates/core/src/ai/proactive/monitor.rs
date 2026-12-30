@@ -81,7 +81,7 @@ pub struct Evaluation {
     pub outcome: Outcome,
 }
 
-/// Decision requests since the start and what the provider said they cost.
+/// Decision requests to the current model and what the provider said they cost.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Billing {
     pub requests: u64,
@@ -188,6 +188,11 @@ impl ProactiveHandle {
         let billing = &mut self.monitor.lock().billing;
         billing.priced += 1;
         billing.cost_usd += cost_usd;
+    }
+
+    /// Another model has another price.
+    pub fn reset_billing(&self) {
+        self.monitor.lock().billing = Billing::default();
     }
 
     /// Drop moderated text and keep the rest of the evaluation.

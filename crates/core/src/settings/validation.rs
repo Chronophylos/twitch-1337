@@ -1239,6 +1239,28 @@ mod tests {
     }
 
     #[test]
+    fn a_running_proactive_mode_needs_a_profile_with_a_model_on_save_only() {
+        for (mode, target, model, ok) in [
+            (Mode::Disabled, "", "m", true),
+            (Mode::Observe, "d", "m", true),
+            (Mode::Observe, "", "m", false),
+            (Mode::Observe, "d", " ", false),
+            (Mode::Active, "", "m", false),
+        ] {
+            let mut decision = decision_profile();
+            decision.model = model.into();
+            let mut s = with_profiles(vec![profile(AiProvider::OpenRouter), decision], "p");
+            s.ai.recap.profile = Some("p".into());
+            s.ai.proactive.mode = mode;
+            s.ai.proactive.profile = target.into();
+            let errs = field_errors(&s);
+            let refused = errs.iter().any(|e| e.field == "ai.proactive.profile");
+            assert_eq!(refused, !ok, "{mode:?} {target:?} {model:?}: {errs:?}");
+            s.validate_for_load(&ctx()).unwrap();
+        }
+    }
+
+    #[test]
     fn council_emotes_must_be_single_tokens() {
         for bad in ["", "two words", "tab\there", &"x".repeat(26)] {
             let mut s = Settings::compiled_defaults();

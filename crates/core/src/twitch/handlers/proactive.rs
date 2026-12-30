@@ -33,6 +33,7 @@ use crate::ai::proactive::{
 };
 use crate::lifecycle::Lifecycle;
 use crate::llm_factory::DecisionCall;
+use crate::settings::AiProvider;
 use crate::twitch::clanker::should_flag_usage;
 use crate::twitch::mouth::Agent;
 use crate::util::observability::metrics;
@@ -91,9 +92,13 @@ pub async fn run_proactive(
     }
 }
 
+/// What the price of a request depends on: provider, base URL and model.
+type Priced = Option<(AiProvider, Option<String>, String)>;
+
 /// The running request. Dropping it is safe, it changes nothing.
 struct Running {
     batch: Batch,
+    priced: Priced,
     span: Span,
     response: BoxFuture<'static, Result<DecisionResponse, Failure>>,
 }
@@ -118,6 +123,7 @@ struct Observer {
     state: RunState,
     suspended: bool,
     call: Option<Arc<DecisionCall>>,
+    priced: Priced,
     running: Option<Running>,
     /// The last request failed, so the next failure is not logged again.
     failing: bool,
@@ -134,6 +140,7 @@ impl Observer {
             state: RunState::Disabled,
             suspended: false,
             call: None,
+            priced: None,
             running: None,
             failing: false,
         }
@@ -167,6 +174,15 @@ impl Observer {
         let settings = self.services.settings.load();
         let proactive = &settings.ai.proactive;
         self.engine.set_limits(proactive.limits());
+        // Also while Disabled: the page shows the price before Observe is on.
+        let priced = settings
+            .ai
+            .by_name(&proactive.profile)
+            .map(|p| (p.provider, p.base_url.clone(), p.model.clone()));
+        if priced != self.priced {
+            self.services.proactive.reset_billing();
+            self.priced = priced;
+        }
 
         let (state, call) = match proactive.mode {
             Mode::Observe => match self
@@ -395,6 +411,7 @@ impl Observer {
         };
         self.running = Some(Running {
             batch,
+            priced: self.priced.clone(),
             response: Box::pin(response.instrument(span.clone())),
             span,
         });
@@ -420,7 +437,9 @@ impl Observer {
             }
         };
         self.failing = false;
-        if let Some(cost) = response.usage.as_ref().and_then(|usage| usage.cost) {
+        if running.priced == self.priced
+            && let Some(cost) = response.usage.as_ref().and_then(|usage| usage.cost)
+        {
             self.services.proactive.count_cost(cost);
         }
         match decision::verdict(&response.answers, &running.batch) {
@@ -450,7 +469,6 @@ impl Observer {
             .record("aurora.outcome", tracing::field::debug(outcome));
         let selected = match verdict.and_then(|verdict| verdict.selected.clone()) {
             None => Selected::Nothing,
-            Some(line) if self.engine.hidden().hides(&line) => Selected::Removed,
             Some(line) => Selected::Line(line),
         };
         self.services.proactive.record(Evaluation {

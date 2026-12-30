@@ -260,8 +260,9 @@ _Avoid_: acting as the selected viewer, Dreamer.
 
 **Observe**:
 The proactive mode in which a Decision model judges ordinary chat and Mods see
-what Aurora would have answered. No Turn runs. Mods switch between Disabled and
-Observe on `/aurora`; Active is not available yet.
+which message Aurora would have reacted to. No Turn runs, so there is no answer
+to see. Mods switch between Disabled and Observe on `/aurora`; Active is not
+available yet.
 _Avoid_: dry run, shadow mode.
 
 **Hard Policy**:

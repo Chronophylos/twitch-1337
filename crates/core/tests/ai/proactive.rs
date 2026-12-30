@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::irc_line::privmsg_with;
+use common::irc_line::{privmsg_with, reply_privmsg_with_parent_id};
 use common::{TestBot, TestBotBuilder};
 use jiff::SignedDuration;
 use serde_json::{Value, json};
@@ -341,11 +341,19 @@ async fn explicit_aurora_suspension_and_mode_stop_a_request_but_grok_does_not() 
     f.bot.expect_reply(common::GENEROUS_WAIT).await;
     assert!(f.bot.proactive.snapshot().evaluations.is_empty());
 
-    // The Turn waits for the model while the state is checked.
+    // A Follow-up. The Turn waits for the model while the state is checked.
     f.bot
         .llm
         .push_delayed_tool_message(Duration::from_millis(500), "aurora sagt was");
-    f.line("dave", "!ai hallo").await;
+    f.raw(reply_privmsg_with_parent_id(
+        &f.bot.channel,
+        "dave",
+        "@aurora_bot na du",
+        "aurora_bot",
+        "42",
+        "moin",
+    ))
+    .await;
     let stopped = f.evaluation(1).await;
     assert_eq!(stopped.outcome, Outcome::Suppressed(Block::ExplicitTurn));
     f.status("the pause", |s| s.paused).await;
@@ -359,8 +367,12 @@ async fn explicit_aurora_suspension_and_mode_stop_a_request_but_grok_does_not() 
     assert_eq!(f.requests().await.len(), 1);
     f.bot.clock.advance(SignedDuration::from_secs(10));
     f.request_open(2).await;
-    let context = f.requests().await[1]["state"][0]["context"].to_string();
+    let state = f.requests().await[1]["state"][0].clone();
+    let context = state["context"].to_string();
     assert!(context.contains("Aurora herself") && context.contains("another bot"));
+    // Aurora answers the Follow-up already, so it is only context.
+    assert!(context.contains("na du"), "{state}");
+    assert!(!state["candidates"].to_string().contains("na du"));
 
     f.bot.send_as_mod("mod", "!suspend ai 60").await;
     let stopped = f.evaluation(2).await;
@@ -374,6 +386,16 @@ async fn explicit_aurora_suspension_and_mode_stop_a_request_but_grok_does_not() 
     })
     .await;
 
+    // One that runs out sends no signal.
+    let suspension = &f.bot.services.suspension;
+    suspension.suspend("ai", Duration::from_millis(100)).await;
+    f.status("the short suspension", |s| s.state == RunState::Suspended)
+        .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    f.bot.clock.advance(SignedDuration::from_secs(10));
+    f.status("its end", |s| s.state == RunState::Observing)
+        .await;
+
     f.judge("bob", "drei").await;
     f.request_open(3).await;
     assert!(!f.requests().await[2].to_string().contains("während"));
@@ -381,6 +403,41 @@ async fn explicit_aurora_suspension_and_mode_stop_a_request_but_grok_does_not() 
         .await;
     let stopped = f.evaluation(3).await;
     assert_eq!(stopped.outcome, Outcome::Suppressed(Block::ModeChanged));
+    f.bot.shutdown().await;
+}
+
+/// The page shows a price for the current model only, and a profile that stops
+/// working stops the request.
+#[tokio::test]
+async fn profile_changes_reset_the_price_or_stop_observing() {
+    let response = answer("ignore", 0.9, "m1").set_delay(Duration::from_millis(500));
+    let f = spawn(response, |_| {}).await;
+    let change = async |edit: fn(&mut twitch_1337::settings::ai::AiProfile)| {
+        let mut profiles = f.bot.services.settings.load().ai.profiles.clone();
+        edit(&mut profiles[1]);
+        f.apply(|o| o.ai.profiles = Some(profiles)).await;
+    };
+    f.judge("bob", "eins").await;
+    f.evaluation(1).await;
+    assert_eq!(f.bot.proactive.snapshot().billing.priced, 1);
+    change(|p| p.model = "teurer".into()).await;
+    f.until("the reset", |s| (s.billing.priced == 0).then_some(()))
+        .await;
+
+    // This answer still comes from the old model.
+    f.judge("bob", "zwei").await;
+    f.request_open(2).await;
+    change(|p| p.model = "noch teurer".into()).await;
+    assert_eq!(f.evaluation(2).await.outcome, Outcome::Silent);
+    assert_eq!(f.bot.proactive.snapshot().billing.priced, 0);
+
+    f.judge("bob", "drei").await;
+    f.request_open(3).await;
+    change(|p| p.key = Some("fehlt".into())).await;
+    let stopped = f.evaluation(3).await;
+    assert_eq!(stopped.outcome, Outcome::Suppressed(Block::ModeChanged));
+    f.status("no profile", |s| s.state == RunState::NoProfile)
+        .await;
     f.bot.shutdown().await;
 }
 
