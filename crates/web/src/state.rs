@@ -23,6 +23,7 @@ use twitch_1337_core::commands::leaderboard::PersonalBest;
 use twitch_1337_core::cooldown::PerUserCooldown;
 use twitch_1337_core::ping::PingHandle;
 use twitch_1337_core::settings::FileAuditLog;
+use twitch_1337_core::suspend::SuspensionManager;
 use twitch_1337_core::{LeaderboardSeason, PersonalWorst};
 
 use crate::auth::OAuthCtx;
@@ -90,6 +91,8 @@ pub struct WebState {
     pub volanta: Arc<VolantaHub>,
     /// Per user, as long as the one of `!vol`.
     pub volanta_cooldown: Arc<PerUserCooldown>,
+    /// Commands suspended with `!suspend` (same `Arc` the dispatcher asks).
+    pub suspension: Arc<SuspensionManager>,
     /// Shared emote-tracker handle (same `Arc` the bot's usage ingest writes
     /// through). `None` when SQLite open/migrate failed at startup; emote
     /// dashboard routes then render the disabled placeholder.
@@ -195,6 +198,7 @@ impl WebState {
             leaderboard_seasons: core.leaderboard_seasons.clone(),
             tracker_tx: core.aviation_tracker_tx.clone(),
             volanta: core.volanta.clone(),
+            suspension: core.suspension.clone(),
             volanta_cooldown: volanta_cooldown(core.settings.clone()),
             emote_tracker: core.emote_tracker.clone(),
             emotes_agent: core.emotes_agent.clone(),
@@ -285,6 +289,7 @@ impl WebState {
             hall_of_shame: Arc::default(),
             leaderboard_seasons: Arc::default(),
             tracker_tx: None,
+            suspension: Arc::default(),
             volanta: Arc::new(VolantaHub::load(&cfg.ping_dir).wrap_err("load Volanta tracks")?),
             volanta_cooldown: volanta_cooldown(settings.clone()),
             emote_tracker: None,

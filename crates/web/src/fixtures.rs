@@ -366,30 +366,16 @@ pub fn tracked_flights() -> Vec<TrackedFlightView> {
     ]
 }
 
-/// Turns Volanta on with one pilot per state: flying and tracked by someone
-/// else, flying untracked, on the ground, out of the feed, armed, not flying,
-/// and a name without a user id. The setting is in memory only, so a data dir
-/// keeps its stored watchlist until a `/settings` save. `dir` gets the changes
-/// made on the page.
+/// Gives the pilots on the stored watchlist sample states, in turn: flying and
+/// tracked by someone else, flying untracked, on the ground, out of the feed,
+/// armed, not flying, and a name without a user id. The settings stay as they
+/// are: a `/settings` save would write made-up pilots into the data dir. `dir`
+/// gets the changes made on the page.
 pub fn seed_volanta(state: &mut WebState, dir: &Path) {
-    const PILOTS: [&str; 7] = [
-        "AirAnna",
-        "BorisB737",
-        "Cessna_Carl",
-        "DoraDash8",
-        "EmilE190",
-        "Frida.Flies",
-        "GustavGone",
-    ];
-    let mut settings = (*state.settings.load()).clone();
-    settings.volanta.enabled = true;
-    settings.volanta.pilots = PILOTS.map(str::to_owned).into();
-    state.settings.store(Arc::new(settings));
-
     let now = Timestamp::now();
-    let flight = |id: &str, number: &str, on_ground: bool| LiveFlight {
+    let flight = |id: &str, on_ground: bool| LiveFlight {
         id: id.to_owned(),
-        flight_number: Some(number.to_owned()),
+        flight_number: Some("DLH400".into()),
         origin_icao: Some("EDDF".into()),
         destination_icao: Some("KJFK".into()),
         aircraft_icao: Some("A339".into()),
@@ -402,52 +388,52 @@ pub fn seed_volanta(state: &mut WebState, dir: &Path) {
         }),
         ..LiveFlight::default()
     };
-    let live = HashMap::from([
-        ("anna".to_owned(), flight("f1", "DLH400", false)),
-        ("boris".to_owned(), flight("f2", "VY1179", false)),
-        (
-            "carl".to_owned(),
-            LiveFlight {
-                origin_icao: None,
-                destination_icao: None,
-                flight_number: None,
-                callsign: Some("DEABC".into()),
-                aircraft_icao: Some("C172".into()),
-                ..flight("f3", "", true)
-            },
-        ),
-    ]);
-    let track = |pilot: &str, flight: Option<Progress>| Track {
-        pilot: pilot.to_owned(),
-        requested_by: "alice".into(),
-        requested_by_id: Some("4242".into()),
-        tracked_at: now,
-        flight,
-    };
-    let out_of_feed = Progress {
-        missing_since: Some(now - SignedDuration::from_mins(12)),
-        ..Progress::from_sample(&flight("f4", "DH8D42", false), now)
-    };
-    let tracks = [
-        (
-            "anna",
-            track(PILOTS[0], Some(Progress::from_sample(&live["anna"], now))),
-        ),
-        ("dora", track(PILOTS[3], Some(out_of_feed))),
-        ("emil", track(PILOTS[4], None)),
-    ];
-    let volanta = VolantaState {
-        ids: PILOTS
-            .iter()
-            .zip(["anna", "boris", "carl", "dora", "emil", "frida"])
-            .map(|(name, id)| (name.to_ascii_lowercase(), id.to_owned()))
-            .collect(),
-        tracks: tracks
-            .into_iter()
-            .map(|(id, track)| (id.to_owned(), track))
-            .collect(),
-        unsaved: false,
-    };
+    let mut volanta = VolantaState::default();
+    let mut live = HashMap::new();
+    for (i, pilot) in state.settings.load().volanta.pilots.iter().enumerate() {
+        let id = pilot.to_ascii_lowercase();
+        let track = |flight: Option<Progress>| Track {
+            pilot: pilot.clone(),
+            requested_by: "alice".into(),
+            requested_by_id: Some("4242".into()),
+            tracked_at: now,
+            flight,
+        };
+        match i % 7 {
+            0 => {
+                let flight = flight(&id, false);
+                let progress = Progress::from_sample(&flight, now);
+                volanta.tracks.insert(id.clone(), track(Some(progress)));
+                live.insert(id.clone(), flight);
+            }
+            1 => {
+                live.insert(id.clone(), flight(&id, false));
+            }
+            2 => {
+                let no_plan = LiveFlight {
+                    flight_number: None,
+                    callsign: Some("DEABC".into()),
+                    origin_icao: None,
+                    destination_icao: None,
+                    ..flight(&id, true)
+                };
+                live.insert(id.clone(), no_plan);
+            }
+            3 => {
+                let progress = Progress {
+                    missing_since: Some(now - SignedDuration::from_mins(12)),
+                    ..Progress::from_sample(&flight(&id, false), now)
+                };
+                volanta.tracks.insert(id.clone(), track(Some(progress)));
+            }
+            4 => {
+                volanta.tracks.insert(id.clone(), track(None));
+            }
+            5 => {}
+            _ => continue,
+        }
+        volanta.ids.insert(id.clone(), id);
+    }
     state.volanta = Arc::new(VolantaHub::for_tests(dir, volanta, Some(live), now));
 }
 

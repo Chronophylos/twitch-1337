@@ -1382,5 +1382,23 @@ document.body.addEventListener('htmx:beforeRequest', (evt) => {
 document.body.addEventListener('htmx:beforeSwap', (evt) => {
   const { target, requestConfig } = evt.detail;
   if (requestConfig.verb !== 'get' || !target.matches('[data-poll-visible]')) return;
-  if (target.matches(':active') || target.querySelector('.htmx-request')) evt.detail.shouldSwap = false;
+  // Space marks only the button as `:active`, not what it sits in.
+  if (target.querySelector(':active, .htmx-request')) evt.detail.shouldSwap = false;
 });
+
+// ─── Double clicks on a toggle ───────────────────────────────────────────────
+// The first click swaps in the opposite button under the pointer; the second
+// must not press it. The id is what both buttons share.
+(function ignoreDoubleClick() {
+  let last = { id: '', at: 0 };
+  document.addEventListener('click', (evt) => {
+    const id = evt.target.closest('[data-ignore-double-click]')?.id;
+    if (!id) return;
+    if (id === last.id && evt.timeStamp - last.at < 500) {
+      evt.preventDefault();
+      evt.stopPropagation();
+    } else {
+      last = { id, at: evt.timeStamp };
+    }
+  }, true);
+})();

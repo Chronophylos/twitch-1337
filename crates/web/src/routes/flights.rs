@@ -8,7 +8,8 @@
 //!
 //! `POST /flights/volanta` has the rights of `!vol track` and `!vol untrack`:
 //! every Viewer may track, whoever tracked a pilot or a Mod may stop it. The
-//! form sends the wanted state, so two people pressing at once agree.
+//! form sends the wanted state, so two people pressing at once agree. While
+//! `!vol` is suspended in chat, nothing can be changed here either.
 
 use std::time::Duration;
 
@@ -68,6 +69,8 @@ struct Live {
     tracker_busy: bool,
     /// `None` while Volanta is off.
     volanta: Option<Vec<PilotRow>>,
+    /// `!vol` is suspended in chat, so there are no buttons.
+    volanta_suspended: bool,
 }
 
 struct FlightRow {
@@ -76,8 +79,14 @@ struct FlightRow {
     departure: Option<String>,
     /// Why there is no departure time.
     departure_note: Option<&'static str>,
-    arrival: Option<String>,
+    arrival: Option<Arrival>,
     ping: &'static str,
+}
+
+/// Estimated from the last position, so it passes while a flight has no signal.
+struct Arrival {
+    time: String,
+    passed: bool,
 }
 
 struct PilotRow {
@@ -163,7 +172,8 @@ fn time_label(at: Timestamp, today: Date) -> String {
     at.strftime(format).to_string()
 }
 
-fn flight_row(flight: TrackedFlightView, today: Date) -> FlightRow {
+fn flight_row(flight: TrackedFlightView, now: Timestamp) -> FlightRow {
+    let today = to_berlin(now).date();
     let (departure, departure_note) = match (flight.scheduled_departure, flight.flight_date) {
         (Some(at), _) => (Some(time_label(at, today)), None),
         (None, Some(date)) => (
@@ -185,7 +195,10 @@ fn flight_row(flight: TrackedFlightView, today: Date) -> FlightRow {
     FlightRow {
         departure,
         departure_note,
-        arrival: flight.expected_arrival.map(|at| time_label(at, today)),
+        arrival: flight.expected_arrival.map(|at| Arrival {
+            time: time_label(at, today),
+            passed: at <= now,
+        }),
         ping,
         flight,
     }
@@ -276,6 +289,10 @@ fn pilot_row(view: PilotView, session: &Session) -> PilotRow {
     }
 }
 
+async fn volanta_suspended(state: &WebState) -> bool {
+    state.suspension.is_suspended("vol").await.is_some()
+}
+
 async fn live(state: &WebState, session: &Session) -> Live {
     let (flights, tracker_busy) =
         match tracker_request(state, |reply| TrackerCommand::Snapshot { reply }).await {
@@ -284,19 +301,25 @@ async fn live(state: &WebState, session: &Session) -> Live {
             TrackerResult::Unavailable => (Vec::new(), false),
         };
     let now = state.clock.now();
-    let today = to_berlin(now).date();
     let settings = state.settings.load();
+    let volanta_suspended = volanta_suspended(state).await;
     let volanta = if settings.volanta.enabled {
         let pilots = state.volanta.pilots(&settings.volanta.pilots, now).await;
-        Some(pilots.into_iter().map(|p| pilot_row(p, session)).collect())
+        let rows = pilots.into_iter().map(|p| {
+            let mut row = pilot_row(p, session);
+            row.toggle.take_if(|_| volanta_suspended);
+            row
+        });
+        Some(rows.collect())
     } else {
         None
     };
     Live {
-        flights: flights.into_iter().map(|f| flight_row(f, today)).collect(),
+        flights: flights.into_iter().map(|f| flight_row(f, now)).collect(),
         aviation_disabled: state.tracker_tx.is_none(),
         tracker_busy,
         volanta,
+        volanta_suspended,
     }
 }
 
@@ -374,6 +397,12 @@ async fn apply_volanta_track(
     session: &Session,
     form: &VolantaForm,
 ) -> Result<String, (StatusCode, String)> {
+    if volanta_suspended(state).await {
+        return Err((
+            StatusCode::CONFLICT,
+            "!vol is suspended, so Volanta tracking can't be changed right now.".to_owned(),
+        ));
+    }
     let settings = state.settings.load();
     if !settings.volanta.enabled {
         return Err((StatusCode::CONFLICT, "Volanta tracking is off.".to_owned()));
@@ -509,7 +538,7 @@ mod tests {
 
     #[test]
     fn a_flight_shows_its_schedule_as_far_as_known() {
-        let today = "2026-12-30".parse().unwrap();
+        let now = at("2026-12-30T12:00:00Z");
         let row = |departure: Option<&str>, date: Option<&str>, checked: bool| {
             let flight = TrackedFlightView {
                 scheduled_departure: departure.map(at),
@@ -517,7 +546,7 @@ mod tests {
                 schedule_checked: checked,
                 ..TrackedFlightView::default()
             };
-            let row = flight_row(flight, today);
+            let row = flight_row(flight, now);
             (row.departure, row.departure_note)
         };
         // 23:30 UTC is already tomorrow in Berlin.
@@ -537,5 +566,17 @@ mod tests {
         assert_eq!(nothing, None);
         assert!(waiting.is_some() && not_found.is_some() && unknown.is_some());
         assert_ne!(waiting, not_found, "a failed lookup is not a pending one");
+
+        for (arrival, passed) in [
+            ("2026-12-30T12:01:00Z", false),
+            ("2026-12-30T11:59:00Z", true),
+        ] {
+            let flight = TrackedFlightView {
+                expected_arrival: Some(at(arrival)),
+                ..TrackedFlightView::default()
+            };
+            let row = flight_row(flight, now);
+            assert_eq!(row.arrival.map(|a| a.passed), Some(passed), "{arrival}");
+        }
     }
 }

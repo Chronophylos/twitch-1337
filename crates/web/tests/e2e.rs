@@ -1890,7 +1890,7 @@ async fn bot_fed_pages_render_seeded_rows() {
         let (tx, rx) = tokio::sync::mpsc::channel(8);
         state.tracker_tx = Some(Arc::new(tx));
         tokio::spawn(fixtures::answer_flight_snapshots(rx));
-        fixtures::seed_volanta(state, db_dir.path());
+        seed_volanta(state, db_dir.path());
     })
     .await;
 
@@ -1921,54 +1921,101 @@ async fn bot_fed_pages_render_seeded_rows() {
     s.close().await;
 }
 
+/// Volanta on with a watchlist of its own and no cooldown.
+fn seed_volanta(state: &mut twitch_1337_web::WebState, dir: &std::path::Path) {
+    let mut settings = (*state.settings.load()).clone();
+    settings.volanta.enabled = true;
+    settings.volanta.pilots = ["AirAnna", "BorisB737"].map(str::to_owned).into();
+    settings.cooldowns.vol = 0;
+    state.settings.store(Arc::new(settings));
+    fixtures::seed_volanta(state, dir);
+}
+
+/// Boris flies untracked.
+const VOLANTA_BUTTON: &str = "#volanta-BorisB737";
+
+/// The button asks for this state.
+fn volanta_wants(track: bool) -> String {
+    format!("return document.querySelector('{VOLANTA_BUTTON}').form.track.value === '{track}';")
+}
+
+/// Longer than two clicks count as a double click.
+async fn after_double_click_window() {
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+}
+
 /// The 15s poll of `/flights` replaces both tables, but neither takes the
-/// keyboard focus away nor swallows a click that is halfway done.
+/// keyboard focus away nor swallows a press that is halfway done.
 #[tokio::test]
-async fn flights_poll_keeps_focus_and_a_click_in_progress() {
+async fn flights_poll_keeps_focus_and_a_press_in_progress() {
     use thirtyfour::Key;
 
-    const BUTTON: &str = "#volanta-BorisB737";
     /// Polls once and marks the end of it.
     const POLL: &str = "window.__polled = false; \
          document.body.addEventListener('htmx:afterRequest', () => { \
            setTimeout(() => { window.__polled = true; }, 50); }, { once: true }); \
          document.dispatchEvent(new Event('visibilitychange'));";
-    let wants = |track: bool| {
-        format!("return document.querySelector('{BUTTON}').form.track.value === '{track}';")
-    };
 
     let dir = tempfile::TempDir::new().unwrap();
-    let s = E2eSession::start_as_owner_with(async |state| {
-        fixtures::seed_volanta(state, dir.path());
-        let mut settings = (*state.settings.load()).clone();
-        settings.cooldowns.vol = 0;
-        state.settings.store(Arc::new(settings));
-    })
-    .await;
+    let s = E2eSession::start_as_owner_with(async |state| seed_volanta(state, dir.path())).await;
     s.goto("/flights").await;
-    s.wait_js(&wants(true)).await;
+    s.wait_js(&volanta_wants(true)).await;
 
     s.exec(&format!(
-        "const b = document.querySelector('{BUTTON}'); b.focus(); window.__old = b;"
+        "const b = document.querySelector('{VOLANTA_BUTTON}'); b.focus(); window.__old = b;"
     ))
     .await;
     s.exec(POLL).await;
     s.wait_js("return window.__polled && !window.__old.isConnected;")
         .await;
-    let focused = format!("return document.activeElement === document.querySelector('{BUTTON}');");
+    let focused =
+        format!("return document.activeElement === document.querySelector('{VOLANTA_BUTTON}');");
     s.wait_js(&focused).await;
 
-    s.find(BUTTON).await.send_keys(Key::Enter).await.unwrap();
-    s.wait_js(&wants(false)).await;
+    let button = s.find(VOLANTA_BUTTON).await;
+    button.send_keys(Key::Enter).await.unwrap();
+    s.wait_js(&volanta_wants(false)).await;
     s.wait_js(&focused).await;
 
-    s.press(BUTTON).await;
+    after_double_click_window().await;
+    s.press(VOLANTA_BUTTON).await;
     s.exec(POLL).await;
     s.wait_js("return window.__polled;").await;
     s.release().await;
-    s.wait_js(&wants(true)).await;
+    s.wait_js(&volanta_wants(true)).await;
+
+    after_double_click_window().await;
+    s.key_down(' ').await;
+    s.exec(POLL).await;
+    s.wait_js("return window.__polled;").await;
+    s.key_up(' ').await;
+    s.wait_js(&volanta_wants(false)).await;
 
     let problems = s.problems().await;
     assert!(problems.is_empty(), "{problems:#?}");
+    s.close().await;
+}
+
+/// The second click of a double click lands on the opposite button.
+#[tokio::test]
+async fn volanta_double_click_counts_once() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let s = E2eSession::start_as_owner_with(async |state| seed_volanta(state, dir.path())).await;
+    s.goto("/flights").await;
+    s.wait_js(&volanta_wants(true)).await;
+
+    s.exec(&format!(
+        "const press = () => document.querySelector('{VOLANTA_BUTTON}').click(); \
+         document.body.addEventListener('htmx:afterSettle', () => {{ \
+           press(); window.__twice = true; }}, {{ once: true }}); \
+         press();"
+    ))
+    .await;
+    s.wait_js("return window.__twice === true;").await;
+    after_double_click_window().await;
+    s.wait_js(&volanta_wants(false)).await;
+
+    s.click(VOLANTA_BUTTON).await;
+    s.wait_js(&volanta_wants(true)).await;
     s.close().await;
 }

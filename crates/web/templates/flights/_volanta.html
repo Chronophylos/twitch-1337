@@ -7,7 +7,7 @@
 {% if pilots.is_empty() %}
 <p class="page-sub">No pilots on the Volanta watchlist.{% if is_owner %} <a href="/settings#sec-volanta">Edit the watchlist</a>{% endif %}</p>
 {% else %}
-<p class="page-sub">The bot announces the flight of a tracked pilot in chat. Tracking covers one flight; without one in progress it waits up to 24 hours for the next. Whoever tracked a pilot, or a mod, can stop it.{% if is_owner %} <a href="/settings#sec-volanta">Edit the watchlist</a>{% endif %}</p>
+<p class="page-sub">The bot announces the flight of a tracked pilot in chat. Tracking covers one flight; without one in progress it waits up to 24 hours for the next. {% if live.volanta_suspended %}<strong><code>!vol</code> is suspended, so tracking can't be changed right now.</strong>{% else %}Whoever tracked a pilot, or a mod, can stop it.{% endif %}{% if is_owner %} <a href="/settings#sec-volanta">Edit the watchlist</a>{% endif %}</p>
 <div class="table volanta">
   <div class="thead">
     <div class="th">Pilot</div>
@@ -42,7 +42,7 @@
           <input type="hidden" name="_csrf" value="{{ csrf }}">
           <input type="hidden" name="pilot" value="{{ p.name }}">
           <input type="hidden" name="track" value="{{ toggle.track }}">
-          <button type="submit" id="volanta-{{ p.name }}" class="btn" aria-label="{{ toggle.label }}: {{ p.name }}">{{ toggle.label }}</button>
+          <button type="submit" id="volanta-{{ p.name }}" class="btn" data-ignore-double-click aria-label="{{ toggle.label }}: {{ p.name }}">{{ toggle.label }}</button>
         </form>
         {% endif %}
       </div>

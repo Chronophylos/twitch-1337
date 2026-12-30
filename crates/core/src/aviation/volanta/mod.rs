@@ -1242,6 +1242,29 @@ mod tests {
 
     /// Without the retry, a restart brings back a track whose removal was not
     /// written. Volanta is disabled, so no poll could write it either.
+    /// A closed browser tab drops the request in the middle of the write.
+    #[tokio::test]
+    async fn a_track_dropped_while_saving_is_saved_later() {
+        let (_server, _client, _dir, hub) = setup().await;
+        hub.inner
+            .lock()
+            .await
+            .state
+            .ids
+            .insert("echris".into(), "id-chris".into());
+        let mut request = Box::pin(hub.track("EChris", "viewer", "id-viewer", at(0)));
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(request.as_mut().poll(cx).is_pending())
+        })
+        .await;
+        assert!(pending, "still writing");
+        drop(request);
+
+        let state = &hub.inner.lock().await.state;
+        assert!(state.tracks.contains_key("id-chris"));
+        assert!(state.unsaved);
+    }
+
     #[tokio::test]
     async fn failed_save_is_retried_on_the_next_wake() {
         let (_server, client, dir, hub) = setup().await;

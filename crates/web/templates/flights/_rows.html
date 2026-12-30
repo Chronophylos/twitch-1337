@@ -29,7 +29,7 @@
       <div class="td" data-label="Schedule"><div>
         {% if let Some(at) = row.departure %}<div>Departure <span class="mono">{{ at }}</span></div>{% endif %}
         {% if let Some(note) = row.departure_note %}<div class="muted">{{ note }}</div>{% endif %}
-        {% if let Some(at) = row.arrival %}<div>Arrival about <span class="mono">{{ at }}</span></div>{% endif %}
+        {% if let Some(at) = row.arrival %}<div>{% if at.passed %}Arrival was due{% else %}Arrival about{% endif %} <span class="mono">{{ at.time }}</span></div>{% endif %}
       </div></div>
       <div class="td" data-label="Owner"><div>
         <div class="mono">{{ f.owner_login }}</div>

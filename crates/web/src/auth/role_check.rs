@@ -8,8 +8,8 @@
 //! token. The bot token cannot answer this: `helix/moderation/moderators`
 //! only accepts the broadcaster's own token.
 //!
-//! Mods always pass the dashboard gate; `viewer_allowlist` grants read-only
-//! access to non-mods. `twitch.owner` (full access) is bootstrap-only in
+//! Mods always pass the dashboard gate; `viewer_allowlist` grants the
+//! Viewer tier to non-mods. `twitch.owner` (full access) is bootstrap-only in
 //! config.toml because it gates `/settings`: it must not be editable from
 //! the page it controls.
 

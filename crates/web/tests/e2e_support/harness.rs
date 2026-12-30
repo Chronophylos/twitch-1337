@@ -326,6 +326,17 @@ impl E2eSession {
         chain.release().perform().await.expect("release");
     }
 
+    /// Hold a key on the focused element until [`key_up`](Self::key_up).
+    pub async fn key_down(&self, key: char) {
+        let chain = self.client.action_chain();
+        chain.key_down(key).perform().await.expect("key_down");
+    }
+
+    pub async fn key_up(&self, key: char) {
+        let chain = self.client.action_chain();
+        chain.key_up(key).perform().await.expect("key_up");
+    }
+
     /// Pick the `<option>` with `value` in the `<select>` matching `css`.
     pub async fn select_by_value(&self, css: &str, value: &str) {
         SelectElement::new(&self.find(css).await)

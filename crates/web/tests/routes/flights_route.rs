@@ -271,6 +271,15 @@ async fn press(
         .unwrap()
 }
 
+async fn page(state: &WebState, (role, id, login): Actor) -> String {
+    let (sid, csrf, _) = insert_session_as(state, id, login, role);
+    let req = Request::get("/flights")
+        .header(header::COOKIE, cookie_header(&sid, &csrf))
+        .body(Body::empty())
+        .unwrap();
+    body_string(build_router(state.clone()).oneshot(req).await.unwrap()).await
+}
+
 /// The rights of `!vol track` and `!vol untrack`, and a wanted state that a
 /// second press does not undo. The steps share one state.
 #[tokio::test]
@@ -328,6 +337,17 @@ async fn volanta_button_needs_a_session_a_token_and_volanta() {
     assert_eq!(res.headers()[header::LOCATION], "/flights");
     assert_eq!(tracked_by(&state, "Emil").await.as_deref(), Some("alice"));
 
+    // As in chat, nobody gets past `!suspend vol`.
+    let minute = std::time::Duration::from_secs(60);
+    state.suspension.suspend("vol", minute).await;
+    for (pilot, track, by) in [("Emil", false, Some("alice")), ("Anna", true, Some("bob"))] {
+        let res = press(&state, MOD, pilot, track, true, None).await;
+        assert_eq!(res.status(), StatusCode::CONFLICT, "{pilot}");
+        assert_eq!(tracked_by(&state, pilot).await.as_deref(), by);
+    }
+    assert!(!page(&state, MOD).await.contains("id=\"volanta-"));
+    state.suspension.unsuspend("vol").await;
+
     let mut settings = (*state.settings.load()).clone();
     settings.cooldowns.vol = 60;
     state.settings.store(Arc::new(settings.clone()));
@@ -351,18 +371,23 @@ async fn volanta_table_offers_only_what_the_user_may_do() {
     let (state, _dirs) = volanta_state().await;
     let button = |pilot: &str| format!("id=\"volanta-{pilot}\"");
     for (actor, stops_anna) in [(ALICE, false), (OTHER_BOB, false), (BOB, true), (MOD, true)] {
-        let (role, id, login) = actor;
-        let (sid, csrf, _) = insert_session_as(&state, id, login, role);
-        let req = Request::get("/flights")
-            .header(header::COOKIE, cookie_header(&sid, &csrf))
-            .body(Body::empty())
-            .unwrap();
-        let res = build_router(state.clone()).oneshot(req).await.unwrap();
-        let html = body_string(res).await;
+        let (_, id, login) = actor;
+        let html = page(&state, actor).await;
         assert!(html.contains("VY1179"), "{html}");
         assert_eq!(html.contains(&button("Anna")), stops_anna, "{id} {login}");
         assert!(html.contains(&button("Emil")), "{id} {login}");
         assert!(!html.contains(&button("Nobody")), "{id} {login}");
         assert!(html.contains("hx-get=\"/flights"), "{html}");
     }
+}
+
+/// `/settings` posts every value, so made-up pilots in the settings would end
+/// up in the shared dev-data with the next save.
+#[tokio::test]
+async fn volanta_fixtures_leave_the_settings_alone() {
+    let (mut state, dirs) = volanta_state().await;
+    let before = state.settings.load().volanta.clone();
+    twitch_1337_web::fixtures::seed_volanta(&mut state, dirs[2].path());
+    assert_eq!(state.settings.load().volanta, before);
+    assert!(tracked_by(&state, "Anna").await.is_some());
 }
