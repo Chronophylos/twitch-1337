@@ -31,6 +31,9 @@ pub struct BuildOpts {
     pub speaker_login: String,
     /// Numeric Twitch id of that user. Empty for the dreamer ritual.
     pub speaker_user_id: String,
+    /// Inject every sheet, not only those of people in the chat window. Only the
+    /// Ritual does.
+    pub every_sheet: bool,
     /// Lowercased logins stamped on injected Recap Notes (caller-capped).
     /// Third packing tier after speaker and chat-window logins.
     pub recap_sheet_logins: BTreeSet<String>,
@@ -99,12 +102,8 @@ pub async fn build_chat_turn_context(
     // about. Without this filter, lurkers with recent `updated_at` would
     // crowd out the speaker's own file when the budget is tight.
     //
-    // Short-circuit for the dreamer: no history buffers AND no speaker means
-    // this isn't a chat turn, it's the dreamer ritual, which wants every user
-    // file in its system prompt. Skipping the filter in that case keeps the
-    // dreamer's pre-existing "every memory file in one shot" contract intact.
+    // The Ritual wants every user file and skips the filter (`every_sheet`).
     let speaker_lc = opts.speaker_login.to_ascii_lowercase();
-    let is_chat_turn = opts.primary_history.is_some() || !speaker_lc.is_empty();
     // The id is the identity. The login on disk can be blank (a sheet the
     // dreamer created) or from before a rename, so the one seen in chat wins:
     // scoping, packing and the FILE header below all go by login.
@@ -129,7 +128,7 @@ pub async fn build_chat_turn_context(
             f.frontmatter.username = Some((*login).to_string());
         }
     }
-    if is_chat_turn {
+    if !opts.every_sheet {
         let mut scope: std::collections::BTreeSet<String> = mentioned.clone();
         if !speaker_lc.is_empty() {
             scope.insert(speaker_lc.clone());

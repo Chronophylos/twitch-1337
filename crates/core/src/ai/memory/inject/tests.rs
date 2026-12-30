@@ -32,6 +32,7 @@ fn build_opts() -> BuildOpts {
         trigger_seq: None,
         speaker_login: String::new(),
         speaker_user_id: String::new(),
+        every_sheet: false,
         recap_sheet_logins: BTreeSet::new(),
         current_logins: BTreeMap::new(),
         n: 200,
@@ -784,6 +785,7 @@ async fn build_chat_turn_context_routes_scratch_to_user_msg_and_users_to_memory(
         BuildOpts {
             inject_byte_budget: 24576,
             primary_login: "main".into(),
+            every_sheet: true,
             ..build_opts()
         },
     )
@@ -800,6 +802,11 @@ async fn build_chat_turn_context_routes_scratch_to_user_msg_and_users_to_memory(
     );
     assert!(ctx.scratch.contains("kind=scratch slug=quiz"));
     assert!(!ctx.scratch.contains("kind=user"));
+
+    // A Proactive Turn with chat history off: nobody is in the chat window.
+    let ctx = build_chat_turn_context(&store, build_opts()).await.unwrap();
+    assert!(ctx.packed_user_ids.is_empty());
+    assert!(!ctx.memory.contains("kind=user"));
 }
 
 #[tokio::test]
@@ -829,14 +836,13 @@ async fn build_chat_turn_context_drops_oldest_users_and_scratch_when_over_budget
     // Budget sized so that SOUL (~460B fence) + LORE (~90B fence) + one user (~590B fence)
     // fit (~1140B total), but adding a second user (~590B more) would exceed 1500B.
     // Users are iterated newest-first (user 3), so user 3 is retained and users 1+2 dropped.
-    // Empty speaker + None history: dreamer-style path, no chat-window scope
-    // filter is applied, so the byte-budget ordering this test exercises
-    // remains in force.
+    // `every_sheet` skips the chat-window filter, so only the budget decides.
     let ctx = build_chat_turn_context(
         &store,
         BuildOpts {
             inject_byte_budget: 1500,
             primary_login: "main".into(),
+            every_sheet: true,
             ..build_opts()
         },
     )

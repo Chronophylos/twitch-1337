@@ -443,12 +443,10 @@ async fn dream(
             // Dreamer never renders recent_chat (no history buffer supplied),
             // so this is never read; the value is arbitrary.
             current_agent: Agent::Aurora,
-            // Dreamer has no speaker. Empty string + no history buffer
-            // tells build_chat_turn_context to skip the chat-window scope
-            // filter so the dreamer still sees every user file in its
-            // system prompt.
+            // Dreamer has no speaker.
             speaker_login: String::new(),
             speaker_user_id: String::new(),
+            every_sheet: true,
             recap_sheet_logins: current_logins.values().cloned().collect(),
             current_logins: current_logins.clone(),
             n: 200,

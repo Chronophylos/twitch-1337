@@ -369,6 +369,7 @@ impl TurnRunner {
             trigger_seq: input.seq(),
             speaker_login: viewer.map_or_else(String::new, |v| v.speaker.login.clone()),
             speaker_user_id: viewer.map_or_else(String::new, |v| v.speaker.user_id.clone()),
+            every_sheet: false,
             recap_sheet_logins,
             current_logins: BTreeMap::new(),
             n: history.n as usize,
@@ -1496,6 +1497,14 @@ mod turn_tests {
                 .await
                 .unwrap();
         }
+        let mut history =
+            crate::ai::chat_history::ChatHistoryBuffer::new(f.runner.settings.clone());
+        history.push_user_with_identity("bob", Some("Bob"), Some("333"), "moin");
+        history.push_user_with_identity("alice", Some("Alice"), Some("111"), "hi");
+        f.runner.chat_ctx = Some(ChatContext {
+            primary_history: Arc::new(tokio::sync::Mutex::new(history)),
+            primary_login: "testchan".into(),
+        });
 
         let log = LogBuffer::default();
         let writer = log.clone();
