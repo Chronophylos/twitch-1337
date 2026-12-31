@@ -97,6 +97,10 @@ pub struct AiProfile {
     /// image from `read_url` itself instead of the media model's description.
     #[serde(default)]
     pub view_images: bool,
+    /// Chat Profile to use while this one's endpoint is down. The fallback of
+    /// that Profile is ignored.
+    #[serde(default)]
+    pub fallback: Option<String>,
 }
 
 impl Default for AiProfile {
@@ -112,6 +116,7 @@ impl Default for AiProfile {
             service_tier: None,
             kind: ProfileKind::Chat,
             view_images: false,
+            fallback: None,
         }
     }
 }

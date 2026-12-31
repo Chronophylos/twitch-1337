@@ -54,10 +54,16 @@
         <dd>Model can view them</dd>
       </div>
     {% endif %}
+    {% if let Some(fallback) = card.fallback.as_ref() %}
+      <div class="profile-detail">
+        <dt class="field-label">Fallback</dt>
+        <dd>{{ fallback }}</dd>
+      </div>
+    {% endif %}
   </dl>
   <p class="meta-line">
     {% if card.assignments.is_empty() %}Not assigned{% else %}Used by
-      {% for assignment in card.assignments %}<a class="link" href="/settings#{{ assignment.settings_anchor }}">{{ assignment.label }}</a>{% if !loop.last %}, {% endif %}{% endfor %}
+      {% for assignment in card.assignments %}<a class="link" href="{{ assignment.href }}">{{ assignment.label }}</a>{% if !loop.last %}, {% endif %}{% endfor %}
     {% endif %}
   </p>
   <footer class="card-footer profile-actions">

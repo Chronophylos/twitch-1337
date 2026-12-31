@@ -677,6 +677,70 @@ async fn view_images_is_saved_shown_and_cleared() {
     }
 }
 
+/// Renaming a fallback keeps the link; nothing may delete it or turn it into a
+/// Decision profile while another profile needs it.
+#[tokio::test]
+async fn a_fallback_is_saved_shown_followed_and_protected() {
+    install_crypto();
+    let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
+    let rows = vec![profile("main"), profile("local"), profile("cloud")];
+    Box::pin(seed_profiles(&state, rows, "main")).await;
+    let (sid, cc, csrf) =
+        insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+    let csrf = urlencoding::encode(&csrf).into_owned();
+    let fallback = || {
+        state
+            .settings
+            .load()
+            .ai
+            .by_name("local")
+            .unwrap()
+            .fallback
+            .clone()
+    };
+    let post = |path: &'static str, fields: &'static str| {
+        let body = format!("_csrf={csrf}&provider=open_router&model=m&timeout=30&key=k&{fields}");
+        let app = build_router(state.clone());
+        let (sid, cc) = (&sid, &cc);
+        async move { post_form(app, sid, cc, &format!("/ai-profiles/{path}"), body).await }
+    };
+
+    let res = post("local/edit", "name=local&kind=chat&fallback=cloud").await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(fallback().as_deref(), Some("cloud"));
+
+    let req = Request::builder()
+        .uri("/ai-profiles?edit=local")
+        .header(header::COOKIE, cookie_header(&sid, &cc))
+        .body(Body::empty())
+        .unwrap();
+    let res = build_router(state.clone()).oneshot(req).await.unwrap();
+    let html = body_string(res).await;
+    let cloud = tags_containing(&html, "value=\"cloud\"");
+    assert!(cloud[0].contains("selected"), "{cloud:?}");
+    assert!(!html.contains("<option value=\"local\""), "{html}");
+
+    let res = post("cloud/edit", "name=paid&kind=chat").await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(fallback().as_deref(), Some("paid"));
+
+    for (path, fields) in [
+        ("paid/delete", ""),
+        ("paid/edit", "name=paid&kind=decision"),
+        ("local/edit", "name=local&kind=chat&fallback=local"),
+        ("local/edit", "name=local&kind=chat&fallback=gone"),
+    ] {
+        let res = post(path, fields).await;
+        assert_eq!(res.status(), StatusCode::OK, "{path} {fields}");
+        assert_eq!(fallback().as_deref(), Some("paid"), "{path} {fields}");
+        assert!(state.settings.load().ai.by_name("paid").is_some());
+    }
+
+    let res = post("local/edit", "name=local&kind=chat&fallback=").await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(fallback(), None);
+}
+
 #[tokio::test]
 async fn edit_form_preselects_the_profile_kind() {
     install_crypto();

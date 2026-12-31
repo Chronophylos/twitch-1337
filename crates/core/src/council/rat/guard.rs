@@ -140,6 +140,7 @@ async fn call(
 ) -> Result<Verdict, GuardError> {
     let (client, profile) = registry
         .resolve_named(profile)
+        .await
         .ok_or(GuardError::NoProfile)?;
     span.record("ai.profile", profile.name.as_str());
     let request = ChatCompletionRequest {

@@ -52,6 +52,7 @@ struct FormErrors {
     key: Option<String>,
     base_url: Option<String>,
     model: Option<String>,
+    fallback: Option<String>,
     timeout: Option<String>,
     reasoning_effort: Option<String>,
     service_tier: Option<String>,
@@ -66,6 +67,7 @@ impl FormErrors {
             "key" => &mut self.key,
             "base_url" => &mut self.base_url,
             "model" => &mut self.model,
+            "fallback" => &mut self.fallback,
             "timeout" => &mut self.timeout,
             "reasoning_effort" => &mut self.reasoning_effort,
             "service_tier" => &mut self.service_tier,
@@ -80,6 +82,7 @@ impl FormErrors {
             || self.key.is_some()
             || self.base_url.is_some()
             || self.model.is_some()
+            || self.fallback.is_some()
             || self.advanced()
     }
 
@@ -100,6 +103,7 @@ fn field_label(field: &str) -> &str {
         "key" => "Key name",
         "base_url" => "Base URL",
         "model" => "Model",
+        "fallback" => "Fallback",
         "timeout" => "Timeout",
         "reasoning_effort" => "Reasoning effort",
         "service_tier" => "Service tier",
@@ -109,18 +113,19 @@ fn field_label(field: &str) -> &str {
 
 /// Whether the re-rendered form shows `field`'s control to the user. Mirrors
 /// the template (effort/tier only in the selected provider's group) and `app.js` (decision
-/// profiles hide every provider group).
+/// profiles hide every provider group and the fallback).
 fn control_visible(field: &str, form: &FormState) -> bool {
     let provider = AiProvider::ALL
         .into_iter()
         .find(|p| p.as_str() == form.provider);
-    let groups_shown = form.kind.trim() != ProfileKind::Decision.as_str();
+    let is_chat = form.kind.trim() != ProfileKind::Decision.as_str();
     match field {
         "name" | "kind" | "provider" | "key" | "base_url" | "model" | "timeout" => true,
+        "fallback" => is_chat,
         "reasoning_effort" => {
-            groups_shown && provider.is_some_and(|p| !matches!(p.caps().efforts, Efforts::None))
+            is_chat && provider.is_some_and(|p| !matches!(p.caps().efforts, Efforts::None))
         }
-        "service_tier" => groups_shown && provider.is_some_and(|p| p.caps().service_tier),
+        "service_tier" => is_chat && provider.is_some_and(|p| p.caps().service_tier),
         _ => false,
     }
 }
@@ -256,8 +261,8 @@ struct ConnectionTestView {
 }
 
 struct AssignmentView {
-    label: &'static str,
-    settings_anchor: &'static str,
+    label: String,
+    href: String,
 }
 
 struct CardView {
@@ -270,6 +275,7 @@ struct CardView {
     reasoning_effort: Option<String>,
     service_tier: Option<String>,
     view_images: bool,
+    fallback: Option<String>,
     timeout: u64,
     assignments: Vec<AssignmentView>,
     assignment_names: String,
@@ -336,6 +342,7 @@ struct FormState {
     reasoning_effort: String,
     service_tier: String,
     view_images: bool,
+    fallback: String,
 }
 
 impl FormState {
@@ -413,6 +420,8 @@ struct ProfileForm {
     /// A checkbox: absent when it is off.
     #[serde(default)]
     view_images: bool,
+    #[serde(default)]
+    fallback: String,
 }
 
 impl ProfileForm {
@@ -474,8 +483,9 @@ impl ProfileForm {
             reasoning_effort: non_empty(&self.reasoning_effort),
             service_tier: non_empty(&self.service_tier),
             kind,
-            // Only a Turn reads it, and a Turn runs on a Chat profile.
+            // Only Chat profiles have these, and the form hides them otherwise.
             view_images: self.view_images && kind == ProfileKind::Chat,
+            fallback: non_empty(&self.fallback).filter(|_| kind == ProfileKind::Chat),
         })
     }
 }
@@ -537,7 +547,7 @@ async fn list(
     })
 }
 
-/// Every agent / the spoiler check whose profile pointer names `name`.
+/// Every agent, check and other profile that names the profile `name`.
 fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
     let mut assignments = Vec::new();
     for (label, settings_anchor, selected) in [
@@ -586,8 +596,16 @@ fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
     ] {
         if selected == name {
             assignments.push(AssignmentView {
-                label,
-                settings_anchor,
+                label: label.to_owned(),
+                href: format!("/settings#{settings_anchor}"),
+            });
+        }
+    }
+    for p in &settings.ai.profiles {
+        if p.fallback.as_deref() == Some(name) {
+            assignments.push(AssignmentView {
+                label: format!("{} (fallback)", p.name),
+                href: format!("/ai-profiles?edit={}", urlencoding::encode(&p.name)),
             });
         }
     }
@@ -597,7 +615,7 @@ fn assignments(name: &str, settings: &Settings) -> Vec<AssignmentView> {
 fn assignment_names(assignments: &[AssignmentView]) -> String {
     assignments
         .iter()
-        .map(|assignment| assignment.label)
+        .map(|assignment| assignment.label.as_str())
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -616,6 +634,7 @@ fn card_view(p: &AiProfile, settings: &Settings) -> CardView {
         reasoning_effort: p.reasoning_effort.clone(),
         service_tier: p.service_tier.clone(),
         view_images: p.view_images,
+        fallback: p.fallback.clone(),
         timeout: p.timeout,
         assignments,
         assignment_names,
@@ -634,6 +653,7 @@ fn form_state_from_profile(p: &AiProfile) -> FormState {
         reasoning_effort: p.reasoning_effort.clone().unwrap_or_default(),
         service_tier: p.service_tier.clone().unwrap_or_default(),
         view_images: p.view_images,
+        fallback: p.fallback.clone().unwrap_or_default(),
     }
 }
 
@@ -649,6 +669,7 @@ fn form_state_from_form(form: &ProfileForm) -> FormState {
         reasoning_effort: form.reasoning_effort.clone(),
         service_tier: form.service_tier.clone(),
         view_images: form.view_images,
+        fallback: form.fallback.clone(),
     }
 }
 
@@ -951,6 +972,11 @@ async fn update(
             };
             *slot = edited_for_mutate.clone();
             let renamed = edited_for_mutate.name.clone();
+            for p in &mut next {
+                if p.fallback.as_deref() == Some(target.as_str()) {
+                    p.fallback = Some(renamed.clone());
+                }
+            }
             if rewrite_aurora {
                 o.ai.aurora.profile = Some(Some(renamed.clone()));
             }
@@ -1022,7 +1048,7 @@ async fn delete(
             vec![FieldError {
                 field: "ai.profiles".into(),
                 message: format!(
-                    "Can't delete {name:?}: it is still assigned to {}. Assign them to another profile in Settings first.",
+                    "Can't delete {name:?}: it is still assigned to {}. Assign them to another profile first.",
                     assignment_names(&assigned)
                 ),
             }],

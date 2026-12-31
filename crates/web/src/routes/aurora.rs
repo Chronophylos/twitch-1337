@@ -435,7 +435,7 @@ async fn set_mode(
         if mode == Mode::Active {
             if state
                 .llm
-                .resolve_named(&settings.ai.aurora.profile)
+                .resolve_without_fallback(&settings.ai.aurora.profile)
                 .is_none()
             {
                 return reject(

@@ -393,7 +393,7 @@ async fn dream(
 
     // Resolve fresh on every run, not once at spawn, so a dashboard profile
     // switch (or an edit to ai.dreamer.profile) applies to the next run.
-    let Some((llm, base_profile)) = registry.resolve_named(&dreamer_profile) else {
+    let Some((llm, base_profile)) = registry.resolve_named(&dreamer_profile).await else {
         warn!("dreamer skipped, no usable LLM profile");
         return Ok(false);
     };

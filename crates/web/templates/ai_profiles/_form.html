@@ -123,6 +123,22 @@
     <small class="muted" id="{{ form_id }}-view_images-help">Aurora and Grok then look at a linked image themselves. When off, or when the provider refuses an image, the Media profile describes it. For OpenRouter, Load models marks these models with “image input”.</small>
   </div>
 
+  <div class="row" data-chat-only {% if form.kind == "decision" %}hidden{% endif %}>
+    <label>Fallback
+      <select name="fallback" aria-describedby="{{ form_id }}-fallback-help{% if form_errors.fallback.is_some() %} {{ form_id }}-fallback-error{% endif %}"
+        {%- if form_errors.fallback.is_some() %} aria-invalid="true"{% endif %}>
+        <option value="">None</option>
+        {% for card in rows %}
+          {% if card.kind == "chat" && edit_target.as_deref() != Some(card.name.as_str()) %}
+            <option value="{{ card.name }}" {% if form.fallback == card.name %}selected{% endif %}>{{ card.name }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+    <small class="muted" id="{{ form_id }}-fallback-help">Every agent on this profile uses the fallback while this server is down, so chat and memory then go to that provider. The bot checks the server before use, at most every 30 seconds. A fallback's own fallback is ignored.</small>
+    {% if let Some(msg) = form_errors.fallback %}<p class="field-error" id="{{ form_id }}-fallback-error">{{ msg }}</p>{% endif %}
+  </div>
+
   </fieldset>
 
   <details class="profile-advanced"
