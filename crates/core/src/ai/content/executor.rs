@@ -107,9 +107,9 @@ impl ContentToolExecutor {
     /// Built per call rather than at startup so `ai.media.profile` edits
     /// apply live, the way every other settings knob does. `reqwest::Client`
     /// is an `Arc` internally, so the clone is cheap.
-    fn media_client(&self) -> Option<MediaClient> {
+    async fn media_client(&self) -> Option<MediaClient> {
         let media = self.live_media();
-        let (_, profile) = self.registry.resolve_named(&media.profile)?;
+        let (_, profile) = self.registry.resolve_named(&media.profile).await?;
         let base_url = profile
             .base_url
             .clone()
@@ -358,7 +358,7 @@ impl ContentToolExecutor {
             return (result.to_string(), Some(image));
         }
 
-        let Some(media) = self.media_client() else {
+        let Some(media) = self.media_client().await else {
             error!(
                 url = %args.url,
                 "read_url media analysis unavailable: media profile could not resolve a client"
@@ -568,8 +568,8 @@ mod tests {
         crate::settings::SettingsHandle::from_settings(s)
     }
 
-    #[test]
-    fn media_client_follows_the_media_profile_and_live_profile_edits() {
+    #[tokio::test]
+    async fn media_client_follows_the_media_profile_and_live_profile_edits() {
         crate::install_crypto_provider();
         let handle = handle_with(
             vec![
@@ -584,7 +584,7 @@ mod tests {
             handle.store(Arc::new(s));
         }
         let ex = test_executor(handle.clone());
-        let mc = ex.media_client().unwrap();
+        let mc = ex.media_client().await.unwrap();
         assert_eq!(mc.model(), "vision-model");
         assert_eq!(mc.base_url(), "https://example.test/v1");
 
@@ -596,7 +596,7 @@ mod tests {
             .unwrap()
             .model = "second-model".into();
         handle.store(Arc::new(s));
-        assert_eq!(ex.media_client().unwrap().model(), "second-model");
+        assert_eq!(ex.media_client().await.unwrap().model(), "second-model");
     }
 
     #[tokio::test]

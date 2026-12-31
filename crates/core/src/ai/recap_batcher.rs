@@ -14,6 +14,7 @@ use crate::ai::recap::{
     RECAP_PARK_FAILURES, RecapChannelLog, RecapFile, RecapHandle, RecapIdentity, RecapNote,
     RecapState, append_note, format_batch_line, identities_from_batch, rebind_through_seq,
 };
+use crate::llm_factory::LlmRegistry;
 use crate::settings::SettingsHandle;
 use crate::util::observability;
 
@@ -22,7 +23,7 @@ const TICK_INTERVAL: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy)]
 pub(crate) struct RecapCompletion<'a> {
     llm: &'a dyn LlmClient,
-    /// Recap profile name, for the Turn span.
+    /// Name of the Profile that answers, for the Turn span and the metrics.
     profile: &'a str,
     model: &'a str,
     timeout: Duration,
@@ -49,11 +50,18 @@ async fn paraphrase(call: RecapCompletion<'_>, user: String) -> LlmResult<String
             session_id: Some(session_id.clone()),
         },
     };
-    observability::with_turn("recap", call.profile, &session_id, None, async {
+    let answer = async {
         tokio::time::timeout(call.timeout, call.llm.chat_completion(req))
             .await
             .map_err(|_| LlmError::Timeout)?
-    })
+    };
+    observability::with_turn(
+        "recap",
+        call.profile,
+        &session_id,
+        None,
+        observability::metrics::with_llm_scope("recap", call.profile, answer),
+    )
     .await
 }
 
@@ -227,23 +235,15 @@ enum FlushAttempt {
 
 struct FlushParams<'a> {
     input: FlushInput,
-    llm: &'a dyn LlmClient,
+    registry: &'a LlmRegistry,
     profile: &'a str,
-    model: &'a str,
-    timeout: Duration,
-    reasoning_effort: Option<&'a str>,
-    service_tier: Option<&'a str>,
 }
 
 async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
     let FlushParams {
         mut input,
-        llm,
+        registry,
         profile,
-        model,
-        timeout,
-        reasoning_effort,
-        service_tier,
     } = params;
     let entries = &input.entries;
     if input.through_seq == 0 && input.log.through_fp.is_some() {
@@ -265,25 +265,25 @@ async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
     let Some(last) = batch.last() else {
         return FlushAttempt::Idle;
     };
+    // Only now, because it may check the endpoint and most ticks end above.
+    let Some((llm, profile)) = registry.resolve_named(profile).await else {
+        return FlushAttempt::Idle;
+    };
+    let call = RecapCompletion {
+        llm: llm.as_ref(),
+        profile: &profile.name,
+        model: &profile.model,
+        timeout: Duration::from_secs(profile.timeout),
+        reasoning_effort: profile.reasoning_effort.as_deref(),
+        service_tier: profile.service_tier.as_deref(),
+    };
     let user = batch
         .iter()
         .map(|e| format_batch_line(e))
         .collect::<Vec<_>>()
         .join("\n");
 
-    let body = match paraphrase(
-        RecapCompletion {
-            llm,
-            profile,
-            model,
-            timeout,
-            reasoning_effort,
-            service_tier,
-        },
-        user,
-    )
-    .await
-    {
+    let body = match paraphrase(call, user).await {
         Ok(body) => body,
         Err(error) => {
             tracing::warn!(?error, "recap batch paraphrase failed");
@@ -298,14 +298,7 @@ async fn try_flush_channel(params: FlushParams<'_>) -> FlushAttempt {
         &mut input.log,
         input.max_notes,
         input.merge_width,
-        Some(RecapCompletion {
-            llm,
-            profile,
-            model,
-            timeout,
-            reasoning_effort,
-            service_tier,
-        }),
+        Some(call),
     )
     .await
     {
@@ -362,7 +355,7 @@ struct TickSnapshot {
 pub(crate) struct BatcherTickParams<'a> {
     pub handle: &'a RecapHandle,
     pub settings: &'a SettingsHandle,
-    pub llm: &'a dyn LlmClient,
+    pub registry: &'a LlmRegistry,
     pub primary: &'a ChatHistory,
     pub last_seen_profile: &'a mut Option<String>,
     pub backoff: &'a mut BatcherBackoff,
@@ -373,7 +366,7 @@ pub(crate) async fn recap_batcher_tick(params: BatcherTickParams<'_>) {
     let BatcherTickParams {
         handle,
         settings,
-        llm,
+        registry,
         primary,
         last_seen_profile,
         backoff,
@@ -395,25 +388,6 @@ pub(crate) async fn recap_batcher_tick(params: BatcherTickParams<'_>) {
         guard.failures = 0;
         backoff.on_success();
     }
-
-    let Some(prof) = snap.ai.by_name(&profile_name).cloned() else {
-        tracing::warn!(
-            profile = %profile_name,
-            "recap profile missing, skipping tick"
-        );
-        return;
-    };
-    if prof.model.trim().is_empty() {
-        tracing::warn!(
-            profile = %profile_name,
-            "recap profile has an empty model, skipping tick"
-        );
-        return;
-    }
-    let timeout = Duration::from_secs(prof.timeout);
-    let model = prof.model.clone();
-    let reasoning_effort = prof.reasoning_effort.clone();
-    let service_tier = prof.service_tier.clone();
 
     let n = snap.ai.history.n;
     let primary_capacity = snap.ai.history.length as usize;
@@ -450,12 +424,8 @@ pub(crate) async fn recap_batcher_tick(params: BatcherTickParams<'_>) {
             max_notes,
             merge_width,
         },
-        llm,
+        registry,
         profile: &profile_name,
-        model: &model,
-        timeout,
-        reasoning_effort: reasoning_effort.as_deref(),
-        service_tier: service_tier.as_deref(),
     })
     .await
     {
@@ -497,7 +467,7 @@ pub(crate) async fn recap_batcher_tick(params: BatcherTickParams<'_>) {
 pub async fn run_recap_batcher(
     handle: RecapHandle,
     settings: SettingsHandle,
-    registry: Arc<crate::llm_factory::LlmRegistry>,
+    registry: Arc<LlmRegistry>,
     primary: ChatHistory,
     shutdown: Arc<Notify>,
 ) {
@@ -514,35 +484,14 @@ pub async fn run_recap_batcher(
         tokio::select! {
             () = shutdown.notified() => break,
             () = tokio::time::sleep(sleep_for) => {
-                let snap = settings.load();
-                let Some(name) = snap
-                    .ai
-                    .recap
-                    .profile
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|n| !n.is_empty())
-                else {
-                    last_seen_profile = None;
-                    backoff.on_success();
-                    continue;
-                };
-                let Some((client, _)) = registry.resolve_named(name) else {
-                    tracing::debug!(
-                        profile = name,
-                        "recap skipped, named profile unusable"
-                    );
-                    continue;
-                };
                 let tick = recap_batcher_tick(BatcherTickParams {
                     handle: &handle,
                     settings: &settings,
-                    llm: client.as_ref(),
+                    registry: &registry,
                     primary: &primary,
                     last_seen_profile: &mut last_seen_profile,
                     backoff: &mut backoff,
                 });
-                let tick = crate::util::observability::metrics::with_llm_scope("recap", name, tick);
                 // A provider call can outlast the drain window. An unfinished
                 // note is simply written after the restart.
                 tokio::select! {
@@ -685,10 +634,11 @@ mod tests {
     #[tokio::test]
     async fn five_failures_park_and_stop() {
         let calls = Arc::new(AtomicU32::new(0));
-        let llm = CountingBoom {
+        let settings = test_settings("tiny-model");
+        let boom = CountingBoom {
             calls: Arc::clone(&calls),
         };
-        let settings = test_settings("tiny-model");
+        let registry = LlmRegistry::fixed(Arc::new(boom), settings.clone());
         let primary = seeded_primary(&settings).await;
 
         let dir = tempfile::tempdir().unwrap();
@@ -703,7 +653,7 @@ mod tests {
             recap_batcher_tick(BatcherTickParams {
                 handle: &handle,
                 settings: &settings,
-                llm: &llm,
+                registry: &registry,
                 primary: &primary,
                 last_seen_profile: &mut last_seen,
                 backoff: &mut backoff,
@@ -717,7 +667,7 @@ mod tests {
         recap_batcher_tick(BatcherTickParams {
             handle: &handle,
             settings: &settings,
-            llm: &llm,
+            registry: &registry,
             primary: &primary,
             last_seen_profile: &mut last_seen,
             backoff: &mut backoff,
@@ -745,7 +695,7 @@ mod tests {
         recap_batcher_tick(BatcherTickParams {
             handle: &handle,
             settings: &settings,
-            llm: &OkLlm,
+            registry: &LlmRegistry::fixed(Arc::new(OkLlm), settings.clone()),
             primary: &primary,
             last_seen_profile: &mut last_seen,
             backoff: &mut backoff,
@@ -896,7 +846,8 @@ mod tests {
         let primary = Arc::new(Mutex::new(ChatHistoryBuffer::new(settings.clone())));
         let dir = tempfile::tempdir().unwrap();
         let handle = RecapHandle::load(dir.path().to_path_buf()).unwrap();
-        let llm = Recorder(Mutex::new(Vec::new()));
+        let llm = Arc::new(Recorder(Mutex::new(Vec::new())));
+        let registry = LlmRegistry::fixed(llm.clone(), settings.clone());
         let mut last_seen = None;
         let mut backoff = BatcherBackoff {
             current: Duration::ZERO,
@@ -931,7 +882,7 @@ mod tests {
             recap_batcher_tick(BatcherTickParams {
                 handle: &handle,
                 settings: &settings,
-                llm: &llm,
+                registry: &registry,
                 primary: &primary,
                 last_seen_profile: &mut last_seen,
                 backoff: &mut backoff,
@@ -976,7 +927,7 @@ mod tests {
         let handle_bg = RecapHandle {
             inner: Arc::clone(&handle.inner),
         };
-        let llm = SlowOkLlm;
+        let registry = LlmRegistry::fixed(Arc::new(SlowOkLlm), settings.clone());
         let tick = tokio::spawn(async move {
             let mut last_seen = None;
             let mut backoff = BatcherBackoff {
@@ -986,7 +937,7 @@ mod tests {
             recap_batcher_tick(BatcherTickParams {
                 handle: &handle_bg,
                 settings: &settings,
-                llm: &llm,
+                registry: &registry,
                 primary: &primary,
                 last_seen_profile: &mut last_seen,
                 backoff: &mut backoff,
@@ -1065,7 +1016,7 @@ mod tests {
         recap_batcher_tick(BatcherTickParams {
             handle: &handle,
             settings: &settings,
-            llm: &OkLlm,
+            registry: &LlmRegistry::fixed(Arc::new(OkLlm), settings.clone()),
             primary: &primary,
             last_seen_profile: &mut last_seen,
             backoff: &mut backoff,

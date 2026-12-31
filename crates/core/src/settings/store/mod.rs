@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(handle.load().ai.aurora.profile, "deleted");
         assert!(
             crate::llm_factory::LlmRegistry::new(None, handle)
-                .resolve_named("deleted")
+                .resolve_without_fallback("deleted")
                 .is_none(),
             "the stale agent must skip rather than fall back"
         );

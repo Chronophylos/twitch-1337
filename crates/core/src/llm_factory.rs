@@ -6,6 +6,14 @@
 //! from `[ai.keys]` in config.toml, never the secret, so switching providers
 //! from the dashboard never touches config.toml. Agents never override a
 //! profile's model / effort / tier; pick another profile instead.
+//!
+//! A profile may name a fallback, for a server that is not always on. Its
+//! endpoint is then checked before use (`GET /models`, reused for
+//! [`AVAILABILITY_TTL`]), and while it is down callers get the fallback
+//! profile and its client. The switch happens here and not after a failed
+//! request, so the timeout, image support and price of a Turn always belong
+//! to the model that answers it. An endpoint that goes down in between fails
+//! that one request.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -17,10 +25,12 @@ use llm::decision::{
 };
 use llm::{ChatCompletionRequest, LlmClient, LlmError, Message, OpenAiClient, TraceIds};
 use parking_lot::Mutex;
+use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use thiserror::Error;
+use tokio::time::Instant;
 use tracing::{error, info, warn};
 
 use crate::config::AiBootstrap;
@@ -32,6 +42,20 @@ use twitch_1337_outbound::{BodyError, SendTraced as _, read_capped};
 /// One client per endpoint identity. Model, timeout, effort and tier are
 /// per-request, so two profiles differing only in those share a client.
 type CacheKey = (AiProvider, Option<String>, Option<String>);
+
+fn cache_key(prof: &AiProfile) -> CacheKey {
+    (prof.provider, prof.base_url.clone(), prof.key.clone())
+}
+
+/// How long one check of an endpoint counts.
+const AVAILABILITY_TTL: Duration = Duration::from_secs(30);
+/// A viewer waits for this check.
+const AVAILABILITY_TIMEOUT: Duration = Duration::from_secs(2);
+
+struct Availability {
+    up: bool,
+    checked_at: Instant,
+}
 
 /// A failed non-persisting profile check. Key-selection failures stay typed so
 /// each Surface can explain them without inspecting log strings.
@@ -223,6 +247,8 @@ pub struct LlmRegistry {
     // a reqwest client is cheap to keep; a profile edited into nonexistence
     // just leaves a few idle connection pools behind until restart.
     cache: Mutex<HashMap<CacheKey, Arc<dyn LlmClient>>>,
+    /// Only endpoints of profiles with a fallback.
+    availability: Mutex<HashMap<CacheKey, Availability>>,
     /// Set by [`LlmRegistry::fixed`] — bypasses construction entirely.
     fixed: Option<Arc<dyn LlmClient>>,
 }
@@ -241,6 +267,7 @@ impl LlmRegistry {
             keys: bootstrap.map(|b| b.keys.clone()).unwrap_or_default(),
             settings,
             cache: Mutex::new(HashMap::new()),
+            availability: Mutex::new(HashMap::new()),
             fixed: None,
         }
     }
@@ -254,17 +281,40 @@ impl LlmRegistry {
             keys: HashMap::new(),
             settings,
             cache: Mutex::new(HashMap::new()),
+            availability: Mutex::new(HashMap::new()),
             fixed: Some(client),
         }
     }
 
-    /// Resolve a profile by name. Missing and blank names return `None`.
-    pub fn resolve_named(&self, name: &str) -> Option<(Arc<dyn LlmClient>, AiProfile)> {
+    /// Resolve a profile by name, or its fallback while its endpoint is down.
+    /// The returned profile is the one to use, so its name can differ from
+    /// `name`. Missing and blank names return `None`.
+    pub async fn resolve_named(&self, name: &str) -> Option<(Arc<dyn LlmClient>, AiProfile)> {
+        let settings = self.settings.load();
+        let primary = self.resolve_in(&settings, name)?;
+        let Some(fallback) = primary.1.fallback.as_deref() else {
+            return Some(primary);
+        };
+        if self.is_available(&primary.1).await {
+            return Some(primary);
+        }
+        self.resolve_in(&settings, fallback).or(Some(primary))
+    }
+
+    /// Resolve exactly the profile `name`, without checking its endpoint.
+    pub fn resolve_without_fallback(&self, name: &str) -> Option<(Arc<dyn LlmClient>, AiProfile)> {
+        self.resolve_in(&self.settings.load(), name)
+    }
+
+    fn resolve_in(
+        &self,
+        snapshot: &Settings,
+        name: &str,
+    ) -> Option<(Arc<dyn LlmClient>, AiProfile)> {
         let name = name.trim();
         if name.is_empty() {
             return None;
         }
-        let snapshot = self.settings.load();
         let Some(prof) = snapshot.ai.by_name(name).cloned() else {
             warn!(profile = name, "named profile not found");
             return None;
@@ -285,6 +335,57 @@ impl LlmRegistry {
         }
         let client = self.client_for(&prof)?;
         Some((client, prof))
+    }
+
+    async fn is_available(&self, prof: &AiProfile) -> bool {
+        let key = cache_key(prof);
+        let known = self
+            .availability
+            .lock()
+            .get(&key)
+            .filter(|known| known.checked_at.elapsed() < AVAILABILITY_TTL)
+            .map(|known| known.up);
+        if let Some(up) = known {
+            return up;
+        }
+        let answer = self.probe(prof).await;
+        // A proxy in front of a server that is off answers with a 5xx. A 4xx
+        // is a wrong key or URL, which a fallback must not hide.
+        let up = matches!(&answer, Ok(status) if !status.is_server_error());
+        let checked_at = Instant::now();
+        let previous = self
+            .availability
+            .lock()
+            .insert(key, Availability { up, checked_at });
+        let was_up = previous.is_none_or(|previous| previous.up);
+        if was_up && !up {
+            warn!(
+                profile = %prof.name,
+                fallback = prof.fallback.as_deref(),
+                ?answer,
+                "AI profile is unavailable, using its fallback"
+            );
+        } else if !was_up && up {
+            info!(profile = %prof.name, "AI profile is available again");
+        }
+        up
+    }
+
+    async fn probe(&self, prof: &AiProfile) -> reqwest::Result<StatusCode> {
+        let base_url = prof
+            .base_url
+            .as_deref()
+            .or(prof.provider.caps().default_base_url)
+            .unwrap_or_default();
+        let mut request = twitch_1337_outbound::client()
+            .timeout(AVAILABILITY_TIMEOUT)
+            .build()?
+            .get(format!("{}/models", base_url.trim_end_matches('/')));
+        // A proxy may check the key before it notices that the server is off.
+        if let Some(secret) = self.secret_for(prof) {
+            request = request.bearer_auth(secret.expose_secret());
+        }
+        Ok(request.send_traced().await?.status())
     }
 
     /// Make one minimal completion with `prof` exactly as supplied, without
@@ -569,7 +670,7 @@ impl LlmRegistry {
         if let Some(fixed) = &self.fixed {
             return Some(fixed.clone());
         }
-        let key = (prof.provider, prof.base_url.clone(), prof.key.clone());
+        let key = cache_key(prof);
         let mut cache = self.cache.lock();
         if let Some(hit) = cache.get(&key) {
             return Some(hit.clone());
@@ -683,10 +784,10 @@ mod tests {
             "keyless",
             "unknown-key",
         ] {
-            assert!(r.resolve_named(name).is_none(), "{name:?}");
+            assert!(r.resolve_without_fallback(name).is_none(), "{name:?}");
         }
         let no_bootstrap = LlmRegistry::new(None, handle(profiles, "a"));
-        assert!(no_bootstrap.resolve_named("a").is_none());
+        assert!(no_bootstrap.resolve_without_fallback("a").is_none());
     }
 
     #[test]
@@ -698,9 +799,90 @@ mod tests {
             Some(&boot()),
             handle(vec![p("a", AiProvider::OpenRouter, "m-a"), other], "a"),
         );
-        let (c1, _) = r.resolve_named("a").unwrap();
-        let (c2, _) = r.resolve_named("b").unwrap();
+        let (c1, _) = r.resolve_without_fallback("a").unwrap();
+        let (c2, _) = r.resolve_without_fallback("b").unwrap();
         assert!(!Arc::ptr_eq(&c1, &c2));
+    }
+
+    /// `(registry, server)` with `local` on `server`, falling back to `cloud`.
+    async fn registry_with_fallback() -> (LlmRegistry, MockServer) {
+        crate::install_crypto_provider();
+        let server = MockServer::start().await;
+        let mut local = p("local", AiProvider::OpenAiCompatible, "m-local");
+        local.base_url = Some(server.uri());
+        local.fallback = Some("cloud".into());
+        let cloud = p("cloud", AiProvider::OpenRouter, "m-cloud");
+        let registry = LlmRegistry::new(Some(&boot()), handle(vec![local, cloud], "local"));
+        (registry, server)
+    }
+
+    async fn answer_with(server: &MockServer, response: ResponseTemplate) {
+        server.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/models"))
+            .and(request_header("authorization", "Bearer alt-key"))
+            .respond_with(response)
+            .mount(server)
+            .await;
+    }
+
+    async fn resolved(registry: &LlmRegistry) -> String {
+        registry.resolve_named("local").await.unwrap().1.name
+    }
+
+    #[tokio::test]
+    async fn the_fallback_replaces_only_an_endpoint_that_is_down() {
+        for (status, expected) in [
+            (200, "local"),
+            (401, "local"),
+            (404, "local"),
+            (502, "cloud"),
+            (503, "cloud"),
+        ] {
+            let (registry, server) = registry_with_fallback().await;
+            answer_with(&server, ResponseTemplate::new(status)).await;
+            assert_eq!(resolved(&registry).await, expected, "{status}");
+        }
+
+        let (registry, server) = registry_with_fallback().await;
+        let hangs = ResponseTemplate::new(200).set_delay(AVAILABILITY_TIMEOUT * 5);
+        answer_with(&server, hangs).await;
+        assert_eq!(resolved(&registry).await, "cloud", "no answer in time");
+
+        // Nothing listens on port 1.
+        let mut local = p("local", AiProvider::OpenAiCompatible, "m-local");
+        local.base_url = Some("http://127.0.0.1:1".into());
+        local.fallback = Some("cloud".into());
+        let mut cloud = p("cloud", AiProvider::OpenRouter, "m-cloud");
+        for (fallback_key, expected) in [("alt", "cloud"), ("missing", "local")] {
+            cloud.key = Some(fallback_key.into());
+            let profiles = vec![local.clone(), cloud.clone()];
+            let registry = LlmRegistry::new(Some(&boot()), handle(profiles, "local"));
+            assert_eq!(resolved(&registry).await, expected, "key {fallback_key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_endpoint_is_checked_again_only_after_the_ttl() {
+        async fn pass(time: Duration) {
+            tokio::time::pause();
+            tokio::time::advance(time).await;
+            tokio::time::resume();
+        }
+
+        let (registry, server) = registry_with_fallback().await;
+        answer_with(&server, ResponseTemplate::new(503)).await;
+        assert_eq!(resolved(&registry).await, "cloud");
+        answer_with(&server, ResponseTemplate::new(200)).await;
+        assert_eq!(resolved(&registry).await, "cloud");
+        assert!(server.received_requests().await.unwrap().is_empty());
+
+        pass(AVAILABILITY_TTL).await;
+        assert_eq!(resolved(&registry).await, "local");
+        answer_with(&server, ResponseTemplate::new(503)).await;
+        assert_eq!(resolved(&registry).await, "local");
+        pass(AVAILABILITY_TTL).await;
+        assert_eq!(resolved(&registry).await, "cloud");
     }
 
     #[tokio::test]

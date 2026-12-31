@@ -412,6 +412,16 @@ fn validate_ai(ai: &AiSettings, validate_agent_profile_targets: bool, errs: &mut
                 format!("duplicate profile name {:?}", p.name),
             );
         }
+        if validate_agent_profile_targets && let Some(name) = p.fallback.as_deref() {
+            let field = at("fallback");
+            if name == p.name {
+                err(errs, &field, "must be another profile".into());
+            } else if ai.by_name(name).is_none() {
+                err(errs, &field, format!("no profile named {name:?}"));
+            } else {
+                require_chat(errs, &field, name);
+            }
+        }
         if p.kind == ProfileKind::Decision {
             if p.provider != AiProvider::OpenRouter {
                 err(
@@ -1235,6 +1245,22 @@ mod tests {
                 s.validate_for_load(&ctx())
                     .unwrap_or_else(|e| panic!("{field} -> {target:?}: {e:?}"));
             }
+        }
+    }
+
+    #[test]
+    fn a_fallback_is_another_chat_profile_on_save_only() {
+        for (target, ok) in [("q", true), ("p", false), ("d", false), ("ghost", false)] {
+            let mut p = profile(AiProvider::OpenRouter);
+            p.fallback = Some(target.into());
+            let mut q = profile(AiProvider::OpenRouter);
+            q.name = "q".into();
+            let s = with_profiles(vec![p, q, decision_profile()], "p");
+            let errs = field_errors(&s);
+            let refused = errs.iter().any(|e| e.field == "ai.profiles[0].fallback");
+            assert_eq!(refused, !ok, "{target}: {errs:?}");
+            s.validate_for_load(&ctx())
+                .unwrap_or_else(|e| panic!("{target}: {e:?}"));
         }
     }
 

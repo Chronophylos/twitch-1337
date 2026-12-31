@@ -135,7 +135,7 @@ impl Generator {
             .await?;
         let (content_type, image) = self.fetch_static_image(emote_id).await?;
 
-        let Some((_client, profile)) = self.registry.resolve_named(&config.profile) else {
+        let Some((_client, profile)) = self.registry.resolve_named(&config.profile).await else {
             bail!("no usable Chat profile named {:?}", config.profile);
         };
         let base_url = profile
