@@ -460,6 +460,50 @@ async fn overlong_ai_reply_is_rewritten_once() {
     bot.shutdown().await;
 }
 
+/// Chat and her next turn see the checked line. The reasoning that led to it
+/// goes back to the model with it, and the check sees what was asked.
+#[tokio::test]
+async fn a_checked_reply_and_its_reasoning_reach_the_next_turn() {
+    let mut bot = TestBotBuilder::new()
+        .with_ai()
+        .with_settings(|o| {
+            o.ai.history.length = Some(10);
+            let profile = &mut o.ai.profiles.as_mut().unwrap()[0];
+            profile.keep_reasoning = true;
+            profile.check_replies = true;
+        })
+        .spawn()
+        .await;
+    bot.llm.push_tool(ToolChatCompletionResponse::Message {
+        text: "wirrer entwurf".into(),
+        reasoning_content: Some("alice fragt nach tee".into()),
+    });
+    bot.llm.push_chat("tee ist alle");
+    bot.send("alice", "!ai gibts tee").await;
+    let body = bot.expect_reply(Duration::from_secs(2)).await;
+    assert_eq!(body, "tee ist alle");
+    let check = &bot.llm.chat_calls()[0].messages[1].content;
+    for part in ["gibts tee", "wirrer entwurf"] {
+        assert!(check.contains(part), "{check}");
+    }
+
+    bot.llm.push_tool_message("zweiter entwurf");
+    bot.llm.push_chat("kaffee auch");
+    bot.send("bob", "!ai und kaffee").await;
+    let body = bot.expect_reply(Duration::from_secs(2)).await;
+    assert_eq!(body, "kaffee auch");
+    let calls = bot.llm.tool_calls();
+    let earlier = calls[1].messages.iter().find(|m| m.role == Role::Assistant);
+    let earlier = earlier.expect("her first answer");
+    assert_eq!(earlier.content, "tee ist alle");
+    assert_eq!(
+        earlier.reasoning_content.as_deref(),
+        Some("alice fragt nach tee")
+    );
+
+    bot.shutdown().await;
+}
+
 fn run_bash_call(script: &str) -> ToolChatCompletionResponse {
     ToolChatCompletionResponse::ToolCalls {
         calls: vec![ToolCall {

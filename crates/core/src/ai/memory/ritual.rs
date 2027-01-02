@@ -453,6 +453,7 @@ async fn dream(
             recap_enabled: false,
             removals: None,
             watchlist_apart: false,
+            reasoning: false,
         },
     )
     .await?;
@@ -831,7 +832,7 @@ not a transcript line
                 if let Some(m) = req.messages.iter().find(|m| m.role == Role::System) {
                     self.0.lock().unwrap().clone_from(&m.content);
                 }
-                Ok(ToolChatCompletionResponse::Message("done".into()))
+                Ok(ToolChatCompletionResponse::text("done".into()))
             }
         }
 
@@ -913,7 +914,7 @@ not a transcript line
             ) -> llm::Result<ToolChatCompletionResponse> {
                 let mut seen = self.0.lock().unwrap();
                 if seen.is_some() {
-                    return Ok(ToolChatCompletionResponse::Message("done".into()));
+                    return Ok(ToolChatCompletionResponse::text("done".into()));
                 }
                 *seen = Some(req.messages.iter().map(|m| m.content.as_str()).collect());
                 Ok(ToolChatCompletionResponse::ToolCalls {
@@ -1073,7 +1074,7 @@ not a transcript line
                 &self,
                 _req: ToolChatCompletionRequest,
             ) -> llm::Result<ToolChatCompletionResponse> {
-                Ok(ToolChatCompletionResponse::Message("done".into()))
+                Ok(ToolChatCompletionResponse::text("done".into()))
             }
         }
 

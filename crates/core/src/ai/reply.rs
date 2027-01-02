@@ -1,17 +1,20 @@
 //! Prepare a user-facing agent chat line.
 //!
-//! After the tool loop, the final text is sanitized, rewritten once if it
-//! exceeds [`ReplyLimits::soft`], and clamped to [`ReplyLimits::hard`] only as
-//! a fallback. The 480-byte IRC clamp must not run on this path.
+//! After the tool loop, Aurora's text is read again by the model if her profile
+//! asks for it ([`check_agent_reply`]). Then the final text is sanitized,
+//! rewritten once if it exceeds [`ReplyLimits::soft`], and clamped to
+//! [`ReplyLimits::hard`] only as a fallback. The 480-byte IRC clamp must not run
+//! on this path.
 
 use std::time::Duration;
 
 use llm::{
-    LlmClient, Message, ToolCallRound, ToolChatCompletionRequest, ToolChatCompletionResponse,
-    TraceIds,
+    ChatCompletionRequest, LlmClient, Message, Role, ToolCallRound, ToolChatCompletionRequest,
+    ToolChatCompletionResponse, TraceIds,
 };
 use tracing::{debug, warn};
 
+use crate::ai::proactive::speech;
 use crate::twitch::chat_sender::collapse_control_and_whitespace;
 
 /// Character ceilings for one agent reply: reword above `soft`, trim above `hard`.
@@ -53,6 +56,112 @@ fn collapse_user_facing_line(draft: &str) -> String {
     collapse_control_and_whitespace(clean_user_facing_ai_response(draft))
         .trim()
         .to_string()
+}
+
+/// Most of the chat [`check_agent_reply`] shows, counted from its end.
+const CHECK_CHAT_BYTES: usize = 5_000;
+/// Most of one tool result it shows.
+const CHECK_TOOL_RESULT_BYTES: usize = 2_000;
+
+/// What a reply is checked against, besides the turn's tool results.
+pub struct CheckMaterial<'a> {
+    /// Recent Chat up to Aurora's first answer.
+    pub recent_chat: &'a str,
+    /// What follows it.
+    pub exchanges: &'a [Message],
+    /// Fenced sheet of whoever asked. Empty if there is none.
+    pub speaker_sheet: &'a str,
+    /// Who wrote `message`.
+    pub author: &'a str,
+    pub message: &'a str,
+}
+
+fn check_prompt(material: &CheckMaterial<'_>, rounds: &[ToolCallRound], line: &str) -> String {
+    let mut chat = material.recent_chat.to_owned();
+    for message in material.exchanges {
+        chat.push('\n');
+        if message.role == Role::Assistant {
+            chat.push_str("Aurora: ");
+        }
+        chat.push_str(&message.content);
+    }
+    let start = chat.ceil_char_boundary(chat.len().saturating_sub(CHECK_CHAT_BYTES));
+    let mut prompt = chat[start..].trim().to_owned();
+    if !material.speaker_sheet.is_empty() {
+        prompt.push_str("\n\n## Notizen zum Sprecher\n");
+        prompt.push_str(material.speaker_sheet);
+    }
+    let mut results = rounds.iter().flat_map(|round| &round.results).peekable();
+    if results.peek().is_some() {
+        prompt.push_str("\n\n## Tool-Ergebnisse");
+    }
+    for result in results {
+        let end = result.content.floor_char_boundary(CHECK_TOOL_RESULT_BYTES);
+        prompt.push_str(&format!(
+            "\n{}: {}",
+            result.tool_name,
+            &result.content[..end]
+        ));
+        if end < result.content.len() {
+            prompt.push_str(" … (gekürzt)");
+        }
+    }
+    prompt.push_str(&format!(
+        "\n\nNachricht von {}:\n\n{}\n\n## Auroras Zeile\n{line}",
+        material.author, material.message
+    ));
+    prompt
+}
+
+/// Let the model read Aurora's `draft` again, without her memory and persona,
+/// and return what it makes of it. Qwen4 reaches for jokes nobody can follow,
+/// and sees that only in a fresh conversation. The draft is kept if the check
+/// fails or answers with a remark or a command, and if the draft itself is a
+/// command or nothing to say.
+pub async fn check_agent_reply(
+    llm: &dyn LlmClient,
+    draft: &str,
+    material: &CheckMaterial<'_>,
+    opts: &RewordOpts,
+) -> String {
+    let line = collapse_user_facing_line(draft);
+    let is_reply =
+        |line: &str| !line.is_empty() && !speech::is_command(line) && !speech::is_silence(line);
+    if !is_reply(&line) {
+        return line;
+    }
+    let request = ChatCompletionRequest {
+        model: opts.model.clone(),
+        messages: vec![
+            Message::system(twitch_1337_data::prompts::AURORA_CHECK.trim()),
+            Message::user(check_prompt(material, &opts.prior_rounds, &line)),
+        ],
+        reasoning_effort: opts.reasoning_effort.clone(),
+        service_tier: opts.service_tier.clone(),
+        trace: opts.trace.clone(),
+    };
+    let checked = match tokio::time::timeout(opts.timeout, llm.chat_completion(request)).await {
+        Ok(Ok(text)) => collapse_user_facing_line(&text),
+        Ok(Err(error)) => {
+            warn!(?error, "reply check failed, sending the draft");
+            return line;
+        }
+        Err(_) => {
+            warn!(
+                timeout_s = opts.timeout.as_secs(),
+                "reply check timed out, sending the draft"
+            );
+            return line;
+        }
+    };
+    let keeps_links = line
+        .split(' ')
+        .filter(|word| word.contains("https://"))
+        .all(|link| checked.contains(link.trim_end_matches(['.', ',', ')'])));
+    if !is_reply(&checked) || !keeps_links {
+        return line;
+    }
+    checked
 }
 
 /// Sanitize `draft`, optionally rewrite it once if it is over `limits.soft`
@@ -98,7 +207,7 @@ pub async fn prepare_agent_reply(
 
     let rewritten =
         match tokio::time::timeout(opts.timeout, llm.chat_completion_with_tools(request)).await {
-            Ok(Ok(ToolChatCompletionResponse::Message(text))) => {
+            Ok(Ok(ToolChatCompletionResponse::Message { text, .. })) => {
                 let line = collapse_user_facing_line(&text);
                 if line.is_empty() {
                     warn!("agent rewrite returned empty, clamping original");
@@ -229,7 +338,16 @@ mod tests {
     #[async_trait]
     impl LlmClient for ScriptedClient {
         async fn chat_completion(&self, _request: ChatCompletionRequest) -> llm::Result<String> {
-            Err(LlmError::EmptyResponse)
+            let step = self.queue.lock().unwrap().pop();
+            match step {
+                Some(Scripted::Text(s)) => Ok(s),
+                Some(Scripted::Error) => Err(LlmError::EmptyResponse),
+                Some(Scripted::Sleep(d)) => {
+                    tokio::time::sleep(d).await;
+                    Ok("late".into())
+                }
+                None => Err(LlmError::provider(0, "no response queued")),
+            }
         }
 
         async fn chat_completion_with_tools(
@@ -239,11 +357,11 @@ mod tests {
             self.tool_calls.lock().unwrap().push(request);
             let step = self.queue.lock().unwrap().pop();
             match step {
-                Some(Scripted::Text(s)) => Ok(ToolChatCompletionResponse::Message(s)),
+                Some(Scripted::Text(s)) => Ok(ToolChatCompletionResponse::text(s)),
                 Some(Scripted::Error) => Err(LlmError::EmptyResponse),
                 Some(Scripted::Sleep(d)) => {
                     tokio::time::sleep(d).await;
-                    Ok(ToolChatCompletionResponse::Message("late".into()))
+                    Ok(ToolChatCompletionResponse::text("late".into()))
                 }
                 None => Err(LlmError::provider(0, "no response queued")),
             }
@@ -264,6 +382,50 @@ mod tests {
             prior_rounds: Vec::new(),
         }
     }
+
+    /// A bad check must never cost chat the reply, a link or a command.
+    #[tokio::test]
+    async fn a_checked_reply_falls_back_to_the_draft() {
+        let material = CheckMaterial {
+            recent_chat: "## Recent chat (#chan)\n[12:00] alice: moin",
+            exchanges: &[],
+            speaker_sheet: "",
+            author: "Alice",
+            message: "wie gehts",
+        };
+        let text = |s: &str| Scripted::Text(s.into());
+        let sleep = Scripted::Sleep(Duration::from_secs(5));
+        let link = "schau: https://a.example/x#Key9.";
+        for (draft, step, want) in [
+            ("wirr", text("klar\n"), "klar"),
+            ("wirr", text(" \n"), "wirr"),
+            ("wirr", Scripted::Error, "wirr"),
+            ("wirr", sleep, "wirr"),
+            ("wirr", text("(unverändert)"), "wirr"),
+            (
+                "probier !gamba all",
+                text("!gamba all"),
+                "probier !gamba all",
+            ),
+            (link, text("schau selbst"), link),
+            (
+                link,
+                text("da: https://a.example/x#Key9"),
+                "da: https://a.example/x#Key9",
+            ),
+            ("!afk essen", text("afk"), "!afk essen"),
+            ("(schweigt)", text("moin"), "(schweigt)"),
+        ] {
+            let llm = ScriptedClient::new(vec![step]);
+            let opts = RewordOpts {
+                timeout: Duration::from_millis(50),
+                ..opts()
+            };
+            let out = check_agent_reply(&llm, draft, &material, &opts).await;
+            assert_eq!(out, want, "{draft}");
+        }
+    }
+
     #[tokio::test]
     async fn blank_rewrite_clamps_original() {
         for rewrite in ["", "  \n\t  "] {

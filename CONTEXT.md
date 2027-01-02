@@ -291,7 +291,9 @@ _Avoid_: chat command, command, feature
 **Profile**:
 A named provider configuration — provider, base URL, model, timeout, and
 for chat profiles reasoning effort, service tier, whether the model can
-view images and an optional Fallback Profile. Has a Profile Kind.
+view images, whether Aurora's earlier reasoning is sent back to it, whether
+it checks her replies before they are sent, and an optional Fallback
+Profile. Has a Profile Kind.
 Switching or editing one applies immediately, never a restart.
 _Avoid_: connection, backend, config.
 

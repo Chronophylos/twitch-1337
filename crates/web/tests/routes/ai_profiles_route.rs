@@ -634,19 +634,30 @@ async fn add_decision_profile_on_open_router_persists_kind() {
 }
 
 /// An unchecked box is missing from the POST, and a Decision profile never
-/// keeps the switch.
+/// keeps the switches.
 #[tokio::test]
-async fn view_images_is_saved_shown_and_cleared() {
+async fn checkboxes_are_saved_shown_and_cleared() {
     install_crypto();
     let (state, _td_p, _td_m, _td_s) = build_state_with_all_dirs(empty_helix()).await;
     Box::pin(seed_profiles(&state, vec![profile("a")], "a")).await;
     let (sid, cc, csrf) =
         insert_session_as(&state, "999", "owner", twitch_1337_web::auth::Role::Owner);
+    const ALL: &str = "view_images=true&keep_reasoning=true&check_replies=true";
     for (path, fields, expected) in [
-        ("add", "kind=chat&view_images=true", true),
-        ("eyes/edit", "kind=chat", false),
-        ("eyes/edit", "kind=chat&view_images=true", true),
-        ("eyes/edit", "kind=decision&view_images=true", false),
+        ("add", format!("kind=chat&{ALL}"), [true; 3]),
+        ("eyes/edit", "kind=chat".into(), [false; 3]),
+        (
+            "eyes/edit",
+            "kind=chat&keep_reasoning=true".into(),
+            [false, true, false],
+        ),
+        (
+            "eyes/edit",
+            "kind=chat&check_replies=true".into(),
+            [false, false, true],
+        ),
+        ("eyes/edit", format!("kind=chat&{ALL}"), [true; 3]),
+        ("eyes/edit", format!("kind=decision&{ALL}"), [false; 3]),
     ] {
         let body = format!(
             "_csrf={}&name=eyes&provider=open_router&model=m&timeout=30&key=k&{fields}",
@@ -662,7 +673,8 @@ async fn view_images_is_saved_shown_and_cleared() {
         .await;
         assert_eq!(res.status(), StatusCode::SEE_OTHER, "{fields}");
         let settings = state.settings.load();
-        let saved = settings.ai.by_name("eyes").unwrap().view_images;
+        let saved = settings.ai.by_name("eyes").unwrap();
+        let saved = [saved.view_images, saved.keep_reasoning, saved.check_replies];
         assert_eq!(saved, expected, "{fields}");
 
         let req = Request::builder()
@@ -672,8 +684,13 @@ async fn view_images_is_saved_shown_and_cleared() {
             .unwrap();
         let res = build_router(state.clone()).oneshot(req).await.unwrap();
         let html = body_string(res).await;
-        let checkbox = tags_containing(&html, "name=\"view_images\"");
-        assert_eq!(checkbox[0].contains("checked"), expected, "{checkbox:?}");
+        for (name, expected) in ["view_images", "keep_reasoning", "check_replies"]
+            .iter()
+            .zip(expected)
+        {
+            let checkbox = tags_containing(&html, &format!("name=\"{name}\""));
+            assert_eq!(checkbox[0].contains("checked"), expected, "{checkbox:?}");
+        }
     }
 }
 

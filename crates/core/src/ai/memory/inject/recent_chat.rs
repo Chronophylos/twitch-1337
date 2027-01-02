@@ -181,29 +181,37 @@ fn split_at_own_lines(
         .filter_map(|e| e.answers)
         .collect();
     let mut messages = vec![Message::user(heading)];
-    let mut push = |role: Role, line: &str| match messages.last_mut() {
+    let mut push = |role: Role, line: &str, reasoning: Option<&String>| match messages.last_mut() {
         Some(last) if last.role == role => {
             if !last.content.ends_with('\n') {
                 last.content.push('\n');
             }
             last.content.push_str(line);
+            if last.reasoning_content.is_none() {
+                last.reasoning_content = reasoning.cloned();
+            }
         }
         _ => messages.push(Message {
             role,
             content: line.to_owned(),
+            reasoning_content: reasoning.cloned(),
         }),
     };
+    // Reasoning can paraphrase a line a mod removed, so a Proactive Turn goes
+    // without.
+    let keeps_reasoning = opts.reasoning && opts.removals.is_none();
     let viewer_line = |e: &ChatHistoryEntry| format_entry_line(e, opts.current_agent);
     for entry in chosen {
         if is_own(entry, opts.current_agent) {
             if let Some(seq) = entry.answers
                 && let Some(question) = snapshot.iter().find(|e| e.seq == seq)
             {
-                push(Role::User, &viewer_line(question));
+                push(Role::User, &viewer_line(question), None);
             }
-            push(Role::Assistant, &entry.text);
+            let reasoning = entry.reasoning.as_ref().filter(|_| keeps_reasoning);
+            push(Role::Assistant, &entry.text, reasoning);
         } else if Some(entry.seq) != opts.trigger_seq && !answered.contains(&entry.seq) {
-            push(Role::User, &viewer_line(entry));
+            push(Role::User, &viewer_line(entry), None);
         }
     }
     let body = messages.remove(0).content;
@@ -267,6 +275,7 @@ mod reminder_tests {
             recap_enabled: false,
             removals: None,
             watchlist_apart: false,
+            reasoning: false,
         };
         let recent = render_recent_chat(&opts).await;
         assert_eq!(

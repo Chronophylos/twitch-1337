@@ -31,6 +31,10 @@ pub struct ChatHistoryEntry {
     /// other people's lines, so position alone does not tell.
     #[serde(skip)]
     pub answers: Option<u64>,
+    /// On Aurora's reply: what the model thought before it, if its profile
+    /// keeps that. Only for the model, never for a tool result or a file.
+    #[serde(skip)]
+    pub reasoning: Option<String>,
     pub timestamp: Timestamp,
 }
 
@@ -211,7 +215,7 @@ impl ChatHistoryBuffer {
         text: impl Into<String>,
         answers: Option<u64>,
         timestamp: Timestamp,
-    ) {
+    ) -> Option<&mut ChatHistoryEntry> {
         self.push(
             username,
             display_name.map(str::to_string),
@@ -220,7 +224,7 @@ impl ChatHistoryBuffer {
             Some(agent),
             answers,
             timestamp,
-        );
+        )
     }
 
     #[expect(
@@ -236,11 +240,11 @@ impl ChatHistoryBuffer {
         agent: Option<Agent>,
         answers: Option<u64>,
         timestamp: Timestamp,
-    ) {
+    ) -> Option<&mut ChatHistoryEntry> {
         let cap = self.current_capacity();
         if cap == 0 {
             self.entries.clear();
-            return;
+            return None;
         }
         while self.entries.len() >= cap {
             self.entries.pop_front();
@@ -255,8 +259,10 @@ impl ChatHistoryBuffer {
             text: text.into(),
             agent,
             answers,
+            reasoning: None,
             timestamp,
         });
+        self.entries.back_mut()
     }
 
     /// `seq` of the line `user_id` sent at `timestamp`, if still buffered.

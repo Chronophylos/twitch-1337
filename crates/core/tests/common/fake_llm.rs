@@ -60,7 +60,7 @@ impl FakeLlm {
 
     /// Convenience: push a final-message tool response (terminates the agent loop).
     pub fn push_tool_message(&self, text: impl Into<String>) {
-        self.push_tool(ToolChatCompletionResponse::Message(text.into()));
+        self.push_tool(ToolChatCompletionResponse::text(text.into()));
     }
 
     pub fn push_delayed_tool_message(&self, delay: std::time::Duration, text: impl Into<String>) {
@@ -69,7 +69,7 @@ impl FakeLlm {
             .unwrap()
             .push_back(ToolStep::Delayed {
                 delay,
-                response: ToolChatCompletionResponse::Message(text.into()),
+                response: ToolChatCompletionResponse::text(text.into()),
             });
     }
 

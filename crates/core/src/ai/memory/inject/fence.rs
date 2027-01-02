@@ -75,6 +75,14 @@ pub fn fence_block(label: FenceLabel<'_>, nonce: &str, body: &str) -> String {
     format!("<<<FILE {attrs} nonce={nonce}>>>\n{safe}\n<<<ENDFILE nonce={nonce}>>>")
 }
 
+/// The fenced sheet of `user_id` inside rendered memory.
+pub fn find_user_block<'a>(memory: &'a str, user_id: &str) -> Option<&'a str> {
+    let block = &memory[memory.find(&format!("{FENCE_OPEN} kind=user id={user_id} "))?..];
+    let close = block.find(FENCE_CLOSE)?;
+    let end = close + block[close..].find(">>>")? + ">>>".len();
+    Some(&block[..end])
+}
+
 pub(super) fn render_label_attrs(label: &FenceLabel<'_>) -> String {
     match label {
         FenceLabel::Soul => "kind=soul".into(),
@@ -139,4 +147,25 @@ pub fn scrub_for_inject(body: &str) -> String {
 /// viewer's line cannot blank everyone else's.
 pub fn neutralize_sentinels(text: &str) -> String {
     text.replace("<<<", "<<‹")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sheet_is_found_by_its_whole_id() {
+        let sheet = |id, body: &str| {
+            let label = FenceLabel::User {
+                id,
+                login: None,
+                display_name: None,
+                pronouns: None,
+            };
+            fence_block(label, "n0nce", body)
+        };
+        let memory = [sheet("12", "zwölf"), sheet("1", "eins")].join("\n");
+        assert_eq!(find_user_block(&memory, "1"), Some(&*sheet("1", "eins")));
+        assert_eq!(find_user_block(&memory, "2"), None);
+    }
 }

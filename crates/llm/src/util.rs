@@ -69,7 +69,7 @@ pub(crate) fn tool_response_text(response: &ToolChatCompletionResponse) -> Strin
         arguments: &'a serde_json::Value,
     }
     match response {
-        ToolChatCompletionResponse::Message(text) => text.clone(),
+        ToolChatCompletionResponse::Message { text, .. } => text.clone(),
         ToolChatCompletionResponse::ToolCalls { calls, .. } => {
             json_seq(calls.iter().map(|call| Row {
                 name: &call.name,

@@ -33,6 +33,8 @@ impl fmt::Display for Role {
 pub struct Message {
     pub role: Role,
     pub content: String,
+    /// On an earlier answer of the model: what it thought before it.
+    pub reasoning_content: Option<String>,
 }
 
 impl Message {
@@ -40,6 +42,7 @@ impl Message {
         Self {
             role: Role::System,
             content: content.into(),
+            reasoning_content: None,
         }
     }
 
@@ -47,6 +50,7 @@ impl Message {
         Self {
             role: Role::User,
             content: content.into(),
+            reasoning_content: None,
         }
     }
 
@@ -54,6 +58,7 @@ impl Message {
         Self {
             role: Role::Assistant,
             content: content.into(),
+            reasoning_content: None,
         }
     }
 
@@ -61,6 +66,7 @@ impl Message {
         Self {
             role: Role::Tool,
             content: content.into(),
+            reasoning_content: None,
         }
     }
 }
@@ -274,11 +280,24 @@ impl From<serde_json::Error> for ToolArgsError {
 #[derive(Debug, Clone)]
 pub enum ToolChatCompletionResponse {
     /// The model returned a text response.
-    Message(String),
+    Message {
+        text: String,
+        reasoning_content: Option<String>,
+    },
     ToolCalls {
         calls: Vec<ToolCall>,
         /// Present on thinking/reasoning models (e.g. DeepSeek); must be
         /// echoed back in the assistant turn of subsequent requests.
         reasoning_content: Option<String>,
     },
+}
+
+impl ToolChatCompletionResponse {
+    /// An answer without reasoning.
+    pub fn text(text: String) -> Self {
+        Self::Message {
+            text,
+            reasoning_content: None,
+        }
+    }
 }

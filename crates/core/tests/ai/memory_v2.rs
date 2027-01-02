@@ -29,7 +29,7 @@ async fn memory_v2_silent() {
 
     // Empty final message → no chat reply.
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message(String::new()));
+        .push_tool(ToolChatCompletionResponse::text(String::new()));
 
     bot.send("alice", "!ai quiet").await;
 
@@ -67,7 +67,7 @@ async fn memory_v2_perms() {
     });
     // After tool result ("permission_denied"), model terminates.
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("lore turn over".into()));
+        .push_tool(ToolChatCompletionResponse::text("lore turn over".into()));
 
     bot.send("alice", "!ai lore write").await;
     // The reply proves the turn (and its refused write) actually ran.
@@ -105,9 +105,8 @@ async fn chat_turn_injection() {
         }],
         reasoning_content: None,
     });
-    bot.llm.push_tool(ToolChatCompletionResponse::Message(
-        "inject turn over".into(),
-    ));
+    bot.llm
+        .push_tool(ToolChatCompletionResponse::text("inject turn over".into()));
 
     bot.send_privmsg_as("alice", "12345", "!ai inject").await;
     wait_for_say(&mut bot, "inject turn over", Duration::from_secs(3)).await;
@@ -150,7 +149,7 @@ async fn ritual_transcript_sentinel_line_keeps_other_lines() {
     .unwrap();
 
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
+        .push_tool(ToolChatCompletionResponse::text("done".into()));
 
     let yesterday = jiff::civil::date(2026, 4, 29);
     bot.run_ritual_for(yesterday).await;
@@ -218,7 +217,7 @@ async fn dreamer_uses_its_own_write_cap_not_chat_cap() {
         reasoning_content: None,
     });
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("done".into()));
+        .push_tool(ToolChatCompletionResponse::text("done".into()));
 
     let yesterday = jiff::civil::date(2026, 4, 29);
     bot.run_ritual_for(yesterday).await;

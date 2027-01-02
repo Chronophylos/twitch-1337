@@ -153,10 +153,11 @@ impl Preset {
     /// message, so file order is message order and a later `System` block can
     /// never be hoisted into an earlier one.
     pub fn render(&self, ctx: &PromptContext<'_>) -> Result<Vec<Message>> {
-        let mut groups: Vec<(Slot, Vec<String>)> = Vec::new();
-        let mut push = |slot: Slot, text: String| match groups.last_mut() {
-            Some((last, parts)) if *last == slot => parts.push(text),
-            _ => groups.push((slot, vec![text])),
+        let mut groups: Vec<(Slot, Vec<String>, Option<String>)> = Vec::new();
+        let mut push = |slot: Slot, text: String, reasoning: Option<String>| match groups.last_mut()
+        {
+            Some((last, parts, _)) if *last == slot => parts.push(text),
+            _ => groups.push((slot, vec![text], reasoning)),
         };
         for block in &self.blocks {
             if block.exchanges {
@@ -165,23 +166,27 @@ impl Preset {
                         llm::Role::Assistant => Slot::Assistant,
                         _ => Slot::User,
                     };
-                    push(slot, m.content.clone());
+                    push(slot, m.content.clone(), m.reasoning_content.clone());
                 }
                 continue;
             }
             let text = self.render_one(block, ctx)?;
             if !text.is_empty() {
-                push(block.slot, text);
+                push(block.slot, text, None);
             }
         }
         Ok(groups
             .into_iter()
-            .map(|(slot, parts)| {
+            .map(|(slot, parts, reasoning_content)| {
                 let content = parts.join("\n\n");
-                match slot {
+                let message = match slot {
                     Slot::System => Message::system(content),
                     Slot::User => Message::user(content),
                     Slot::Assistant => Message::assistant(content),
+                };
+                Message {
+                    reasoning_content,
+                    ..message
                 }
             })
             .collect())

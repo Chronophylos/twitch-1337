@@ -192,10 +192,14 @@ fn build_openai_messages<'a>(
     tail_messages: &[Message],
 ) -> Vec<WireMessage<'a>> {
     let plain = |m: &Message| {
-        WireMessage::Json(serde_json::json!({
+        let mut message = serde_json::json!({
             "role": m.role.to_string(),
             "content": m.content,
-        }))
+        });
+        if let Some(reasoning) = &m.reasoning_content {
+            message["reasoning_content"] = serde_json::json!(reasoning);
+        }
+        WireMessage::Json(message)
     };
     let mut wire: Vec<WireMessage<'a>> = messages.iter().map(plain).collect();
 
@@ -615,7 +619,13 @@ impl OpenAiClient {
         }
 
         let content = choice.message.content.ok_or(LlmError::EmptyResponse)?;
-        Ok((ToolChatCompletionResponse::Message(content), usage))
+        Ok((
+            ToolChatCompletionResponse::Message {
+                text: content,
+                reasoning_content: choice.message.reasoning_content,
+            },
+            usage,
+        ))
     }
 }
 
@@ -965,7 +975,10 @@ mod tests {
             .await
             .unwrap();
 
-        let AgentOutcome::Text { text, prior_rounds } = outcome else {
+        let AgentOutcome::Text {
+            text, prior_rounds, ..
+        } = outcome
+        else {
             panic!("{outcome:?}");
         };
         assert_eq!(text, "done");
@@ -1135,7 +1148,10 @@ mod tests {
 
         let mut req = req_with_rounds(vec![round1, round2]);
         req.tail_messages = vec![
-            Message::assistant("too long draft"),
+            Message {
+                reasoning_content: Some("keep it short".into()),
+                ..Message::assistant("too long draft")
+            },
             Message::user("shorten it"),
         ];
         let msgs = wire_json(&req);
@@ -1148,6 +1164,8 @@ mod tests {
         assert_eq!(msgs.len(), 8);
         assert_eq!(msgs[0]["role"], "system");
         assert_eq!(msgs[1]["role"], "user");
+        assert!(msgs[1].get("reasoning_content").is_none());
+        assert_eq!(msgs[6]["reasoning_content"], "keep it short");
 
         assert_eq!(msgs[2]["role"], "assistant");
         assert!(msgs[2]["content"].is_null());
