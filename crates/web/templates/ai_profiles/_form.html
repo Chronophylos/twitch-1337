@@ -124,6 +124,26 @@
   </div>
 
   <div class="row" data-chat-only {% if form.kind == "decision" %}hidden{% endif %}>
+    <label>
+      <input type="checkbox" name="keep_reasoning" value="true"
+        aria-describedby="{{ form_id }}-keep_reasoning-help"
+        {% if form.keep_reasoning %}checked{% endif %}>
+      Aurora remembers her reasoning
+    </label>
+    <small class="muted" id="{{ form_id }}-keep_reasoning-help">The model then sees what it thought before each of Aurora’s earlier replies, until the bot restarts. Turn it on for Qwen4, which expects this. Leave it off if the model’s documentation advises against it.</small>
+  </div>
+
+  <div class="row" data-chat-only {% if form.kind == "decision" %}hidden{% endif %}>
+    <label>
+      <input type="checkbox" name="check_replies" value="true"
+        aria-describedby="{{ form_id }}-check_replies-help"
+        {% if form.check_replies %}checked{% endif %}>
+      Check Aurora’s replies before sending
+    </label>
+    <small class="muted" id="{{ form_id }}-check_replies-help">The model reads each reply again and rewrites it if chat would not understand it. This takes one more request per reply. If that request fails, the reply is sent unchanged.</small>
+  </div>
+
+  <div class="row" data-chat-only {% if form.kind == "decision" %}hidden{% endif %}>
     <label>Fallback
       <select name="fallback" aria-describedby="{{ form_id }}-fallback-help{% if form_errors.fallback.is_some() %} {{ form_id }}-fallback-error{% endif %}"
         {%- if form_errors.fallback.is_some() %} aria-invalid="true"{% endif %}>

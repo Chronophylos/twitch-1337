@@ -275,6 +275,8 @@ struct CardView {
     reasoning_effort: Option<String>,
     service_tier: Option<String>,
     view_images: bool,
+    keep_reasoning: bool,
+    check_replies: bool,
     fallback: Option<String>,
     timeout: u64,
     assignments: Vec<AssignmentView>,
@@ -342,6 +344,8 @@ struct FormState {
     reasoning_effort: String,
     service_tier: String,
     view_images: bool,
+    keep_reasoning: bool,
+    check_replies: bool,
     fallback: String,
 }
 
@@ -421,6 +425,10 @@ struct ProfileForm {
     #[serde(default)]
     view_images: bool,
     #[serde(default)]
+    keep_reasoning: bool,
+    #[serde(default)]
+    check_replies: bool,
+    #[serde(default)]
     fallback: String,
 }
 
@@ -485,6 +493,8 @@ impl ProfileForm {
             kind,
             // Only Chat profiles have these, and the form hides them otherwise.
             view_images: self.view_images && kind == ProfileKind::Chat,
+            keep_reasoning: self.keep_reasoning && kind == ProfileKind::Chat,
+            check_replies: self.check_replies && kind == ProfileKind::Chat,
             fallback: non_empty(&self.fallback).filter(|_| kind == ProfileKind::Chat),
         })
     }
@@ -634,6 +644,8 @@ fn card_view(p: &AiProfile, settings: &Settings) -> CardView {
         reasoning_effort: p.reasoning_effort.clone(),
         service_tier: p.service_tier.clone(),
         view_images: p.view_images,
+        keep_reasoning: p.keep_reasoning,
+        check_replies: p.check_replies,
         fallback: p.fallback.clone(),
         timeout: p.timeout,
         assignments,
@@ -653,6 +665,8 @@ fn form_state_from_profile(p: &AiProfile) -> FormState {
         reasoning_effort: p.reasoning_effort.clone().unwrap_or_default(),
         service_tier: p.service_tier.clone().unwrap_or_default(),
         view_images: p.view_images,
+        keep_reasoning: p.keep_reasoning,
+        check_replies: p.check_replies,
         fallback: p.fallback.clone().unwrap_or_default(),
     }
 }
@@ -669,6 +683,8 @@ fn form_state_from_form(form: &ProfileForm) -> FormState {
         reasoning_effort: form.reasoning_effort.clone(),
         service_tier: form.service_tier.clone(),
         view_images: form.view_images,
+        keep_reasoning: form.keep_reasoning,
+        check_replies: form.check_replies,
         fallback: form.fallback.clone(),
     }
 }

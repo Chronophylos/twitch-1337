@@ -586,6 +586,7 @@ mod tests {
             text: "hello".into(),
             agent: Some(Agent::Grok),
             answers: None,
+            reasoning: None,
             timestamp: Timestamp::now() - RECAP_FLUSH_AGE - SignedDuration::from_secs(1),
         }
     }

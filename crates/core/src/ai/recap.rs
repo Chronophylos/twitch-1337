@@ -287,6 +287,7 @@ mod tests {
             text: format!("m{seq}"),
             agent,
             answers: None,
+            reasoning: None,
             timestamp: Timestamp::now(),
         }
     }
@@ -507,6 +508,7 @@ mod tests {
             text: "sigma".into(),
             agent: Some(agent),
             answers: None,
+            reasoning: None,
             timestamp: Timestamp::now(),
         }
     }

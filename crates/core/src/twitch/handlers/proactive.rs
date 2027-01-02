@@ -38,7 +38,7 @@ use crate::ai::proactive::{
     AgentEvent, Author, Batch, Block, DayCount, Decided, Engine, Evaluation, Line, Mode,
     Moderation, Outcome, Priced, RunState, Selected, Status, Tick, Verdict, decision,
 };
-use crate::ai::turn::{TurnOutcome, TurnRunner};
+use crate::ai::turn::{Said, TurnOutcome, TurnRunner};
 use crate::ai::turn_input::{ObservedMessage, TurnInput, TurnOrigin};
 use crate::commands::{CommandCancellation, CommandTaskGroup};
 use crate::lifecycle::Lifecycle;
@@ -782,10 +782,14 @@ impl Observer {
                     seq,
                     outcome:
                         Ok(TurnOutcome::Reply {
-                            text, display_name, ..
+                            text,
+                            display_name,
+                            reasoning,
+                            ..
                         }),
                 } if !speech::is_command(&text) => {
-                    self.deliver(inputs, seq, text, display_name).await
+                    self.deliver(inputs, seq, text, display_name, reasoning)
+                        .await
                 }
                 ended => {
                     let stopped = self.engine.end_operation();
@@ -835,6 +839,7 @@ impl Observer {
         seq: Option<u64>,
         text: String,
         display_name: String,
+        reasoning: Option<String>,
     ) -> Outcome {
         let Some(active) = self.active.clone() else {
             self.engine.end_operation();
@@ -893,9 +898,15 @@ impl Observer {
         })));
         match sent {
             Ok(spoken) => {
+                let said = Said {
+                    display_name: &display_name,
+                    line: &text,
+                    reasoning,
+                    answers: seq,
+                };
                 active
                     .turns
-                    .record_reply(Agent::Aurora, &spoken, &display_name, &text, seq, at)
+                    .record_reply(Agent::Aurora, &spoken, said, at)
                     .await
                     .ok();
                 Outcome::Sent

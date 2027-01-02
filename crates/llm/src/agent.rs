@@ -148,6 +148,7 @@ pub enum AgentOutcome {
     /// the same conversation.
     Text {
         text: String,
+        reasoning_content: Option<String>,
         prior_rounds: Vec<ToolCallRound>,
     },
     /// The agent hit `max_rounds` before producing a text response.
@@ -206,9 +207,13 @@ pub async fn run_agent<E: ToolExecutor + ?Sized>(
         };
 
         match response {
-            ToolChatCompletionResponse::Message(text) => {
+            ToolChatCompletionResponse::Message {
+                text,
+                reasoning_content,
+            } => {
                 return Ok(AgentOutcome::Text {
                     text,
+                    reasoning_content,
                     prior_rounds: request.prior_rounds,
                 });
             }
@@ -314,7 +319,7 @@ mod tests {
                 Scripted::Refuse => Err(LlmError::provider(400, "")),
                 Scripted::Sleep(d) => {
                     tokio::time::sleep(d).await;
-                    Ok(ToolChatCompletionResponse::Message("ignored".into()))
+                    Ok(ToolChatCompletionResponse::text("ignored".into()))
                 }
             }
         }
@@ -394,7 +399,7 @@ mod tests {
         let client = ScriptedClient::new(vec![
             calls_round(5),
             calls_round(5),
-            Scripted::Response(ToolChatCompletionResponse::Message("done".into())),
+            Scripted::Response(ToolChatCompletionResponse::text("done".into())),
         ]);
         let exec = CountingExecutor::new(Duration::ZERO);
         let outcome = run_agent(
@@ -416,7 +421,7 @@ mod tests {
     async fn deadline_stops_tool_execution_mid_round() {
         let client = ScriptedClient::new(vec![
             calls_round(4),
-            Scripted::Response(ToolChatCompletionResponse::Message("late".into())),
+            Scripted::Response(ToolChatCompletionResponse::text("late".into())),
         ]);
         // Calls start at ~0 ms and ~100 ms; the third would start at ~200 ms,
         // past the 150 ms deadline.
@@ -557,7 +562,7 @@ mod tests {
                     calls: vec![tool_call("c1", "tool_a")],
                     reasoning_content: Some("thinking".into()),
                 }),
-                Scripted::Response(ToolChatCompletionResponse::Message("done".into())),
+                Scripted::Response(ToolChatCompletionResponse::text("done".into())),
             ]),
             captured: Mutex::new(Vec::new()),
         };
@@ -566,7 +571,9 @@ mod tests {
             .await
             .unwrap();
         match outcome {
-            AgentOutcome::Text { text, prior_rounds } => {
+            AgentOutcome::Text {
+                text, prior_rounds, ..
+            } => {
                 assert_eq!(text, "done");
                 assert_eq!(prior_rounds.len(), 1);
             }

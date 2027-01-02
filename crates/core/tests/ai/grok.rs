@@ -292,7 +292,7 @@ async fn grok_user_message_has_a_manifest_not_memory_bodies() {
         reasoning_content: None,
     });
     bot.llm
-        .push_tool(ToolChatCompletionResponse::Message("seeded".into()));
+        .push_tool(ToolChatCompletionResponse::text("seeded".into()));
     bot.send_privmsg_as("victim", "22222", "!ai remember this")
         .await;
     let _ = bot.expect_reply(Duration::from_secs(2)).await;

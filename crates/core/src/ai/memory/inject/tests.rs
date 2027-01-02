@@ -41,6 +41,7 @@ fn build_opts() -> BuildOpts {
         recap_enabled: false,
         removals: None,
         watchlist_apart: false,
+        reasoning: false,
     }
 }
 
@@ -102,7 +103,9 @@ async fn aurora_sees_her_answers_as_a_conversation() {
         h.push_user_with_identity_at("jan", None, Some("2"), "!ai der track?", now);
         for (id, text) in [("1", "alex adams"), ("2", "guter drop")] {
             let answers = h.seq_of(id, now);
-            h.push_bot_with_identity_at("mouth", None, Agent::Aurora, text, answers, now);
+            let entry =
+                h.push_bot_with_identity_at("mouth", None, Agent::Aurora, text, answers, now);
+            entry.unwrap().reasoning = Some(format!("thought of {text}"));
         }
         h.push_user_at("lesh", "UM", now);
         h.push_user_with_identity_at("jan", None, Some("4"), "@grok stimmt das?", now);
@@ -111,17 +114,35 @@ async fn aurora_sees_her_answers_as_a_conversation() {
         h.push_user_with_identity_at("lesh", None, Some("3"), "!ai mehr dazu", now);
         h.seq_of("3", now)
     };
-    let ctx = build_chat_turn_context(
-        &store,
-        BuildOpts {
-            primary_history: Some(buf),
-            speaker_login: "lesh".into(),
+    let opts = BuildOpts {
+        primary_history: Some(buf),
+        speaker_login: "lesh".into(),
+        trigger_seq,
+        ..build_opts()
+    };
+    // A Proactive Turn goes without: reasoning can paraphrase a removed line.
+    for (reasoning, removals, kept) in [
+        (false, None, false),
+        (true, Some(Arc::default()), false),
+        (true, None, true),
+    ] {
+        let opts = BuildOpts {
+            primary_history: opts.primary_history.clone(),
+            reasoning,
+            removals,
             trigger_seq,
             ..build_opts()
-        },
-    )
-    .await
-    .unwrap();
+        };
+        let ctx = build_chat_turn_context(&store, opts).await.unwrap();
+        let thoughts: Vec<_> = ctx
+            .exchanges
+            .iter()
+            .filter_map(|m| m.reasoning_content.as_deref())
+            .collect();
+        let want = ["thought of alex adams", "thought of guter drop"];
+        assert_eq!(thoughts, if kept { &want[..] } else { &[] });
+    }
+    let ctx = build_chat_turn_context(&store, opts).await.unwrap();
 
     let ts = crate::util::to_berlin(now).strftime("%H:%M").to_string();
     assert_eq!(

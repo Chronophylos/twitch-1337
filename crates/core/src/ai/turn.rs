@@ -34,7 +34,9 @@ use crate::ai::memory::writer::Writer;
 use crate::ai::model_catalog::ModelCatalog;
 use crate::ai::proactive::{ExplicitTurn, Mode, Priced, ProactiveHandle, speech};
 use crate::ai::recap::RecapHandle;
-use crate::ai::reply::{ReplyLimits, RewordOpts, prepare_agent_reply};
+use crate::ai::reply::{
+    CheckMaterial, ReplyLimits, RewordOpts, check_agent_reply, prepare_agent_reply,
+};
 use crate::ai::toolbox::{Toolbox, TurnScope};
 use crate::ai::turn_input::{TurnInput, TurnOrigin, TurnSpeaker, ViewerRequest};
 use crate::commands::{CommandCancellation, reply_emotes::ReplyEmoteCategory};
@@ -56,6 +58,10 @@ pub mod msg {
 /// [`llm::TOOL_BUDGET_EXHAUSTED`]. Matches the default `max_writes_per_turn`.
 const MAX_TOOL_CALLS_PER_ROUND: usize = 8;
 
+/// Longest reasoning kept with a reply. Usual is a few hundred bytes; a model
+/// that got stuck writes thousands, and every later turn would pay for them.
+const MAX_KEPT_REASONING_BYTES: usize = 4_000;
+
 /// The preset's name for an agent. `Utility` speaks as Aurora.
 fn agent_key(agent: Agent) -> &'static str {
     match agent {
@@ -73,6 +79,8 @@ pub enum TurnOutcome {
     Reply {
         text: String,
         display_name: String,
+        /// What the model thought before it, if its profile keeps that.
+        reasoning: Option<String>,
         min_response_delay: Duration,
     },
     /// A short notice for the invoking viewer, sent over plain IRC rather
@@ -86,6 +94,15 @@ pub enum TurnOutcome {
     /// No answer: a missing profile, an empty model, the round cap or a
     /// provider error. The cause is in the logs.
     Failed,
+}
+
+/// An agent's line that chat saw, for [`TurnRunner::record_reply`].
+pub struct Said<'a> {
+    pub display_name: &'a str,
+    pub line: &'a str,
+    pub reasoning: Option<String>,
+    /// The turn's `trigger_seq`.
+    pub answers: Option<u64>,
 }
 
 /// Everything a Turn needs, handed over once at composition. The Twitch
@@ -237,32 +254,34 @@ impl TurnRunner {
 
     /// Record a line chat actually saw: chat history (when enabled), then
     /// the Transcript. Once chat saw it, shutdown cannot omit its transcript
-    /// entry. `answers` is the turn's `trigger_seq`.
+    /// entry.
     pub async fn record_reply(
         &self,
         agent: Agent,
         spoken: &SpokenMessage,
-        display_name: &str,
-        line: &str,
-        answers: Option<u64>,
+        said: Said<'_>,
         ts: jiff::Timestamp,
     ) -> Result<(), crate::commands::CommandCancelled> {
         let login = spoken.login.as_str();
         if let Some(chat) = &self.chat_ctx {
-            chat.primary_history.lock().await.push_bot_with_identity_at(
+            let mut history = chat.primary_history.lock().await;
+            let entry = history.push_bot_with_identity_at(
                 login.to_owned(),
-                Some(display_name),
+                Some(said.display_name),
                 agent,
-                line.to_owned(),
-                answers,
+                said.line.to_owned(),
+                said.answers,
                 ts,
             );
+            if let Some(entry) = entry {
+                entry.reasoning = said.reasoning;
+            }
         }
         // Cancellation is intentionally not checked between these writes.
         if let Err(e) = self
             .memory
             .transcript
-            .append_line(ts, login, None, line)
+            .append_line(ts, login, None, said.line)
             .await
         {
             crate::log_handled!(error, e, "transcript bot-reply append failed");
@@ -422,6 +441,7 @@ impl TurnRunner {
             recap_enabled,
             removals: input.removals().cloned(),
             watchlist_apart: viewer.is_some() && proactive_mode != Mode::Disabled,
+            reasoning: connection.keep_reasoning,
         };
 
         let scoring_chat = {
@@ -605,6 +625,12 @@ impl TurnRunner {
         ctx.inject.emote_block = &emote_block;
 
         let messages = preset.render(&ctx)?;
+        // Owned, so `ctx` does not keep `tools` borrowed.
+        let author = match (&ctx.speaker, &ctx.observed) {
+            (Some(speaker), _) => speaker.display.to_owned(),
+            (None, Some(observed)) => observed.author.to_owned(),
+            (None, None) => String::new(),
+        };
 
         // Identity for anyone whose sheet the model might write this turn.
         // Last writer wins per id, so a rename lands on the newest casing.
@@ -725,9 +751,11 @@ impl TurnRunner {
                         Err(LlmError::EmptyResponse) if viewer.is_none() => {
                             return TurnOutcome::Silent;
                         }
-                        Ok(AgentOutcome::Text { text, prior_rounds }) => {
-                            Ok(Some((text, prior_rounds)))
-                        }
+                        Ok(AgentOutcome::Text {
+                            text,
+                            reasoning_content,
+                            prior_rounds,
+                        }) => Ok(Some((text, reasoning_content, prior_rounds))),
                         Ok(AgentOutcome::MaxRoundsExceeded) => {
                             warn!("AI max_turn_rounds exceeded");
                             Ok(None)
@@ -760,7 +788,13 @@ impl TurnRunner {
                     };
 
                     match final_text {
-                        Ok(Some((text, mut prior_rounds))) => {
+                        Ok(Some((text, reasoning, mut prior_rounds))) => {
+                            // The check cannot see an image, so it would throw
+                            // out what she says about it.
+                            let mut results = prior_rounds.iter().flat_map(|r| &r.results);
+                            let checks = connection.check_replies
+                                && !grok_alias
+                                && !results.any(|result| result.image.is_some());
                             // A rewrite only shortens the text, so it does
                             // not pay for the images again.
                             for round in &mut prior_rounds {
@@ -768,6 +802,12 @@ impl TurnRunner {
                                     result.image = None;
                                 }
                             }
+                            let reasoning = reasoning.filter(|text| {
+                                connection.keep_reasoning
+                                    && !grok_alias
+                                    && !text.trim().is_empty()
+                                    && text.len() <= MAX_KEPT_REASONING_BYTES
+                            });
                             let reword_opts = RewordOpts {
                                 model: model.clone(),
                                 timeout: turn_timeout,
@@ -777,15 +817,36 @@ impl TurnRunner {
                                 messages: messages.clone(),
                                 prior_rounds,
                             };
-                            let line = tokio::select! {
-                                biased;
-                                () = input.cancellation.cancelled() => return TurnOutcome::Silent,
-                                line = prepare_agent_reply(
+                            let material = CheckMaterial {
+                                recent_chat: &recent_chat,
+                                exchanges: &exchanges,
+                                speaker_sheet: viewer
+                                    .and_then(|v| {
+                                        inject::find_user_block(&memory, &v.speaker.user_id)
+                                    })
+                                    .unwrap_or_default(),
+                                author: &author,
+                                message: &instruction_for_prompt,
+                            };
+                            let finished = async {
+                                let text = if checks {
+                                    check_agent_reply(&*llm_client, &text, &material, &reword_opts)
+                                        .await
+                                } else {
+                                    text
+                                };
+                                prepare_agent_reply(
                                     &*llm_client,
                                     &text,
                                     &reword_opts,
                                     &reply_limits,
-                                ) => line,
+                                )
+                                .await
+                            };
+                            let line = tokio::select! {
+                                biased;
+                                () = input.cancellation.cancelled() => return TurnOutcome::Silent,
+                                line = finished => line,
                             };
                             if line.is_empty() || viewer.is_none() && speech::is_silence(&line) {
                                 TurnOutcome::Silent
@@ -793,6 +854,7 @@ impl TurnRunner {
                                 TurnOutcome::Reply {
                                     text: line,
                                     display_name: display_name.clone(),
+                                    reasoning,
                                     min_response_delay,
                                 }
                             }
@@ -1037,7 +1099,7 @@ mod turn_tests {
                             .collect(),
                         reasoning_content: None,
                     }),
-                    None => Ok(ToolChatCompletionResponse::Message("fertig".into())),
+                    None => Ok(ToolChatCompletionResponse::text("fertig".into())),
                 },
                 Answer::ReadUrls { urls, .. } if first_round => {
                     Ok(ToolChatCompletionResponse::ToolCalls {
@@ -1058,9 +1120,9 @@ mod turn_tests {
                     if *refuse_images && has_images {
                         return Err(LlmError::provider(400, "no images"));
                     }
-                    Ok(ToolChatCompletionResponse::Message("lang ".repeat(200)))
+                    Ok(ToolChatCompletionResponse::text("lang ".repeat(200)))
                 }
-                Answer::Text(t) => Ok(ToolChatCompletionResponse::Message(t.clone())),
+                Answer::Text(t) => Ok(ToolChatCompletionResponse::text(t.clone())),
                 Answer::Pending => std::future::pending().await,
                 Answer::Provider(status) => Err(LlmError::provider(*status, "nope")),
                 Answer::Calls(..)
@@ -1069,7 +1131,7 @@ mod turn_tests {
                 | Answer::ToolCalls(_)
                     if !first_round =>
                 {
-                    Ok(ToolChatCompletionResponse::Message("fertig".into()))
+                    Ok(ToolChatCompletionResponse::text("fertig".into()))
                 }
                 Answer::ToolCalls(calls) => Ok(ToolChatCompletionResponse::ToolCalls {
                     calls: calls

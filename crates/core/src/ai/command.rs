@@ -9,7 +9,7 @@ use tracing::debug;
 use twitch_irc::{login::LoginCredentials, transport::Transport};
 
 use crate::ai::memory::types::Role;
-use crate::ai::turn::{TurnOutcome, TurnRunner};
+use crate::ai::turn::{Said, TurnOutcome, TurnRunner};
 use crate::ai::turn_input::{TurnInput, TurnOrigin, TurnReplyParent, TurnSpeaker, ViewerRequest};
 use crate::commands::{
     Command, CommandContext, CommandInfo, CommandKind, ExecutionClass, Permission,
@@ -225,12 +225,13 @@ where
         };
 
         let outcome = Box::pin(self.turn.run_turn(input)).await?;
-        let (line, display_name, min_response_delay) = match outcome {
+        let (line, display_name, reasoning, min_response_delay) = match outcome {
             TurnOutcome::Reply {
                 text,
                 display_name,
+                reasoning,
                 min_response_delay,
-            } => (text, display_name, min_response_delay),
+            } => (text, display_name, reasoning, min_response_delay),
             TurnOutcome::Notice { text, category } => {
                 ctx.sender
                     .reply(&ctx.privmsg, error_reply(&self.settings, category, text))
@@ -289,10 +290,13 @@ where
         }
         self.turn
             .explicit_spoke(agent, &spoken, &display_name, &line, ts);
-        self.turn
-            .record_reply(agent, &spoken, &display_name, &line, trigger_seq, ts)
-            .await
-            .ok();
+        let said = Said {
+            display_name: &display_name,
+            line: &line,
+            reasoning,
+            answers: trigger_seq,
+        };
+        self.turn.record_reply(agent, &spoken, said, ts).await.ok();
 
         Ok(())
     }

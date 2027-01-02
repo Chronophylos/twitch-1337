@@ -97,6 +97,14 @@ pub struct AiProfile {
     /// image from `read_url` itself instead of the media model's description.
     #[serde(default)]
     pub view_images: bool,
+    /// Send the reasoning behind Aurora's earlier replies back with them. Qwen4
+    /// expects that; other models are documented to want it left out.
+    #[serde(default)]
+    pub keep_reasoning: bool,
+    /// Let the model read each of Aurora's replies again before it is sent, and
+    /// rewrite one that chat would not understand.
+    #[serde(default)]
+    pub check_replies: bool,
     /// Chat Profile to use while this one's endpoint is down. The fallback of
     /// that Profile is ignored.
     #[serde(default)]
@@ -116,6 +124,8 @@ impl Default for AiProfile {
             service_tier: None,
             kind: ProfileKind::Chat,
             view_images: false,
+            keep_reasoning: false,
+            check_replies: false,
             fallback: None,
         }
     }

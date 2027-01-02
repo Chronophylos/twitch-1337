@@ -54,6 +54,18 @@
         <dd>Model can view them</dd>
       </div>
     {% endif %}
+    {% if card.keep_reasoning %}
+      <div class="profile-detail">
+        <dt class="field-label">Reasoning</dt>
+        <dd>Aurora remembers it</dd>
+      </div>
+    {% endif %}
+    {% if card.check_replies %}
+      <div class="profile-detail">
+        <dt class="field-label">Replies</dt>
+        <dd>Checked before sending</dd>
+      </div>
+    {% endif %}
     {% if let Some(fallback) = card.fallback.as_ref() %}
       <div class="profile-detail">
         <dt class="field-label">Fallback</dt>

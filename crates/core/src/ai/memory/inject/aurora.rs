@@ -56,6 +56,8 @@ pub struct BuildOpts {
     pub removals: Option<Arc<ProactiveHandle>>,
     /// Return the Watchlist apart from the other notes.
     pub watchlist_apart: bool,
+    /// Show Aurora the reasoning behind her earlier answers.
+    pub reasoning: bool,
 }
 
 /// Result of [`build_chat_turn_context`].
